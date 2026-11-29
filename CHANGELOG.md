@@ -5,6 +5,15 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-11-29
+
+Zooming the profile now shows on the map what the profile is showing.
+
+- Scroll or drag-zoom in the profile and the stretch in view is drawn bold on the map, with its manholes ringed and the rest of the route dimmed.
+- Pipes cut by the edges of the zoom are trimmed to the visible part, so the map matches the profile exactly.
+- The highlight follows as you zoom in and out, and clears when you reset the zoom (double-click or the reset button) or close the profile.
+- Works in the docked profile and the popped-out profile window.
+
 ## [0.57.1] - 2026-11-24
 
 Fixes from a full debug sweep of every page at desktop, laptop and phone widths, in dark and light themes, plus end-to-end workflows (run, storm matrix, scenarios, edits, undo).

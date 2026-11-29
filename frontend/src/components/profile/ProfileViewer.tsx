@@ -35,6 +35,8 @@ interface ProfileViewerProps {
   onSelect?: (sel: { object_type: 'node' | 'link'; id: string }) => void
   /** Another scenario's water levels at the same nodes, drawn for comparison. */
   compare?: { label: string; currentLabel?: string; levels: Map<string, { hgl: number | null; max: number | null }> } | null
+  /** The chainage range zoomed to (null = the whole length), so the map can mark it. */
+  onWindowChange?: (window: [number, number] | null) => void
 }
 
 const PAD = { top: 34, right: 18, bottom: 40, left: 62 }
@@ -120,6 +122,7 @@ export function ProfileViewer({
   timeLabel,
   onSelect,
   compare = null,
+  onWindowChange,
 }: ProfileViewerProps) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const theme = useResolvedTheme()
@@ -133,6 +136,15 @@ export function ProfileViewer({
   const [drag, setDrag] = useState<[number, number] | null>(null)
   const [cursor, setCursor] = useState<number | null>(null)
   const dragging = useRef(false)
+  const windowCb = useRef(onWindowChange)
+  windowCb.current = onWindowChange
+  const winLo = xDomain?.[0]
+  const winHi = xDomain?.[1]
+  useEffect(() => {
+    windowCb.current?.(winLo != null && winHi != null ? [winLo, winHi] : null)
+  }, [winLo, winHi])
+  // Closing the profile clears the mark on the map.
+  useEffect(() => () => windowCb.current?.(null), [])
   const unit = profile?.length_unit ?? 'm'
   const flowUnit = profile?.flow_unit ?? ''
   const diaText = (d: number | null | undefined) =>

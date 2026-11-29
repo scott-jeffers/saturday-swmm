@@ -151,6 +151,8 @@ interface NetworkMapProps {
   onMeshAoiComplete?: (ring: number[][]) => void
   profileNodeIds?: string[]
   profileLinkIds?: string[]
+  /** The stretch the profile is zoomed to: trimmed pipe lines and the manholes in it. */
+  profileWindow?: { geojson: GeoJSON.FeatureCollection; nodeIds: string[] } | null
   profilePickMode?: 'start' | 'end' | null
   /** Nodes already picked for a profile (start, then via points) while picking the end. */
   profilePickedIds?: string[]
@@ -1399,6 +1401,7 @@ export function NetworkMap({
   onMeshAoiComplete,
   profileNodeIds = [],
   profileLinkIds = [],
+  profileWindow = null,
   profilePickMode = null,
   profilePickedIds = [],
   showFlowAnim = false,
@@ -3294,6 +3297,55 @@ export function NetworkMap({
       profileLinkIds.length ? ['in', 'id', ...profileLinkIds] : ['==', 'id', ''],
     )
   }, [profileNodeIds, profileLinkIds])
+
+  // The stretch the profile is zoomed to: bright and thick, with the rest of
+  // the route dimmed, so it is clear what the profile is showing.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    return whenMapStyleReady(map, () => {
+      if (!map.getSource('nodes') || !map.getLayer('links-profile')) return
+      const empty: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+      if (!map.getSource('profile-window')) map.addSource('profile-window', { type: 'geojson', data: empty })
+      if (!map.getLayer('profile-window-casing')) {
+        map.addLayer({
+          id: 'profile-window-casing',
+          type: 'line',
+          source: 'profile-window',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#111827', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 7, 16, 11], 'line-opacity': 0.55 },
+        })
+        map.addLayer({
+          id: 'profile-window',
+          type: 'line',
+          source: 'profile-window',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#fbbf24', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4, 16, 7] },
+        })
+      }
+      ;(map.getSource('profile-window') as GeoJSONSource).setData(profileWindow?.geojson ?? empty)
+      map.setPaintProperty('links-profile', 'line-opacity', profileWindow ? 0.35 : 1)
+      if (map.getLayer('nodes-profile')) {
+        map.setPaintProperty('nodes-profile', 'circle-stroke-opacity', profileWindow ? 0.35 : 1)
+      }
+      if (!map.getLayer('nodes-profile-window')) {
+        map.addLayer({
+          id: 'nodes-profile-window',
+          type: 'circle',
+          source: 'nodes',
+          filter: ['==', 'id', ''],
+          paint: {
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 5, 14, 8, 18, 11],
+            'circle-color': 'transparent',
+            'circle-stroke-width': 2.5,
+            'circle-stroke-color': '#fbbf24',
+          },
+        })
+      }
+      const ids = profileWindow?.nodeIds ?? []
+      map.setFilter('nodes-profile-window', ids.length ? ['in', 'id', ...ids] : ['==', 'id', ''])
+    })
+  }, [profileWindow])
 
   // While picking a profile: mark the start (and via) junctions.
   const pickedKey = profilePickedIds.join('|')

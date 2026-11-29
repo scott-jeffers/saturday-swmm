@@ -139,6 +139,7 @@ import {
 } from '../lib/editUndo'
 import type { FeatureCollection, Position } from 'geojson'
 import { cn } from '../lib/cn'
+import { profileWindowGeo } from '../lib/profileWindow'
 import {
   defaultVisibleLinkKinds,
   type LinkKind,
@@ -429,6 +430,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [profileVia, setProfileVia] = useState<string[]>([])
   const [profileEnd, setProfileEnd] = useState('')
   const [pickMode, setPickMode] = useState<'start' | 'end' | null>(null)
+  const [profileZoom, setProfileZoom] = useState<[number, number] | null>(null)
   const [showProfile, setShowProfile] = useState(false)
   const [showFlowAnim, setShowFlowAnim] = useState(false)
   const [showNetwork3D, setShowNetwork3D] = useState(false)
@@ -916,6 +918,21 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
         : undefined,
   })
 
+
+  // The stretch the profile is zoomed to, drawn on the map.
+  const linkFeatureById = useMemo(() => {
+    const m = new Map<string, GeoJSON.Feature>()
+    for (const f of network.data?.geojson?.features ?? []) if (f.properties?.object_type === 'link') m.set(String(f.properties.id), f as GeoJSON.Feature)
+    return m
+  }, [network.data])
+  const profileWindow = useMemo(() => {
+    const first = linkFeatureById.values().next().value as GeoJSON.Feature | undefined
+    const c = first?.geometry?.type === 'LineString' ? (first.geometry as GeoJSON.LineString).coordinates[0] : null
+    const geographic = !c || (Math.abs(c[0]) <= 180 && Math.abs(c[1]) <= 90)
+    return profileWindowGeo(showProfile ? profile.data : undefined, profileZoom, linkFeatureById as never, geographic)
+    // Keyed on the route, not the data: water levels change every frame in playback.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile.data?.path_link_ids.join(','), profile.data?.total_length, profileZoom, linkFeatureById, showProfile])
 
   // The compared run's water levels along the profile: invert + its depth.
   const profileCompare = useMemo(() => {
@@ -1741,6 +1758,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                           periods.data && periods.data.period_count > 0 ? timeLabel : null
                         }
                         onSelect={setSelection}
+                        onWindowChange={setProfileZoom}
                       />
                     </div>
   )
@@ -2365,6 +2383,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 }}
                 profileNodeIds={profile.data?.path_node_ids}
                 profileLinkIds={profile.data?.path_link_ids}
+                profileWindow={profileWindow}
                 profilePickMode={pickMode}
                 profilePickedIds={pickMode === 'end' && profileStart ? [profileStart, ...profileVia] : []}
                 showFlowAnim={showFlowAnim && cmpMapMode !== 'change'}
@@ -2474,6 +2493,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                     timeLabel={periods.data && periods.data.period_count > 0 ? timeLabel : null}
                     onSelect={setSelection}
                     compare={profileCompare}
+                    onWindowChange={setProfileZoom}
                   />
                 ) : w.target ? (
                   <ElementChart kind={w.target.object_type} id={w.target.id} />
