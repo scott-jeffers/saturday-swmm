@@ -282,7 +282,7 @@ export async function addGisVectorLayer(name: string, fc: FeatureCollection, opt
   return layer
 }
 
-export async function addGisWebLayer(name: string, web: GisWebSource) {
+export async function addGisWebLayer(name: string, web: GisWebSource, opts: { visible?: boolean; opacity?: number } = {}) {
   if (!project) throw new ViewerFileError('Open a model first')
   if (!/^https?:\/\//i.test(web.url.trim())) throw new ViewerFileError('The address must start with http:// or https://')
   const layer: GisLayer = {
@@ -290,8 +290,8 @@ export async function addGisWebLayer(name: string, web: GisWebSource) {
     name: name.trim() || 'Web layer',
     type: 'tiles',
     crs: 'EPSG:3857',
-    visible: true,
-    opacity: 0.8,
+    visible: opts.visible ?? true,
+    opacity: opts.opacity ?? 0.8,
     z_order: nextZ(),
     web: { ...web, url: web.url.trim() },
   }

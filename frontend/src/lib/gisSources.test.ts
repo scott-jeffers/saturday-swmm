@@ -12,6 +12,10 @@ describe('gisSources', () => {
     expect(wms).not.toContain('LAYERS=old')
     expect(tileTemplate({ kind: 'arcgis', url: 'https://x.com/arcgis/rest/services/A/MapServer/' })).toMatch(/MapServer\/export\?bbox=\{bbox-epsg-3857\}/)
     expect(tileTemplate({ kind: 'arcgis', url: 'https://x.com/arcgis/rest/services/A/ImageServer' })).toContain('/exportImage?')
+    const one = tileTemplate({ kind: 'arcgis', url: 'https://x.com/arcgis/rest/services/A/MapServer?layers=show:11&f=json' })
+    expect(one).toContain('/MapServer/export?')
+    expect(one).toContain('&layers=show%3A11')
+    expect(one).not.toContain('f=json')
   })
 
   it('recognises addresses', () => {

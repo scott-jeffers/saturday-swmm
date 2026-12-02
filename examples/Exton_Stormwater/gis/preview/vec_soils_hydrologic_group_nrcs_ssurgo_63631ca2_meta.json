@@ -1,10 +1,11 @@
 {
-  "feature_count": 26,
+  "feature_count": 266,
   "geometry_types": [
-    "LineString"
+    "MultiPolygon",
+    "Polygon"
   ],
   "source_crs": "EPSG:4326",
   "crs": "EPSG:2272",
-  "vertex_count": 720,
+  "vertex_count": 10550,
   "warning": null
 }
