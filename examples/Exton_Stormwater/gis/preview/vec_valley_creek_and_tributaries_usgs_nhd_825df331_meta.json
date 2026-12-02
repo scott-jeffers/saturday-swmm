@@ -1,0 +1,10 @@
+{
+  "feature_count": 26,
+  "geometry_types": [
+    "LineString"
+  ],
+  "source_crs": "EPSG:4326",
+  "crs": "EPSG:2272",
+  "vertex_count": 720,
+  "warning": null
+}

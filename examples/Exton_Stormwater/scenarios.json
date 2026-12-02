@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "id": "base",
+      "name": "Existing system",
+      "parent": null,
+      "inp": "Exton_Stormwater.inp",
+      "created": "2026-12-02T00:00:00+00:00",
+      "description": "The township's storm sewers, Valley Creek and its culverts as they are, with the 10-year storm."
+    },
+    {
+      "id": "s-culverts",
+      "name": "Wider crossroads culverts",
+      "parent": "base",
+      "inp": "scenarios/culverts/Exton_Stormwater.inp",
+      "created": "2026-12-02T00:00:00+00:00",
+      "description": "The Valley Creek culverts under Lincoln Highway and Pottstown Pike rebuilt twice as wide."
+    }
+  ]
+}

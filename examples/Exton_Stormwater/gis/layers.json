@@ -1,0 +1,135 @@
+{
+  "layers": [
+    {
+      "id": "vec_valley_creek_and_tributaries_usgs_nhd_825df331",
+      "name": "Valley Creek and tributaries (USGS NHD)",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": true,
+      "opacity": 0.55,
+      "z_order": 0,
+      "bounds": {
+        "west": -75.65762126021431,
+        "south": 40.0134807347763,
+        "east": -75.593354925766,
+        "north": 40.05351164589279
+      },
+      "feature_count": 26,
+      "geometry_types": [
+        "LineString"
+      ],
+      "fields": [
+        "name"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_valley_creek_and_tributaries_usgs_nhd_825df331.geojson",
+      "preview_rel": "preview/vec_valley_creek_and_tributaries_usgs_nhd_825df331.geojson",
+      "meta_rel": "preview/vec_valley_creek_and_tributaries_usgs_nhd_825df331_meta.json",
+      "style": {
+        "color": "#38bdf8",
+        "line_width": 2.5
+      }
+    },
+    {
+      "id": "vec_detention_basins_county_inventory_0cb60c25",
+      "name": "Detention basins (county inventory)",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": true,
+      "opacity": 0.55,
+      "z_order": 1,
+      "bounds": {
+        "west": -75.6455077228448,
+        "south": 40.02181743607979,
+        "east": -75.60453320937668,
+        "north": 40.04110378860912
+      },
+      "feature_count": 28,
+      "geometry_types": [
+        "MultiPolygon",
+        "Polygon"
+      ],
+      "fields": [
+        "type",
+        "note"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_detention_basins_county_inventory_0cb60c25.geojson",
+      "preview_rel": "preview/vec_detention_basins_county_inventory_0cb60c25.geojson",
+      "meta_rel": "preview/vec_detention_basins_county_inventory_0cb60c25_meta.json",
+      "style": {
+        "color": "#16a34a",
+        "fill_opacity": 0.25,
+        "line_width": 1
+      }
+    },
+    {
+      "id": "vec_building_footprints_chester_county_a4f6ea88",
+      "name": "Building footprints (Chester County)",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": false,
+      "opacity": 0.55,
+      "z_order": 2,
+      "bounds": {
+        "west": -75.64593140969279,
+        "south": 40.019275428332406,
+        "east": -75.60384054518947,
+        "north": 40.04539353427955
+      },
+      "feature_count": 1515,
+      "geometry_types": [
+        "Polygon"
+      ],
+      "fields": [],
+      "warning": null,
+      "source_rel": "source/vec_building_footprints_chester_county_a4f6ea88.geojson",
+      "preview_rel": "preview/vec_building_footprints_chester_county_a4f6ea88.geojson",
+      "meta_rel": "preview/vec_building_footprints_chester_county_a4f6ea88_meta.json",
+      "style": {
+        "color": "#6b7280",
+        "fill_opacity": 0.35,
+        "line_width": 0.5
+      }
+    },
+    {
+      "id": "vec_soils_hydrologic_group_nrcs_ssurgo_198ed475",
+      "name": "Soils, hydrologic group (NRCS SSURGO)",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": false,
+      "opacity": 0.55,
+      "z_order": 3,
+      "bounds": {
+        "west": -75.64784933361025,
+        "south": 40.018045177940266,
+        "east": -75.60212328352335,
+        "north": 40.04734291979121
+      },
+      "feature_count": 130,
+      "geometry_types": [
+        "MultiPolygon",
+        "Polygon"
+      ],
+      "fields": [
+        "hsg",
+        "name"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_soils_hydrologic_group_nrcs_ssurgo_198ed475.geojson",
+      "preview_rel": "preview/vec_soils_hydrologic_group_nrcs_ssurgo_198ed475.geojson",
+      "meta_rel": "preview/vec_soils_hydrologic_group_nrcs_ssurgo_198ed475_meta.json",
+      "style": {
+        "color": "#a16207",
+        "fill_opacity": 0.15,
+        "line_width": 1,
+        "label_field": "hsg"
+      }
+    }
+  ],
+  "project_crs": "EPSG:2272"
+}
