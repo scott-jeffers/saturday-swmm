@@ -17,7 +17,7 @@
       "return_period": 2,
       "duration_hr": 24,
       "note": "NOAA Atlas 14 2-year 24-hour 3.25 in at Exton, NRCS Type II",
-      "created": "2026-12-02T21:35:28"
+      "created": "2026-12-02T22:18:07"
     },
     {
       "id": "100-year-24-hour",
@@ -35,7 +35,7 @@
       "return_period": 100,
       "duration_hr": 24,
       "note": "NOAA Atlas 14 100-year 24-hour 7.46 in at Exton, NRCS Type II",
-      "created": "2026-12-02T21:35:28"
+      "created": "2026-12-02T22:18:07"
     },
     {
       "id": "100-year-1-hour-cloudburst",
@@ -53,7 +53,7 @@
       "return_period": 100,
       "duration_hr": 1,
       "note": "NOAA Atlas 14 100-year 1-hour 2.83 in at Exton, alternating block",
-      "created": "2026-12-02T21:35:28"
+      "created": "2026-12-02T22:18:07"
     }
   ]
 }

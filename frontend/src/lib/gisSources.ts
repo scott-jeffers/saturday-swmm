@@ -52,10 +52,16 @@ export function tileTemplate(web: GisWebSource): string {
     ]
     return `${base}?${params.join('&')}&BBOX={bbox-epsg-3857}`
   }
-  // ArcGIS map or image service: export images in web mercator
-  const base = url.replace(/\/+$/, '').replace(/\?.*$/, '')
+  // ArcGIS map or image service: export images in web mercator. Extra parameters
+  // in the address (layers=show:11, renderingRule, layerDefs…) are kept.
+  const base = url.replace(/\?.*$/, '').replace(/\/+$/, '')
   const op = /\/ImageServer$/i.test(base) ? 'exportImage' : 'export'
-  return `${base}/${op}?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&f=image`
+  const q = new URLSearchParams(url.includes('?') ? url.slice(url.indexOf('?') + 1) : '')
+  const extra = [...q.entries()]
+    .filter(([k]) => !/^(bbox|bboxsr|imagesr|size|format|transparent|f)$/i.test(k))
+    .map(([k, v]) => `&${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join('')
+  return `${base}/${op}?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&f=image${extra}`
 }
 
 /** Guess the kind of a pasted web address. */

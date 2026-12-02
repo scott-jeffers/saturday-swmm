@@ -10,10 +10,10 @@ import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } fro
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, useToast } from '../components/ui'
 import { DOWNLOAD_URL } from '../lib/mode'
-import { addGisVectorLayer, closeProject, getProject, setLidReports, subscribe, updateResult } from '../viewer/store'
+import { addGisVectorLayer, addGisWebLayer, closeProject, getProject, setLidReports, subscribe, updateResult } from '../viewer/store'
 import { setCompareTarget } from '../lib/compare'
 import { useViewerOpen } from '../hooks/useViewerOpen'
-import type { GisLayerStyle } from '../api/client'
+import type { GisLayerStyle, GisWebSource } from '../api/client'
 
 const EXAMPLES = {
   // The No LID run first: each result set goes in front, and With LID (this .inp) should end up current.
@@ -26,7 +26,11 @@ const EXAMPLES = {
 } as const
 
 /** Background GIS layers some examples open with (GeoJSON in lon/lat, under examples/). */
-const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, { file: string; name: string; visible: boolean; style: GisLayerStyle }[]>> = {
+type ExampleLayer =
+  | { file: string; name: string; visible: boolean; style: GisLayerStyle }
+  | { web: GisWebSource; name: string; visible: boolean; opacity?: number }
+
+const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>> = {
   drexel: [
     { file: 'drexel/gis/buildings.geojson', name: 'Building footprints', visible: true, style: { color: '#6b7280', fill_opacity: 0.35, line_width: 0.5 } },
     { file: 'drexel/gis/drexel-parcels.geojson', name: 'Drexel parcels', visible: false, style: { color: '#3a86ff', fill_opacity: 0, line_width: 2, label_field: 'address' } },
@@ -37,10 +41,18 @@ const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, { file: string; name: s
     { file: 'philly-sanitary/gis/historic_streams.geojson', name: 'Buried streams (1842 survey)', visible: false, style: { color: '#a78bfa', line_width: 1.5 } },
   ],
   ext: [
-    { file: 'exton/gis/streams.geojson', name: 'Valley Creek and tributaries (USGS NHD)', visible: true, style: { color: '#38bdf8', line_width: 2.5 } },
+    { file: 'exton/gis/watershed.geojson', name: 'Valley Creek watershed (traced from USGS 3DEP)', visible: true, style: { color: '#0ea5e9', fill_opacity: 0, line_width: 2 } },
+    { file: 'exton/gis/streams.geojson', name: 'Streams (USGS NHD)', visible: true, style: { color: '#38bdf8', line_width: 2.5, label_field: 'name' } },
     { file: 'exton/gis/detention_basins.geojson', name: 'Detention basins (county inventory)', visible: true, style: { color: '#16a34a', fill_opacity: 0.25, line_width: 1 } },
-    { file: 'exton/gis/buildings.geojson', name: 'Building footprints (Chester County)', visible: false, style: { color: '#6b7280', fill_opacity: 0.35, line_width: 0.5 } },
+    { file: 'exton/gis/storm_pipes.geojson', name: 'Storm pipes, as published (Chester County)', visible: false, style: { color: '#8b5cf6', line_width: 1.5 } },
+    { file: 'exton/gis/storm_inlets.geojson', name: 'Inlets, as published (Chester County)', visible: false, style: { color: '#2a9d8f', point_radius: 3 } },
+    { file: 'exton/gis/storm_outfalls.geojson', name: 'MS4 outfalls, as published (Chester County)', visible: false, style: { color: '#e4572e', point_radius: 4, label_field: 'id' } },
     { file: 'exton/gis/soils.geojson', name: 'Soils, hydrologic group (NRCS SSURGO)', visible: false, style: { color: '#a16207', fill_opacity: 0.15, line_width: 1, label_field: 'hsg' } },
+    { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: false, opacity: 0.5 },
+    { web: { kind: 'wms', url: 'https://www.mrlc.gov/geoserver/mrlc_display/wms', wms_layers: 'mrlc_display:NLCD_2021_Impervious_L48' }, name: 'Impervious surface (NLCD 2021)', visible: false, opacity: 0.6 },
+    { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
+    { web: { kind: 'arcgis', url: 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:11' }, name: 'Parcels (Chester County, PASDA)', visible: false, opacity: 0.8 },
+    { web: { kind: 'arcgis', url: 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:14' }, name: 'Buildings (Chester County, PASDA)', visible: false, opacity: 0.8 },
   ],
 }
 
@@ -71,8 +83,8 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
   },
   {
     key: 'ext', thumb: 'exton', title: 'Downtown Exton stormwater', place: 'Exton, Pennsylvania, United States', size: 'About 20 MB',
-    about: 'West Whiteland Township’s real storm sewers and Valley Creek through the Lincoln Highway / Pottstown Pike crossroads, built from public GIS: lidar creek sections, culverts that overtop the roads, 27 detention basins, NLCD and SSURGO.',
-    tags: ['900+ links', 'Built from public GIS', 'Creeks, culverts, basins', '2 runs to compare'],
+    about: 'The whole 9.5-square-mile Valley Creek watershed above downtown, built from public GIS: the township’s real storm sewers, lidar-traced catchments and creek sections, culverts that overtop the roads, 52 detention basins, NLCD and SSURGO, with live map layers.',
+    tags: ['1,800+ links', 'Built from public GIS', 'Creeks, culverts, basins', 'Live GIS layers', '2 runs to compare'],
   },
   {
     key: '1d', thumb: 'bellinge', title: 'Bellinge', place: 'Odense, Denmark', size: 'About 22 MB',
@@ -148,6 +160,10 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
         }
         for (const g of EXAMPLE_GIS[kind] ?? []) {
           try {
+            if ('web' in g) {
+              await addGisWebLayer(g.name, g.web, { visible: g.visible, opacity: g.opacity })
+              continue
+            }
             const fc = await fetch(`${import.meta.env.BASE_URL}examples/${g.file}`).then((r) => r.json())
             await addGisVectorLayer(g.name, fc, { visible: g.visible, style: g.style })
           } catch {

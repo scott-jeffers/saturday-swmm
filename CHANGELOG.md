@@ -5,6 +5,27 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-02
+
+The Downtown Exton stormwater example, rebuilt over the whole watershed, with its GIS data online.
+
+**A cleaner, more realistic model**
+- The whole 9.5-square-mile Valley Creek watershed above the outlet, traced from USGS 3DEP lidar: no more rectangular detail area or lumped upstream blocks.
+- 1,122 real inlets, 1,105 pipes and 52 detention basins (Chester County inventory); 1,374 subcatchments, each the land that drains to its inlet, basin or creek reach, with smoothed outlines.
+- 218 lidar creek cross-sections, culverts and road-overtopping weirs at every crossing.
+- Outlet channels follow the terrain to the creek instead of straight lines.
+- Inlets take sheet flow up to 10 acres; bigger concentrated flows pass by to the creek.
+- Detention basins sized for everything that reaches them; basins below their creek keep dead storage under the outlet.
+- Storm systems raised where their outfalls sat below the creek bed.
+- Flooding in the 10-year storm is down to what the system really can't carry (3.5 million gallons, from 27); routing continuity 0.6 %.
+
+**GIS layers**
+- Shipped with the example: the traced watershed, NHD streams, detention basins, the county's storm pipes, inlets and MS4 outfalls as published, and SSURGO soils.
+- Live from the public servers: USGS lidar hillshade, NLCD 2021 imperviousness, FEMA flood hazard zones, and Chester County parcels and buildings.
+
+**Map layers**
+- ArcGIS web layers keep extra parameters in the address (for example `?layers=show:11`), so one layer of a map service can be shown.
+
 ## [0.59.0] - 2026-12-02
 
 New example: **Downtown Exton stormwater** (Exton, Pennsylvania), built entirely from public GIS, in the browser viewer and the desktop app.

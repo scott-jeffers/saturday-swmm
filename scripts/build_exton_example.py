@@ -22,9 +22,9 @@ the way the app's own GIS tools would build it:
   Run, as open channels with irregular cross-sections, and a box culvert with
   a road-overtopping weir wherever a road crosses (Chester County road
   centrelines).
-* The rest of the 9-square-mile Valley Creek watershed above downtown is
-  traced on the DEM and lumped into upstream subcatchments that enter the
-  creek where it comes into the detailed area.
+* The whole 9-square-mile Valley Creek watershed above the outlet is traced
+  on the DEM: every inlet, basin and creek reach gets the area that drains to
+  it, so the subcatchments follow the land.
 * Imperviousness from NLCD 2021 and infiltration from NRCS SSURGO soils,
   applied with the app's own Site data tools (MRLC and USDA services).
 * Rainfall: NOAA Atlas 14 at the crossroads, 10-year 24-hour (4.76 in), NRCS
@@ -56,6 +56,7 @@ from pathlib import Path
 
 import numpy as np
 import rasterio
+import rasterio.transform
 from pyproj import Transformer
 from rasterio.features import rasterize, shapes
 from rasterio.transform import from_origin
@@ -79,18 +80,16 @@ UA = {"User-Agent": "Saturday-SWMM (https://saturday-swmm.com)"}
 TO_FT = Transformer.from_crs("EPSG:4326", "EPSG:2272", always_xy=True)
 TO_LL = Transformer.from_crs("EPSG:2272", "EPSG:4326", always_xy=True)
 
-#: The detailed area: downtown, the mall, the crossroads and the Lionville Run confluence.
-ZONE_LL = (-75.645, 40.020, -75.605, 40.045)
+#: Everything the Valley Creek watershed above the outlet can touch (lon/lat).
+BIG_LL = (-75.672, 40.008, -75.552, 40.062)
 #: Where the model ends: Valley Creek below the Lionville Run confluence, about 5,500 ft below the crossroads.
 OUTLET_LL = (-75.6408, 40.0242)
-#: The whole watershed is traced on this coarser grid.
-WATERSHED_LL = (-75.70, 39.995, -75.54, 40.10)
 
 CS = "https://services.arcgis.com/G4S1dGvn7PIgYd6Y/arcgis/rest/services/countyStormInfrastructure/FeatureServer"
 PASDA = "https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer"
 NHD = "https://hydro.nationalmap.gov/arcgis/rest/services/nhd/MapServer/6"
 DEM_URL = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
-FETCH_LL = (-75.6600, 40.0100, -75.5950, 40.0500)
+FETCH_LL = BIG_LL
 
 #: NOAA Atlas 14 (vol. 2) at 40.0282 N 75.6282 W, inches. Duration (min) → depth.
 ATLAS14_10YR = {5: 0.536, 10: 0.858, 15: 1.08, 30: 1.57, 60: 2.05, 120: 2.48, 180: 2.70, 360: 3.33, 720: 4.09, 1440: 4.76}
@@ -101,6 +100,9 @@ PIPE_SIZES = [12, 15, 18, 21, 24, 27, 30, 36, 42, 48, 54, 60, 66, 72, 84, 96]
 MATERIAL_N = {"CMP": 0.024, "HDPE": 0.012, "PVC": 0.011, "CP": 0.013, "RCP": 0.013, "TCP": 0.014}
 SNAP_FT = 10.0
 INLET_CAPTURE_FT = 15.0
+#: An inlet takes sheet flow from streets and lots; a bigger concentrated flow is in an
+#: unmapped swale or channel and passes by to the creek.
+INLET_MAX_AC = 10.0
 MIN_SLOPE = 0.005
 COVER_FT = 2.0
 
@@ -145,7 +147,7 @@ def fetch_sources() -> None:
     jobs = {
         "storm_discharge_points": (CS + "/0", "*"), "storm_inlets": (CS + "/1", "*"), "storm_manholes": (CS + "/2", "*"),
         "storm_gravity_mains": (CS + "/3", "*"), "storm_detention": (CS + "/4", "*"),
-        "roads": (PASDA + "/13", "ROAD_NAME,ROAD_THORO,ROAD_CLASS"), "buildings": (PASDA + "/14", "OBJECTID"),
+        "roads": (PASDA + "/13", "ROAD_NAME,ROAD_THORO,ROAD_CLASS"),
         "nhd_flowlines": (NHD, "gnis_name,ftype,lengthkm"),
     }
     for name, (url, fields) in jobs.items():
@@ -155,16 +157,11 @@ def fetch_sources() -> None:
         fc = arcgis_query(url, fields=fields)
         p.write_text(json.dumps(fc))
         print(f"  {name}: {len(fc['features'])}")
-    for tag, ll, res in (("5ft", zone_ll_padded(), 5.0), ("25ft", WATERSHED_LL, 25.0)):
+    for tag, ll, res in (("5ft", BIG_LL, 5.0), ("10ft", BIG_LL, 10.0)):
         p = SRC / f"usgs_3dep_{tag}.tif"
         if not p.exists() or FETCH:
             fetch_dem(p, ll, res)
             print(f"  3DEP {tag}")
-
-
-def zone_ll_padded(pad_deg: float = 0.004):
-    x0, y0, x1, y1 = ZONE_LL
-    return (x0 - pad_deg, y0 - pad_deg, x1 + pad_deg, y1 + pad_deg)
 
 
 def fetch_dem(path: Path, ll, res: float) -> None:
@@ -204,10 +201,27 @@ def to_ft(g):
 
 
 # ---------------------------------------------------------------- flow grids
+class Sampler:
+    """The finer lidar grid, only for reading ground heights."""
+
+    def __init__(self, path: Path):
+        with rasterio.open(path) as s:
+            self.raw = s.read(1).astype("float32")
+            self.T = s.transform
+        self.raw[self.raw < -1000] = np.nan
+        self.h, self.w = self.raw.shape
+        self.res = self.T.a
+        self.sampler = None
+
+    ground = None  # set below
+    min_near = None
+
+
 class Grid:
     """A DEM with D8 flow (NHD streams burned in) and helpers."""
 
-    def __init__(self, path: Path, burn_lines: list[LineString]):
+    def __init__(self, path: Path, burn_lines: list[LineString], sampler: "Sampler | None" = None):
+        self.sampler = sampler
         with rasterio.open(path) as s:
             self.raw = s.read(1).astype(float)
             self.T = s.transform
@@ -267,6 +281,8 @@ class Grid:
         return (max(0, r0 - k) + rr) * self.w + max(0, c0 - k) + cc
 
     def ground(self, x: float, y: float) -> float:
+        if self.sampler is not None:
+            return self.sampler.ground(x, y)
         fx = (x - self.T.c) / self.res - 0.5
         fy = (self.T.f - y) / self.res - 0.5
         c, r = int(math.floor(fx)), int(math.floor(fy))
@@ -280,11 +296,23 @@ class Grid:
         return float((a[0, 0] * (1 - tx) + a[0, 1] * tx) * (1 - ty) + (a[1, 0] * (1 - tx) + a[1, 1] * tx) * ty)
 
     def min_near(self, x: float, y: float, radius_ft: float) -> float:
+        if self.sampler is not None:
+            return self.sampler.min_near(x, y, radius_ft)
         k = max(1, int(radius_ft / self.res))
         r0 = int((self.T.f - y) / self.res)
         c0 = int((x - self.T.c) / self.res)
         a = self.raw[max(0, r0 - k):r0 + k + 1, max(0, c0 - k):c0 + k + 1]
         return float(np.nanmin(a))
+
+    def flow_path(self, i: int, stop) -> list[int]:
+        """Cells from i downstream until stop(cell) is true (inclusive)."""
+        out = [i]
+        while i >= 0 and not stop(i) and len(out) < 20000:
+            i = int(self.rec[i])
+            if i < 0:
+                break
+            out.append(i)
+        return out
 
     def upstream_mask(self, outlet: int) -> np.ndarray:
         lab = np.zeros(self.h * self.w, bool)
@@ -298,6 +326,25 @@ class Grid:
 
     def step(self, i: int, j: int) -> float:
         return self.res * (1.0 if abs(int(j) - int(i)) in (1, self.w) else math.sqrt(2.0))
+
+
+Sampler.ground = Grid.ground  # the same bilinear read, on the finer grid
+Sampler.min_near = Grid.min_near
+
+
+def smooth_line(coords, tol: float = 6.0) -> LineString:
+    """A D8 cell path as a tidy line: simplified, then Chaikin-smoothed."""
+    g = LineString(coords).simplify(tol)
+    c = list(g.coords)
+    for _ in range(2):
+        if len(c) < 3:
+            break
+        n = [c[0]]
+        for a, b in zip(c, c[1:]):
+            n += [(0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1]), (0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1])]
+        n.append(c[-1])
+        c = n
+    return LineString(c)
 
 
 # ---------------------------------------------------------------- model state
@@ -344,62 +391,53 @@ def intensity_10yr(tc_min: float) -> float:
 
 # ---------------------------------------------------------------- the build
 def build() -> None:
-    zone_ft = to_ft(box(*ZONE_LL))
     nhd_all = []
     for f in load_fc("nhd_flowlines"):
         g = to_ft(shape(f["geometry"]))
         for part in getattr(g, "geoms", [g]):
             nhd_all.append((part, f["properties"].get("gnis_name")))
-    print("tracing the watershed on the 25 ft grid …")
-    G25 = Grid(SRC / "usgs_3dep_25ft.tif", [g for g, _ in nhd_all])
-    print("tracing downtown on the 5 ft grid …")
-    zone_lines = [g for g, _ in nhd_all if g.intersects(zone_ft.buffer(2000))]
-    G5 = Grid(SRC / "usgs_3dep_5ft.tif", zone_lines)
-    _G5_CACHE["g"] = G5
+    print("reading the 5 ft lidar grid …")
+    S5 = Sampler(SRC / "usgs_3dep_5ft.tif")
+    print("tracing the watershed on the 10 ft grid …")
+    G = Grid(SRC / "usgs_3dep_10ft.tif", [g for g, _ in nhd_all], sampler=S5)
+    _G5_CACHE["g"] = G
 
     ox, oy = TO_FT.transform(*OUTLET_LL)
     vc = unary_union([g for g, nm in nhd_all if nm == "Valley Creek"])
     op = vc.interpolate(vc.project(Point(ox, oy)))
-    ox, oy = op.x, op.y
-    out5 = G5.snap(ox, oy, 15)
-    out25 = G25.snap(ox, oy, 150)
-    ws5 = G5.upstream_mask(out5)
-    ws25 = G25.upstream_mask(out25)
-    zone5 = np.zeros(G5.h * G5.w, bool)
-    zone5[rasterize([(zone_ft, 1)], out_shape=(G5.h, G5.w), transform=G5.T).ravel().astype(bool)] = True
-    ws5 &= zone5
-    print(f"  watershed {ws25.sum() * G25.res ** 2 / 43560:,.0f} ac; detailed area {ws5.sum() * G5.res ** 2 / 43560:,.0f} ac")
+    out = G.snap(op.x, op.y, 30)
+    ws = G.upstream_mask(out)
+    print(f"  watershed {ws.sum() * G.res ** 2 / 43560:,.0f} ac")
+    # the watershed outline (for filtering data and the GIS layer)
+    parts = [shape(g) for g, v in shapes(ws.reshape(G.h, G.w).astype(np.uint8), mask=ws.reshape(G.h, G.w), transform=G.T) if v]
+    ws_poly = max(unary_union(parts).geoms, key=lambda q: q.area) if unary_union(parts).geom_type == "MultiPolygon" else unary_union(parts)
+    ws_poly = Polygon(ws_poly.exterior).buffer(20).buffer(-20).simplify(10)
+    globals()["_WS_POLY"] = ws_poly
 
     # ------------------------------------------------------------ creeks
-    outlet_pt = Point(*G5.xy(out5))
+    outlet_pt = Point(*G.xy(out))
     creek_lines = []
     for g, name in nhd_all:
-        gz = g.intersection(zone_ft)
-        for part in getattr(gz, "geoms", [gz]):
-            if part.geom_type != "LineString" or part.length < 30:
-                continue
-            mid = part.interpolate(0.5, normalized=True)
-            i = G5.cell(mid.x, mid.y)
-            if i < 0 or not ws5[i]:
-                # the segment the outlet sits on: keep the part above it
-                if part.distance(outlet_pt) < 80:
-                    s = part.project(outlet_pt)
-                    if s > 30:
-                        creek_lines.append((substring(part, 0, s), name))
-                continue
-            if part.distance(outlet_pt) < 80 and part.project(outlet_pt) < part.length - 30:
-                s = part.project(outlet_pt)
-                if s > 30:
-                    creek_lines.append((substring(part, 0, s), name))
-                continue
-            creek_lines.append((part, name))
-    build_creeks(creek_lines, G5, G25, outlet_pt)
+        if not g.intersects(ws_poly):
+            continue
+        mid = g.interpolate(0.5, normalized=True)
+        i = G.cell(mid.x, mid.y)
+        near_outlet = g.distance(outlet_pt) < 80
+        if near_outlet:
+            sp = g.project(outlet_pt)
+            if sp > 30:
+                creek_lines.append((substring(g, 0, sp), name))
+            continue
+        if i < 0 or not ws[i]:
+            continue
+        creek_lines.append((g, name))
+    build_creeks(creek_lines, G, G, outlet_pt)
 
     # ------------------------------------------------------------ storm sewers
-    build_storm(G5, ws5, zone_ft)
+    build_storm(G, ws, ws_poly.buffer(150))
 
     # ------------------------------------------------------------ subcatchments
-    build_subcatchments(G5, G25, ws5, ws25, zone_ft)
+    build_subcatchments(G, ws)
 
 
 # ---------------------------------------------------------------- creeks
@@ -710,29 +748,36 @@ def build_storm(G5: Grid, ws5: np.ndarray, zone_ft) -> None:
     creek_tree = STRtree([Point(nodes[n]["x"], nodes[n]["y"]) for n in creek_ids])
     # creek capture raster (used to trace outfalls to the creek)
     cap = np.zeros(G5.h * G5.w, dtype=np.int64)
-    creek_index = {}
-    for l in links:
-        if l["kind"] in ("channel", "culvert"):
-            creek_index.setdefault(l["from"], len(creek_index) + 1)
-    inv_creek = {v: k for k, v in creek_index.items()}
-    shapes_ = [(l["geom"].buffer(6), creek_index[l["from"]]) for l in links if l["kind"] in ("channel", "culvert")]
+    creek_links = [l for l in links if l["kind"] in ("channel", "culvert")]
+    shapes_ = [(l["geom"].buffer(6), k + 1) for k, l in enumerate(creek_links)]
     cr = rasterize(shapes_, out_shape=(G5.h, G5.w), transform=G5.T, all_touched=True).ravel()
     cap[cr > 0] = -cr[cr > 0]  # negative = creek
 
-    def trace_to_creek(x: float, y: float, max_ft: float = 6000.0):
+    def trace_to_creek(x: float, y: float, max_ft: float = 15000.0):
         i = G5.cell(x, y)
         if i < 0:
             return None
         dist = 0.0
+        path = [i]
         while i >= 0 and dist <= max_ft:
             if cap[i] < 0:
-                n = inv_creek[-int(cap[i])]
-                return n, dist, i
+                l = creek_links[-int(cap[i]) - 1]
+                hx, hy = G5.xy(i)
+                s_hit = l["geom"].project(Point(hx, hy))
+                # the nearer end of the reach; the downstream end if the upstream one is higher than here
+                n = l["from"] if s_hit < 0.5 * l["geom"].length else l["to"]
+                if n == l["from"] and nodes[l["from"]]["bed"] > G5.ground(x, y) - 1.0:
+                    n = l["to"]
+                    dist += max(0.0, l["geom"].length - s_hit)
+                if nodes[n]["kind"] == "outfall":  # only the creek may enter the model's outlet
+                    n = l["from"]
+                return n, dist, i, path
             j = G5.rec[i]
             if j < 0:
                 return None
             dist += G5.step(i, j)
-            i = j
+            i = int(j)
+            path.append(i)
         return None
 
     # ---- structures
@@ -785,7 +830,13 @@ def build_storm(G5: Grid, ws5: np.ndarray, zone_ft) -> None:
     for p, pr in manholes:
         add_struct(p, pr, "manhole", "MH")
     for p, pr in outfalls:
-        add_struct(p, pr, "outfall_pt", "OF")
+        nid = add_struct(p, pr, "outfall_pt", "OF")
+        k = max(1, int(20 / G5.sampler.res))
+        S = G5.sampler
+        r0, c0 = int((S.T.f - p.y) / S.res), int((p.x - S.T.c) / S.res)
+        win = S.raw[max(0, r0 - k):r0 + k + 1, max(0, c0 - k):c0 + k + 1]
+        if win.size and not np.isnan(win).all():
+            nodes[nid]["ground"] = max(nodes[nid]["ground"], float(np.nanpercentile(win, 80)))
     basin_ids = []
     for k, (poly, pr) in enumerate(basins):
         c = poly.representative_point()
@@ -981,6 +1032,42 @@ def build_storm(G5: Grid, ws5: np.ndarray, zone_ft) -> None:
     globals()["_creek_cap"] = cap
 
 
+def raise_system(sink: str, need: float, into) -> None:
+    """Lift a storm system so its outfall is not below the creek bed, as far as the cover allows."""
+    seen, stack = set(), [sink]
+    while stack:
+        n = stack.pop()
+        if n in seen:
+            continue
+        seen.add(n)
+        for l in into[n]:
+            stack.append(l["from"])
+    margin = need
+    for n in seen:
+        v = nodes[n]
+        crown = max([l["d"] / 12 for l in into[n]] + [0.0])
+        margin = min(margin, v["ground"] - 1.0 - (v["inv"] + crown))
+    shift = max(0.0, margin)
+    if shift <= 0:
+        return
+    for n in seen:
+        nodes[n]["inv"] += shift
+        for l in into[n]:
+            l["inv_in"] += shift
+            l["inv_out"] += shift
+
+
+def path_geom(start, cells, end, G) -> LineString:
+    """An outlet channel's line: from the structure, along the traced flow path, to the creek node."""
+    pts = [start] + [G.xy(i) for i in cells[1:-1]] + [end]
+    if len(pts) < 3:
+        return LineString([start, end])
+    g = smooth_line(pts, tol=8.0)
+    c = list(g.coords)
+    c[0], c[-1] = start, end
+    return LineString(c)
+
+
 def trace_basin(G5: Grid, v: dict, trace_to_creek):
     """Where a basin's outlet goes: follow the terrain from its lowest edge cell to the creek."""
     poly = v["poly"]
@@ -1001,8 +1088,9 @@ def trace_basin(G5: Grid, v: dict, trace_to_creek):
 
 
 # ---------------------------------------------------------------- subcatchments
-def build_subcatchments(G5: Grid, G25: Grid, ws5: np.ndarray, ws25: np.ndarray, zone_ft) -> None:
-    n = G5.h * G5.w
+def build_subcatchments(G: Grid, ws: np.ndarray) -> None:
+    """Every cell of the watershed drains to the first inlet, basin or creek reach on its flow path."""
+    n = G.h * G.w
     cap = np.zeros(n, dtype=np.int64)
     ids: list[str] = [""]
 
@@ -1011,121 +1099,80 @@ def build_subcatchments(G5: Grid, G25: Grid, ws5: np.ndarray, ws25: np.ndarray, 
         return len(ids) - 1
 
     # creeks (lowest priority), inlets, then basins
-    creek_shapes = []
-    for l in links:
-        if l["kind"] in ("channel", "culvert"):
-            creek_shapes.append((l["geom"].buffer(6), lab_of(l["from"])))
-    cr = rasterize(creek_shapes, out_shape=(G5.h, G5.w), transform=G5.T, all_touched=True).ravel()
+    creek_shapes = [(l["geom"].buffer(6), lab_of(l["from"])) for l in links if l["kind"] in ("channel", "culvert")]
+    cr = rasterize(creek_shapes, out_shape=(G.h, G.w), transform=G.T, all_touched=True).ravel()
     cap[cr > 0] = cr[cr > 0]
     inl = [(Point(v["x"], v["y"]).buffer(INLET_CAPTURE_FT), lab_of(k)) for k, v in nodes.items() if v["kind"] == "inlet"]
-    ir = rasterize(inl, out_shape=(G5.h, G5.w), transform=G5.T, all_touched=True).ravel()
-    cap[ir > 0] = ir[ir > 0]
+    if inl:
+        ir = rasterize(inl, out_shape=(G.h, G.w), transform=G.T, all_touched=True).ravel()
+        small = G.acc * G.res ** 2 / 43560.0 <= INLET_MAX_AC
+        take = (ir > 0) & small
+        cap[take] = ir[take]
     bs = [(v["poly"], lab_of(k)) for k, v in nodes.items() if v["kind"] == "basin"]
-    br = rasterize(bs, out_shape=(G5.h, G5.w), transform=G5.T, all_touched=True).ravel()
-    cap[br > 0] = br[br > 0]
+    if bs:
+        br = rasterize(bs, out_shape=(G.h, G.w), transform=G.T, all_touched=True).ravel()
+        cap[br > 0] = br[br > 0]
 
     lab = np.zeros(n, dtype=np.int64)
-    rec = G5.rec
-    for i in G5.order[::-1]:  # downstream first
+    rec = G.rec
+    for i in G.order[::-1]:  # downstream first
         if cap[i]:
             lab[i] = cap[i]
         else:
             r = rec[i]
             lab[i] = lab[r] if r >= 0 else 0
-    lab[~ws5] = 0
+    lab[~ws] = 0
     # flow length to each label's outlet
     dist = np.zeros(n)
-    for i in G5.order[::-1]:
+    for i in G.order[::-1]:
         r = rec[i]
         if r >= 0 and lab[r] == lab[i] and not cap[i]:
-            dist[i] = dist[r] + G5.step(i, r)
-    gy, gx = np.gradient(np.nan_to_num(G5.raw, nan=float(np.nanmean(G5.raw))), G5.res)
+            dist[i] = dist[r] + G.step(i, r)
+    gy, gx = np.gradient(np.nan_to_num(G.raw, nan=float(np.nanmean(G.raw))), G.res)
     slope = np.hypot(gx, gy).ravel() * 100
 
-    # Upstream watershed beyond the detailed area, by where it enters.
-    zone25 = rasterize([(zone_ft, 1)], out_shape=(G25.h, G25.w), transform=G25.T).ravel().astype(bool)
-    ent = np.full(G25.h * G25.w, -1, dtype=np.int64)
-    for i in G25.order[::-1]:
-        if zone25[i]:
-            ent[i] = i
-        else:
-            r = G25.rec[i]
-            ent[i] = ent[r] if r >= 0 else -1
-    up_lab = np.zeros(G25.h * G25.w, dtype=np.int64)
-    outside = ws25 & ~zone25 & (ent >= 0)
-    cache = {}
-    L5 = lab.reshape(G5.h, G5.w)
-    for i in np.where(outside)[0]:
-        e = int(ent[i])
-        if e not in cache:
-            x, y = G25.xy(e)
-            c = G5.cell(x, y)
-            v = lab[c] if c >= 0 else 0
-            if not v and c >= 0:
-                r0, c0 = divmod(c, G5.w)
-                win = L5[max(0, r0 - 15):r0 + 16, max(0, c0 - 15):c0 + 16]
-                nz = win[win > 0]
-                v = int(np.bincount(nz).argmax()) if nz.size else 0
-            cache[e] = v
-        up_lab[i] = cache[e]
-    up_dist = np.zeros(G25.h * G25.w)
-    for i in G25.order[::-1]:
-        r = G25.rec[i]
-        if r >= 0 and up_lab[r] == up_lab[i] and up_lab[i]:
-            up_dist[i] = up_dist[r] + G25.step(i, r)
-    gy, gx = np.gradient(np.nan_to_num(G25.raw, nan=float(np.nanmean(G25.raw))), G25.res)
-    slope25 = np.hypot(gx, gy).ravel() * 100
-
-    def polys(labels: np.ndarray, grid: Grid, min_cells: int):
-        out = {}
-        arr = labels.reshape(grid.h, grid.w).astype(np.int32)
-        cnt = np.bincount(labels, minlength=len(ids))
-        for geom, val in shapes(arr, mask=arr > 0, transform=grid.T):
-            val = int(val)
-            if cnt[val] < min_cells:
-                continue
-            p = shape(geom)
-            out.setdefault(val, []).append(p)
-        res = {}
-        for val, ps in out.items():
-            u = unary_union(ps)
-            if u.geom_type == "MultiPolygon":
-                u = max(u.geoms, key=lambda q: q.area)
-            u = Polygon(u.exterior).simplify(grid.res * 0.8)
-            if u.is_valid and u.area > 0:
-                res[val] = u
-        return res, cnt
-
-    p5, cnt5 = polys(lab, G5, 30)
-    for val, poly in p5.items():
+    # vectorise: one subcatchment per connected piece of each label
+    arr = lab.reshape(G.h, G.w).astype(np.int32)
+    pieces = defaultdict(list)
+    for geom, val in shapes(arr, mask=arr > 0, transform=G.T, connectivity=4):
+        pieces[int(val)].append(shape(geom))
+    cell_ac = G.res ** 2 / 43560.0
+    lab2d = lab.reshape(G.h, G.w)
+    for val, ps in pieces.items():
         target = ids[val]
-        cells = cnt5[val]
-        area_ac = cells * G5.res ** 2 / 43560
-        m = lab == val
-        L = float(dist[m].max()) + G5.res
         kind = nodes[target]["kind"]
         prefix = "S_" if kind == "inlet" else "SB_" if kind == "basin" else "SD_"
-        sid = f"{prefix}{target}"
-        subcatchments[sid] = {
-            "outlet": target, "area": area_ac, "width": max(20.0, area_ac * 43560 / max(L, 50.0)),
-            "slope": float(np.clip(np.nanmean(slope[m]), 0.5, 20.0)), "poly": poly, "kind": "detailed" if kind != "creek" else "direct",
-        }
-    p25, cnt25 = polys(up_lab, G25, 4)
-    for val, poly in p25.items():
-        target = ids[val]
-        area_ac = cnt25[val] * G25.res ** 2 / 43560
-        if area_ac < 2:
-            continue
-        m = up_lab == val
-        L = float(up_dist[m].max()) + G25.res
-        sid = f"UP_{target}"
-        subcatchments[sid] = {
-            "outlet": target, "area": area_ac, "width": max(50.0, area_ac * 43560 / max(L, 200.0)),
-            "slope": float(np.clip(np.nanmean(slope25[m]), 0.5, 15.0)), "poly": poly, "kind": "upstream",
-        }
-    det = sum(s["area"] for s in subcatchments.values() if s["kind"] != "upstream")
-    up = sum(s["area"] for s in subcatchments.values() if s["kind"] == "upstream")
-    print(f"  subcatchments: {len(subcatchments)} ({det:,.0f} ac detailed, {up:,.0f} ac upstream)")
+        u = unary_union(ps)
+        parts = sorted(getattr(u, "geoms", [u]), key=lambda q: -q.area)
+        total = sum(q.area for q in parts) / 43560.0
+        keep = [q for q in parts if q.area / 43560.0 >= max(0.03, 0.05 * total)] or parts[:1]
+        dropped = total - sum(q.area for q in keep) / 43560.0
+        for k, q in enumerate(keep):
+            x0, y0, x1, y1 = q.bounds
+            c0, c1 = max(0, int((x0 - G.T.c) / G.res) - 1), min(G.w, int((x1 - G.T.c) / G.res) + 2)
+            r0, r1 = max(0, int((G.T.f - y1) / G.res) - 1), min(G.h, int((G.T.f - y0) / G.res) + 2)
+            wt = rasterio.transform.from_origin(G.T.c + c0 * G.res, G.T.f - r0 * G.res, G.res, G.res)
+            sub = rasterize([(q, 1)], out_shape=(r1 - r0, c1 - c0), transform=wt).astype(bool) & (lab2d[r0:r1, c0:c1] == val)
+            rr, cc = np.nonzero(sub)
+            m = (rr + r0) * G.w + (cc + c0)
+            cells = int(m.size)
+            if cells < 3:
+                continue
+            area_ac = cells * cell_ac + (dropped if k == 0 else 0.0)
+            L = float(dist[m].max()) + G.res
+            poly = Polygon(q.exterior).buffer(G.res * 0.9, join_style="round").buffer(-G.res * 0.9, join_style="round")
+            if poly.geom_type == "MultiPolygon":
+                poly = max(poly.geoms, key=lambda z: z.area)
+            poly = Polygon(poly.exterior).simplify(G.res * 0.6)
+            if not poly.is_valid or poly.area <= 0:
+                poly = Polygon(q.exterior).simplify(G.res * 0.5)
+            sid = f"{prefix}{target}" + ("" if k == 0 else f"_{chr(98 + k - 1)}")
+            subcatchments[sid] = {
+                "outlet": target, "area": area_ac, "width": max(20.0, area_ac * 43560 / max(L, 50.0)),
+                "slope": float(np.clip(np.nanmean(slope[m]), 0.5, 20.0)), "poly": poly, "kind": "detailed" if kind != "creek" else "direct",
+            }
+    tot = sum(s["area"] for s in subcatchments.values())
+    print(f"  subcatchments: {len(subcatchments)} covering {tot:,.0f} ac")
 
 
 # ---------------------------------------------------------------- hydraulics
@@ -1212,16 +1259,20 @@ def design(imperv: dict[str, float]) -> None:
         if v.get("free_outfall"):
             v["kind"] = "free_outfall"
             continue
-        cn, dist, _ = v["to_creek"]
+        cn, dist, _, path = v["to_creek"]
         cinv = nodes[cn]["inv"]
         L = max(40.0, dist)
+        need = cinv + 0.25 - v["inv"]
+        if need > 0:
+            raise_system(n, need, into)
         up_inv = v["inv"]
         dn_inv = max(cinv, min(up_inv - 0.001 * L, up_inv))
         lid = f"OC_{n}"
         near = dist < 60
         links.append({
             "id": lid, "kind": "outlet_channel", "from": n, "to": cn, "length": L, "inv_in": up_inv, "inv_out": dn_inv,
-            "geom": LineString([(v["x"], v["y"]), (nodes[cn]["x"], nodes[cn]["y"])]), "near": near,
+            "geom": path_geom((v["x"], v["y"]), path, (nodes[cn]["x"], nodes[cn]["y"]), G5), "near": near,
+            "bottom": max(4.0, 2.0 * max([l["d"] / 12 for l in into[n]] or [2.0])), "depth": 3.0,
         })
         v["kind"] = "outfall_junction" if v["kind"] == "outfall_pt" else v["kind"]
     # basins: stage-storage from the lidar, outlet orifice and spillway weir
@@ -1249,7 +1300,8 @@ def design(imperv: dict[str, float]) -> None:
         cid = f"STAGE_{n}"
         curves[cid] = ("Storage", [(round(d, 2), round(a, 0)) for d, a in pts_])
         v["curve"] = cid
-        da = ca.get(n, 0.0) / 0.6 + 1.0
+        ca_all = max(acc_ca.get(n, 0.0), ca.get(n, 0.0))
+        da = ca_all / 0.6 + 1.0
         q_rel = 0.3 * da
         h = maxd / 2
         d_or = math.sqrt(4 * q_rel / (0.61 * math.sqrt(2 * 32.2 * h)) / math.pi) * 12
@@ -1259,13 +1311,29 @@ def design(imperv: dict[str, float]) -> None:
         bo = f"{n}_OUT"
         nodes[bo] = {"x": ex, "y": ey, "ground": G5.ground(ex, ey), "kind": "junction", "inv": inv - 0.25}
         links.append({"id": f"OR_{n}", "kind": "orifice", "from": n, "to": bo, "offset": inv, "d": d_or})
-        links.append({"id": f"SP_{n}", "kind": "weir", "from": n, "to": bo, "crest": inv + maxd - 1.0, "length": float(np.clip(da / 4, 6, 25))})
-        cn, dist, _ = v["to_creek"]
+        q100 = ca_all * 6.4  # 100-year, 10-minute Atlas 14 intensity
+        links.append({"id": f"SP_{n}", "kind": "weir", "from": n, "to": bo, "crest": inv + maxd - 1.5, "length": float(np.clip(q100 / 3.1, 6, 80))})
+        cn, dist, _, path = v["to_creek"]
         L = max(40.0, dist)
+        cinv = nodes[cn]["inv"]
+        if cinv + 0.5 > inv:  # a pit below its receiving creek: the outlet sits above the creek bed
+            o = cinv + 0.5
+            v["maxd"] = max(maxd, o - inv + 3.0)
+            nodes[bo]["inv"] = o - 0.25
+            for lk in links:
+                if lk["id"] == f"OR_{n}":
+                    lk["offset"] = o
+                elif lk["id"] == f"SP_{n}":
+                    lk["crest"] = max(lk["crest"], o + 1.5)
+            descriptions[n] = "Detention basin below its receiving creek: water under the outlet stays as dead storage"
+            inv_bo = o - 0.25
+        else:
+            inv_bo = inv - 0.25
         links.append({
-            "id": f"OC_{n}", "kind": "outlet_channel", "from": bo, "to": cn, "length": L, "inv_in": inv - 0.25,
-            "inv_out": max(nodes[cn]["inv"], min(inv - 0.25 - 0.001 * L, inv - 0.25)),
-            "geom": LineString([(ex, ey), (nodes[cn]["x"], nodes[cn]["y"])]), "near": False,
+            "id": f"OC_{n}", "kind": "outlet_channel", "from": bo, "to": cn, "length": L, "inv_in": inv_bo,
+            "inv_out": max(cinv, min(inv_bo - 0.001 * L, inv_bo)),
+            "geom": path_geom((ex, ey), path, (nodes[cn]["x"], nodes[cn]["y"]), G5), "near": False,
+            "bottom": float(np.clip(q100 / 3.1 / 3, 4, 30)), "depth": 3.0,
         })
     # creek sections and culverts
     for l in links:
@@ -1298,7 +1366,7 @@ def design(imperv: dict[str, float]) -> None:
     for l in links:
         k = l["kind"]
         full = (l["d"] / 12 if k == "pipe" else transects[l["transect"]]["zmax"] if k == "channel" else l["height"] if k == "culvert"
-                else (3.0 if l.get("near") else 2.5) if k == "outlet_channel" else None)
+                else (3.0 if l.get("near") else l.get("depth", 2.5)) if k == "outlet_channel" else None)
         if full is None:
             continue
         ends = ((l["from"], l.get("inv_in", nodes[l["from"]]["inv"])), (l["to"], l.get("inv_out", nodes[l["to"]]["inv"])))
@@ -1313,7 +1381,7 @@ def design(imperv: dict[str, float]) -> None:
                 nodes[n]["maxd"] = max(nodes[n]["maxd"], l["crest"] + 6.0 - nodes[n]["inv"] + 0.01)
         elif l["kind"] == "weir":
             v = nodes[l["to"]]
-            v["maxd"] = max(v["maxd"], l["crest"] + 1.5 - v["inv"] + 0.01)
+            v["maxd"] = max(v["maxd"], l["crest"] + 4.0 - v["inv"] + 0.01)
 
 
 # ---------------------------------------------------------------- writing
@@ -1345,7 +1413,7 @@ def write_inp(path: Path, imperv: dict | None = None, infil: dict | None = None,
         ("MIN_SLOPE", "0"), ("ALLOW_PONDING", "YES"), ("SKIP_STEADY_STATE", "NO"),
         ("START_DATE", "06/01/2025"), ("START_TIME", "00:00:00"), ("REPORT_START_DATE", "06/01/2025"), ("REPORT_START_TIME", "00:00:00"),
         ("END_DATE", "06/02/2025"), ("END_TIME", "00:00:00"), ("SWEEP_START", "01/01"), ("SWEEP_END", "12/31"), ("DRY_DAYS", "5"),
-        ("REPORT_STEP", "00:10:00"), ("WET_STEP", "00:01:00"), ("DRY_STEP", "01:00:00"), ("ROUTING_STEP", "0:00:05"), ("RULE_STEP", "00:00:00"),
+        ("REPORT_STEP", "00:15:00"), ("WET_STEP", "00:01:00"), ("DRY_STEP", "01:00:00"), ("ROUTING_STEP", "0:00:05"), ("RULE_STEP", "00:00:00"),
         ("INERTIAL_DAMPING", "PARTIAL"), ("NORMAL_FLOW_LIMITED", "BOTH"), ("FORCE_MAIN_EQUATION", "H-W"), ("VARIABLE_STEP", "0.75"),
         ("LENGTHENING_STEP", "5"), ("MIN_SURFAREA", "12.566"), ("MAX_TRIALS", "8"), ("HEAD_TOLERANCE", "0.005"), ("SYS_FLOW_TOL", "5"),
         ("LAT_FLOW_TOL", "5"), ("MINIMUM_STEP", "0.5"), ("THREADS", "1"),
@@ -1449,7 +1517,7 @@ def write_inp(path: Path, imperv: dict | None = None, infil: dict | None = None,
             if l.get("near"):
                 a(pad(l["id"], 22) + "RECT_OPEN  3  6  0  0  1")
             else:
-                a(pad(l["id"], 22) + "TRAPEZOIDAL  2.5  4  3  3  1")
+                a(pad(l["id"], 22) + f"TRAPEZOIDAL  {l.get('depth', 2.5):g}  {l.get('bottom', 4.0):.0f}  3  3  1")
         elif k == "channel":
             a(pad(l["id"], 22) + "IRREGULAR  " + pad(l["transect"], 22) + "0  0  0  1")
         elif k == "culvert":
@@ -1458,7 +1526,7 @@ def write_inp(path: Path, imperv: dict | None = None, infil: dict | None = None,
         elif k == "orifice":
             a(pad(l["id"], 22) + "CIRCULAR  " + f"{l['d'] / 12:.3f}  0  0  0")
         elif k == "weir":
-            a(pad(l["id"], 22) + "RECT_OPEN  " + f"1.5  {l['length']:.1f}  0  0")
+            a(pad(l["id"], 22) + "RECT_OPEN  " + f"4  {l['length']:.1f}  0  0")
     for l in links:
         if l["kind"] == "culvert":
             a(pad(f"RD_{l['id']}", 22) + "RECT_OPEN  6  200  0  0")
@@ -1607,7 +1675,15 @@ def site_data() -> tuple[dict, dict]:
     site_data_service.apply_impervious()
     site_data_service.apply_soils()
     if FETCH or not any(sd.glob("usgs_3dep_*.tif")):
-        site_data_service.download_dem(10.0)
+        import time
+
+        for attempt in range(4):
+            try:
+                site_data_service.download_dem(10.0)
+                break
+            except Exception as e:  # noqa: BLE001 — the public service hiccups; keep any DEM already there
+                print(f"  3DEP for the project: {e}; retrying" if attempt < 3 else f"  3DEP for the project: {e}; keeping the existing file")
+                time.sleep(15 * (attempt + 1))
     text = (OUT / f"{NAME}.inp").read_text()
     imperv, infil, sec = {}, {}, None
     for line in text.splitlines():
@@ -1625,38 +1701,59 @@ def site_data() -> tuple[dict, dict]:
     return imperv, infil
 
 
+#: Layers shipped with the example (GeoJSON, lon/lat) …
 GIS_LAYERS = (
-    ("streams.geojson", "Valley Creek and tributaries (USGS NHD)", True, {"color": "#38bdf8", "line_width": 2.5}),
+    ("watershed.geojson", "Valley Creek watershed (traced from USGS 3DEP)", True, {"color": "#0ea5e9", "fill_opacity": 0, "line_width": 2}),
+    ("streams.geojson", "Streams (USGS NHD)", True, {"color": "#38bdf8", "line_width": 2.5, "label_field": "name"}),
     ("detention_basins.geojson", "Detention basins (county inventory)", True, {"color": "#16a34a", "fill_opacity": 0.25, "line_width": 1}),
-    ("buildings.geojson", "Building footprints (Chester County)", False, {"color": "#6b7280", "fill_opacity": 0.35, "line_width": 0.5}),
+    ("storm_pipes.geojson", "Storm pipes, as published (Chester County)", False, {"color": "#8b5cf6", "line_width": 1.5}),
+    ("storm_inlets.geojson", "Inlets, as published (Chester County)", False, {"color": "#2a9d8f", "point_radius": 3}),
+    ("storm_outfalls.geojson", "MS4 outfalls, as published (Chester County)", False, {"color": "#e4572e", "point_radius": 4, "label_field": "id"}),
     ("soils.geojson", "Soils, hydrologic group (NRCS SSURGO)", False, {"color": "#a16207", "fill_opacity": 0.15, "line_width": 1, "label_field": "hsg"}),
+)
+#: … and live map services, drawn straight from the public servers.
+WEB_LAYERS = (
+    ("Lidar hillshade (USGS 3DEP)", {"kind": "xyz", "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}"}, False, 0.5),
+    ("Impervious surface (NLCD 2021)", {"kind": "wms", "url": "https://www.mrlc.gov/geoserver/mrlc_display/wms", "wms_layers": "mrlc_display:NLCD_2021_Impervious_L48"}, False, 0.6),
+    ("FEMA flood hazard zones (NFHL)", {"kind": "arcgis", "url": "https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28"}, False, 0.55),
+    ("Parcels (Chester County, PASDA)", {"kind": "arcgis", "url": "https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:11"}, False, 0.8),
+    ("Buildings (Chester County, PASDA)", {"kind": "arcgis", "url": "https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:14"}, False, 0.8),
 )
 
 
 def gis_files() -> None:
     vg = VIEWER / "gis"
+    shutil.rmtree(vg, ignore_errors=True)
     vg.mkdir(parents=True, exist_ok=True)
-    zone = box(*ZONE_LL)
-    keep = lambda f: shape(f["geometry"]).intersects(zone)  # noqa: E731
+    to_ll = lambda g: shp_transform(g, lambda c: np.column_stack(TO_LL.transform(c[:, 0], c[:, 1])))  # noqa: E731
+    ws_ll = to_ll(globals()["_WS_POLY"])
+    keep = lambda f: shape(f["geometry"]).intersects(ws_ll)  # noqa: E731
 
-    def write(name, feats, props):
-        fc = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": props(f), "geometry": mapping(shape(f["geometry"]).simplify(0.00001))} for f in feats]}
-        (vg / name).write_text(json.dumps(fc, separators=(",", ":")))
+    def write(name, feats):
+        fc = {"type": "FeatureCollection", "features": feats}
+        txt = json.dumps(fc, separators=(",", ":"))
+        txt = re.sub(r"(\d+\.\d{6})\d+", r"\1", txt)  # ~10 cm is plenty
+        (vg / name).write_text(txt)
 
-    write("streams.geojson", [f for f in load_fc("nhd_flowlines") if keep(f)], lambda f: {"name": f["properties"].get("gnis_name") or ""})
-    write("detention_basins.geojson", [f for f in load_fc("storm_detention") if keep(f)], lambda f: {"type": f["properties"].get("BASIN_TYPE") or "", "note": f["properties"].get("COMMENTS") or ""})
-    write("buildings.geojson", [f for f in load_fc("buildings") if keep(f)], lambda f: {})
+    def feat(g, props):
+        return {"type": "Feature", "properties": props, "geometry": mapping(g)}
+
+    write("watershed.geojson", [feat(ws_ll, {"name": "Valley Creek above the model outlet", "acres": round(globals()["_WS_POLY"].area / 43560)})])
+    write("streams.geojson", [feat(shape(f["geometry"]), {"name": f["properties"].get("gnis_name") or ""}) for f in load_fc("nhd_flowlines") if keep(f)])
+    write("detention_basins.geojson", [feat(shape(f["geometry"]), {"id": f["properties"].get("FACILITYID") or "", "type": f["properties"].get("BASIN_TYPE") or "", "note": f["properties"].get("COMMENTS") or ""}) for f in load_fc("storm_detention") if keep(f)])
+    write("storm_pipes.geojson", [feat(shape(f["geometry"]), {"id": f["properties"].get("FACILITYID") or "", "provider": f["properties"].get("PROVIDER") or ""}) for f in load_fc("storm_gravity_mains") if keep(f)])
+    write("storm_inlets.geojson", [feat(shape(f["geometry"]), {"id": f["properties"].get("FACILITYID") or "", "type": f["properties"].get("INLETTYPE") or ""}) for f in load_fc("storm_inlets") if keep(f)])
+    write("storm_outfalls.geojson", [feat(shape(f["geometry"]), {"id": f["properties"].get("FACILITYID") or "", "diameter_in": f["properties"].get("DIAMETER"), "material": f["properties"].get("MATERIAL") or "", "type": f["properties"].get("OUTFALL_TYPE") or ""}) for f in load_fc("storm_discharge_points") if keep(f)])
     soils = json.loads((OUT / "site-data" / "ssurgo_soils.geojson").read_text())
     feats = []
-    to_ll = lambda g: shp_transform(g, lambda c: np.column_stack(TO_LL.transform(c[:, 0], c[:, 1])))  # noqa: E731
     for f in soils["features"]:
         g = shape(f["geometry"])
         if abs(g.bounds[0]) > 360:  # stored in the project CRS
             g = to_ll(g)
-        if g.intersects(zone):
+        if g.intersects(ws_ll):
             pr = f["properties"]
-            feats.append({"type": "Feature", "properties": {"hsg": pr.get("hsg") or pr.get("hydgrp") or "", "name": pr.get("muname") or pr.get("name") or ""}, "geometry": mapping(g.simplify(0.00002))})
-    (vg / "soils.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": feats}, separators=(",", ":")))
+            feats.append(feat(g.intersection(ws_ll).simplify(0.00002), {"hsg": pr.get("hsg") or "", "name": pr.get("muname") or ""}))
+    write("soils.geojson", feats)
 
 
 def gis() -> None:
@@ -1668,6 +1765,9 @@ def gis() -> None:
     for fname, name, visible, style in GIS_LAYERS:
         layer = gis_service.ingest_vector(str(VIEWER / "gis" / fname), name=name)
         gis_service.patch_layer(layer["id"], {"visible": visible, "style": style})
+    for name, web, visible, opacity in WEB_LAYERS:
+        layer = gis_service.add_web_layer(name, web)
+        gis_service.patch_layer(layer["id"], {"visible": visible, "opacity": opacity})
     man_p = OUT / "gis" / "layers.json"
     man = json.loads(man_p.read_text(encoding="utf-8"))
     for layer in man["layers"]:
@@ -1740,7 +1840,9 @@ def main() -> None:
         run(inp)
         print("ran base")
     # Scenario: the crossroads culverts replaced with twice the opening.
-    cross = [l["id"] for l in links if l["kind"] == "culvert" and any(r in " ".join(l["road_names"]).upper() for r in ("POTTSTOWN", "LINCOLN", "RT 100"))]
+    cx, cy = TO_FT.transform(-75.6282, 40.0282)
+    cross = [l["id"] for l in links if l["kind"] == "culvert" and l["creek"] == "VC" and l["geom"].distance(Point(cx, cy)) < 1500
+             and any(r in " ".join(l["road_names"]).upper() for r in ("POTTSTOWN", "LINCOLN"))]
     sc = OUT / "scenarios" / "culverts"
     sc.mkdir(parents=True, exist_ok=True)
     write_inp(sc / f"{NAME}.inp", imperv, infil, culvert_scale={c: 2.0 for c in cross},
@@ -1765,15 +1867,7 @@ def main() -> None:
 
 
 def from_g5() -> None:
-    """Re-open the 5 ft grid for the design step (ground, sections, basin cells)."""
-    lines = []
-    zone_ft = to_ft(box(*ZONE_LL))
-    for f in load_fc("nhd_flowlines"):
-        g = to_ft(shape(f["geometry"]))
-        for part in getattr(g, "geoms", [g]):
-            if part.intersects(zone_ft.buffer(2000)):
-                lines.append(part)
-    globals()["_G5"] = _G5_CACHE.get("g") or Grid(SRC / "usgs_3dep_5ft.tif", lines)
+    globals()["_G5"] = _G5_CACHE["g"]
 
 
 _G5_CACHE: dict = {}
