@@ -80,6 +80,37 @@ def infiltration_params(hsg: str, ksat_in_hr: Optional[float], method: str, us: 
     return {"max_rate": t["max_rate"] * f, "min_rate": min(t["min_rate"], k) * f, "decay": 4.0, "dry_time": 7.0, "max_infil": 0.0}
 
 
+def nlcd_mean(src: Any, geom: Any) -> Optional[tuple[float, int]]:
+    """Mean NLCD imperviousness (%) inside a polygon (in the raster's CRS), and the cells used.
+
+    Masks by the polygon only: MRLC's files declare 0 as nodata, but 0 is a real value
+    here (0 % impervious), so the file's own nodata must not drop those cells. Cells
+    whose centres fall inside are used; a polygon too small to hold any centre takes
+    the cells it touches.
+    """
+    import numpy as np
+    from rasterio.features import geometry_mask
+    from rasterio.windows import Window, from_bounds
+    from shapely.geometry import mapping
+
+    w = from_bounds(*geom.bounds, transform=src.transform)
+    c0, r0 = int(np.floor(w.col_off)) - 1, int(np.floor(w.row_off)) - 1
+    c1, r1 = int(np.ceil(w.col_off + w.width)) + 1, int(np.ceil(w.row_off + w.height)) + 1
+    c0, r0, c1, r1 = max(c0, 0), max(r0, 0), min(c1, src.width), min(r1, src.height)
+    if c1 <= c0 or r1 <= r0:
+        return None
+    win = Window(c0, r0, c1 - c0, r1 - r0)
+    data = src.read(1, window=win)
+    wt = src.window_transform(win)
+    for touched in (False, True):
+        inside = geometry_mask([mapping(geom)], out_shape=data.shape, transform=wt, invert=True, all_touched=touched)
+        v = data[inside].astype(float)
+        v = v[(v >= 0) & (v <= 100)]
+        if v.size:
+            return float(v.mean()), int(v.size)
+    return None
+
+
 def parse_sda(payload: dict[str, Any]) -> list[dict[str, Any]]:
     """SDA JSON+COLUMNNAME: {"Table": [[names...], [row]...]} → list of dicts."""
     table = payload.get("Table") or []
@@ -220,10 +251,7 @@ class SiteDataService:
         return {"file": str(path.relative_to(ctx["root"])), **self.impervious_summary()}
 
     def impervious_summary(self) -> dict[str, Any]:
-        import numpy as np
         import rasterio
-        from rasterio.mask import mask
-        from shapely.geometry import mapping
         from shapely.ops import transform as shp_transform
         from pyproj import Transformer
 
@@ -237,18 +265,11 @@ class SiteDataService:
         with rasterio.open(path) as src:
             t = Transformer.from_crs(ctx["crs"], src.crs.to_string(), always_xy=True)
             for sid, poly in subs.items():
-                g = shp_transform(t.transform, poly)
-                try:
-                    data, _ = mask(src, [mapping(g)], crop=True, filled=False, all_touched=True)
-                except ValueError:
-                    continue
-                a = data[0]
-                vals = np.asarray(a[~a.mask] if hasattr(a, "mask") else a).astype(float).ravel()
-                vals = vals[(vals >= 0) & (vals <= 100)]
-                if vals.size == 0:
+                m = nlcd_mean(src, shp_transform(t.transform, poly))
+                if m is None:
                     continue
                 cur = ctx["model"].subcatchments[sid].get("pct_imperv")
-                rows.append({"id": sid, "current": cur, "nlcd": round(float(vals.mean()), 1), "cells": int(vals.size)})
+                rows.append({"id": sid, "current": cur, "nlcd": round(m[0], 1), "cells": m[1]})
         return {"source": "NLCD 2021 fractional impervious surface, 30 m (MRLC)", "subcatchments": rows}
 
     def apply_impervious(self, ids: Optional[list[str]] = None) -> dict[str, Any]:

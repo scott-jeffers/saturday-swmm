@@ -1,0 +1,26 @@
+{
+  "outlet": "Valley Creek at the model outlet",
+  "drainage_sq_mi": 8.42,
+  "source": "USGS StreamStats (SS-Delineate, SS-Hydro); peak flows: Pennsylvania Peak Flow Region 4, SIR 2019-5094",
+  "storms": [
+    {
+      "return_period": 2,
+      "rain_in": 3.25,
+      "model_cfs": 897,
+      "usgs_cfs": 715
+    },
+    {
+      "return_period": 10,
+      "rain_in": 4.76,
+      "model_cfs": 1697,
+      "usgs_cfs": 1620
+    },
+    {
+      "return_period": 100,
+      "rain_in": 7.46,
+      "model_cfs": 3830,
+      "usgs_cfs": 3260
+    }
+  ],
+  "note": "Model: NOAA Atlas 14 24-hour rain on an NRCS Type II distribution. USGS: regional regression on gaged annual peaks."
+}

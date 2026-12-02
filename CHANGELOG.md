@@ -5,6 +5,32 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+## [0.61.0] - 2026-12-02
+
+The Downtown Exton example, reviewed like an engineering model and checked against USGS.
+
+**Checked against USGS StreamStats**
+- Watershed outline from USGS StreamStats (8.42 sq mi): the lidar tracing had pulled in 750 acres that drain elsewhere.
+- Outlet peaks vs the Pennsylvania regression (SIR 2019-5094): 10-year 1,697 vs 1,620 cfs (+5 %), 100-year 3,830 vs 3,260 cfs (+17 %), 2-year 897 vs 715 cfs (+25 %). Recorded in `validation.json` and ATTRIBUTION.md.
+
+**Fixed in the app: NLCD imperviousness was about double (Site data and delineation)**
+- MRLC's files declare 0 as "no data", but 0 % impervious is a real value; those cells were dropped from the average. Now masked by the polygon only, with cell centres inside (or touched cells for a sliver). Exton's area-weighted imperviousness went from 31.8 % to 21.7 %, in line with NLCD.
+
+**A model that makes sense**
+- Unmapped swales traced on the lidar wherever 35 acres or more drain (13.8 mi), so headwater areas no longer run overland for a mile and a half.
+- Creek sections end 15 ft above the bed (no more 60 ft deep creek nodes on steep valley walls).
+- Drop manholes on steep ground: pipes at most 10 % (a few hillside pipes steeper), 2 ft cover kept, at most a 6 ft drop.
+- Outfalls that sit below the creek bed: the system is raised as far as cover allows, then the outlet channel runs down along the creek to where it can drain.
+- Outlet channels and basin outlets go down the land to just above the creek bed.
+- Looped pipes run from the higher end to the lower; no pipe end below its manhole.
+- Rational sizing with C = 0.30 + 0.65 × imperviousness for the C/D soils.
+- Result: no SWMM warnings, routing continuity 0.38 %, flooding 0.8 million gallons in the 10-year storm (from 3.5).
+
+**New scenario: upsized culverts**
+- The 15 culverts whose roads overtop in the 10-year storm rebuilt 2.5 times as wide: roads overtopping drop from 15 to 2 (1,107 to 38 cfs), and the outlet peak rises 3.6 %, the downstream trade-off.
+
+`scripts/audit_exton.py` reviews the model (cover, slopes, sizes, velocities, depths, subcatchments, continuity, flooding).
+
 ## [0.60.0] - 2026-12-02
 
 The Downtown Exton stormwater example, rebuilt over the whole watershed, with its GIS data online.

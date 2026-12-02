@@ -156,20 +156,17 @@ def delineate(x: float, y: float, snap: float | None = None) -> dict[str, Any]:
     imperv = None
     try:
         import rasterio
-        import rasterio.mask
         from shapely.ops import transform as stransform
 
-        from app.services.site_data_service import site_data_service
+        from app.services.site_data_service import nlcd_mean, site_data_service
 
         nlcd = site_data_service._nlcd_path(root)
         if nlcd.is_file():
             with rasterio.open(nlcd) as src:
                 t = Transformer.from_crs(crs, src.crs, always_xy=True)
-                arr, _ = rasterio.mask.mask(src, [mapping(stransform(t.transform, poly))], crop=True, filled=False)
-                vals = arr[0].compressed()
-                vals = vals[(vals >= 0) & (vals <= 100)]
-                if vals.size:
-                    imperv = round(float(vals.mean()), 1)
+                m = nlcd_mean(src, stransform(t.transform, poly))
+                if m is not None:
+                    imperv = round(m[0], 1)
     except Exception:  # noqa: BLE001 (imperviousness is a bonus; delineation stands without it)
         imperv = None
 
