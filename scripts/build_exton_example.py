@@ -22,9 +22,10 @@ the way the app's own GIS tools would build it:
   Run, as open channels with irregular cross-sections, and a box culvert with
   a road-overtopping weir wherever a road crosses (Chester County road
   centrelines).
-* The whole 9-square-mile Valley Creek watershed above the outlet is traced
-  on the DEM: every inlet, basin and creek reach gets the area that drains to
-  it, so the subcatchments follow the land.
+* The 8.4-square-mile Valley Creek watershed above the outlet (outline from
+  USGS StreamStats) is traced on the DEM: every inlet, basin, creek reach and
+  unmapped swale gets the area that drains to it, so the subcatchments follow
+  the land. Peaks are checked against the USGS regression (validation.json).
 * Imperviousness from NLCD 2021 and infiltration from NRCS SSURGO soils,
   applied with the app's own Site data tools (MRLC and USDA services).
 * Rainfall: NOAA Atlas 14 at the crossroads, 10-year 24-hour (4.76 in), NRCS
@@ -104,6 +105,7 @@ INLET_CAPTURE_FT = 15.0
 #: unmapped swale or channel and passes by to the creek.
 INLET_MAX_AC = 10.0
 MIN_SLOPE = 0.005
+MAX_SLOPE = 0.10
 COVER_FT = 2.0
 
 
@@ -157,11 +159,42 @@ def fetch_sources() -> None:
         fc = arcgis_query(url, fields=fields)
         p.write_text(json.dumps(fc))
         print(f"  {name}: {len(fc['features'])}")
+    fetch_streamstats()
     for tag, ll, res in (("5ft", BIG_LL, 5.0), ("10ft", BIG_LL, 10.0)):
         p = SRC / f"usgs_3dep_{tag}.tif"
         if not p.exists() or FETCH:
             fetch_dem(p, ll, res)
             print(f"  3DEP {tag}")
+
+
+SS_DELINEATE = "https://streamstats.usgs.gov/ss-delineate/v1/delineate/sshydro/PA"
+SS_BASIN = "https://streamstats.usgs.gov/ss-hydro/v1/basin-characteristics/calculate"
+NSS = "https://streamstats.usgs.gov/nssservices"
+
+
+def fetch_streamstats() -> dict:
+    """USGS StreamStats at the outlet: the hydro-enforced watershed, basin characteristics and
+    the Pennsylvania peak-flow regression (SIR 2019-5094)."""
+    p = SRC / "streamstats.json"
+    if p.exists() and not FETCH:
+        return json.loads(p.read_text())
+    lon, lat = OUTLET_LL
+    dl = json.loads(_get(SS_DELINEATE, {"lat": lat, "lon": lon}))
+    ws = next(x["feature"] for grp in dl["bcrequest"]["wsresp"]["featurecollection"] for x in grp if x["name"] == "globalwatershed")
+    req = urllib.request.Request(SS_BASIN, data=json.dumps(dl).encode(), headers={**UA, "Content-Type": "application/json"}, method="POST")
+    bcs = json.loads(urllib.request.urlopen(req, timeout=600).read())
+    bc = {b["code"]: b["value"] for b in bcs if "code" in b}
+    sc = json.loads(_get(f"{NSS}/scenarios", {"regions": "PA", "regressionregions": "GC910", "statisticgroups": "2"}))
+    for prm in sc[0]["regressionRegions"][0]["parameters"]:
+        prm["value"] = bc[prm["code"]]
+    req = urllib.request.Request(f"{NSS}/scenarios/estimate?regions=PA&regressionregions=GC910&statisticgroups=2", data=json.dumps(sc).encode(), headers={**UA, "Content-Type": "application/json"}, method="POST")
+    est = json.loads(urllib.request.urlopen(req, timeout=300).read())
+    peaks = {x["code"]: round(x["value"]) for x in est[0]["regressionRegions"][0]["results"]}
+    keep = ("DRNAREA", "CARBON", "LC11IMP", "URBAN", "FOREST", "BSLOPD", "PRECIP", "STORAGE")
+    out = {"watershed": ws, "basin": {k: bc.get(k) for k in keep}, "peaks_cfs": peaks,
+           "source": "USGS StreamStats (SS-Delineate, SS-Hydro); peak flows: Pennsylvania Peak Flow Region 4, SIR 2019-5094"}
+    p.write_text(json.dumps(out))
+    return out
 
 
 def fetch_dem(path: Path, ll, res: float) -> None:
@@ -407,6 +440,11 @@ def build() -> None:
     op = vc.interpolate(vc.project(Point(ox, oy)))
     out = G.snap(op.x, op.y, 30)
     ws = G.upstream_mask(out)
+    ss = fetch_streamstats()
+    ss_poly = unary_union([to_ft(shape(f["geometry"])) for f in ss["watershed"]["features"]])
+    ss_mask = rasterize([(ss_poly, 1)], out_shape=(G.h, G.w), transform=G.T).ravel().astype(bool)
+    print(f"  traced {ws.sum() * G.res ** 2 / 43560:,.0f} ac; StreamStats {ss['basin']['DRNAREA']} sq mi; using the StreamStats outline")
+    ws &= ss_mask
     print(f"  watershed {ws.sum() * G.res ** 2 / 43560:,.0f} ac")
     # the watershed outline (for filtering data and the GIS layer)
     parts = [shape(g) for g, v in shapes(ws.reshape(G.h, G.w).astype(np.uint8), mask=ws.reshape(G.h, G.w), transform=G.T) if v]
@@ -431,6 +469,7 @@ def build() -> None:
         if i < 0 or not ws[i]:
             continue
         creek_lines.append((g, name))
+    creek_lines = add_unmapped_channels(G, ws, creek_lines)
     build_creeks(creek_lines, G, G, outlet_pt)
 
     # ------------------------------------------------------------ storm sewers
@@ -438,6 +477,64 @@ def build() -> None:
 
     # ------------------------------------------------------------ subcatchments
     build_subcatchments(G, ws)
+
+
+#: Where at least this much land drains, there is a channel even if NHD doesn't map one.
+CHANNEL_AC = 35.0
+
+
+def add_unmapped_channels(G: "Grid", ws: np.ndarray, lines: list) -> list:
+    """Swales and small channels above the mapped streams, traced on the lidar, joined into the network."""
+    acc_ac = G.acc * G.res ** 2 / 43560.0
+    mapped = rasterize([(g.buffer(60), 1) for g, _ in lines], out_shape=(G.h, G.w), transform=G.T, all_touched=True).ravel().astype(bool)
+    S = (acc_ac >= CHANNEL_AC) & ws & ~mapped
+    has_up = np.zeros(G.h * G.w, bool)
+    idx = np.where(S)[0]
+    r = G.rec[idx]
+    has_up[r[(r >= 0)][S[r[r >= 0]]]] = True
+    heads = idx[~has_up[idx]]
+    visited = np.zeros(G.h * G.w, bool)
+    paths = []
+    for h in sorted(heads, key=lambda i: -acc_ac[i]):
+        cells = []
+        i = int(h)
+        while i >= 0 and S[i] and not visited[i]:
+            visited[i] = True
+            cells.append(i)
+            i = int(G.rec[i])
+        if i >= 0:
+            cells.append(i)  # where it joins: a mapped stream or an earlier channel
+        if len(cells) * G.res < 250:
+            continue
+        paths.append([G.xy(c) for c in cells])
+    new = [(smooth_line(p, tol=8.0), "unmapped") for p in paths]
+    # join: each channel's end splits the line it flows into
+    allg = [g for g, _ in lines] + [g for g, _ in new]
+    names = [n for _, n in lines] + [n for _, n in new]
+    for k in range(len(lines), len(allg)):
+        end = Point(allg[k].coords[-1])
+        best, bd = None, 80.0
+        for j, g in enumerate(allg):
+            if j >= k and j < len(lines) + len(new):
+                continue  # only a mapped stream or a channel traced before this one (no loops)
+            d = g.distance(end)
+            if d < bd:
+                best, bd = j, d
+        if best is None:
+            continue
+        g = allg[best]
+        sp = g.project(end)
+        q = g.interpolate(sp)
+        c = list(allg[k].coords)
+        c[-1] = (q.x, q.y)
+        allg[k] = LineString(c)
+        if 5 < sp < g.length - 5:
+            allg[best] = substring(g, 0, sp)
+            allg.append(substring(g, sp, g.length))
+            names.append(names[best])
+    total = sum(g.length for g, _ in new) / 5280
+    print(f"  unmapped channels (≥{CHANNEL_AC:g} ac, traced on the lidar): {len(new)}, {total:.1f} mi")
+    return list(zip(allg, names))
 
 
 # ---------------------------------------------------------------- creeks
@@ -724,6 +821,13 @@ def cut_transect(G5: Grid, l: dict) -> None:
     depth = 1.0 if l["creek"] in ("VC", "LR") else 0.6
     z = z.copy()
     z[wet] = zmin - depth
+    # the section ends where the valley wall is 15 ft above the bed: no flood here goes higher
+    top = zmin + 15.0
+    left = next((j for j in range(k, -1, -1) if z[j] >= top), 0)
+    right = next((j for j in range(k, len(z)) if z[j] >= top), len(z) - 1)
+    z, sta = z[left:right + 1].copy(), sta[left:right + 1]
+    k -= left
+    z[0], z[-1] = max(z[0], top), max(z[-1], top)
     lb = next((j for j in range(k, -1, -1) if z[j] > zmin + 2.5), 0)
     rb = next((j for j in range(k, len(z)) if z[j] > zmin + 2.5), len(z) - 1)
     if sta[rb] - sta[lb] < 8:
@@ -1159,6 +1263,8 @@ def build_subcatchments(G: Grid, ws: np.ndarray) -> None:
             if cells < 3:
                 continue
             area_ac = cells * cell_ac + (dropped if k == 0 else 0.0)
+            if area_ac < 0.02:
+                continue
             L = float(dist[m].max()) + G.res
             poly = Polygon(q.exterior).buffer(G.res * 0.9, join_style="round").buffer(-G.res * 0.9, join_style="round")
             if poly.geom_type == "MultiPolygon":
@@ -1182,7 +1288,7 @@ def design(imperv: dict[str, float]) -> None:
     # contributing CA and time of concentration per node
     ca = defaultdict(float)
     for sid, s in subcatchments.items():
-        c = 0.25 + 0.65 * imperv.get(sid, 50.0) / 100.0
+        c = 0.30 + 0.65 * imperv.get(sid, 50.0) / 100.0  # HSG C/D soils on rolling ground
         ca[s["outlet"]] += c * s["area"]
     pipes = [l for l in links if l["kind"] == "pipe"]
     out_of = defaultdict(list)
@@ -1247,7 +1353,17 @@ def design(imperv: dict[str, float]) -> None:
             l["inv_in"] = v["inv"]
             g1 = nodes[l["to"]]["ground"]
             l["inv_out"] = min(v["inv"] - MIN_SLOPE * l["length"], g1 - COVER_FT - l["d"] / 12)
+            # steep ground: the pipe runs at the steepest allowed slope and this manhole drops
+            # (incoming pipes enter above its invert), so the pipe keeps its cover downstream
+            if l["inv_in"] - l["inv_out"] > MAX_SLOPE * l["length"]:
+                drop = min(l["inv_in"] - (l["inv_out"] + MAX_SLOPE * l["length"]), 6.0)  # at most a 6 ft drop; steeper pipe for the rest
+                v["inv"] -= drop
+                l["inv_in"] = v["inv"]
     for l in pipes:
+        if not l["tree"] and "inv" in nodes[l["to"]] and nodes[l["to"]]["inv"] > nodes[l["from"]]["inv"]:
+            # a loop pipe runs from the higher end to the lower one
+            l["from"], l["to"] = l["to"], l["from"]
+            l["geom"] = LineString(list(l["geom"].coords)[::-1])
         if not l["tree"]:
             l["inv_in"] = nodes[l["from"]]["inv"]
             l["inv_out"] = nodes[l["to"]]["inv"] if "inv" in nodes[l["to"]] else l["inv_in"] - MIN_SLOPE * l["length"]
@@ -1265,8 +1381,19 @@ def design(imperv: dict[str, float]) -> None:
         need = cinv + 0.25 - v["inv"]
         if need > 0:
             raise_system(n, need, into)
+        # still below the bed: the channel runs down along the creek to where it can drain
+        hops = 0
+        while v["inv"] < nodes[cn]["inv"] + 0.1 and hops < 30:
+            nxt = [l for l in links if l["kind"] in ("channel", "culvert") and l["from"] == cn]
+            if not nxt or nodes[nxt[0]["to"]]["kind"] == "outfall":
+                break
+            L += nxt[0]["geom"].length
+            path = path + [G5.cell(nodes[nxt[0]["to"]]["x"], nodes[nxt[0]["to"]]["y"])]
+            cn = nxt[0]["to"]
+            hops += 1
+        cinv = nodes[cn]["inv"]
         up_inv = v["inv"]
-        dn_inv = max(cinv, min(up_inv - 0.001 * L, up_inv))
+        dn_inv = max(cinv, min(up_inv - 0.001 * L, cinv + 0.5))  # down the land to just above the creek bed
         lid = f"OC_{n}"
         near = dist < 60
         links.append({
@@ -1331,7 +1458,7 @@ def design(imperv: dict[str, float]) -> None:
             inv_bo = inv - 0.25
         links.append({
             "id": f"OC_{n}", "kind": "outlet_channel", "from": bo, "to": cn, "length": L, "inv_in": inv_bo,
-            "inv_out": max(cinv, min(inv_bo - 0.001 * L, inv_bo)),
+            "inv_out": max(cinv, min(inv_bo - 0.001 * L, cinv + 0.5)),
             "geom": path_geom((ex, ey), path, (nodes[cn]["x"], nodes[cn]["y"]), G5), "near": False,
             "bottom": float(np.clip(q100 / 3.1 / 3, 4, 30)), "depth": 3.0,
         })
@@ -1359,6 +1486,12 @@ def design(imperv: dict[str, float]) -> None:
             wid = float(np.clip(math.ceil(q10 / 8.0 / hgt), 4.0, 32.0))
             barrels = 2 if wid > 16 else 1
             l.update({"height": hgt, "width": wid / barrels, "barrels": barrels, "crest": crest, "q10": q10})
+    # no link end below its node's invert (loops can lift a node after its pipes were set)
+    for l in links:
+        if l["kind"] in ("pipe", "outlet_channel"):
+            l["inv_in"] = max(l["inv_in"], nodes[l["from"]]["inv"])
+            if l["to"] in nodes and "inv" in nodes[l["to"]]:
+                l["inv_out"] = max(l["inv_out"], nodes[l["to"]]["inv"])
     # node depths: to the ground, and never below the top of a link that ends there
     for n, v in nodes.items():
         if v["kind"] != "basin":
@@ -1394,7 +1527,7 @@ def f2(v: float) -> str:
     return f"{v:.2f}"
 
 
-def write_inp(path: Path, imperv: dict | None = None, infil: dict | None = None, culvert_scale: dict | None = None, title_extra: str = "") -> None:
+def write_inp(path: Path, imperv: dict | None = None, infil: dict | None = None, culvert_scale: dict | None = None, title_extra: str = "", rain_in: float | None = None) -> None:
     imperv = imperv or {}
     infil = infil or {}
     culvert_scale = culvert_scale or {}
@@ -1561,7 +1694,7 @@ def write_inp(path: Path, imperv: dict | None = None, infil: dict | None = None,
     a("[TIMESERIES]")
     a(";;Name  Date  Time  Value")
     a(";NOAA Atlas 14 10-year 24-hour (4.76 in) at the crossroads, NRCS Type II, 5-minute volumes")
-    for row in rain_rows(STORM_DEPTHS[10]):
+    for row in rain_rows(rain_in or STORM_DEPTHS[10]):
         a(row)
     a("")
     a("[REPORT]")
@@ -1839,24 +1972,27 @@ def main() -> None:
     if "--no-run" not in sys.argv:
         run(inp)
         print("ran base")
+    # Check against USGS: the outlet's peak in the 2-, 10- and 100-year storms vs the regression.
+    if "--no-run" not in sys.argv:
+        validate(imperv, infil)
     # Scenario: the crossroads culverts replaced with twice the opening.
-    cx, cy = TO_FT.transform(-75.6282, 40.0282)
-    cross = [l["id"] for l in links if l["kind"] == "culvert" and l["creek"] == "VC" and l["geom"].distance(Point(cx, cy)) < 1500
-             and any(r in " ".join(l["road_names"]).upper() for r in ("POTTSTOWN", "LINCOLN"))]
+    rpt = (OUT / f"{NAME}.rpt").read_text()
+    over = {m.group(1): float(m.group(2)) for m in re.finditer(r"^\s+RD_(\S+)\s+WEIR\s+([\d.]+)", rpt, re.M)}
+    cross = sorted(c for c, q in over.items() if q > 5.0)
     sc = OUT / "scenarios" / "culverts"
     sc.mkdir(parents=True, exist_ok=True)
-    write_inp(sc / f"{NAME}.inp", imperv, infil, culvert_scale={c: 2.0 for c in cross},
-              title_extra="Scenario: the Valley Creek culverts at Lincoln Highway and Pottstown Pike rebuilt twice as wide (assumed).")
+    write_inp(sc / f"{NAME}.inp", imperv, infil, culvert_scale={c: 2.5 for c in cross},
+              title_extra=f"Scenario: the {len(cross)} culverts whose roads overtop in the 10-year storm rebuilt 2.5 times as wide (assumed).")
     if "--no-run" not in sys.argv:
         run(sc / f"{NAME}.inp")
-        print("ran culverts scenario:", ", ".join(cross))
+        print(f"ran culverts scenario: {len(cross)} culverts upsized")
     (OUT / "scenarios.json").write_text(json.dumps({
         "version": 1,
         "scenarios": [
             {"id": "base", "name": "Existing system", "parent": None, "inp": f"{NAME}.inp", "created": "2026-12-02T00:00:00+00:00",
-             "description": "The township's storm sewers, Valley Creek and its culverts as they are, with the 10-year storm."},
-            {"id": "s-culverts", "name": "Wider crossroads culverts", "parent": "base", "inp": f"scenarios/culverts/{NAME}.inp", "created": "2026-12-02T00:00:00+00:00",
-             "description": "The Valley Creek culverts under Lincoln Highway and Pottstown Pike rebuilt twice as wide."},
+             "description": "The storm sewers, creeks and culverts as they are, with the 10-year 24-hour storm."},
+            {"id": "s-culverts", "name": "Upsized culverts", "parent": "base", "inp": f"scenarios/culverts/{NAME}.inp", "created": "2026-12-02T00:00:00+00:00",
+             "description": f"The {len(cross)} culverts whose roads overtop in the 10-year storm rebuilt 2.5 times as wide."},
         ],
     }, indent=2))
     gis_files()
@@ -1864,6 +2000,33 @@ def main() -> None:
     storms()
     viewer_files([(OUT, "exton"), (sc, "exton-culverts")])
     print("packaged: app example, site data, storms, GIS layers, viewer files")
+
+
+def outlet_peak(rpt: Path) -> float:
+    m = re.search(r"^\s+VC_OUTLET\s+[\d.]+\s+[\d.]+\s+([\d.]+)", rpt.read_text(), re.M)
+    return float(m.group(1)) if m else float("nan")
+
+
+def validate(imperv: dict, infil: dict) -> None:
+    ss = fetch_streamstats()
+    tmp = OUT / ".validate"
+    tmp.mkdir(exist_ok=True)
+    rows = []
+    for rp, code in ((2, "PK50AEP"), (10, "PK10AEP"), (100, "PK1AEP")):
+        if rp == 10:
+            q = outlet_peak(OUT / f"{NAME}.rpt")
+        else:
+            f = tmp / f"{NAME}_{rp}yr.inp"
+            write_inp(f, imperv, infil, rain_in=STORM_DEPTHS[rp])
+            run(f)
+            q = outlet_peak(f.with_suffix(".rpt"))
+        rows.append({"return_period": rp, "rain_in": STORM_DEPTHS[rp], "model_cfs": round(q), "usgs_cfs": ss["peaks_cfs"][code]})
+    shutil.rmtree(tmp, ignore_errors=True)
+    out = {"outlet": "Valley Creek at the model outlet", "drainage_sq_mi": ss["basin"]["DRNAREA"], "source": ss["source"], "storms": rows,
+           "note": "Model: NOAA Atlas 14 24-hour rain on an NRCS Type II distribution. USGS: regional regression on gaged annual peaks."}
+    (OUT / "validation.json").write_text(json.dumps(out, indent=2) + "\n")
+    for r_ in rows:
+        print(f"  {r_['return_period']:>3}-year: model {r_['model_cfs']:,} cfs, USGS regression {r_['usgs_cfs']:,} cfs ({r_['model_cfs'] / r_['usgs_cfs'] - 1:+.0%})")
 
 
 def from_g5() -> None:

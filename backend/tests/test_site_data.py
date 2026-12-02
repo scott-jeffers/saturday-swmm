@@ -74,3 +74,24 @@ def test_live_dem_and_impervious(tmp_path: Path):
     assert rows and all(0 <= x["nlcd"] <= 100 for x in rows)
     r = c.post("/api/site-data/impervious/apply", json={"ids": [rows[0]["id"]]}, headers=H)
     assert r.status_code == 200 and r.json()["changed"] == [rows[0]["id"]]
+
+
+def test_nlcd_mean_counts_zero_percent_cells(tmp_path: Path):
+    """MRLC declares 0 as nodata, but 0 % impervious is real and must be averaged in."""
+    import numpy as np
+    import rasterio
+    from rasterio.transform import from_origin
+    from shapely.geometry import box
+
+    from app.services.site_data_service import nlcd_mean
+
+    a = np.zeros((10, 10), dtype="uint8")
+    a[:, :5] = 80  # half the area 80 %, half 0 %
+    p = tmp_path / "nlcd.tif"
+    with rasterio.open(p, "w", driver="GTiff", width=10, height=10, count=1, dtype="uint8", crs="EPSG:5070", transform=from_origin(0, 300, 30, 30), nodata=0) as dst:
+        dst.write(a, 1)
+    with rasterio.open(p) as src:
+        mean, cells = nlcd_mean(src, box(0, 0, 300, 300))
+        assert cells == 100 and abs(mean - 40.0) < 1e-6
+        # a sliver smaller than a cell still gets a value
+        assert nlcd_mean(src, box(10, 10, 20, 20)) is not None

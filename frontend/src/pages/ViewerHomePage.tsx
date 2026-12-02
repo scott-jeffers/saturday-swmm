@@ -61,7 +61,7 @@ const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: string; 
   lid: { dir: 'lid-sample', stem: 'lid-sample', label: 'With LID', other: '-nolid', otherLabel: 'No LID (fully impervious)', lid: true },
   drexel: { dir: 'drexel', stem: 'drexel', label: 'With LID', other: '-nolid', otherLabel: 'No LID (campus today)', lid: true },
   phl: { dir: 'philly-sanitary', stem: 'philly-sanitary', label: 'Existing system', other: '-rehab', otherLabel: 'Bustleton I/I reduction', lid: false },
-  ext: { dir: 'exton', stem: 'exton', label: 'Existing system', other: '-culverts', otherLabel: 'Wider crossroads culverts', lid: false },
+  ext: { dir: 'exton', stem: 'exton', label: 'Existing system', other: '-culverts', otherLabel: 'Upsized culverts', lid: false },
 }
 
 /** The example cards: a picture of each network (examples/thumbs, drawn from its .inp) and what's in it. */
@@ -82,9 +82,9 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     tags: ['780 links', 'Pumps, storage, rules', 'Dry-weather flow, RDII', '2 runs to compare'],
   },
   {
-    key: 'ext', thumb: 'exton', title: 'Downtown Exton stormwater', place: 'Exton, Pennsylvania, United States', size: 'About 20 MB',
-    about: 'The whole 9.5-square-mile Valley Creek watershed above downtown, built from public GIS: the township’s real storm sewers, lidar-traced catchments and creek sections, culverts that overtop the roads, 52 detention basins, NLCD and SSURGO, with live map layers.',
-    tags: ['1,800+ links', 'Built from public GIS', 'Creeks, culverts, basins', 'Live GIS layers', '2 runs to compare'],
+    key: 'ext', thumb: 'exton', title: 'Downtown Exton stormwater', place: 'Exton, Pennsylvania, United States', size: 'About 30 MB',
+    about: 'The 8.4-square-mile Valley Creek watershed above downtown, built from public GIS: the township’s real storm sewers, lidar-traced catchments, creek sections and swales, culverts that overtop the roads, 47 detention basins, NLCD and SSURGO. Peaks checked against USGS StreamStats.',
+    tags: ['1,800+ links', 'Built from public GIS', 'Checked against USGS', 'Live GIS layers', '2 runs to compare'],
   },
   {
     key: '1d', thumb: 'bellinge', title: 'Bellinge', place: 'Odense, Denmark', size: 'About 22 MB',
