@@ -5,6 +5,20 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-02
+
+New example: **Downtown Exton stormwater** (Exton, Pennsylvania), built entirely from public GIS, in the browser viewer and the desktop app.
+
+- West Whiteland Township's real storm sewer inventory (Chester County): 570 pipes, inlets, manholes, 85 outfalls (recorded outfall pipe sizes and materials) and 27 detention basins.
+- Valley Creek and Lionville Run through the Lincoln Highway / Pottstown Pike crossroads as open channels, with 112 cross-sections cut from USGS 3DEP lidar, culverts at every road crossing and road-overtopping weirs.
+- Inlet drainage areas traced over the lidar terrain; the 9-square-mile watershed above downtown lumped by where it enters.
+- Imperviousness from NLCD 2021 and Green-Ampt soils from NRCS SSURGO, applied with the app's own Site data tools; detention stage-storage from the lidar surface.
+- NOAA Atlas 14 rainfall: 10-year 24-hour design storm, plus 2- and 100-year storms and a 100-year 1-hour cloudburst in the storm library.
+- Two runs to compare: existing culverts (the 10-year storm overtops Lincoln Highway and Pottstown Pike, where flooding is reported) and wider crossroads culverts.
+- GIS layers: streams, detention basins, building footprints and soils.
+
+Pipe sizes (except outfall pipes), inverts, culverts and basin outlets are assumed; see examples/Exton_Stormwater/ATTRIBUTION.md. Rebuild with `python scripts/build_exton_example.py`.
+
 ## [0.58.0] - 2026-11-29
 
 Zooming the profile now shows on the map what the profile is showing.

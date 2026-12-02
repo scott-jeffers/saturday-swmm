@@ -55,6 +55,16 @@ examples/**/*.csv
 !examples/Philadelphia_Sanitary/*.out
 !examples/Philadelphia_Sanitary/scenarios/rehab/*.rpt
 !examples/Philadelphia_Sanitary/scenarios/rehab/*.out
+!examples/Exton_Stormwater/scenarios.json
+!examples/Exton_Stormwater/scenarios/
+!examples/Exton_Stormwater/*.rpt
+!examples/Exton_Stormwater/*.out
+!examples/Exton_Stormwater/scenarios/culverts/*.rpt
+!examples/Exton_Stormwater/scenarios/culverts/*.out
+# Exton source rasters and big layers are re-downloaded by the build script
+examples/Exton_Stormwater/source/*.tif
+examples/Exton_Stormwater/source/buildings.geojson
+examples/Exton_Stormwater/source/roads.geojson
 *.hsf
 
 # Project GIS uploads / previews (local only; large DEM/shapefile data)
@@ -63,6 +73,8 @@ examples/**/*.csv
 !examples/Drexel_Campus/gis/
 !examples/Philadelphia_Sanitary/gis/
 !frontend/public/examples/philly-sanitary/gis/
+!examples/Exton_Stormwater/gis/
+!frontend/public/examples/exton/gis/
 !frontend/public/examples/drexel/gis/
 
 # Env
@@ -109,6 +121,9 @@ dist-viewer/
 !frontend/public/examples/philly-sanitary/
 !frontend/public/examples/philly-sanitary/*.out
 !frontend/public/examples/philly-sanitary/*.rpt
+!frontend/public/examples/exton/
+!frontend/public/examples/exton/*.out
+!frontend/public/examples/exton/*.rpt
 
 
 # Runs of a scenario under a library storm (made by the app)

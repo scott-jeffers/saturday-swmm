@@ -22,6 +22,7 @@ const EXAMPLES = {
   '2d': ['bellinge-2d/bellinge-2d.inp', 'bellinge-2d/bellinge-2d.rpt', 'bellinge-2d/bellinge-2d.out', 'bellinge-2d/bellinge-2d.ss2d.gz'],
   drexel: ['drexel/drexel.inp', 'drexel/drexel-nolid.rpt', 'drexel/drexel-nolid.out', 'drexel/drexel.rpt', 'drexel/drexel.out'],
   phl: ['philly-sanitary/philly-sanitary.inp', 'philly-sanitary/philly-sanitary-rehab.rpt', 'philly-sanitary/philly-sanitary-rehab.out', 'philly-sanitary/philly-sanitary.rpt', 'philly-sanitary/philly-sanitary.out'],
+  ext: ['exton/exton.inp', 'exton/exton-culverts.rpt', 'exton/exton-culverts.out', 'exton/exton.rpt', 'exton/exton.out'],
 } as const
 
 /** Background GIS layers some examples open with (GeoJSON in lon/lat, under examples/). */
@@ -35,6 +36,12 @@ const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, { file: string; name: s
     { file: 'philly-sanitary/gis/pennypack_creek.geojson', name: 'Pennypack Creek', visible: true, style: { color: '#38bdf8', line_width: 2.5 } },
     { file: 'philly-sanitary/gis/historic_streams.geojson', name: 'Buried streams (1842 survey)', visible: false, style: { color: '#a78bfa', line_width: 1.5 } },
   ],
+  ext: [
+    { file: 'exton/gis/streams.geojson', name: 'Valley Creek and tributaries (USGS NHD)', visible: true, style: { color: '#38bdf8', line_width: 2.5 } },
+    { file: 'exton/gis/detention_basins.geojson', name: 'Detention basins (county inventory)', visible: true, style: { color: '#16a34a', fill_opacity: 0.25, line_width: 1 } },
+    { file: 'exton/gis/buildings.geojson', name: 'Building footprints (Chester County)', visible: false, style: { color: '#6b7280', fill_opacity: 0.35, line_width: 0.5 } },
+    { file: 'exton/gis/soils.geojson', name: 'Soils, hydrologic group (NRCS SSURGO)', visible: false, style: { color: '#a16207', fill_opacity: 0.15, line_width: 1, label_field: 'hsg' } },
+  ],
 }
 
 /** Examples with two runs (a design and the alternative), opened named and ready to compare. */
@@ -42,6 +49,7 @@ const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: string; 
   lid: { dir: 'lid-sample', stem: 'lid-sample', label: 'With LID', other: '-nolid', otherLabel: 'No LID (fully impervious)', lid: true },
   drexel: { dir: 'drexel', stem: 'drexel', label: 'With LID', other: '-nolid', otherLabel: 'No LID (campus today)', lid: true },
   phl: { dir: 'philly-sanitary', stem: 'philly-sanitary', label: 'Existing system', other: '-rehab', otherLabel: 'Bustleton I/I reduction', lid: false },
+  ext: { dir: 'exton', stem: 'exton', label: 'Existing system', other: '-culverts', otherLabel: 'Wider crossroads culverts', lid: false },
 }
 
 /** The example cards: a picture of each network (examples/thumbs, drawn from its .inp) and what's in it. */
@@ -60,6 +68,11 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     key: 'phl', thumb: 'philly-sanitary', title: 'Northeast Philadelphia sewers', place: 'Philadelphia, United States', size: 'About 20 MB',
     about: 'A separate sanitary system from Bustleton’s streets to the Northeast treatment plant: 144,000 people, dry-weather flow, RDII, pump stations, an equalization basin and control rules.',
     tags: ['780 links', 'Pumps, storage, rules', 'Dry-weather flow, RDII', '2 runs to compare'],
+  },
+  {
+    key: 'ext', thumb: 'exton', title: 'Downtown Exton stormwater', place: 'Exton, Pennsylvania, United States', size: 'About 20 MB',
+    about: 'West Whiteland Township’s real storm sewers and Valley Creek through the Lincoln Highway / Pottstown Pike crossroads, built from public GIS: lidar creek sections, culverts that overtop the roads, 27 detention basins, NLCD and SSURGO.',
+    tags: ['900+ links', 'Built from public GIS', 'Creeks, culverts, basins', '2 runs to compare'],
   },
   {
     key: '1d', thumb: 'bellinge', title: 'Bellinge', place: 'Odense, Denmark', size: 'About 22 MB',
