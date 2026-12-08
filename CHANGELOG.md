@@ -5,6 +5,8 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+- Online: the open scenario keeps its own name (for example "With LID") in the Results subtitle and the printed report, instead of "Base".
+
 **Results**
 - The summary tables are now a list on the left with one table at a time on the right, under a new **Tables** tab, as in SWMM's own Summary Results window. A dot marks tables with flooding, surcharge or pipes over capacity.
 - New tables from the report: LID Performance, Groundwater, Flow Classification, Subcatchment Washoff and Link Pollutant Load. Outfall Loading now shows each pollutant's load, and Subcatchment Runoff and Outfall Loading show their units (so they convert to SI).
