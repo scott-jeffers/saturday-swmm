@@ -334,7 +334,7 @@ export function RunsPage() {
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[12px] text-muted">
           <span>
             Scenarios are versions of the model: add one from the scenario menu in the header. Storms come from the{' '}
-            <Link to="/storm" className="text-accent-soft hover:underline">
+            <Link to="/storm" className="text-accent-soft underline underline-offset-2">
               Rainfall
             </Link>{' '}
             page; running under a storm never edits the model.

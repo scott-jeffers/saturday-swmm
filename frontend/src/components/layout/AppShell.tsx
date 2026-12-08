@@ -215,7 +215,7 @@ function BrowserRunButton() {
         aria-label={upToDate && !busy ? 'Up to date' : undefined}
         className={cn(
           'relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium disabled:opacity-70',
-          upToDate ? 'border border-border text-fg-soft hover:bg-fg/5' : 'bg-accent text-white hover:bg-accent-strong',
+          upToDate ? 'border border-border text-fg-soft hover:bg-fg/5' : 'bg-accent-fill text-white hover:bg-accent-fill-hover',
         )}
       >
         {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : upToDate ? <Check className="h-3.5 w-3.5 text-success" /> : <Play className="h-3.5 w-3.5" />}
@@ -327,6 +327,12 @@ export function AppShell({
   return (
     <TooltipProvider>
       <div className="flex h-full min-h-0 bg-surface text-fg">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[200] focus:rounded-md focus:bg-accent-fill focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium focus:text-white"
+        >
+          {t('Skip to content')}
+        </a>
         {phone && menuOpen && (
           <div className="fixed inset-0 z-40 bg-black/40" onClick={() => setMenuOpen(false)} aria-hidden />
         )}
@@ -368,7 +374,7 @@ export function AppShell({
               NAV_GROUPS.map((g) => (
                 <div key={g.label} className={cn('flex flex-col gap-0.5', !expanded && 'items-center')}>
                   {expanded ? (
-                    <div className="px-2.5 pb-1 pt-4 text-[11px] font-medium text-muted/80 [@media(max-height:900px)]:pb-0.5 [@media(max-height:900px)]:pt-2.5">{t(g.label)}</div>
+                    <div className="px-2.5 pb-1 pt-4 text-[11px] font-medium text-muted [@media(max-height:900px)]:pb-0.5 [@media(max-height:900px)]:pt-2.5">{t(g.label)}</div>
                   ) : (
                     <div className="my-2 h-px w-6 bg-border [@media(max-height:900px)]:my-1" />
                   )}
@@ -515,7 +521,7 @@ export function AppShell({
             )}
           </header>
           </HeaderFit.Provider>
-          <main className="min-h-0 flex-1 overflow-hidden">{children}</main>
+          <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-hidden outline-none">{children}</main>
         </div>
       </div>
     </TooltipProvider>

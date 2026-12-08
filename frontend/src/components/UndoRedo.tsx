@@ -252,7 +252,7 @@ function SnapshotSection({ onDone }: { onDone: () => void }) {
           aria-label="Snapshot name"
           className="field h-7 flex-1 text-[12px]"
         />
-        <button type="submit" disabled={save.isPending} className="h-7 rounded-md bg-accent px-2 text-[12px] font-medium text-white hover:bg-accent-strong disabled:opacity-50">
+        <button type="submit" disabled={save.isPending} className="h-7 rounded-md bg-accent-fill px-2 text-[12px] font-medium text-white hover:bg-accent-fill-hover disabled:opacity-50">
           Save
         </button>
       </form>

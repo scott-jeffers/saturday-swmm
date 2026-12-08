@@ -234,7 +234,7 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
                 Start empty, choose units and where it is, then draw junctions, pipes and subcatchments on the map.
               </span>
             </span>
-            <span className="mt-auto inline-flex h-8 items-center rounded-md bg-accent px-3 text-[12.5px] font-medium text-white group-hover:brightness-110">
+            <span className="mt-auto inline-flex h-8 items-center rounded-md bg-accent-fill px-3 text-[12.5px] font-medium text-white group-hover:bg-accent-fill-hover">
               Create a model
             </span>
           </button>

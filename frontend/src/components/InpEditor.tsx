@@ -65,6 +65,7 @@ export function InpEditor({
         onChange={(v) => onChange(v ?? '')}
         options={{
           readOnly,
+          ariaLabel: 'INP file text',
           minimap: { enabled: false },
           fontSize: 13,
           wordWrap: 'on',

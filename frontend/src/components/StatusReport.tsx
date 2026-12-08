@@ -83,7 +83,7 @@ function Line({ text, query, hitBase, current, role }: { text: string; query: Re
     let k = hitBase
     body = parts.map((p, i) =>
       i % 2 === 1 ? (
-        <mark key={i} data-hit={k} className={cn('rounded-sm', k++ === current ? 'bg-accent text-white' : 'bg-warning/35 text-fg')}>
+        <mark key={i} data-hit={k} className={cn('rounded-sm', k++ === current ? 'bg-accent-fill text-white' : 'bg-warning/35 text-fg')}>
           {p}
         </mark>
       ) : (

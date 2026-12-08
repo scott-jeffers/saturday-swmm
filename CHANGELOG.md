@@ -12,6 +12,14 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - The browser viewer's About page shows the commit it was built from and its EPA SWMM and Pyodide versions, since the website updates between releases.
 - The website's example run uses the same PySWMM and EPA SWMM toolkit versions as the desktop release.
 
+**Accessibility**
+- Filled buttons (Run, Open project, Add this storm…) use a darker blue so white labels meet 4.5:1 contrast.
+- Links inside sentences are underlined, not told apart by colour alone.
+- Every editable cell in Elements has a name for screen readers ("Invert elev. for J1").
+- The map's Element types legend lists junctions, outfalls, storage and subcatchments, not only links.
+- A "Skip to content" link is the first thing the Tab key reaches.
+- Sidebar group headings, empty element tabs and the Rainfall map marker pass the automated accessibility check.
+
 ## [0.61.0] - 2026-12-02
 
 The Downtown Exton example, reviewed like an engineering model and checked against USGS.
