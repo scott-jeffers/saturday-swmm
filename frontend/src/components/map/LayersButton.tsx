@@ -1,5 +1,5 @@
 import { ToolbarFit } from '../ui/fit'
-import { ChevronRight, Layers, PanelLeftClose, RotateCcw, Table2 } from 'lucide-react'
+import { ChevronRight, Crosshair, Eye, EyeOff, Layers, MousePointerClick, Paintbrush, Waves, PanelLeftClose, RotateCcw, Table2 } from 'lucide-react'
 import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { cn } from '../../lib/cn'
 import {
@@ -17,6 +17,7 @@ import { setPref } from '../../lib/prefs'
 import { LABEL_OPTIONS, labelPrefKey, type LabelKind } from '../../lib/labelText'
 import { useLabelChoices } from '../../lib/labelPrefs'
 import type { BasemapMode } from './MapCanvas'
+import { MapContextMenu, type MenuItem } from './MapContextMenu'
 
 /** Little painted previews, so the choice reads at a glance without loading tiles. */
 const BACKGROUNDS: { mode: BasemapMode; label: string; swatch: CSSProperties }[] = [
@@ -124,6 +125,14 @@ export type LayersButtonProps = {
   } | null
   /** HAND floodplain polygons from a DEM flow-accumulation run (app only). */
   floodplain?: { on: boolean; onToggle: (v: boolean) => void; available: boolean; note?: string } | null
+  /** Each SWMM layer's element IDs, listed when its row is expanded. */
+  elements?: Partial<Record<StyleKey, string[]>>
+  /** Select one element on the map (and zoom to it). */
+  onPickElement?: (key: StyleKey, id: string) => void
+  /** Select every element of a layer and zoom to them. */
+  onSelectLayer?: (key: StyleKey) => void
+  /** Flow lines animated along the pipes. */
+  flow?: { on: boolean; onToggle: (v: boolean) => void }
   /** Background GIS layers (DEMs and vector files), shown at the bottom. */
   gis?: ReactNode
   /** Drawn as a toolbar button (the map's tab bar) instead of over the map. */
@@ -169,6 +178,26 @@ function LayersBody(p: LayersButtonProps) {
   const labelChoice = useLabelChoices()
   const [expanded, setExpanded] = useState<StyleKey | null>(null)
   const [openGroups, setOpenGroups] = useState({ swmm: true, ref: true, base: true })
+  const [listed, setListed] = useState<StyleKey | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
+  const openMenu = (e: React.MouseEvent, items: MenuItem[]) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setMenu({ x: e.clientX, y: e.clientY, items })
+  }
+  const layerMenu = (r: Row): MenuItem[] => {
+    const vis = p.visible[r.key]
+    return [
+      { kind: 'header', label: r.label },
+      { label: vis ? 'Hide' : 'Show', icon: vis ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />, onSelect: () => p.onToggle(r.key) },
+      { label: 'Style and labels…', icon: <Paintbrush className="h-3.5 w-3.5" />, onSelect: () => setExpanded(r.key) },
+      { label: listed === r.key ? 'Hide the element list' : 'List the elements', icon: <ChevronRight className="h-3.5 w-3.5" />, onSelect: () => setListed(listed === r.key ? null : r.key) },
+      { kind: 'separator' },
+      ...(p.onSelectLayer ? [{ label: 'Select all and zoom to them', icon: <MousePointerClick className="h-3.5 w-3.5" />, onSelect: () => p.onSelectLayer?.(r.key) }] : []),
+      ...(p.onOpenTable ? [{ label: 'Open the attribute table', icon: <Table2 className="h-3.5 w-3.5" />, onSelect: () => p.onOpenTable?.(r.key) }] : []),
+      ...(isStyled(p.style[r.key]) ? [{ kind: 'separator' as const }, { label: `Reset ${r.label.toLowerCase()} style`, icon: <RotateCcw className="h-3.5 w-3.5" />, onSelect: () => p.onStyle(r.key, null) }] : []),
+    ]
+  }
   const flip = (k: keyof typeof openGroups) => setOpenGroups((g) => ({ ...g, [k]: !g[k] }))
   const rows = ROWS.filter((r) => (p.counts[r.key] ?? 0) > 0)
   const props = (r: Row) => {
@@ -243,7 +272,16 @@ function LayersBody(p: LayersButtonProps) {
             const isOpen = expanded === r.key
             return (
               <li key={r.key}>
-                <div className={cn(rowClass, isOpen && 'bg-fg/[0.05]')}>
+                <div className={cn(rowClass, 'pl-0', isOpen && 'bg-fg/[0.05]')} onContextMenu={(e) => openMenu(e, layerMenu(r))}>
+                  <button
+                    type="button"
+                    aria-label={`${listed === r.key ? 'Hide' : 'List'} the ${r.label.toLowerCase()}`}
+                    aria-expanded={listed === r.key}
+                    onClick={() => setListed(listed === r.key ? null : r.key)}
+                    className="inline-flex h-5 w-4 shrink-0 items-center justify-center rounded text-muted hover:text-fg"
+                  >
+                    <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', listed === r.key && 'rotate-90')} />
+                  </button>
                   <LayerCheck checked={vis} onChange={() => p.onToggle(r.key)} label={`Show ${r.label}`} />
                   <button
                     type="button"
@@ -272,6 +310,21 @@ function LayersBody(p: LayersButtonProps) {
                   )}
                 </div>
                 {isOpen && props(r)}
+                {listed === r.key && (
+                  <ElementList
+                    ids={p.elements?.[r.key] ?? []}
+                    label={r.label}
+                    onPick={(id) => p.onPickElement?.(r.key, id)}
+                    onMenu={(e, id) =>
+                      openMenu(e, [
+                        { kind: 'header', label: id },
+                        { label: 'Select and zoom to it', icon: <Crosshair className="h-3.5 w-3.5" />, onSelect: () => p.onPickElement?.(r.key, id) },
+                        ...(p.onOpenTable ? [{ label: 'Open the attribute table', icon: <Table2 className="h-3.5 w-3.5" />, onSelect: () => p.onOpenTable?.(r.key) }] : []),
+                      ])
+                    }
+                    onMore={p.onOpenTable ? () => p.onOpenTable?.(r.key) : undefined}
+                  />
+                )}
               </li>
             )
           })}
@@ -314,6 +367,18 @@ function LayersBody(p: LayersButtonProps) {
                   )}
                 </div>
               )}
+            </li>
+          )}
+          {p.flow && (p.counts.conduit ?? 0) > 0 && (
+            <li>
+              <label className={rowClass} title="Animate flow along the pipes">
+                <LayerCheck checked={p.flow.on} onChange={p.flow.onToggle} label="Show flow lines" />
+                <span className="flex w-4 justify-center">
+                  <Waves className="h-3.5 w-3.5 text-ic-water" />
+                </span>
+                <span className="flex-1 truncate text-fg-soft">Flow lines</span>
+                <span className="text-[11px] text-muted">animated</span>
+              </label>
             </li>
           )}
           <li>
@@ -377,6 +442,42 @@ function LayersBody(p: LayersButtonProps) {
           )}
         </div>
       </Group>
+      {menu && <MapContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+    </div>
+  )
+}
+
+const LIST_MAX = 300
+
+/** The elements of one SWMM layer, under its row: click one to select it on the map. */
+function ElementList({ ids, label, onPick, onMenu, onMore }: { ids: string[]; label: string; onPick: (id: string) => void; onMenu: (e: React.MouseEvent, id: string) => void; onMore?: () => void }) {
+  const [q, setQ] = useState('')
+  const shown = (q ? ids.filter((id) => id.toLowerCase().includes(q.toLowerCase())) : ids).slice(0, LIST_MAX)
+  return (
+    <div className="mb-1 ml-9 mr-1">
+      {ids.length > 12 && (
+        <input className="field mb-1 h-6 w-full text-[11.5px]" placeholder={`Find in ${label.toLowerCase()}…`} aria-label={`Find in ${label.toLowerCase()}`} value={q} onChange={(e) => setQ(e.target.value)} />
+      )}
+      <ul className="m-0 max-h-56 list-none overflow-y-auto border-l border-border p-0 pl-1">
+        {shown.map((id) => (
+          <li key={id}>
+            <button
+              type="button"
+              onClick={() => onPick(id)}
+              onContextMenu={(e) => onMenu(e, id)}
+              className="block h-6 w-full truncate rounded px-1.5 text-left font-mono text-[11.5px] text-fg-soft hover:bg-fg/[0.06] hover:text-fg"
+              title={`Select ${id} on the map`}
+            >
+              {id}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {(q ? ids.filter((id) => id.toLowerCase().includes(q.toLowerCase())).length : ids.length) > LIST_MAX && (
+        <button type="button" onClick={onMore} className="mt-0.5 px-1.5 text-[11px] text-accent-soft hover:underline">
+          More in the attribute table…
+        </button>
+      )}
     </div>
   )
 }

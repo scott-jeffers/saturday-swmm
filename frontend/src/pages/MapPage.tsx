@@ -80,7 +80,6 @@ import { isPhoneNow, useIsPhone } from '../lib/useMedia'
 import { buildGraph, routeToOutfall, topOfBranch, trace } from '../lib/networkTrace'
 import { IS_VIEWER } from '../lib/mode'
 import { useInheritance } from '../hooks/useInheritance'
-import { GettingStarted } from '../components/map/GettingStarted'
 import { LayersButton, LayersDock, LayersRail, type LayersButtonProps } from '../components/map/LayersButton'
 import { TablePage, type TabKind } from './TablePage'
 import { ToolbarFit } from '../components/ui/fit'
@@ -548,9 +547,6 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     setSelection(items.length ? items[items.length - 1] : null)
   }
   const { data: runStatus } = useRunStatus()
-  const scenarioList = useQuery({ queryKey: ['scenarios'], queryFn: api.listScenarios, retry: false })
-  const [everSelected, setEverSelected] = useState(false)
-  const viewerRuns = useQuery({ queryKey: ['runs-archive'], queryFn: api.listRuns, enabled: IS_VIEWER })
   const prevRunStatus = useRef<string | undefined>(undefined)
   const jumpToPeakRef = useRef(false)
   // Set when new results arrive; applied once their periods have loaded.
@@ -663,7 +659,6 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   // The inspector opens on selection and gets out of the way otherwise.
   const hasSelection = Boolean(selection) || multiSel.length > 1 || selectedTriangleIndex != null || Boolean(selectedBoundaryId)
   useEffect(() => {
-    if (selection) setEverSelected(true)
     setInspectorCollapsed(!hasSelection && !inspectorPinned)
   }, [hasSelection, selection, inspectorPinned])
 
@@ -688,6 +683,20 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     }
     return c
   }, [network.data])
+  // Each layer's element IDs, for the list under its row in the Layers panel.
+  const layerElements = useMemo(() => {
+    const out: Partial<Record<StyleKey, string[]>> = {}
+    for (const f of network.data?.geojson?.features ?? []) {
+      const pr = f.properties ?? {}
+      const k = (pr.object_type === 'node' ? pr.node_kind ?? 'junction' : pr.object_type === 'link' ? pr.link_kind ?? 'conduit' : pr.object_type === 'subcatchment' ? 'subcatchment' : null) as StyleKey | null
+      if (k && pr.id != null) (out[k] ??= []).push(String(pr.id))
+    }
+    const coll = new Intl.Collator(undefined, { numeric: true })
+    for (const k of Object.keys(out) as StyleKey[]) out[k]!.sort(coll.compare)
+    return out
+  }, [network.data])
+  const kindObject = (k: StyleKey): 'node' | 'link' | 'subcatchment' =>
+    k === 'junction' || k === 'outfall' || k === 'storage' ? 'node' : k === 'subcatchment' ? 'subcatchment' : 'link'
   const layerVisible: Record<StyleKey, boolean> = {
     junction: showJunctions,
     outfall: showOutfalls,
@@ -2042,6 +2051,16 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
           available: Boolean(flowAccum.data?.available),
           note: flowAccum.data?.polygon_count ? `${flowAccum.data.polygon_count.toLocaleString()} polygons` : undefined,
         },
+    elements: layerElements,
+    onPickElement: (k, id) => {
+      selectItems([{ object_type: kindObject(k), id }])
+      setZoomNonce((n) => n + 1)
+    },
+    onSelectLayer: (k) => {
+      selectItems((layerElements[k] ?? []).map((id) => ({ object_type: kindObject(k), id })))
+      setZoomNonce((n) => n + 1)
+    },
+    flow: { on: showFlowAnim, onToggle: setShowFlowAnim },
     gis: projectPath ? (
       <BackgroundLayersPanel
         {...gisLayerPanelProps}
@@ -2614,15 +2633,6 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 ) : null}
               </FloatingWindow>
             ))}
-            {network.data && !summaryOpen && !phone && (
-              <GettingStarted
-                raised={mapMode === 'edit'}
-                viewer={IS_VIEWER}
-                selected={everSelected}
-                ran={runStatus?.status === 'completed'}
-                hasScenarios={IS_VIEWER ? (viewerRuns.data?.runs.length ?? 0) > 1 : (scenarioList.data?.scenarios.length ?? 0) > 1}
-              />
-            )}
             {measureMode && (
               <div className="map-overlay pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 px-2 py-1.5 text-[12px]">
                 <div className="flex rounded-md bg-fg/[0.06] p-0.5" role="tablist" aria-label="Measure">
