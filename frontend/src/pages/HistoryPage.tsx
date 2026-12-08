@@ -100,7 +100,7 @@ export function HistoryPage() {
           actions={
             IS_VIEWER ? (
               <>
-                <button type="button" onClick={downloadProjectZip} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-[13px] text-fg-soft hover:bg-fg/[0.05]" title="Model, scenarios, storms, rain files and named versions, without results">
+                <button type="button" onClick={downloadProjectZip} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-[13px] text-fg-soft hover:bg-fg/[0.05]" title="Model, scenarios, storms, rain files, background layers and named versions, without results">
                   <Download className="h-3.5 w-3.5" /> Project (.zip)
                 </button>
                 <button type="button" onClick={downloadReviewPackage} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-[13px] text-fg-soft hover:bg-fg/[0.05]" title="Model and results for a reviewer, who opens it at saturday-swmm.com/viewer">

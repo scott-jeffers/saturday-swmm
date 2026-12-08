@@ -321,6 +321,39 @@ export async function patchGisLayer(id: string, patch: { visible?: boolean; opac
   return l
 }
 
+/** Background layers read from a project .zip (gis/layers.json in the desktop app's layout):
+ *  vector layers with their features, web layers by address. Raster layers (DEMs) can't be
+ *  shown here and are left out; returns their names. */
+export async function setGisLayersFromFolder(manifest: unknown, readFile: (rel: string) => Uint8Array | undefined): Promise<string[]> {
+  if (!project) return []
+  const skipped: string[] = []
+  const layers: GisLayer[] = []
+  const list = (manifest as { layers?: unknown[] } | null)?.layers
+  for (const raw of Array.isArray(list) ? list : []) {
+    const l = raw as GisLayer & { preview_rel?: string; source_rel?: string; meta_rel?: string; source_path?: string }
+    if (!l || typeof l.id !== 'string') continue
+    const { preview_rel, source_rel: _s, meta_rel: _m, source_path: _p, ...keep } = l
+    void _s, void _m, void _p
+    if (l.type === 'tiles' && l.web?.url) layers.push(keep)
+    else if (l.type === 'vector' && preview_rel) {
+      const bytes = readFile(preview_rel)
+      try {
+        // Older desktop files can hold NaN for empty values, which isn't JSON.
+        const text = bytes ? new TextDecoder().decode(bytes).replace(/([:,[]\s*)-?(?:NaN|Infinity)(?=\s*[,}\]])/g, '$1null') : ''
+        const data = text ? (JSON.parse(text) as FeatureCollection) : null
+        if (data?.features?.length) layers.push({ ...keep, crs: 'EPSG:4326', data })
+        else skipped.push(l.name ?? l.id)
+      } catch {
+        skipped.push(l.name ?? l.id)
+      }
+    } else skipped.push(l.name ?? l.id)
+  }
+  project.gisLayers = layers.sort((a, b) => (a.z_order ?? 0) - (b.z_order ?? 0))
+  await save()
+  notify()
+  return skipped
+}
+
 export async function removeGisLayer(id: string) {
   if (!project) return
   project.gisLayers = (project.gisLayers ?? []).filter((l) => l.id !== id)
@@ -354,6 +387,11 @@ export async function setFromBackend(u: {
 }) {
   if (!project) return
   const files = { ...(project.projectFiles ?? {}) }
+  // Leaving the base model for a scenario: keep the base as it is now. The editor only
+  // reports files that changed, and the base .inp usually hasn't, so without this the
+  // project would hold no base model once a scenario is open.
+  const onBase = !project.activeInp || project.activeInp === project.inpName
+  if (onBase && u.activeInp !== project.inpName) files[project.inpName] = new TextEncoder().encode(project.inpText)
   for (const k of u.removed) delete files[k]
   Object.assign(files, u.changed)
   const sameModel = u.inpText === project.inpText
@@ -368,6 +406,32 @@ export async function setFromBackend(u: {
   if (u.rainFiles) project.rainFiles = u.rainFiles
   await save()
   notify()
+}
+
+/** The base model's text, wherever it is kept: the open model when Base is open, else its
+ *  copy in the project folder. Projects saved before that copy was kept may have lost it;
+ *  then it comes back from a child scenario's record of its parent (as at the last fork or
+ *  sync), with that scenario's "../../" file references undone. */
+export function baseInpText(p: ViewerProject | null = project): string | null {
+  if (!p) return null
+  if (!p.activeInp || p.activeInp === p.inpName) return p.inpText
+  const kept = p.projectFiles?.[p.inpName]
+  if (kept) return new TextDecoder().decode(kept)
+  try {
+    const idx = p.projectFiles?.['scenarios.json']
+    const tree = idx ? (JSON.parse(new TextDecoder().decode(idx)) as { scenarios?: { parent?: string | null; inp?: string }[] }) : null
+    for (const s of tree?.scenarios ?? []) {
+      if (s.parent !== 'base' || !s.inp) continue
+      const dir = s.inp.slice(0, s.inp.lastIndexOf('/') + 1)
+      const snap = p.projectFiles?.[`${dir}.parent.inp`]
+      if (!snap) continue
+      const up = '../'.repeat(dir.split('/').filter(Boolean).length)
+      return new TextDecoder().decode(snap).split(up).join('')
+    }
+  } catch {
+    /* a damaged scenario list: nothing to recover from */
+  }
+  return null
 }
 
 /** The rest of a project folder opened from a .zip (scenarios, storms, versions…). */
