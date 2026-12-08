@@ -18,6 +18,12 @@ export type ColDef = {
   readOnly?: boolean
   /** Shown on hover over the column header. */
   hint?: string
+  /** A unit that isn't one of the model's (report columns): shown as written. */
+  unitText?: string
+  /** Not a model input: worked out from the inputs, or the last run's results. Read-only. */
+  source?: 'derived' | 'result'
+  /** Hidden until ticked in Columns. */
+  optional?: boolean
 }
 
 const YES_NO = ['YES', 'NO'] as const
