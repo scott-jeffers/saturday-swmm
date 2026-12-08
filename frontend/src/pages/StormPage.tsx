@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ChartSpline, ChevronRight, CloudRain, Play } from 'lucide-react'
+import { ChevronRight, CloudRain, Play } from 'lucide-react'
 import {
   Area,
   CartesianGrid,
@@ -23,7 +23,7 @@ import { DEFAULT_RAIN_VIEW, FormSection, guessInterval, Hyetograph, RainNav, rai
 import { cn } from '../lib/cn'
 import { ManualLink } from '../components/ManualLink'
 import { MANUAL } from '../lib/manual'
-import { RainGageList, type GageInfo, type GageSave } from '../components/storm/RainGageList'
+import { GageStrip, RainGageList, type GageInfo, type GageSave } from '../components/storm/RainGageList'
 import { SaveToModel } from '../components/storm/SaveToModel'
 import {
   buildClimateDatBody,
@@ -800,7 +800,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
   // Rain gages opens with the first gage's rain on show.
   const autoPreviewed = useRef(false)
   useEffect(() => {
-    if (autoPreviewed.current || view !== 'gages' || previewName) return
+    if (autoPreviewed.current || (view !== 'gages' && view !== 'storms') || previewName) return
     const g = raingages.data?.[0]
     if (!g || (g.source === 'FILE' ? !datFiles.data : !timeseriesSection.data)) return
     autoPreviewed.current = true
@@ -866,24 +866,30 @@ export function StormPage({ projectPath }: { projectPath: string }) {
   const previewUnit = previewStats?.unit ?? 'in/hr'
   const previewDepthUnit = previewUnit.replace('/hr', '')
 
+  const toStorms = { label: 'Storms', on: () => setView('storms') }
+  // What the model's own rain looks like: the first gage's data, shown under the model's row on Storms.
+  const modelPreview = previewName ? (
+    <>
+      <div className="mb-2 flex flex-wrap items-baseline gap-x-3">
+        <span className="min-w-0 flex-1 truncate text-[12.5px] text-fg-soft">
+          {(raingages.data?.[0]?.name ?? 'The gage')} reads {previewName}
+        </span>
+        <span className="shrink-0 text-[11.5px] tabular-nums text-muted">{rainSummary(previewPoints, previewUnit, previewDepthUnit)}</span>
+      </div>
+      {previewPoints.length > 0 ? <Hyetograph data={previewPoints} rateUnit={previewUnit} depthUnit={previewDepthUnit} /> : <p className="m-0 text-[12px] text-muted">No rain values found to plot.</p>}
+    </>
+  ) : null
+
   const views: Record<RainView, ReactNode> = {
     gages: (
       <>
         <ViewHeader
-          title="Rain gages"
-          actions={
-            <>
-              <ManualLink href={MANUAL.rainGages}>In the manual</ManualLink>
-              <Button size="sm" variant="ghost" onClick={() => navigate('/series')}>
-                <ChartSpline className="h-3.5 w-3.5" /> Edit time series
-              </Button>
-            </>
-          }
+          title={(raingages.data?.length ?? 0) > 1 ? 'Rain gages' : 'Rain gage'}
+          actions={<ManualLink href={MANUAL.rainGages}>In the manual</ManualLink>}
         >
-          Where the .inp reads rain. Running under a storm points every gage at it for you.
+          Where the .inp reads rain. Storms you run swap in their own rain for you.
         </ViewHeader>
         <RainGageList
-          bare
           gages={raingages.data ?? []}
           files={datFiles.data ?? []}
           timeseries={timeseriesNames}
@@ -899,9 +905,9 @@ export function StormPage({ projectPath }: { projectPath: string }) {
           onMake={setView}
           preview={
             previewName ? (
-              <div className="mt-4 border-t border-border pt-4">
+              <div className="rounded-[var(--radius-panel)] border border-border bg-elevated p-4">
                 <div className="mb-2 flex flex-wrap items-baseline gap-x-3">
-                  <h3 className="m-0 min-w-0 flex-1 truncate text-[12.5px] font-semibold text-fg-soft">{previewName}</h3>
+                  <h3 className="m-0 min-w-0 flex-1 truncate text-[13px] font-semibold text-fg">{previewName}</h3>
                   {previewStats && (
                     <span className="shrink-0 text-[11.5px] tabular-nums text-muted">
                       {rainSummary(previewPoints, previewUnit, previewDepthUnit) || 'No values'}
@@ -931,11 +937,18 @@ export function StormPage({ projectPath }: { projectPath: string }) {
       </>
     ),
 
-    storms: <StormsView onMake={setView} select={searchParams.get('storm')} />,
+    storms: (
+      <StormsView
+        onMake={setView}
+        select={searchParams.get('storm')}
+        gage={<GageStrip gages={raingages.data ?? []} loading={raingages.isLoading} onEdit={() => setView('gages')} />}
+        modelPreview={modelPreview}
+      />
+    ),
 
     design: (
       <>
-        <ViewHeader title="Design storm" actions={<ManualLink href={MANUAL.rainfall}>In the manual</ManualLink>}>
+        <ViewHeader title="Design storm" back={toStorms} actions={<ManualLink href={MANUAL.rainfall}>In the manual</ManualLink>}>
           NOAA Atlas 14 storms at the model’s location. Pick the return periods and add them.
         </ViewHeader>
         <div className="flex max-w-[64rem] flex-col gap-4">
@@ -1149,7 +1162,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
 
     record: (
       <>
-        <ViewHeader title="Rain record" actions={<ManualLink href={MANUAL.rainfall}>In the manual</ManualLink>}>
+        <ViewHeader title="Rain record" back={toStorms} actions={<ManualLink href={MANUAL.rainfall}>In the manual</ManualLink>}>
           Hourly rain and temperature at the pin, from Open-Meteo (ERA5-Land).
         </ViewHeader>
         <TwoPane
@@ -1320,7 +1333,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
 
     climate: (
       <>
-        <ViewHeader title="Climate change" actions={<ManualLink href={MANUAL.climatology}>In the manual</ManualLink>}>
+        <ViewHeader title="Climate adjustments" actions={<ManualLink href={MANUAL.climatology}>In the manual</ManualLink>}>
           Monthly rain, temperature and evaporation changes from EPA’s SWMM-CAT projections at the pin.
         </ViewHeader>
         <ClimatePanel
@@ -1349,7 +1362,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
       <RainNav
         view={view}
         onChange={setView}
-        hidden={(raingages.data?.length ?? 0) <= 1 ? ['gages'] : []}
+        labels={{ gages: (raingages.data?.length ?? 0) > 1 ? 'Rain gages' : 'Rain gage' }}
         counts={{ gages: raingages.data?.length, storms: storms.data ? storms.data.storms.filter((x) => x.kind !== 'model').length : undefined, climate: adjustments.data === undefined ? undefined : modelAdjustments.length }}
       />
       <div className="min-h-0 min-w-0 flex-1 overflow-auto">
