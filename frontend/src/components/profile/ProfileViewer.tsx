@@ -6,12 +6,13 @@
  * the table and CSV/PNG export give the numbers.
  */
 
-import { ArrowLeftRight, ChartLine, ImageDown, Rows3, Download, Flag, FlagTriangleRight, Info, MapPin, Maximize2, Minimize2, MousePointerClick, Mountain, MousePointer2, RotateCcw, Table2, X, ZoomIn } from 'lucide-react'
+import { ArrowLeftRight, Bookmark, BookmarkCheck, BookmarkPlus, ChartLine, ImageDown, Trash2, Rows3, Download, Flag, FlagTriangleRight, Info, MapPin, Maximize2, Minimize2, MousePointerClick, Mountain, MousePointer2, RotateCcw, Table2, X, ZoomIn } from 'lucide-react'
 import { flushSync } from 'react-dom'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import type { ProfileLink, ProfileNode, ProfileResponse } from '../../api/client'
 import { cn } from '../../lib/cn'
 import { downloadText, safeName, toCsv } from '../../lib/exportFiles'
+import { setPref, usePref } from '../../lib/prefs'
 import { useResolvedTheme } from '../../lib/theme'
 import { MapContextMenu, type MenuItem } from '../map/MapContextMenu'
 import { Button, Dialog, DialogContent, Tooltip } from '../ui'
@@ -34,6 +35,10 @@ interface ProfileViewerProps {
   onToOutfall?: () => void
   /** The outfall downstream of a node, for "Profile to outfall from here". */
   outfallOf?: (id: string) => string | null
+  /** The node at the top of the branch above a node, for "Profile from the top of this branch". */
+  topOfBranch?: (id: string) => string | null
+  /** Where saved profiles are kept (the project's path); no saving without it. */
+  savedKey?: string | null
   loading?: boolean
   error?: string | null
   /** Fill the parent's height (full-size Profile tab). The parent must be a sized flex item. */
@@ -146,6 +151,8 @@ export function ProfileViewer({
   nodeIds = [],
   onToOutfall,
   outfallOf,
+  topOfBranch,
+  savedKey = null,
   loading,
   error,
   fill = false,
@@ -180,6 +187,20 @@ export function ProfileViewer({
   const [drag, setDrag] = useState<[number, number] | null>(null)
   const [cursor, setCursor] = useState<number | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; target: Sel | null } | null>(null)
+  const [savedMenu, setSavedMenu] = useState<{ x: number; y: number } | null>(null)
+  const savedPref = savedKey ? `profiles:${savedKey}` : 'profiles:'
+  const savedRaw = usePref(savedPref, '[]')
+  const saved = useMemo<{ name: string; start: string; end: string; via: string[] }[]>(() => {
+    try {
+      const v = JSON.parse(savedRaw)
+      return Array.isArray(v) ? v.filter((s) => s && typeof s.start === 'string' && typeof s.end === 'string') : []
+    } catch {
+      return []
+    }
+  }, [savedRaw])
+  const writeSaved = (list: typeof saved) => savedKey && setPref(savedPref, JSON.stringify(list))
+  const routeName = (a: string, b: string, v: string[]) => `${a} → ${b}${v.length ? ` via ${v.join(', ')}` : ''}`
+  const currentSaved = saved.find((s) => s.start === start && s.end === end && (s.via ?? []).join(',') === via.join(','))
   const dragging = useRef(false)
   const windowCb = useRef(onWindowChange)
   windowCb.current = onWindowChange
@@ -521,6 +542,19 @@ export function ProfileViewer({
             onEndChange(node.id)
           },
         })
+        const top = topOfBranch?.(node.id)
+        if (topOfBranch)
+          items.push({
+            label: 'Profile from the top of this branch',
+            icon: <Mountain className="h-3.5 w-3.5" />,
+            disabled: !top || top === node.id,
+            onSelect: () => {
+              if (!top) return
+              onViaChange?.([])
+              onStartChange(top)
+              onEndChange(node.id)
+            },
+          })
         const of = outfallOf?.(node.id)
         if (outfallOf)
           items.push({
@@ -544,6 +578,31 @@ export function ProfileViewer({
     items.push({ label: 'Export figure…', icon: <ImageDown className="h-3.5 w-3.5" />, onSelect: () => setFigOpen(true) })
     return items
   }
+  const savedItems = (): MenuItem[] => {
+    const items: MenuItem[] = [{ kind: 'header', label: saved.length ? 'Saved profiles' : 'No saved profiles yet' }]
+    for (const sv of saved)
+      items.push({
+        label: sv.name,
+        icon: sv === currentSaved ? <BookmarkCheck className="h-3.5 w-3.5" /> : <Bookmark className="h-3.5 w-3.5" />,
+        onSelect: () => {
+          onViaChange?.(sv.via ?? [])
+          onStartChange(sv.start)
+          onEndChange(sv.end)
+        },
+      })
+    items.push({ kind: 'separator' })
+    if (currentSaved)
+      items.push({ label: `Remove “${currentSaved.name}”`, icon: <Trash2 className="h-3.5 w-3.5" />, onSelect: () => writeSaved(saved.filter((x) => x !== currentSaved)) })
+    else
+      items.push({
+        label: 'Save this profile',
+        icon: <BookmarkPlus className="h-3.5 w-3.5" />,
+        disabled: !profile || !start || !end,
+        onSelect: () => writeSaved([...saved, { name: routeName(start, end, via), start, end, via }]),
+      })
+    return items
+  }
+
   const openMenu = (e: ReactMouseEvent, target: Sel | null) => {
     e.preventDefault()
     e.stopPropagation()
@@ -610,6 +669,23 @@ export function ProfileViewer({
         </span>
       )}
       <span className="ml-auto inline-flex items-center gap-0.5">
+        {savedKey && (
+          <Tooltip content="Saved profiles for this model">
+            <Button
+              size="sm"
+              variant="ghost"
+              className={cn(currentSaved && 'text-fg')}
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect()
+                setSavedMenu({ x: r.left, y: r.bottom + 4 })
+              }}
+              aria-label="Saved profiles"
+            >
+              {currentSaved ? <BookmarkCheck className="h-3.5 w-3.5" /> : <Bookmark className="h-3.5 w-3.5" />}
+              {saved.length > 0 && <span className="tabular-nums">{saved.length}</span>}
+            </Button>
+          </Tooltip>
+        )}
         {xDomain && (
           <Tooltip content="Show the whole length">
             <Button size="sm" variant="ghost" onClick={() => setXDomain(null)} aria-label="Show the whole length">
@@ -1059,6 +1135,7 @@ export function ProfileViewer({
         </div>
       )}
       {menu && <MapContextMenu x={menu.x} y={menu.y} items={menuItems(menu.target)} onClose={() => setMenu(null)} />}
+      {savedMenu && <MapContextMenu x={savedMenu.x} y={savedMenu.y} items={savedItems()} onClose={() => setSavedMenu(null)} />}
     </div>
   )
 

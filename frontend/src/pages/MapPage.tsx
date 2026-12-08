@@ -1912,6 +1912,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
         } else toast({ title: 'No outfall downstream', description: `Nothing drains from ${profileStart} to an outfall.`, tone: 'danger' })
       }}
       outfallOf={(id) => (graph ? (routeToOutfall(graph, id)?.outfall ?? null) : null)}
+      topOfBranch={(id) => (graph ? topOfBranch(graph, id) : null)}
+      savedKey={projectPath}
       pickMode={pickMode}
       onPickMode={setPickMode}
       loading={profile.isFetching && !profile.data}
