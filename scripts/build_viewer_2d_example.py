@@ -95,7 +95,7 @@ def main() -> int:
         "unit": "m",
         "period_max": pmax,
         "peak_depth_max": float(np.nan_to_num(env).max()),
-        "source": tinfo.get("mesh_file"),
+        "source": Path(tinfo["mesh_file"]).name if tinfo.get("mesh_file") else None,
     }
     hb = json.dumps(header, separators=(",", ":")).encode()
     head = b"SS2D" + struct.pack("<II", 2, len(hb)) + hb

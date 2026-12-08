@@ -1,0 +1,434 @@
+"""Build the downtown Exton 1D-2D flooding example from the Exton stormwater model.
+
+    python scripts/build_exton_2d_example.py            # build from cached data and run
+    python scripts/build_exton_2d_example.py --fetch    # download the lidar again
+    python scripts/build_exton_2d_example.py --no-run   # write the model, skip the runs
+
+Starts from ``examples/Exton_Stormwater`` (built by ``build_exton_example.py``) and
+adds a 2D street and floodplain surface along Valley Creek through downtown Exton,
+around the crossroads of Lincoln Highway (Business US 30) and Pottstown Pike (PA 100):
+
+* Terrain: USGS 3DEP 1 m lidar (2024, ``PA_17County_D24``), read straight from the
+  USGS staged-products bucket and averaged to 5 ft. Each mesh vertex takes the
+  ground height under it.
+* Mesh: a regular 20 ft triangle grid (the same layout as the app's own mesh
+  generator), clipped to the valley floor. Manning's n follows NLCD 2021
+  imperviousness: about 0.016 on pavement, up to 0.06 on grass and woods.
+* Coupling: every storm-sewer structure and creek node on the mesh exchanges water
+  with the surface, both ways. Creek cross-sections stop at their banks inside the
+  mesh, so water that leaves the channel runs out over the floodplain in 2D
+  instead of being held in a 15 ft deep 1D section.
+* Edges: water leaves the mesh at normal depth on every outer edge.
+* Rain falls on the subcatchments only (``RAINFALL_MODE NONE``); the surface gets
+  what the sewers and creeks can't carry.
+* Storm: the NOAA Atlas 14 100-year 1-hour cloudburst (2.83 in), 11:30 to 12:30,
+  run 11:00 to 16:00 with 5-minute reporting.
+
+Outputs: ``examples/Exton_2D`` (app). Package the run for the browser viewer with
+``python scripts/build_viewer_2d_example.py examples/Exton_2D frontend/public/examples/exton-2d exton-2d``.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import re
+import shutil
+import sys
+from pathlib import Path
+
+import numpy as np
+import rasterio
+import rasterio.errors
+from pyproj import Transformer
+from rasterio.transform import from_origin
+from rasterio.warp import Resampling, reproject, transform_bounds
+from shapely.geometry import Point, Polygon
+
+REPO = Path(__file__).resolve().parents[1]
+SRC_DIR = REPO / "examples" / "Exton_Stormwater"
+SRC_INP = SRC_DIR / "Exton_Stormwater.inp"
+OUT = REPO / "examples" / "Exton_2D"
+NAME = "Exton_2D"
+FETCH = "--fetch" in sys.argv
+RUN = "--no-run" not in sys.argv
+
+sys.path.insert(0, str(REPO / "backend"))
+
+#: Valley Creek's floor through downtown, EPSG:2272 (ft). Hand-drawn on the lidar
+#: hillshade: from the Valley Road culvert down past the Lionville Run confluence.
+AOI = [
+    (2558500, 258400), (2558400, 261300), (2560800, 261600), (2562000, 261100),
+    (2563500, 261300), (2565200, 262400), (2566300, 262400), (2566300, 261400),
+    (2564700, 260400), (2563600, 259500), (2562300, 259000), (2560600, 258300),
+]
+CELL_FT = 20.0
+DEM_RES_FT = 5.0
+LIDAR = (
+    "/vsicurl/https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/"
+    "PA_17County_D24/TIFF/USGS_1M_18_{tile}_PA_17County_D24.tif"
+)
+LIDAR_TILES = ("x44y443", "x44y444")
+
+STORM_FILE = "100-year-1-hour-cloudburst.dat"
+START, END = "11:00:00", "16:00:00"
+REPORT_START, REPORT_STEP = "11:00:00", "00:05:00"
+
+#: Exchange area at a creek node, as a share of its bank-full channel area: the
+#: creek spills along its whole reach. Every other node uses OpenSWMM's AUTO area
+#: (1.25 × its largest pipe, 0.05 to 2 m²).
+CREEK_AREA_SHARE = 1.25
+#: OpenSWMM replaces a coupled node's ponded area with the 2D cells around it.
+POND_COUPLED = 0.0
+EDGE_SLOPE = 0.005
+
+
+# ---------------------------------------------------------------- inp text helpers
+class Inp:
+    """An .inp as ordered sections of raw lines (comments kept)."""
+
+    def __init__(self, text: str):
+        self.order: list[str] = []
+        self.sec: dict[str, list[str]] = {}
+        cur = "__head__"
+        self.order.append(cur)
+        self.sec[cur] = []
+        for line in text.splitlines():
+            m = re.match(r"^\s*\[([^\]]+)\]", line)
+            if m:
+                cur = m.group(1).upper()
+                if cur not in self.sec:
+                    self.order.append(cur)
+                    self.sec[cur] = []
+                continue
+            self.sec[cur].append(line)
+
+    def rows(self, name: str):
+        """(index, tokens) of the data rows of a section."""
+        for i, line in enumerate(self.sec.get(name, [])):
+            s = line.split(";")[0].strip()
+            if s:
+                yield i, s.split()
+
+    def set_section(self, name: str, lines: list[str], before: str | None = None) -> None:
+        if name not in self.sec:
+            if before and before in self.order:
+                self.order.insert(self.order.index(before), name)
+            else:
+                self.order.append(name)
+        self.sec[name] = lines
+
+    def text(self) -> str:
+        out: list[str] = []
+        for name in self.order:
+            if name != "__head__":
+                out.append(f"[{name}]")
+            out.extend(self.sec[name])
+        return "\n".join(out).rstrip() + "\n"
+
+
+# ---------------------------------------------------------------- terrain
+def fetch_lidar(path: Path, bounds: tuple[float, float, float, float]) -> None:
+    """USGS 3DEP 1 m lidar (metres, UTM 18N), averaged onto a 5 ft EPSG:2272 grid, in feet."""
+    x0, y0, x1, y1 = bounds
+    w, h = math.ceil((x1 - x0) / DEM_RES_FT), math.ceil((y1 - y0) / DEM_RES_FT)
+    T = from_origin(x0, y1, DEM_RES_FT, DEM_RES_FT)
+    dst = np.full((h, w), np.nan, dtype="float32")
+    env = {"GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR", "CPL_VSIL_CURL_ALLOWED_EXTENSIONS": ".tif"}
+    with rasterio.Env(**env):
+        for tile in LIDAR_TILES:
+            with rasterio.open(LIDAR.format(tile=tile)) as s:
+                b = transform_bounds("EPSG:2272", s.crs, x0 - 200, y0 - 200, x1 + 200, y1 + 200)
+                try:
+                    win = s.window(*b).intersection(rasterio.windows.Window(0, 0, s.width, s.height))
+                except rasterio.errors.WindowError:
+                    continue  # this tile doesn't reach the mesh area
+                a = s.read(1, window=win, masked=True).filled(np.nan).astype("float32")
+                part = np.full((h, w), np.nan, dtype="float32")
+                reproject(
+                    a, part, src_transform=s.window_transform(win), src_crs=s.crs, src_nodata=np.nan,
+                    dst_transform=T, dst_crs="EPSG:2272", dst_nodata=np.nan, resampling=Resampling.average,
+                )
+                dst = np.where(np.isfinite(dst), dst, part)
+    if not np.isfinite(dst).all():
+        raise SystemExit(f"lidar has {int((~np.isfinite(dst)).sum())} empty cells in the mesh area")
+    ft = (dst / 0.3048).astype("float32")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    prof = {
+        "driver": "GTiff", "width": w, "height": h, "count": 1, "dtype": "float32", "crs": "EPSG:2272",
+        "transform": T, "nodata": -9999, "compress": "deflate", "predictor": 3, "tiled": True,
+    }
+    with rasterio.open(path, "w", **prof) as d:
+        d.write(np.round(ft * 100) / 100, 1)
+
+
+def sample(path: Path, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+    with rasterio.open(path) as s:
+        return np.array([v[0] for v in s.sample(zip(xs, ys))], dtype="float64")
+
+
+def mannings_from_nlcd(xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+    """n from NLCD 2021 percent impervious: 0.016 paved → 0.06 open ground."""
+    path = SRC_DIR / "site-data" / "nlcd_2021_impervious.tif"
+    with rasterio.open(path) as s:
+        tx, ty = Transformer.from_crs("EPSG:2272", s.crs, always_xy=True).transform(xs, ys)
+        imp = np.array([v[0] for v in s.sample(zip(tx, ty))], dtype="float64")
+    imp = np.clip(np.where(imp > 100, 0, imp), 0, 100) / 100.0
+    return np.round(0.06 - 0.044 * imp, 3)
+
+
+# ---------------------------------------------------------------- mesh
+def build_mesh(dem: Path):
+    import app.services.mesh_generate_service as mg
+
+    poly = Polygon(AOI)
+    minx, miny, maxx, maxy = poly.bounds
+    nx, ny, _ = mg.estimate_grid(minx, miny, maxx, maxy, CELL_FT)
+    gx = minx + np.arange(nx) * CELL_FT
+    gy = miny + np.arange(ny) * CELL_FT
+    X, Y = np.meshgrid(gx, gy)
+    z = sample(dem, X.ravel(), Y.ravel())
+    mg.MAX_TRIANGLES = 10 ** 7  # a build script, not the interactive generator
+    mesh = mg.mesh_generate_service.build(
+        minx=minx, miny=miny, maxx=maxx, maxy=maxy, cell_size=CELL_FT, mannings_n=0.03,
+        elevations=[float(v) for v in z], polygon=[tuple(p) for p in AOI],
+    )
+    verts = np.array(mesh.vertices, dtype="float64")
+    tris = np.array([t[:3] for t in mesh.triangles], dtype="int64")
+    cx = verts[tris, 0].mean(axis=1)
+    cy = verts[tris, 1].mean(axis=1)
+    n = mannings_from_nlcd(cx, cy)
+    return verts, tris, n
+
+
+def boundary_edges(tris: np.ndarray) -> list[tuple[int, int]]:
+    occ: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    for ti, (a, b, c) in enumerate(tris):
+        for e, (p, q) in enumerate(((a, b), (b, c), (c, a))):
+            occ.setdefault((min(p, q), max(p, q)), []).append((ti, e))
+    return sorted(v[0] for v in occ.values() if len(v) == 1)
+
+
+# ---------------------------------------------------------------- the model
+def build_inp(src: Inp, verts: np.ndarray):
+    """Return (inp text, coupling rows) for the 2D model."""
+    from scipy.spatial import cKDTree
+
+    m = src
+    co = {t[0]: (float(t[1]), float(t[2])) for _, t in m.rows("COORDINATES")}
+    xs_tsect = {t[0]: t[2] for _, t in m.rows("XSECTIONS") if t[1] == "IRREGULAR"}
+    conduits = {t[0]: t for _, t in m.rows("CONDUITS")}
+    junction_rows = {t[0]: (i, t) for i, t in m.rows("JUNCTIONS")}
+    inner = Polygon(AOI).buffer(-1.5 * CELL_FT)
+
+    # Junctions on the mesh (storage basins and the outfall stay 1D).
+    on_mesh = {n for n in junction_rows if n in co and inner.contains(Point(co[n]))}
+
+    # ---- creek cross-sections stop at their banks on the mesh
+    tsect_bank: dict[str, float] = {}
+    tsect_area: dict[str, float] = {}
+    tsect_lines = m.sec["TRANSECTS"]
+    blocks: list[list[str]] = []
+    cur: list[str] = []
+    for line in tsect_lines:
+        if line.strip().startswith("NC") and cur:
+            blocks.append(cur)
+            cur = []
+        cur.append(line)
+    if cur:
+        blocks.append(cur)
+    clip_ids = {
+        xs_tsect[lid] for lid, t in conduits.items()
+        if lid in xs_tsect and t[1] in on_mesh and t[2] in on_mesh
+    }
+    new_tsect: list[str] = []
+    for blk in blocks:
+        x1 = next((ln for ln in blk if ln.strip().startswith("X1")), None)
+        if x1 is None or x1.split()[1] not in clip_ids:
+            new_tsect.extend(blk)
+            continue
+        tid = x1.split()[1]
+        vals = [float(v) for ln in blk if ln.strip().startswith("GR") for v in ln.split()[1:]]
+        z, sta = vals[0::2], vals[1::2]
+        tok = x1.split()
+        lb, rb = float(tok[3]), float(tok[4])
+        il = min(range(len(sta)), key=lambda k: abs(sta[k] - lb))
+        ir = min(range(len(sta)), key=lambda k: abs(sta[k] - rb))
+        bank = min(z[il], z[ir])
+        pts = [(min(z[k], bank), sta[k]) for k in range(il, ir + 1)]
+        pts[0] = (bank, pts[0][1])
+        pts[-1] = (bank, pts[-1][1])
+        tsect_bank[tid] = bank
+        tsect_area[tid] = sum(
+            0.5 * ((bank - pts[k][0]) + (bank - pts[k + 1][0])) * (pts[k + 1][1] - pts[k][1])
+            for k in range(len(pts) - 1)
+        )
+        out = [ln for ln in blk if ln.strip().startswith("NC")]
+        out.append(f"X1 {tid} {len(pts)} {pts[0][1]:.1f} {pts[-1][1]:.1f} 0.0 0.0 0.0 0.0 0.0")
+        for k in range(0, len(pts), 5):
+            out.append("GR " + " ".join(f"{a:.2f} {b:.1f}" for a, b in pts[k:k + 5]))
+        out.append("")
+        new_tsect.extend(out)
+    m.sec["TRANSECTS"] = new_tsect
+
+    # ---- channel node rims drop to the lowest bank of their clipped reaches
+    rim: dict[str, float] = {}
+    for lid, t in conduits.items():
+        tid = xs_tsect.get(lid)
+        if tid not in tsect_bank:
+            continue
+        for node, off in ((t[1], float(t[5])), (t[2], float(t[6]))):
+            r = off + tsect_bank[tid]
+            rim[node] = min(rim.get(node, r), r)
+    # ... but never below the top of another conduit that meets them there.
+    geom1 = {t[0]: float(t[2]) for _, t in m.rows("XSECTIONS") if t[1] != "IRREGULAR"}
+    tsect_top: dict[str, float] = {}
+    for blk in blocks:
+        x1 = next((ln for ln in blk if ln.strip().startswith("X1")), None)
+        if x1:
+            z = [float(v) for ln in blk if ln.strip().startswith("GR") for v in ln.split()[1::2]]
+            tsect_top[x1.split()[1]] = max(z)
+    top: dict[str, float] = {}
+    for lid, t in conduits.items():
+        tid = xs_tsect.get(lid)
+        h = tsect_bank.get(tid, tsect_top.get(tid)) if tid else geom1.get(lid)
+        if h is None:
+            continue
+        for node, off in ((t[1], float(t[5])), (t[2], float(t[6]))):
+            top[node] = max(top.get(node, -1e9), off + h)
+    lines = m.sec["JUNCTIONS"]
+    for node, (i, t) in junction_rows.items():
+        if node not in on_mesh:
+            continue
+        inv, dmax = float(t[1]), float(t[2])
+        if node in rim:
+            dmax = max(0.5, rim[node] - inv, top.get(node, -1e9) - inv)
+        lines[i] = f"{node:<22}{inv:<10.2f}{dmax:<10.2f}0         0         {POND_COUPLED:g}"
+
+    # ---- storm and dates
+    m.sec["RAINGAGES"] = [
+        ";;Name  Format  Interval  SCF  Source",
+        f'Exton  VOLUME  0:05  1.0  FILE  "storms/{STORM_FILE}"  STORM  IN',
+        "",
+    ]
+    opts = m.sec["OPTIONS"]
+    setv = {
+        "START_TIME": START, "REPORT_START_TIME": REPORT_START, "END_DATE": "06/01/2025", "END_TIME": END,
+        "REPORT_STEP": REPORT_STEP, "THREADS": str(max(1, min(8, os.cpu_count() or 1))),
+    }
+    for i, ln in enumerate(opts):
+        k = ln.split()[0] if ln.strip() and not ln.startswith(";") else None
+        if k in setv:
+            opts[i] = f"{k:<20} {setv.pop(k)}"
+    for k, v in setv.items():
+        opts.insert(len(opts) - 1, f"{k:<20} {v}")
+    # The 1D model's design storm series isn't used any more.
+    m.sec["TITLE"] = [
+        "Downtown Exton 1D-2D flooding demo: Valley Creek and its storm sewers with a 2D street and floodplain surface,",
+        "100-year 1-hour cloudburst. A demonstration built from public data, not the township's model.",
+        "",
+    ]
+
+    # ---- coupling: each node on the mesh to its nearest free vertex
+    creek_area: dict[str, float] = {}
+    for lid, t in conduits.items():
+        a = tsect_area.get(xs_tsect.get(lid, ""))
+        if a:
+            for node in (t[1], t[2]):
+                creek_area[node] = max(creek_area.get(node, 0.0), CREEK_AREA_SHARE * a)
+    tree = cKDTree(verts[:, :2])
+    used: set[int] = set()
+    coupling: list[tuple[int, str, float | None]] = []
+    for node in sorted(on_mesh, key=lambda n: (n not in creek_area, n)):
+        _, idx = tree.query(co[node], k=8)
+        vid = next((int(v) for v in idx if int(v) not in used), None)
+        if vid is None:
+            continue
+        used.add(vid)
+        coupling.append((vid, node, round(creek_area[node], 1) if node in creek_area else None))
+    return m, coupling
+
+
+def write_2dm(path: Path, verts, tris, n, coupling, edges) -> None:
+    with open(path, "w", newline="\n") as f:
+        f.write(";; OpenSWMM 2D Mesh File\n")
+        f.write(f";; Source project: {NAME}.inp\n")
+        f.write(";; Generated by scripts/build_exton_2d_example.py (Saturday-SWMM)\n")
+        f.write(";; UNITS: US survey foot\n;; SOURCE_CRS: EPSG:2272\n")
+        f.write("[2D_VERTICES]\n;; X            Y            Z\n")
+        f.writelines(f"{x:.1f} {y:.1f} {z:.2f}\n" for x, y, z in verts)
+        f.write("\n[2D_TRIANGLES]\n;; V1   V2   V3   MANNINGS_N\n")
+        f.writelines(f"{a} {b} {c} {nn:.3f}\n" for (a, b, c), nn in zip(tris, n))
+        f.write("\n[2D_VERTEX_NODE_MAP]\n;; VERTEX    SWMM_NODE_NAME    CD    AREA\n")
+        f.writelines(f"{vid}  {node}  0.65" + (f"  {area:g}" if area else "") + "\n" for vid, node, area in coupling)
+        f.write("\n[2D_BOUNDARY_CONDITIONS]\n;; TRI    EDGE  TYPE             PARAM_1\n")
+        f.writelines(f"{ti} {e} NORMAL_FLOW {EDGE_SLOPE}\n" for ti, e in edges)
+
+
+def twod_sections(stem: str) -> dict[str, list[str]]:
+    return {
+        "2D_OPTIONS": [
+            ";;Parameter            Value",
+            "REPORT_2D              YES",
+            f"OUTPUT_FILE            {stem}.2d.h5",
+            "RAINFALL_MODE          NONE",
+            "COUPLING_AREA          AUTO",
+            "DRY_DEPTH              0.003",
+            "MAX_TIMESTEP           10",
+            "CELL_CLOSURE           VFR",
+            "FACE_RECONSTRUCTION    VFR_FACE",
+            "",
+        ],
+        "2D_MESH_FILE": [";; FILE  <path relative to this .inp, or absolute>", f"FILE  {NAME}.2dm", ""],
+    }
+
+
+def run(inp: Path) -> None:
+    import time
+
+    from openswmm.engine import Solver
+
+    t0 = time.time()
+    with Solver(str(inp), str(inp.with_suffix(".rpt")), str(inp.with_suffix(".out"))) as s:
+        while True:
+            el = s.step()
+            if not el or el.total_seconds() <= 0:
+                break
+    print(f"  ran {inp.relative_to(REPO)} in {time.time() - t0:.0f} s")
+
+
+def main() -> int:
+    OUT.mkdir(parents=True, exist_ok=True)
+    dem = OUT / "site-data" / "usgs_3dep_lidar_5ft.tif"
+    if FETCH or not dem.exists():
+        x0, y0, x1, y1 = Polygon(AOI).bounds
+        fetch_lidar(dem, (x0 - 100, y0 - 100, x1 + 100, y1 + 100))
+        print(f"  lidar: {dem.stat().st_size / 1e6:.1f} MB")
+
+    verts, tris, n = build_mesh(dem)
+    edges = boundary_edges(tris)
+    print(f"  mesh: {len(verts):,} vertices, {len(tris):,} triangles, {len(edges):,} outer edges")
+
+    base_text = SRC_INP.read_text()
+
+    # storms and map extras
+    shutil.copytree(SRC_DIR / "storms", OUT / "storms", dirs_exist_ok=True)
+    for sub in ("gis",):
+        shutil.copytree(SRC_DIR / sub, OUT / sub, dirs_exist_ok=True)
+    shutil.copy(SRC_DIR / ".saturday-swmm.json", OUT / ".saturday-swmm.json")
+
+    model, coupling = build_inp(Inp(base_text), verts)
+    write_2dm(OUT / f"{NAME}.2dm", verts, tris, n, coupling, edges)
+    for k, v in twod_sections(NAME).items():
+        model.set_section(k, v)
+    (OUT / f"{NAME}.inp").write_text(model.text())
+    n_ch = sum(1 for _, _, a in coupling if a)
+    print(f"  coupled nodes: {len(coupling)} ({n_ch} on the creeks)")
+
+    if RUN:
+        run(OUT / f"{NAME}.inp")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

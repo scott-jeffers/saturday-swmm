@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**New example: Downtown Exton 2D flood**
+- A 1D-2D model of Valley Creek through downtown Exton, Pennsylvania: the Exton stormwater model with a 90,000-cell street and floodplain surface on 2024 USGS 3DEP 1 m lidar, run with OpenSWMM 6 under the NOAA Atlas 14 100-year 1-hour cloudburst (2.83 in).
+- Creek cross-sections stop at their banks on the mesh, so water that leaves the channel runs out over the floodplain in 2D, and every storm sewer structure and creek node on the mesh trades water with the surface in both directions. Manning's n on the surface follows NLCD 2021 imperviousness.
+- In the browser viewer it's on the start page and in Model → Examples, with peak depths, playback and the flow tracers (about 16 MB). In the app it's in the examples list as "Downtown Exton 2D flooding"; press Run (about 2 minutes) for the 2D results.
+- Rebuild with `python scripts/build_exton_2d_example.py`, then `python scripts/build_viewer_2d_example.py examples/Exton_2D frontend/public/examples/exton-2d exton-2d`.
+
 **Quick graphs and profiles on the map**
 - Right-click an element, or anything in a selection, for **Quick graph**: a small card on the map with depth, flow or runoff for up to 8 elements. Drag it by its title bar; **Open in Graphs** puts the same series on the Current graph.
 - Click a node, then **Shift-click** another: the route between them (found as Profile finds it) is selected and drawn on the map. Shift-click more nodes to extend it. Ctrl-click still adds single elements, and Shift-drag still box-selects.

@@ -279,4 +279,5 @@ const EXAMPLE_BLURB: Record<string, string> = {
   'LID sample': 'The sample sewer with seven kinds of green infrastructure: rain gardens, permeable paving, a green roof and more.',
   Bellinge: 'Real network from Odense, Denmark: about 1,000 manholes. 1D only.',
   'Bellinge 2D': 'The same network with a 2D surface mesh for street flooding (OpenSWMM 6).',
+  'Downtown Exton 2D flooding': 'Valley Creek through downtown Exton on a 90,000-cell lidar surface: a 100-year cloudburst floods the creek banks and streets. Run it with OpenSWMM 6 (about 2 minutes).',
 }

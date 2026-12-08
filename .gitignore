@@ -77,6 +77,7 @@ examples/Exton_Stormwater/source/roads.geojson
 !examples/Philadelphia_Sanitary/gis/
 !frontend/public/examples/philly-sanitary/gis/
 !examples/Exton_Stormwater/gis/
+!examples/Exton_2D/gis/
 !frontend/public/examples/exton/gis/
 !frontend/public/examples/drexel/gis/
 
@@ -113,6 +114,9 @@ dist-viewer/
 !frontend/public/examples/bellinge-2d/
 !frontend/public/examples/bellinge-2d/*.out
 !frontend/public/examples/bellinge-2d/*.rpt
+!frontend/public/examples/exton-2d/
+!frontend/public/examples/exton-2d/*.out
+!frontend/public/examples/exton-2d/*.rpt
 !frontend/public/examples/lid-sample/
 !frontend/public/examples/lid-sample/*.out
 !frontend/public/examples/lid-sample/*.rpt
