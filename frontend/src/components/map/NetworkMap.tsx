@@ -778,6 +778,11 @@ function applyScenarioOverlay(map: MapLibreMap, o: { added: string[]; modified: 
   set('scen-node-add', ids(o.added, 'node'))
 }
 
+/** Maps inside ensureLayers now: adding the node icons fires 'styledata', whose listeners
+ *  call ensureLayers again, and that inner call added the node layers the outer one was
+ *  about to add (logging "Layer … already exists" five times on every page). */
+const ensuring = new WeakSet<MapLibreMap>()
+
 function ensureLayers(
   map: MapLibreMap,
   basemap: MapBackground,
@@ -787,6 +792,25 @@ function ensureLayers(
   resultsSymbology: boolean,
   twodDepthMax = 0.01,
   visibleLinkKinds: Record<LinkKind, boolean> = defaultVisibleLinkKinds(),
+) {
+  if (ensuring.has(map)) return
+  ensuring.add(map)
+  try {
+    addLayers(map, basemap, depthMax, flowMax, runoffMax, resultsSymbology, twodDepthMax, visibleLinkKinds)
+  } finally {
+    ensuring.delete(map)
+  }
+}
+
+function addLayers(
+  map: MapLibreMap,
+  basemap: MapBackground,
+  depthMax: number,
+  flowMax: number,
+  runoffMax: number,
+  resultsSymbology: boolean,
+  twodDepthMax: number,
+  visibleLinkKinds: Record<LinkKind, boolean>,
 ) {
   if (!map.getSource('mesh-2d')) {
     map.addSource('mesh-2d', {

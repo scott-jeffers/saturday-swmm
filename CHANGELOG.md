@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Fixes from the final check**
+- Drexel campus example on the desktop: the building footprints and storm inlets layers failed to load, because empty attribute cells were saved as `NaN`, which browsers can't read. They're written as null now, layers added before are cleaned when they're shown, and the example's files are fixed.
+- The map no longer logs "Layer … already exists" errors every time it draws.
+
 **New example: Downtown Exton 2D flood**
 - A 1D-2D model of Valley Creek through downtown Exton, Pennsylvania: the Exton stormwater model with a 90,000-cell street and floodplain surface on 2024 USGS 3DEP 1 m lidar, run with OpenSWMM 6 under the NOAA Atlas 14 100-year 1-hour cloudburst (2.83 in).
 - Creek cross-sections stop at their banks on the mesh, so water that leaves the channel runs out over the floodplain in 2D, and every storm sewer structure and creek node on the mesh trades water with the surface in both directions. Manning's n on the surface follows NLCD 2021 imperviousness.
