@@ -1,5 +1,5 @@
 import { ToolbarFit } from '../ui/fit'
-import { ChevronRight, Eye, EyeOff, Layers, PanelLeftClose, RotateCcw } from 'lucide-react'
+import { ChevronRight, Eye, EyeOff, Layers, PanelLeftClose, RotateCcw, Table2 } from 'lucide-react'
 import { Fragment, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useResolvedTheme } from '../../lib/theme'
 import { cn } from '../../lib/cn'
@@ -90,6 +90,8 @@ function Glyph({ shape, color, opacity }: { shape: Row['shape']; color: string; 
 export type LayersButtonProps = {
   /** Desktop: the button shows and hides the docked panel instead of opening a popover. */
   dock?: { open: boolean; onToggle: () => void }
+  /** Opens an element type's attribute table under the map. */
+  onOpenTable?: (key: StyleKey) => void
   basemap: BasemapMode
   onBasemap: (b: BasemapMode) => void
   customTiles: string
@@ -178,6 +180,17 @@ function LayersBody(p: LayersButtonProps) {
                         <span className="text-[10px] tabular-nums text-muted">{(p.counts[r.key] ?? 0).toLocaleString('en-US')}</span>
                         <ChevronRight className={cn('h-3.5 w-3.5 text-muted transition-transform', isOpen && 'rotate-90')} />
                       </button>
+                      {p.onOpenTable && (
+                        <button
+                          type="button"
+                          aria-label={`Open the ${r.label} attribute table`}
+                          title="Attribute table"
+                          onClick={() => p.onOpenTable?.(r.key)}
+                          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-fg/[0.06] hover:text-fg"
+                        >
+                          <Table2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                     {isOpen && (
                       <div className="mb-2 ml-8 mr-1 space-y-2.5 rounded-lg bg-fg/[0.035] p-2.5">

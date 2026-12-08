@@ -14,6 +14,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 **Layers panel on the Map (desktop)**
 - Layers sit in a panel docked on the left of the map, like a GIS: SWMM layers first (show, hide, size, opacity, colour), then labels, 3D buildings and floodplain, then the background map.
 - The Layers button in the map toolbar shows and hides the panel; it stays as you left it. While it is open, the map legend leaves out the element types the panel already lists.
+- Each layer has a table button that opens its attribute table under the map, the same editable table as Model setup → Elements. Switch element types in its tabs; Close hides it.
 
 **Accessibility**
 - Filled buttons (Run, Open project, Add this storm…) use a darker blue so white labels meet 4.5:1 contrast.
