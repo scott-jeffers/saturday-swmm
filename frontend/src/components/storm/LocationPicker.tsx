@@ -49,6 +49,9 @@ export function LocationPicker({
     const marker = new maplibregl.Marker({ color: '#0ea5e9' })
       .setLngLat([lon, lat])
       .addTo(map)
+    // MapLibre labels the marker div without a role; give it one so the label is valid ARIA.
+    marker.getElement().setAttribute('role', 'img')
+    marker.getElement().setAttribute('aria-label', 'Selected location')
     markerRef.current = marker
     map.on('click', (e) => {
       marker.setLngLat(e.lngLat)

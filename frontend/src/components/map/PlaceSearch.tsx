@@ -66,7 +66,7 @@ export function PlaceSearch({ onPick, onClose }: { onPick: (b: { west: number; s
             onChange={(e) => setQ(e.target.value)}
           />
         </div>
-        <button type="submit" disabled={busy || !q.trim()} className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-[12.5px] font-medium text-white disabled:opacity-50">
+        <button type="submit" disabled={busy || !q.trim()} className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent-fill px-3 text-[12.5px] font-medium text-white hover:bg-accent-fill-hover disabled:opacity-50">
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null}
           Go
         </button>
