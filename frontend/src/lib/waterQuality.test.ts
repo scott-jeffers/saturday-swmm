@@ -8,6 +8,13 @@ import {
   serializeBuildup,
   serializeCoverages,
   serializePollutants,
+  nameProblem,
+  parseLoadings,
+  parseTreatment,
+  serializeLoadings,
+  serializeTreatment,
+  treatmentProblem,
+  renameInExpr,
 } from './waterQuality'
 
 const row = (s: string) => ({ values: s.split(/\s+/), comment: '' })
@@ -40,5 +47,31 @@ describe('water quality sections', () => {
     expect(r.buildup[0]!.landuse).toBe('Residential')
     expect(r.washoff[0]!.landuse).toBe('Residential')
     expect(r.coverage.S1).toEqual({ Residential: '60' })
+  })
+})
+
+describe('initial buildup and treatment', () => {
+  it('reads and writes loadings as pollutant pairs per subcatchment', () => {
+    const l = parseLoadings([row('S1 TSS 2.5 TP 0.05')])
+    expect(l.S1).toEqual({ TSS: '2.5', TP: '0.05' })
+    expect(serializeLoadings({ ...l, S2: { TSS: '' } }, ['S1', 'S2']).map((r) => r.values)).toEqual([['S1', 'TSS', '2.5', 'TP', '0.05']])
+  })
+  it('keeps a treatment expression whole and writes it as tokens', () => {
+    const t = parseTreatment([row('J1 TP R = 0.3 * R_TSS')])
+    expect(t[0]).toEqual({ node: 'J1', pollutant: 'TP', expr: 'R = 0.3 * R_TSS' })
+    expect(serializeTreatment(t)[0]!.values).toEqual(['J1', 'TP', 'R', '=', '0.3', '*', 'R_TSS'])
+    expect(serializeTreatment([{ node: 'J1', pollutant: 'TP', expr: ' ' }])).toEqual([])
+  })
+  it('checks expressions and names', () => {
+    expect(treatmentProblem('R = 0.5')).toBeNull()
+    expect(treatmentProblem('c=0.2*TSS')).toBeNull()
+    expect(treatmentProblem('0.5')).toMatch(/Start with/)
+    expect(treatmentProblem('C = 0.4 * C', ['TSS'])).toMatch(/Unknown name C/)
+    expect(treatmentProblem('R = 0.3 * R_tss + exp(-HRT) * TSS', ['TSS'])).toBeNull()
+    expect(treatmentProblem('C = C_TSS', ['TSS'])).toMatch(/Unknown name C_TSS/)
+    expect(renameInExpr('R = 0.3 * R_TSS + TSS / TSS2', 'TSS', 'Sediment')).toBe('R = 0.3 * R_Sediment + Sediment / TSS2')
+    expect(nameProblem('TSS', ['tss'])).toMatch(/already/)
+    expect(nameProblem('', [])).toMatch(/Enter/)
+    expect(nameProblem('Lead', ['TSS'])).toBeNull()
   })
 })
