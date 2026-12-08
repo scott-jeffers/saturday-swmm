@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Button, Panel } from '../ui'
 import { cn } from '../../lib/cn'
+import { FormSection } from './RainParts'
 import {
   adjustmentRows,
   CAT_SCENARIOS,
@@ -30,6 +31,48 @@ const KINDS: { k: AdjustmentKind; label: string }[] = [
 ]
 
 export type AdjustmentRow = { kind: AdjustmentKind; values: number[] }
+/** A monthly row of the model's [ADJUSTMENTS] as it is now (CONDUCTIVITY too). */
+export type ModelAdjustment = { kind: string; values: number[]; comment?: string }
+
+const range = (v: number[], dp: number, add: boolean) => {
+  const lo = Math.min(...v)
+  const hi = Math.max(...v)
+  const f = (x: number) => (add ? signed(x, dp) : x.toFixed(dp))
+  return lo === hi ? f(lo) : `${f(lo)} to ${f(hi)}`
+}
+
+/** What the model's [ADJUSTMENTS] holds now, so you can see a climate future is already applied. */
+function InModel({ rows, us, onClear, busy }: { rows: ModelAdjustment[]; us: boolean; onClear?: () => void; busy?: boolean }) {
+  if (!rows.length) return <p className="m-0 text-[12px] text-muted">None. The model runs on today’s climate.</p>
+  const label = (k: string) =>
+    k === 'RAINFALL' ? ['Rainfall', '×', 3, false] as const
+    : k === 'TEMPERATURE' ? ['Temperature', us ? '°F' : '°C', 1, true] as const
+    : k === 'EVAPORATION' ? ['Evaporation', us ? 'in/day' : 'mm/day', us ? 3 : 2, true] as const
+    : k === 'CONDUCTIVITY' ? ['Conductivity', '×', 2, false] as const
+    : [k.charAt(0) + k.slice(1).toLowerCase(), '', 2, false] as const
+  const note = rows.find((r) => r.comment)?.comment
+  return (
+    <>
+      <ul className="m-0 grid list-none gap-1 p-0 text-[12px] tabular-nums">
+        {rows.map((r) => {
+          const [name, u, dp, add] = label(r.kind)
+          return (
+            <li key={r.kind} className="flex justify-between gap-3">
+              <span className="text-fg-soft">{name}</span>
+              <span className="text-muted">{u === '×' ? `× ${range(r.values, dp, add)}` : `${range(r.values, dp, add)} ${u}`} by month</span>
+            </li>
+          )
+        })}
+      </ul>
+      {note && <p className="m-0 mt-1.5 text-[11.5px] text-muted">{note.replace(/^;+\s*/, '')}</p>}
+      {onClear && (
+        <Button className="mt-2.5" size="sm" variant="outline" onClick={onClear} disabled={busy}>
+          Remove from the model
+        </Button>
+      )}
+    </>
+  )
+}
 
 function Segmented<T extends string | number>({
   label,
@@ -74,6 +117,8 @@ export function ClimatePanel({
   onApply,
   onUseUplift,
   footer,
+  inModel,
+  onClear,
 }: {
   lat: number | null
   lon: number | null
@@ -85,6 +130,9 @@ export function ClimatePanel({
   /** Use a design storm change as the design storm's climate uplift (app only). */
   onUseUplift?: (pct: number, rp: number) => void
   footer?: ReactNode
+  /** The model's [ADJUSTMENTS] now, and how to clear them. */
+  inModel?: ModelAdjustment[]
+  onClear?: () => Promise<void> | void
 }) {
   const us = isUsUnits(flowUnits)
   const [year, setYear] = useState<CatYear>(2060)
@@ -152,10 +200,32 @@ export function ClimatePanel({
 
   return (
     <div className="grid min-h-0 items-start gap-4 lg:grid-cols-[minmax(19rem,23rem)_minmax(0,1fr)]">
-      <div className="flex flex-col gap-3">
-        <Panel title="Location">
+      <div className="rounded-[var(--radius-panel)] border border-border bg-elevated">
+        {inModel && (
+          <FormSection title="In the model now">
+            <InModel
+              rows={inModel}
+              us={us}
+              busy={busy}
+              onClear={
+                onClear
+                  ? async () => {
+                      setBusy(true)
+                      try {
+                        await onClear()
+                      } finally {
+                        setBusy(false)
+                      }
+                    }
+                  : undefined
+              }
+            />
+          </FormSection>
+        )}
+
+        <FormSection title="Location">
           {location}
-          <p className="mt-2 text-[12px] text-muted" aria-live="polite">
+          <p className="m-0 mt-2 text-[12px] text-muted" aria-live="polite">
             {lat == null || lon == null
               ? 'Pick a location to load projections.'
               : loading
@@ -172,9 +242,9 @@ export function ClimatePanel({
               That is far from this point. SWMM-CAT data covers the United States only; outside it, these numbers don't describe this site.
             </p>
           ) : null}
-        </Panel>
+        </FormSection>
 
-        <Panel title="Projection">
+        <FormSection title="Projection">
           <div className="grid gap-2 sm:grid-cols-[auto_1fr] sm:items-center">
             <span className="text-[12px] font-medium text-fg-soft">Period</span>
             <Segmented
@@ -197,9 +267,9 @@ export function ClimatePanel({
           <p className="mt-2 text-[12px] leading-relaxed text-muted">
             Three CMIP5 model groups under a high-emissions path (RCP 8.5): hot/dry has the most warming and least rain, warm/wet the least warming and most rain, central is nearest the median.
           </p>
-        </Panel>
+        </FormSection>
 
-        <Panel title="Monthly adjustments">
+        <FormSection title="Monthly adjustments">
           <div className="flex flex-wrap gap-x-4 gap-y-1">
             {KINDS.map(({ k, label }) => (
               <label key={k} className="flex items-center gap-1.5 text-[12px] text-fg-soft">
@@ -254,10 +324,11 @@ export function ClimatePanel({
             </Button>
             {footer}
           </div>
-        </Panel>
+        </FormSection>
+
       </div>
 
-      <div className="flex flex-col gap-3">
+      <div className="flex min-w-0 flex-col gap-4">
         <Panel
           title="Monthly change by scenario"
           actions={

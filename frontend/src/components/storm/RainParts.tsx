@@ -2,7 +2,7 @@
  *  the one hyetograph chart every view uses, and the project's storm list. */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CloudRain, CloudSun, Droplets, Gauge, LayoutGrid, Library, Thermometer, Trash2 } from 'lucide-react'
+import { CloudRain, CloudSun, Droplets, Gauge, LayoutGrid, Library, MoreHorizontal, Pencil, Play, Thermometer, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -13,6 +13,7 @@ import { invalidateProjectQueries } from '../../lib/projectQueries'
 import { parseSwmmDatFile, type SwmmDatRecord } from '../../lib/storm'
 import { AlertDialog, Button, useToast } from '../ui'
 import { intervalLabel } from './RainGageList'
+import { RowMenu, type RowAction } from './RowMenu'
 
 export type RainView = 'gages' | 'storms' | 'design' | 'record' | 'climate'
 
@@ -150,22 +151,39 @@ export function Hyetograph({ data, rateUnit, depthUnit, height = 300 }: { data: 
 
 const minutesOf = (iv: string) => (iv.includes(':') ? iv.split(':').map(Number).reduce((a, b, k) => a + (b || 0) * 60 ** (1 - k), 0) : Number(iv) * 60)
 
-/** Rain values as SWMM reads them (intensity, depth per step or cumulative depth) → rate and running total. */
+/** The commonest gap between records, as a SWMM interval ("0:05"): for a rain file no gage reads yet. */
+export function guessInterval(records: SwmmDatRecord[]): string {
+  const counts = new Map<number, number>()
+  for (let i = 1; i < Math.min(records.length, 500); i++) {
+    const m = Math.round((records[i].time.getTime() - records[i - 1].time.getTime()) / 60_000)
+    if (m > 0) counts.set(m, (counts.get(m) ?? 0) + 1)
+  }
+  const m = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 5
+  return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`
+}
+
+/** Rain values as SWMM reads them (intensity, depth per step or cumulative depth) → rate and running total.
+ *  SWMM rain files skip dry steps, so a gap longer than the interval is drawn as no rain. */
 export function toRainPoints(records: SwmmDatRecord[], format: string, interval: string): RainPoint[] {
   if (!records.length) return []
   const dtHr = Math.max(minutesOf(interval) || 5, 1e-6) / 60
   const fmt = format.toUpperCase()
   const t0 = records[0].time.getTime()
   let total = 0
-  return records.map((r, i) => {
+  const out: RainPoint[] = []
+  const at = (h: number, rate: number, cum: number) => ({ timeHr: Number(h.toFixed(4)), value: Number(rate.toFixed(6)), cumulative: Number(cum.toFixed(4)), label: `${h.toFixed(2)} h` })
+  records.forEach((r, i) => {
     let rate = r.value
     if (fmt === 'VOLUME') rate = r.value / dtHr
-    if (fmt === 'CUMULATIVE') rate = i ? Math.max(0, r.value - records[i - 1].value) / dtHr : 0
-    const before = total
-    total += rate * dtHr
+    // Cumulative depth restarts after a dry gap, so a drop means a new storm.
+    if (fmt === 'CUMULATIVE') rate = i && r.value >= records[i - 1].value ? (r.value - records[i - 1].value) / dtHr : 0
     const h = (r.time.getTime() - t0) / 3_600_000
-    return { timeHr: Number(h.toFixed(4)), value: Number(rate.toFixed(6)), cumulative: Number(before.toFixed(4)), label: `${h.toFixed(2)} h` }
+    const prev = out[out.length - 1]
+    if (prev && prev.value > 0 && h - prev.timeHr > dtHr * 1.001) out.push(at(prev.timeHr + dtHr, 0, total))
+    out.push(at(h, rate, total))
+    total += Math.max(rate, 0) * dtHr
   })
+  return out
 }
 
 /** "Peak 2.12 in/hr · 3.00 in in 24 hr" */
@@ -173,7 +191,11 @@ export function rainSummary(pts: RainPoint[], rateUnit: string, depthUnit: strin
   if (!pts.length) return ''
   const peak = Math.max(...pts.map((p) => p.value))
   const last = pts[pts.length - 1]
-  const dt = pts.length > 1 ? pts[1].timeHr - pts[0].timeHr : 0
+  let dt = 0
+  for (let i = 1; i < Math.min(pts.length, 50); i++) {
+    const d = pts[i].timeHr - pts[i - 1].timeHr
+    if (d > 0 && (!dt || d < dt)) dt = d
+  }
   const total = (last.cumulative ?? 0) + last.value * dt
   const span = last.timeHr + dt
   return `Peak ${peak.toFixed(3)} ${rateUnit} · ${total.toFixed(2)} ${depthUnit} over ${Number(span.toFixed(1))} hr · ${pts.length.toLocaleString()} steps`
@@ -190,6 +212,8 @@ export function StormsView({ onMake }: { onMake: (v: RainView) => void }) {
   const list = useMemo(() => (storms.data?.storms ?? []).filter((s) => s.kind !== 'model'), [storms.data])
   const [picked, setPicked] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<Storm | null>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [menu, setMenu] = useState<{ s: Storm; x: number; y: number } | null>(null)
   useEffect(() => {
     if (!list.some((s) => s.id === picked)) setPicked(list[0]?.id ?? null)
   }, [list, picked])
@@ -201,6 +225,25 @@ export function StormsView({ onMake }: { onMake: (v: RainView) => void }) {
     return toRainPoints(parseSwmmDatFile(t.text).records, t.format ?? 'VOLUME', t.interval ?? '0:05')
   }, [text.data])
   const depthU = (current?.units ?? 'IN').toLowerCase()
+  const patch = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: { name?: string; after_hours?: number } }) => api.updateStorm(id, body),
+    onSuccess: () => invalidateProjectQueries(qc),
+    onError: (e: Error) => toast({ title: 'Couldn’t change the storm', description: e.message, tone: 'danger' }),
+  })
+  const open = useMutation({
+    mutationFn: (id: string) => api.setActiveStorm(id),
+    onSuccess: (_r, id) => {
+      invalidateProjectQueries(qc)
+      toast({ title: `Running under ${list.find((s) => s.id === id)?.name ?? 'the storm'}`, description: 'The rain gages read it on the next run; the model file is not changed.', tone: 'success' })
+    },
+    onError: (e: Error) => toast({ title: 'Couldn’t switch storms', description: e.message, tone: 'danger' }),
+  })
+  const actions = (s: Storm): RowAction[] => [
+    { label: 'Run under this storm', icon: <Play className="h-3.5 w-3.5" />, on: () => open.mutate(s.id), hide: storms.data?.active === s.id },
+    { label: 'Back to the model’s rain', icon: <Play className="h-3.5 w-3.5" />, on: () => open.mutate('model'), hide: storms.data?.active !== s.id },
+    { label: 'Rename', icon: <Pencil className="h-3.5 w-3.5" />, on: () => (setPicked(s.id), setRenaming(s.id)) },
+    { label: 'Delete…', icon: <Trash2 className="h-3.5 w-3.5" />, on: () => setDeleting(s), danger: true, separator: true },
+  ]
   const remove = useMutation({
     mutationFn: (id: string) => api.deleteStorm(id),
     onSuccess: () => invalidateProjectQueries(qc),
@@ -236,9 +279,29 @@ export function StormsView({ onMake }: { onMake: (v: RainView) => void }) {
             {list.map((s) => {
               const on = s.id === picked
               return (
-                <li key={s.id} role="option" aria-selected={on} className="border-t border-border first:border-t-0">
+                <li
+                  key={s.id}
+                  role="option"
+                  aria-selected={on}
+                  className="border-t border-border first:border-t-0"
+                  onContextMenu={(e) => {
+                    if ((e.target as HTMLElement).closest('input')) return
+                    e.preventDefault()
+                    setPicked(s.id)
+                    setMenu({ s, x: e.clientX, y: e.clientY })
+                  }}
+                >
                   <div className={cn('group flex items-center gap-2 px-3 py-2.5', on ? 'bg-fg/[0.07]' : 'hover:bg-fg/[0.04]')}>
-                    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setPicked(s.id)}>
+                    {renaming === s.id ? (
+                      <StormName
+                        name={s.name}
+                        onDone={(name) => {
+                          setRenaming(null)
+                          if (name && name !== s.name) patch.mutate({ id: s.id, body: { name } })
+                        }}
+                      />
+                    ) : (
+                    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setPicked(s.id)} onDoubleClick={() => setRenaming(s.id)}>
                       <span className="flex items-center gap-2">
                         <span className="truncate text-[13px] font-medium text-fg">{s.name}</span>
                         <span className="shrink-0 rounded border border-border px-1 text-[10.5px] text-muted">{kindLabel[s.kind]}</span>
@@ -250,14 +313,18 @@ export function StormsView({ onMake }: { onMake: (v: RainView) => void }) {
                           .join(' · ')}
                       </span>
                     </button>
+                    )}
                     <button
                       type="button"
-                      aria-label={`Delete ${s.name}`}
-                      title="Delete"
-                      onClick={() => setDeleting(s)}
-                      className="rounded p-1 text-muted opacity-0 hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
+                      aria-label={`More for ${s.name}`}
+                      aria-haspopup="menu"
+                      onClick={(e) => {
+                        const r = e.currentTarget.getBoundingClientRect()
+                        setMenu({ s, x: r.right - 224, y: r.bottom + 4 })
+                      }}
+                      className="rounded p-1 text-muted opacity-0 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <MoreHorizontal className="h-4 w-4" />
                     </button>
                   </div>
                 </li>
@@ -278,10 +345,16 @@ export function StormsView({ onMake }: { onMake: (v: RainView) => void }) {
             ) : (
               <p className="m-0 text-[12.5px] text-muted">{text.isLoading ? 'Loading…' : 'No rain values to plot.'}</p>
             )}
-            {current?.note && <p className="m-0 mt-2 text-[11.5px] text-muted">{current.note}</p>}
+            {current && (
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-3 text-[12px] text-muted">
+                <AfterHours key={current.id} value={current.after_hours ?? 0} onSave={(h) => patch.mutate({ id: current.id, body: { after_hours: h } })} />
+                {current.note && <span className="min-w-0 flex-1">{current.note}</span>}
+              </div>
+            )}
           </div>
         </div>
       )}
+      <RowMenu at={menu} label={menu ? `Storm ${menu.s.name}` : ''} actions={menu ? actions(menu.s) : []} onClose={() => setMenu(null)} />
       <AlertDialog
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
@@ -294,5 +367,50 @@ export function StormsView({ onMake }: { onMake: (v: RainView) => void }) {
         }}
       />
     </>
+  )
+}
+
+function StormName({ name, onDone }: { name: string; onDone: (name: string | null) => void }) {
+  const [v, setV] = useState(name)
+  return (
+    <input
+      autoFocus
+      aria-label={`Name of ${name}`}
+      className="field h-8 min-w-0 flex-1 text-[13px] font-medium"
+      value={v}
+      onChange={(e) => setV(e.target.value)}
+      onFocus={(e) => e.currentTarget.select()}
+      onBlur={() => onDone(v.trim() || null)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur()
+        if (e.key === 'Escape') onDone(null)
+      }}
+    />
+  )
+}
+
+/** How long a run keeps going after the storm's last rain, so the system can drain. */
+function AfterHours({ value, onSave }: { value: number; onSave: (h: number) => void }) {
+  const [v, setV] = useState(String(value))
+  const commit = () => {
+    const n = Number(v)
+    if (Number.isFinite(n) && n >= 0 && n !== value) onSave(n)
+    else setV(String(value))
+  }
+  return (
+    <label className="flex items-center gap-2" title="Runs under this storm end this long after its last rain, so the system can drain">
+      Keep running after it
+      <input
+        type="number"
+        min={0}
+        step={1}
+        className="field h-7 w-16 py-0 text-[12px] tabular-nums"
+        value={v}
+        onChange={(e) => setV(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+      />
+      hours
+    </label>
   )
 }

@@ -2540,10 +2540,13 @@ class InpModelService:
                 raise HTTPException(status_code=400, detail="Choose a time series for the gage")
             tail = f"TIMESERIES {ts}"
         elif src == "FILE":
-            fname = Path(filename or "").name.strip()
-            if not fname:
+            # Keep the path as the model has it (a rain file can sit in a subfolder).
+            fname = (filename or "").strip().strip('"').strip()
+            if not fname or '"' in fname or "\n" in fname:
                 raise HTTPException(status_code=400, detail="Choose a rain file for the gage")
             stn = (station or "").strip() or self._rain_file_station(inp_path, fname) or target
+            if any(c.isspace() for c in stn):
+                raise HTTPException(status_code=400, detail=f"Invalid station ID: {stn!r}")
             unit = (units or "IN").upper()
             if unit not in ("IN", "MM"):
                 raise HTTPException(status_code=400, detail="units must be IN or MM")
@@ -2573,6 +2576,10 @@ class InpModelService:
                 row = self._find_data_line(model, "SYMBOLS", gage)
                 if row is not None:
                     lines[row] = self._replace_field_in_line(lines[row], 0, target)
+                for idx, raw in model.sections.get("TAGS", []):
+                    toks = _tokenize(raw) if not _is_comment(raw) else []
+                    if len(toks) >= 2 and toks[0].lower() == "gage" and toks[1] == gage:
+                        lines[idx] = self._replace_field_in_line(raw, 1, target)
         else:
             # After the last gage, not after the blank line that ends the section.
             filled = [i for i, raw in model.sections.get("RAINGAGES", []) if raw.strip()]
@@ -2587,8 +2594,16 @@ class InpModelService:
         row = self._find_data_line(model, "RAINGAGES", gage)
         if row is None:
             raise HTTPException(status_code=404, detail=f"Raingage not found: {gage}")
-        lines = list(model.lines)
-        del lines[row]
+        # Its map symbol and tag go with it.
+        drop = {row}
+        sym = self._find_data_line(model, "SYMBOLS", gage)
+        if sym is not None:
+            drop.add(sym)
+        for idx, raw in model.sections.get("TAGS", []):
+            toks = _tokenize(raw) if not _is_comment(raw) else []
+            if len(toks) >= 2 and toks[0].lower() == "gage" and toks[1] == gage:
+                drop.add(idx)
+        lines = [ln for i, ln in enumerate(model.lines) if i not in drop]
         self._write_lines(inp_path, lines)
         return {"deleted": True, "name": gage}
 

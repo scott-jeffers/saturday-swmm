@@ -16,10 +16,10 @@ import { ApiError, api } from '../api/client'
 import { ensureCrs, projectToWgs84 } from '../lib/projection'
 import { StormLibraryPanel } from '../components/StormLibraryPanel'
 import { invalidateProjectQueries } from '../lib/projectQueries'
-import { ClimatePanel, type AdjustmentRow } from '../components/storm/ClimatePanel'
+import { ClimatePanel, type AdjustmentRow, type ModelAdjustment } from '../components/storm/ClimatePanel'
 import { LocationPicker } from '../components/storm/LocationPicker'
 import { Button, Panel, Switch, useToast } from '../components/ui'
-import { FormSection, Hyetograph, RainNav, rainSummary, rainViewOf, StormsView, TwoPane, ViewHeader, type RainPoint, type RainView } from '../components/storm/RainParts'
+import { FormSection, guessInterval, Hyetograph, RainNav, rainSummary, rainViewOf, StormsView, toRainPoints, TwoPane, ViewHeader, type RainPoint, type RainView } from '../components/storm/RainParts'
 import { cn } from '../lib/cn'
 import { RainGageList, type GageInfo, type GageSave } from '../components/storm/RainGageList'
 import { SaveToModel } from '../components/storm/SaveToModel'
@@ -35,7 +35,6 @@ import {
   parseSwmmDatFile,
   resolveDateRange,
   suggestedOpenMeteoFilename,
-  swmmDatToChartData,
   toSwmmDatFile,
   type CalculationResult,
   type NoaaReturnPeriodData,
@@ -44,10 +43,6 @@ import {
 } from '../lib/storm'
 
 type StormCategory = 'SCS' | 'NRCS' | 'Huff'
-
-/** A SWMM interval ("0:05", or hours as "0.25") in minutes. */
-const toMinutesOf = (iv: string) =>
-  iv.includes(':') ? iv.split(':').map(Number).reduce((a, b, k) => a + (b || 0) * 60 ** (1 - k), 0) : Number(iv) * 60
 
 export function StormPage({ projectPath }: { projectPath: string }) {
   const { toast } = useToast()
@@ -103,7 +98,8 @@ export function StormPage({ projectPath }: { projectPath: string }) {
 
   const [category, setCategory] = useState<StormCategory>('SCS')
   const subTypes = listStormSubTypes[category]
-  const [subType, setSubType] = useState(subTypes[0] ?? 'Type II')
+  // Type II covers most of the US, so it is the usual SCS choice.
+  const [subType, setSubType] = useState(subTypes.includes('Type II') ? 'Type II' : (subTypes[0] ?? ''))
   const [durationHr, setDurationHr] = useState(24)
   const [timeStepMin, setTimeStepMin] = useState(5)
   const [depthUnits, setDepthUnits] = useState<'us' | 'metric'>('us')
@@ -119,15 +115,9 @@ export function StormPage({ projectPath }: { projectPath: string }) {
   const [result, setResult] = useState<CalculationResult | null>(null)
   const [previewName, setPreviewName] = useState<string | null>(null)
   const [previewText, setPreviewText] = useState<string | null>(null)
-  const [previewChart, setPreviewChart] = useState<
-    { timeHr: number; value: number; label: string }[]
-  >([])
-  const [previewStats, setPreviewStats] = useState<{
-    records: number
-    peak: number
-    station: string | null
-    unit?: string
-  } | null>(null)
+  /** The rain on show below the gages: as a rate, with the running total. */
+  const [previewPoints, setPreviewPoints] = useState<RainPoint[]>([])
+  const [previewStats, setPreviewStats] = useState<{ station: string | null; unit: string; note?: string } | null>(null)
 
   // Continuous / Open-Meteo
   const [periodMode, setPeriodMode] = useState<'year' | 'custom' | 'forecast'>('year')
@@ -167,6 +157,38 @@ export function StormPage({ projectPath }: { projectPath: string }) {
     simOptions.data?.groups.flatMap((g) => g.options).find((o) => o.key === 'FLOW_UNITS')?.value ||
     simOptions.data?.other.FLOW_UNITS ||
     'CFS'
+  // A time series is in the model's units: in/hr for US flow units, mm/hr for SI.
+  const gageRate = ['CFS', 'GPM', 'MGD'].includes(String(flowUnits).toUpperCase()) ? 'in/hr' : 'mm/hr'
+
+  const adjustments = useQuery({
+    queryKey: ['section', 'ADJUSTMENTS', projectPath],
+    queryFn: async () => {
+      await ensureProjectOpen()
+      return api.getSection('ADJUSTMENTS').catch(() => null)
+    },
+    enabled: Boolean(projectPath),
+    retry: false,
+  })
+  /** The model's monthly adjustment rows (kind + 12 values); per-subcatchment pattern rows are left out. */
+  const modelAdjustments = useMemo<ModelAdjustment[]>(
+    () =>
+      (adjustments.data?.rows ?? [])
+        .filter((r) => r.values.filter((v) => v !== '').length >= 13 && r.values.slice(1, 13).every((v) => Number.isFinite(Number(v))))
+        .map((r) => ({ kind: (r.values[0] ?? '').toUpperCase(), values: r.values.slice(1, 13).map(Number), comment: r.comment || undefined })),
+    [adjustments.data],
+  )
+  const clearAdjustments = async () => {
+    try {
+      await ensureProjectOpen()
+      const sec = await api.getSection('ADJUSTMENTS').catch(() => null)
+      const monthly = new Set(['TEMPERATURE', 'EVAPORATION', 'RAINFALL', 'CONDUCTIVITY'])
+      await api.putSection('ADJUSTMENTS', { rows: (sec?.rows ?? []).filter((r) => !monthly.has((r.values[0] ?? '').toUpperCase())) })
+      for (const k of ['section', 'network', 'object', 'inp', 'project', 'model-check']) void queryClient.invalidateQueries({ queryKey: [k] })
+      toast({ tone: 'success', title: 'Climate adjustments removed', description: 'The model runs on today’s climate again. Undo brings them back.' })
+    } catch (e) {
+      toast({ title: 'Could not remove the adjustments', description: e instanceof Error ? e.message : String(e), tone: 'danger' })
+    }
+  }
 
   // SWMM-CAT: replace the TEMPERATURE / EVAPORATION / RAINFALL rows of
   // [ADJUSTMENTS], keeping any others (conductivity, pattern rows).
@@ -185,7 +207,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
           })),
         ],
       })
-      for (const k of ['network', 'object', 'inp', 'project', 'model-check']) void queryClient.invalidateQueries({ queryKey: [k] })
+      for (const k of ['section', 'network', 'object', 'inp', 'project', 'model-check']) void queryClient.invalidateQueries({ queryKey: [k] })
       toast({ tone: 'success', title: 'Climate adjustments written', description: `${rows.map((r) => r.kind.toLowerCase()).join(', ')} · ${summary}` })
     } catch (e) {
       toast({ title: 'Could not write adjustments', description: e instanceof ApiError || e instanceof Error ? e.message : String(e), tone: 'danger' })
@@ -672,7 +694,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
   const clearPreview = () => {
     setPreviewName(null)
     setPreviewText(null)
-    setPreviewChart([])
+    setPreviewPoints([])
     setPreviewStats(null)
   }
 
@@ -726,38 +748,18 @@ export function StormPage({ projectPath }: { projectPath: string }) {
       const gage = (raingages.data ?? []).find(
         (g) => g.filename && g.filename.replace(/^.*[\\/]/, '') === name,
       )
-      const isVolume = (gage?.format ?? '').toUpperCase() === 'VOLUME'
-      const intervalTok = gage?.interval ?? '0:05'
-      const parts = intervalTok.split(':').map(Number)
-      let intervalMin = 5
-      if (parts.length === 2 && parts.every((n) => Number.isFinite(n))) {
-        intervalMin = parts[0] * 60 + parts[1]
-      } else if (parts.length === 1 && Number.isFinite(parts[0])) {
-        intervalMin = parts[0]
-      }
-      const dtHr = Math.max(intervalMin, 1e-6) / 60
-      const series = isVolume
-        ? parsed.records.map((r) => ({
-            ...r,
-            value: r.value / dtHr,
-          }))
-        : parsed.records
-      const chart = swmmDatToChartData(series)
-      setPreviewChart(chart)
-      if (series.length) {
-        let peak = series[0].value
-        for (const r of series) {
-          if (r.value > peak) peak = r.value
-        }
-        setPreviewStats({
-          records: series.length,
-          peak,
-          station: parsed.stationId,
-          unit: `${(gage?.units ?? 'IN').toLowerCase()}/hr`,
-        })
-      } else {
-        setPreviewStats(null)
-      }
+      // A file can hold several stations: show the one the gage reads.
+      const stations = [...new Set(parsed.records.map((r) => r.station).filter(Boolean))]
+      const station = gage?.station && stations.includes(gage.station) ? gage.station : (parsed.stationId ?? null)
+      const records = station ? parsed.records.filter((r) => !r.station || r.station === station) : parsed.records
+      // Files the app writes hold depth per step; a gage reading the file says how to read it.
+      const fmt = gage?.format ?? 'VOLUME'
+      setPreviewPoints(toRainPoints(records, fmt, gage?.interval ?? guessInterval(records)))
+      setPreviewStats({
+        station,
+        unit: `${(gage?.units ?? 'IN').toLowerCase()}/hr`,
+        note: [stations.length > 1 ? `${stations.length} stations in the file` : null, gage ? null : 'read as depth per step'].filter(Boolean).join(' · ') || undefined,
+      })
     } catch (err) {
       toast({
         title: 'Could not read file',
@@ -788,34 +790,15 @@ export function StormPage({ projectPath }: { projectPath: string }) {
         if (Number.isFinite(hr) && Number.isFinite(v)) pts.push({ t: (Number.isFinite(day) ? day : 0) / 3_600_000 + hr, v, date })
       }
     }
-    const fmt = gage.format.toUpperCase()
-    const dtHr = Math.max(toMinutesOf(gage.interval), 1e-6) / 60
     const t0 = pts[0]?.t ?? 0
-    const chart = pts.map((p, i) => {
-      let v = p.v
-      if (fmt === 'VOLUME') v = p.v / dtHr
-      if (fmt === 'CUMULATIVE') v = i ? Math.max(0, p.v - pts[i - 1].v) / dtHr : 0
-      const h = p.t - t0
-      return { timeHr: Number(h.toFixed(4)), value: Number(v.toFixed(6)), label: `${h.toFixed(2)} h` }
-    })
+    const records = pts.map((p) => ({ time: new Date((p.t - t0) * 3_600_000), value: p.v, station: '' }))
     setPreviewName(name)
     setPreviewText(null)
-    setPreviewChart(chart)
-    setPreviewStats(chart.length ? { records: chart.length, peak: Math.max(...chart.map((c) => c.value)), station: null, unit: ['CFS', 'GPM', 'MGD'].includes(String(flowUnits).toUpperCase()) ? 'in/hr' : 'mm/hr' } : null)
+    setPreviewPoints(toRainPoints(records, gage.format, gage.interval))
+    setPreviewStats({ station: null, unit: gageRate })
   }
 
   const storms = useQuery({ queryKey: ['storms'], queryFn: api.listStorms, retry: false })
-
-  /** The previewed rain as a rate, with the running total. */
-  const previewPoints = useMemo<RainPoint[]>(() => {
-    let total = 0
-    return previewChart.map((p, i, all) => {
-      const dt = i + 1 < all.length ? all[i + 1].timeHr - p.timeHr : i ? p.timeHr - all[i - 1].timeHr : 0
-      const before = total
-      total += p.value * dt
-      return { timeHr: p.timeHr, value: p.value, cumulative: Number(before.toFixed(4)), label: p.label }
-    })
-  }, [previewChart])
 
   // Rain gages opens with the first gage's rain on show.
   const autoPreviewed = useRef(false)
@@ -883,8 +866,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
     </>
   )
 
-  const gageRate = ['CFS', 'GPM', 'MGD'].includes(String(flowUnits).toUpperCase()) ? 'in/hr' : 'mm/hr'
-  const previewUnit = previewStats?.unit ?? gageRate
+  const previewUnit = previewStats?.unit ?? 'in/hr'
   const previewDepthUnit = previewUnit.replace('/hr', '')
 
   const views: Record<RainView, ReactNode> = {
@@ -921,8 +903,9 @@ export function StormPage({ projectPath }: { projectPath: string }) {
                   <h3 className="m-0 min-w-0 flex-1 truncate text-[12.5px] font-semibold text-fg-soft">{previewName}</h3>
                   {previewStats && (
                     <span className="shrink-0 text-[11.5px] tabular-nums text-muted">
-                      {rainSummary(previewPoints, previewUnit, previewDepthUnit) || `${previewStats.records.toLocaleString()} values`}
+                      {rainSummary(previewPoints, previewUnit, previewDepthUnit) || 'No values'}
                       {previewStats.station ? ` · station ${previewStats.station}` : ''}
+                      {previewStats.note ? ` · ${previewStats.note}` : ''}
                     </span>
                   )}
                   <button type="button" className="shrink-0 text-[12px] text-muted hover:text-fg" onClick={clearPreview}>
@@ -1010,7 +993,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
                             className="flex flex-col items-start rounded-md border border-border px-2 py-1 text-left hover:border-accent hover:bg-accent/10"
                           >
                             <span className="text-[10.5px] text-muted">{d.durationLabel}</span>
-                            <span className="text-[12.5px] font-medium tabular-nums text-fg">{d.depth.toFixed(2)} in</span>
+                            <span className="text-[12.5px] font-medium tabular-nums text-fg">{depthUnits === 'metric' ? `${(d.depth * 25.4).toFixed(0)} mm` : `${d.depth.toFixed(2)} in`}</span>
                           </button>
                         ))}
                     </div>
@@ -1320,8 +1303,10 @@ export function StormPage({ projectPath }: { projectPath: string }) {
           lon={lon}
           flowUnits={flowUnits}
           location={locationBlock}
-          applyLabel="Write to [ADJUSTMENTS]"
+          applyLabel="Write to the model"
           onApply={applyAdjustments}
+          inModel={adjustments.data === undefined ? undefined : modelAdjustments}
+          onClear={clearAdjustments}
           onUseUplift={(pct, rp) => {
             setUplift(pct)
             if (noaaData?.some((d) => d.returnPeriod === rp)) setReturnPeriod(rp)
