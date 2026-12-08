@@ -58,6 +58,11 @@ def create_storm(body: StormCreate) -> dict[str, Any]:
     )
 
 
+@router.get("/{sid}/text")
+def storm_text(sid: str) -> dict[str, Any]:
+    return storm_service.text(sid)
+
+
 @router.patch("/{sid}")
 def update_storm(sid: str, body: StormPatch) -> dict[str, Any]:
     return storm_service.update(sid, body.name, body.after_hours)

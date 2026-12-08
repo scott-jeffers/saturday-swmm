@@ -102,3 +102,14 @@ def test_storm_library_and_cells(project: Path) -> None:
     assert not (project / ".storms" / s["id"]).exists()
     with pytest.raises(HTTPException):
         storm_service.delete(MODEL)
+
+
+def test_storm_text_returns_the_rain_file(project: Path) -> None:
+    s = storm_service.create("2-year", RAIN, fmt="VOLUME", interval="0:05", units="IN")
+    t = storm_service.text(s["id"])
+    assert t["format"] == "VOLUME" and t["interval"] == "0:05"
+    assert "STORM 2024 6 1 0 5 0.3" in " ".join(t["text"].split())
+    with pytest.raises(HTTPException):
+        storm_service.text(MODEL)
+    with pytest.raises(HTTPException):
+        storm_service.text("nope")

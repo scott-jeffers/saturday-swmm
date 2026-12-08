@@ -19,6 +19,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - ⤢ fills the window with the panel. This replaces the full-page views and the beside-the-map option.
 - The Table, Profile and Graphs buttons leave the map bar. Pop out moves to the panel's header, and the time bar's ✕ is gone.
 
+**A tidier Rainfall tab**
+- Rainfall has a section list on the left, like Model setup: Rain gages and Storms (what the model has), then Design storm, Rain record and Climate change (ways to make rain). Each opens on its own instead of one long page.
+- Rain gages opens first and shows the hyetograph of the first gage's rain, with the running total.
+- New Storms view lists the project's storms with their depth, duration and step. Pick one to see its hyetograph, or delete it.
+- Design storm and Rain record share one layout: a single form column (location, depths, storm or period) and a large preview beside it. The location map is smaller and recentres on the model. NOAA depths are buttons that fill in the depth and duration.
+- Less common steps (save into the model, use temperatures for evaporation) are folded away until opened.
+
 **Compare shows the difference**
 - While comparing with "vs …", the map shows only the change between the two runs. The Show switch is gone; to look at either run on its own, switch scenarios in the scenario menu.
 

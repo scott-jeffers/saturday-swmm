@@ -182,6 +182,7 @@ export function RainGageList({
   onView,
   onDeleteFile,
   preview,
+  bare,
 }: {
   gages: GageInfo[]
   files: RainFile[]
@@ -197,6 +198,8 @@ export function RainGageList({
   onView: (what: { file: string } | { timeseries: string; gage: GageInfo }) => void
   onDeleteFile: (filename: string) => void
   preview?: ReactNode
+  /** The page shows the title and description itself. */
+  bare?: boolean
 }) {
   const [removing, setRemoving] = useState<GageInfo | null>(null)
   const [deletingFile, setDeletingFile] = useState<string | null>(null)
@@ -222,12 +225,13 @@ export function RainGageList({
   return (
     <section aria-labelledby="rain-gages-h" className="rounded-[var(--radius-panel)] border border-border bg-elevated p-4 sm:p-5">
       <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-0 flex-1">
+        <div className={cn('min-w-0 flex-1', bare && 'sr-only')}>
           <h2 id="rain-gages-h" className="m-0 text-[15px] font-semibold text-fg">Rain gages</h2>
           <p className="m-0 mt-0.5 max-w-[68ch] text-[12.5px] text-muted">
             Each subcatchment takes its rain from a gage. Choose what a gage reads and how; changes save to the model as you make them.
           </p>
         </div>
+        {bare && <span className="flex-1" />}
         <Tooltip content={canAdd ? 'A new gage reading the first time series or rain file' : 'Save a storm or a rain record to the model first'}>
           <span>
             <Button size="sm" variant="outline" disabled={!canAdd || busy} onClick={() => addGage()}>
@@ -242,7 +246,7 @@ export function RainGageList({
       ) : !gages.length ? (
         <div className="mt-4 flex items-center gap-3 rounded-lg border border-dashed border-border px-4 py-5 text-[12.5px] text-muted">
           <CloudRain className="h-5 w-5 shrink-0 text-accent-soft" aria-hidden />
-          <span>No rain gages yet. Save a storm or a rain record to the model above and one is made for you{canAdd ? ', or add one here' : ''}.</span>
+          <span>No rain gages yet. Save a design storm or a rain record to the model and one is made for you{canAdd ? ', or add one here' : ''}.</span>
         </div>
       ) : (
         <div className="mt-4" role="table" aria-label="Rain gages in the model">
@@ -381,6 +385,8 @@ export function RainGageList({
         </div>
       )}
 
+      {preview}
+
       {files.length > 0 && (
         <div className="mt-5 border-t border-border pt-4">
           <h3 className="m-0 mb-2 text-[12.5px] font-semibold text-fg-soft">Rain files in the project</h3>
@@ -421,7 +427,6 @@ export function RainGageList({
         </div>
       )}
 
-      {preview}
 
       <AlertDialog
         open={!!removing}

@@ -242,6 +242,16 @@ class StormService:
         self._save(storms)
         return self._public(s)
 
+    def text(self, sid: str) -> dict[str, Any]:
+        """A storm's rain file, to preview it before running under it."""
+        if sid == MODEL:
+            raise HTTPException(status_code=400, detail="The model's own rainfall is read from its rain gages")
+        s = self.get(sid)
+        f = self._dir() / f"{s['id']}.dat"
+        if not f.is_file():
+            raise HTTPException(status_code=404, detail=f"The rain file of {s['name']} is missing")
+        return {**self._public(s), "text": f.read_text(encoding="utf-8", errors="replace")}
+
     def delete(self, sid: str) -> dict[str, Any]:
         from app.services.project_service import project_service
 
