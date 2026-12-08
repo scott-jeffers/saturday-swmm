@@ -6,7 +6,7 @@
 
 import { formatVolume } from '../../lib/units'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, Pin, PinOff, Trash2, Upload } from 'lucide-react'
+import { Download, GitCompareArrows, Pin, PinOff, Play, Trash2, Upload } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -44,7 +44,7 @@ function Delta({ d, worseWhenUp = true }: { d: number | null; worseWhenUp?: bool
   if (d == null || Math.abs(d) < 1e-9) return <span className="text-muted">0</span>
   const up = d > 0
   const bad = worseWhenUp ? up : !up
-  return <span className={bad ? 'text-rose-300' : 'text-emerald-300'}>{`${up ? '+' : ''}${fmt(d)}`}</span>
+  return <span className={bad ? 'text-danger' : 'text-success'}>{`${up ? '+' : ''}${fmt(d)}`}</span>
 }
 
 function parseObserved(text: string, t0: string | undefined): { h: number; v: number }[] {
@@ -131,25 +131,28 @@ export function CompareRuns() {
     return [...rows.values()].sort((x, y) => x.h - y.h)
   }, [sa.data, sb.data, observed])
 
-  if (runs.isLoading) return <p className="text-sm text-muted">Loading runs…</p>
+  if (runs.isLoading) return <p className="text-[13px] text-muted">Loading…</p>
+  if (runs.isError) return <p className="text-[13px] text-danger">{(runs.error as Error).message}</p>
   if (list.length === 0)
     return (
-      <Panel>
-        <p className="m-0 text-sm text-muted">
-          {IS_VIEWER
-            ? 'Every run you make here is kept, with its scenario and storm. Run the model, change something (or switch scenario), run again, and compare the two. Results from elsewhere can be added on the start page.'
-            : 'Every run you complete is kept here, per engine and scenario. Run the model, change something (or switch scenario or engine), run again, and compare the two.'}
-        </p>
-      </Panel>
+      <div className="rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center">
+        <GitCompareArrows className="mx-auto h-6 w-6 text-ic-report" aria-hidden />
+        <p className="m-0 mt-2 text-[13px] text-fg-soft">Every run is kept here. Run the model twice, with a change in between, to compare.</p>
+        <div className="mt-4 flex justify-center">
+          <Button size="sm" variant="primary" onClick={() => window.dispatchEvent(new Event('saturday-swmm-run'))}>
+            <Play className="h-3.5 w-3.5" /> Run the model
+          </Button>
+        </div>
+      </div>
     )
 
   const select = (value: string, set: (v: string) => void, label: string) => (
-    <label className="block min-w-0 flex-1 text-xs text-muted">
+    <label className="block min-w-0 flex-1 text-[12px] font-medium text-fg-soft">
       {label}
       <select
         value={value}
         onChange={(e) => set(e.target.value)}
-        className="mt-1 block w-full rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-fg"
+        className="field mt-1 block h-8 w-full"
       >
         <option value="current">Current results</option>
         {list.map((r) => (
@@ -206,11 +209,9 @@ export function CompareRuns() {
             </li>
           ))}
         </ul>
-        <p className="mb-0 mt-2 text-[11px] text-muted">
-          {IS_VIEWER
-            ? 'Each set of results you add on the start page is listed here. They stay in this browser until you remove them.'
-            : `The newest ${runs.data?.keep_unpinned} unpinned runs are kept in the project’s runs folder. Pin a run to keep it.`}
-        </p>
+{!IS_VIEWER && (
+          <p className="mb-0 mt-2 text-[11px] text-muted">Keeps the newest {runs.data?.keep_unpinned} unpinned runs. Pin one to keep it.</p>
+        )}
       </Panel>
 
       <Panel title="Compare">
@@ -322,21 +323,21 @@ export function CompareRuns() {
 
       <Panel title="Overlay series">
         <div className="flex flex-wrap items-end gap-2">
-          <label className="text-xs text-muted">
+          <label className="text-[12px] font-medium text-fg-soft">
             Object
-            <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} className="mt-1 block h-8 rounded-lg border border-border bg-surface px-2 text-sm text-fg">
+            <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} className="field mt-1 block h-8">
               <option value="node">Node</option>
               <option value="link">Link</option>
               <option value="subcatchment">Subcatchment</option>
             </select>
           </label>
-          <label className="text-xs text-muted">
+          <label className="text-[12px] font-medium text-fg-soft">
             ID
-            <input value={oid} onChange={(e) => setOid(e.target.value.trim())} placeholder="e.g. J1" className="mt-1 block h-8 w-32 rounded-lg border border-border bg-surface px-2 font-mono text-sm text-fg" />
+            <input value={oid} onChange={(e) => setOid(e.target.value.trim())} placeholder="e.g. J1" className="field mt-1 block h-8 w-32 font-mono" />
           </label>
-          <label className="text-xs text-muted">
+          <label className="text-[12px] font-medium text-fg-soft">
             Variable
-            <select value={variable} onChange={(e) => setVariable(e.target.value)} className="mt-1 block h-8 rounded-lg border border-border bg-surface px-2 text-sm text-fg">
+            <select value={variable} onChange={(e) => setVariable(e.target.value)} className="field mt-1 block h-8">
               {VARS[kind].map(([v, l]) => (
                 <option key={v} value={v}>
                   {l}

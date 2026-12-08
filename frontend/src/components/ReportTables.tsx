@@ -1,11 +1,14 @@
 /**
  * The report's summary tables, sortable, with rows that jump to the object on the map.
+ * One table at a time, picked from a list, as in SWMM's own Summary Results window.
  */
 
 import { ArrowDown, ArrowUp, Download } from 'lucide-react'
 import { downloadText, safeName, toCsv } from '../lib/exportFiles'
-import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useMemo, useState, type ReactNode } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { cn } from '../lib/cn'
+import { sideItemClass } from './AppLifecycle'
 import type { RptTable } from '../api/client'
 import { focusOnMap } from '../lib/mapFocus'
 import { convertTable, useUnitSystem } from '../lib/units'
@@ -33,13 +36,13 @@ function flagReason(table: string, column: string, v: string | number | null): s
 }
 
 
-function Table({ t, idFilter = '', flaggedOnly = false }: { t: RptTable; idFilter?: string; flaggedOnly?: boolean }) {
+function Table({ t, flaggedOnly = false, tools }: { t: RptTable; flaggedOnly?: boolean; tools?: ReactNode }) {
   const navigate = useNavigate()
   const [sort, setSort] = useState<{ col: number; desc: boolean } | null>(null)
   const [filter, setFilter] = useState('')
   const rows = useMemo(() => {
     let r = t.rows
-    const q = (filter || idFilter).toLowerCase()
+    const q = filter.toLowerCase()
     if (q) r = r.filter((row) => String(row[0]).toLowerCase().includes(q))
     if (flaggedOnly) r = r.filter((row) => row.some((v, ci) => flagReason(t.title, t.columns[ci], v)))
     if (sort) {
@@ -50,14 +53,15 @@ function Table({ t, idFilter = '', flaggedOnly = false }: { t: RptTable; idFilte
       })
     }
     return r
-  }, [t.rows, sort, filter, idFilter, flaggedOnly, t.title, t.columns])
+  }, [t.rows, sort, filter, flaggedOnly, t.title, t.columns])
 
   return (
     <section className="rounded-[var(--radius-panel)] border border-border bg-elevated">
       <header className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-2.5">
         <h3 className="m-0 flex-1 text-sm font-semibold text-fg">
-          {t.title} <span className="font-normal text-muted">· {t.rows.length}</span>
+          {t.title} <span className="font-normal text-muted">· {rows.length === t.rows.length ? t.rows.length : `${rows.length} of ${t.rows.length}`}</span>
         </h3>
+        {tools}
         {t.rows.length > 8 && (
           <input
             value={filter}
@@ -85,7 +89,7 @@ function Table({ t, idFilter = '', flaggedOnly = false }: { t: RptTable; idFilte
           <Download className="h-3.5 w-3.5" /> CSV
         </button>
       </header>
-      <div className="max-h-80 overflow-auto">
+      <div className="max-h-[68vh] overflow-auto">
         <table className="w-full border-collapse text-xs tabular-nums">
           <thead className="sticky top-0 bg-elevated">
             <tr>
@@ -139,60 +143,86 @@ function Table({ t, idFilter = '', flaggedOnly = false }: { t: RptTable; idFilte
   )
 }
 
+/** Report order, grouped the way SWMM's Summary Results window lists them. */
+const GROUPS: { kind: RptTable['object']; label: string }[] = [
+  { kind: 'subcatchment', label: 'Subcatchments' },
+  { kind: 'node', label: 'Nodes' },
+  { kind: 'link', label: 'Links' },
+  { kind: null, label: 'Other' },
+]
+
+const short = (title: string) => title.replace(/ Summary$/, '')
+
+/** SWMM's summary tables, one at a time: a list of them on the left, the chosen one on the right. */
 export function ReportTables({ tables: raw }: { tables: RptTable[] }) {
   const system = useUnitSystem()
   const tables = useMemo(() => raw.map((t) => convertTable(t, system)), [raw, system])
-  const [kind, setKind] = useState<'all' | 'node' | 'link' | 'subcatchment'>('all')
-  const [q, setQ] = useState('')
+  const [params, setParams] = useSearchParams()
   const [flagged, setFlagged] = useState(false)
-  if (!tables.length) return <p className="text-sm text-muted">No summary tables in this report.</p>
-  const shown = tables.filter((t) => kind === 'all' || t.object === kind)
-  const visible = flagged ? shown.filter((t) => t.rows.some((r) => r.some((v, ci) => flagReason(t.title, t.columns[ci], v)))) : shown
-  return (
-    <div className="space-y-4">
-      <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-[var(--radius-panel)] border border-border bg-elevated px-3 py-2">
-        <div className="flex gap-0.5" role="radiogroup" aria-label="Element type">
-          {(
-            [
-              ['all', 'All tables'],
-              ['node', 'Nodes'],
-              ['link', 'Links'],
-              ['subcatchment', 'Subcatchments'],
-            ] as const
-          ).map(([k, l]) => (
-            <button
-              key={k}
-              type="button"
-              role="radio"
-              aria-checked={kind === k}
-              onClick={() => setKind(k)}
-              className={`h-7 rounded-md px-2.5 text-[12px] ${kind === k ? 'bg-fg/[0.08] font-medium text-fg' : 'text-muted hover:bg-fg/5 hover:text-fg'}`}
-            >
-              {l}
-            </button>
-          ))}
-        </div>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Element ID" aria-label="Filter every table by element ID" className="field h-7 w-44 text-[12px]" />
-        <label className="inline-flex items-center gap-1.5 text-[12px] text-fg-soft">
-          <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />
-          Only flooding, surcharge and over-capacity rows
-        </label>
-        <label className="ml-auto inline-flex items-center gap-1.5 text-[12px] text-muted">
-          Units
-          <select className="field h-7 w-36 text-[12px]" value={system} onChange={(e) => setPref('display-units', e.target.value)} aria-label="Display units">
-            <option value="model">As in the model</option>
-            <option value="us">US customary</option>
-            <option value="si">SI (metric)</option>
-          </select>
-        </label>
-        <span className="text-[11px] text-muted">
-          {visible.length} of {tables.length} tables
-        </span>
+  if (!tables.length)
+    return (
+      <div className="rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center text-[13px] text-muted">
+        This report has no summary tables.
       </div>
-      {visible.map((t) => (
-        <Table key={t.title} t={t} idFilter={q} flaggedOnly={flagged} />
-      ))}
-      {!visible.length && <p className="text-[13px] text-muted">No table has rows like that. Clear the filters to see everything.</p>}
+    )
+  const hasFlags = (t: RptTable) => t.rows.some((r) => r.some((v, ci) => flagReason(t.title, t.columns[ci], v)))
+  const current = tables.find((t) => t.title === params.get('table')) ?? tables[0]
+  const pick = (title: string) => setParams((p) => (p.set('table', title), p), { replace: true })
+  const item = (t: RptTable, compact = false) => {
+    const on = t === current
+    return (
+      <button
+        key={t.title}
+        type="button"
+        aria-current={on ? 'page' : undefined}
+        onClick={() => pick(t.title)}
+        title={t.title}
+        className={cn(sideItemClass(true, on), compact && 'w-auto shrink-0')}
+      >
+        {on && !compact && <span className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r bg-accent" aria-hidden />}
+        <span className="min-w-0 flex-1 truncate text-left">{short(t.title)}</span>
+        {hasFlags(t) && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-label="has flooding, surcharge or over-capacity rows" />}
+        <span className="text-[11.5px] tabular-nums text-muted">{t.rows.length}</span>
+      </button>
+    )
+  }
+  return (
+    <div className="grid items-start gap-4 md:grid-cols-[13rem_minmax(0,1fr)]">
+      <nav aria-label="Summary tables" className="hidden flex-col gap-0.5 rounded-[var(--radius-panel)] border border-border bg-elevated px-2 py-3 md:sticky md:top-0 md:flex">
+        {GROUPS.map((g) => {
+          const list = tables.filter((t) => t.object === g.kind)
+          if (!list.length) return null
+          return (
+            <div key={g.label} className="flex flex-col gap-0.5 pb-3 last:pb-0">
+              <div className="px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted">{g.label}</div>
+              {list.map((t) => item(t))}
+            </div>
+          )
+        })}
+      </nav>
+      <nav aria-label="Summary tables" className="flex gap-1 overflow-x-auto md:hidden">
+        {tables.map((t) => item(t, true))}
+      </nav>
+      <div className="min-w-0">
+        <Table
+          key={current.title}
+          t={current}
+          flaggedOnly={flagged}
+          tools={
+            <>
+              <label className="inline-flex items-center gap-1.5 text-[12px] text-fg-soft" title="Flooding, surcharge and pipes over capacity">
+                <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />
+                Only problem rows
+              </label>
+              <select className="field h-7 w-36 text-[12px]" value={system} onChange={(e) => setPref('display-units', e.target.value)} aria-label="Display units">
+                <option value="model">Model units</option>
+                <option value="us">US customary</option>
+                <option value="si">SI (metric)</option>
+              </select>
+            </>
+          }
+        />
+      </div>
     </div>
   )
 }
