@@ -9,10 +9,9 @@ import { api, type CompareTarget, type OutSnapshotResponse } from '../api/client
 import { IS_VIEWER } from './mode'
 import { setPref, usePref } from './prefs'
 
-/** What the map shows while comparing. */
-export type CompareMapMode = 'current' | 'other' | 'change'
+/** What the map shows: the change while comparing, else the current results. */
+export type CompareMapMode = 'current' | 'change'
 
-const MAP_MODE = 'compare-map'
 /** Remembered per project: scenario ids repeat between projects. */
 const targetKey = (projectPath: string | null | undefined) => `compare-target:${projectPath ?? ''}`
 
@@ -32,7 +31,6 @@ export function useCompare(runStamp = '') {
   })
   const path = project.data?.path
   const picked = usePref(targetKey(path), '')
-  const mapPref = usePref(MAP_MODE, 'current') as CompareMapMode
   const targets = targetsQ.data?.targets ?? []
   const target: CompareTarget | null = targets.find((t) => t.id === picked && t.has_results) ?? null
   const current = targetsQ.data?.current ?? null
@@ -42,10 +40,12 @@ export function useCompare(runStamp = '') {
     targets,
     current,
     target: active ? target : null,
-    /** The map's view: current results, the other one's, or the change between them. */
-    mapMode: active ? mapPref : ('current' as CompareMapMode),
+    /**
+     * While comparing, the map shows only the change. To see either run on its
+     * own, switch scenarios with the scenario menu.
+     */
+    mapMode: (active ? 'change' : 'current') as CompareMapMode,
     setTarget: (id: string | null) => setCompareTarget(id, path),
-    setMapMode: (m: CompareMapMode) => setPref(MAP_MODE, m),
     /** Make the compared one current and compare with the one that was. */
     swap: async () => {
       if (!target || !current) return
