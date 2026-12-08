@@ -11,6 +11,7 @@ import { api, type TwoDBoundaryItem } from '../api/client'
 import { EnginePanel } from '../components/EnginePanel'
 import { SimOptionsPanel } from '../components/SimOptionsPanel'
 import { setPref, usePref } from '../lib/prefs'
+import { setFlowLengthPref, useFlowLengthPref } from '../lib/flowLength'
 import { LANGUAGES } from '../lib/i18n'
 import { Button, Panel, Switch, useToast } from '../components/ui'
 import { ManualLink } from '../components/ManualLink'
@@ -39,7 +40,7 @@ const SETTINGS_SECTIONS: { id: string; label: string; group: string; icon: typeo
   { id: 's-2d', label: '2D solver', group: 'Engine and 2D', icon: Grid3x3, desktop: true, blurb: 'Written to [2D_OPTIONS]. Does not rebuild the mesh.' },
   { id: 's-bc', label: '2D boundaries', group: 'Engine and 2D', icon: Grid3x3, desktop: true, blurb: 'Where water can leave the 2D surface.' },
   { id: 's-mesh', label: '2D meshing', group: 'Engine and 2D', icon: Grid3x3, desktop: true, blurb: 'How the surface mesh is built. Draw the mesh area on the Map.' },
-  { id: 's-app', label: 'Preferences', group: 'App', icon: Palette, blurb: 'Theme, language and what the map shows while a run goes.' },
+  { id: 's-app', label: 'Preferences', group: 'App', icon: Palette, blurb: 'Theme, language, subcatchment flow length and what the map shows while a run goes.' },
 ]
 /** Old links (#s-swmm, #s-all) go to General. */
 const sectionOf = (hash: string, ids: string[]) => {
@@ -99,6 +100,7 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
   const { toast } = useToast()
   const themePref = usePref('theme', 'dark')
   const showRadio = usePref('show-radio', '')
+  const flowLength = useFlowLengthPref()
   const mesh = useSyncExternalStore(subscribeMeshSettings, getMeshSettings, getMeshSettings)
   const liveRendering = useSyncExternalStore(
     subscribeLiveRendering,
@@ -595,6 +597,13 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
               <span className="mt-0.5 block text-[12px] font-normal text-muted">Paint the map as the solver runs. Slower.</span>
             </span>
             <Switch checked={liveRendering} onCheckedChange={setLiveRendering} />
+          </label>
+          <label className="mb-4 flex items-center justify-between gap-4 text-[13px] font-medium text-fg">
+            <span className="pr-2">
+              Subcatchment flow length instead of width
+              <span className="mt-0.5 block text-[12px] font-normal text-muted">Edit overland flow length (area ÷ width) in the inspector and table. The INP file still stores Width.</span>
+            </span>
+            <Switch checked={flowLength} onCheckedChange={setFlowLengthPref} />
           </label>
           <label className="mb-4 flex items-center justify-between gap-4 text-[13px] font-medium text-fg">
             <span>

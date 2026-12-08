@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Subcatchment flow length**
+- New preference in Simulation options → Preferences: **Subcatchment flow length instead of width**. With it on, the inspector, the Elements table and "Change all at once" show and edit overland flow length (area ÷ width, in ft or m) in Width's place. The model still stores Width: a new flow length is saved as the Width that gives it on that subcatchment's area, and nothing changes in the .inp until you edit a value.
+- Flow length is also a derived value for colouring the map and for queries.
+
 **Profile: see the route while picking**
 - After you pick a profile's start on the map, the route it will take is drawn as you move over the nodes, through any Shift-clicked via nodes, so you can see the path before you click the end.
 

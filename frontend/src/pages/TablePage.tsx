@@ -37,6 +37,7 @@ import type { Feature } from 'geojson'
 import { cn } from '../lib/cn'
 import { useElementMenu } from '../components/ElementMenu'
 import { cellProblem, columnsFor, unitLabel, type ColDef, type TabKind } from '../lib/tableColumns'
+import { flowLengthOf, useFlowLengthPref, widthFor } from '../lib/flowLength'
 import { cellToValue, compileExpr, ExprError, truthy, valueToCell, type Compiled } from '../lib/tableExpr'
 import { planPaste, type PasteEdit } from '../lib/tablePaste'
 import { requestMapSelection, useMapSelection } from '../lib/mapSelection'
@@ -53,10 +54,10 @@ const LINK_KIND_TABS = new Set<TabKind>(['conduits', 'pumps', 'orifices', 'weirs
 
 type SelectMode = 'new' | 'add' | 'remove' | 'within'
 
-function rowValues(props: Record<string, unknown> | null | undefined, keys: readonly string[]): Record<string, string> {
+function rowValues(props: Record<string, unknown> | null | undefined, keys: readonly string[], us = true): Record<string, string> {
   const out: Record<string, string> = {}
   for (const c of keys) {
-    const v = props?.[c]
+    const v = c === 'flow_length' ? flowLengthOf(props?.area, props?.width, us) : props?.[c]
     out[c] = v == null ? '' : String(v)
   }
   return out
@@ -167,7 +168,8 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
     () => extraColumns(tab, (network.data?.geojson.features ?? []) as Feature[], rpt.data?.available ? rpt.data.tables : undefined, us),
     [tab, network.data, rpt.data, us],
   )
-  const allCols = useMemo(() => [...columnsFor(tab, project.data?.infiltration), ...extra.cols], [tab, project.data?.infiltration, extra])
+  const flowLengthPref = useFlowLengthPref()
+  const allCols = useMemo(() => [...columnsFor(tab, project.data?.infiltration, flowLengthPref), ...extra.cols], [tab, project.data?.infiltration, flowLengthPref, extra])
   const isShown = (c: ColDef) => c.key === 'id' || (hidden.has(c.key) ? false : c.optional ? shownOpt.has(c.key) : true)
   const allKeys = useMemo(() => allCols.map((c) => c.key), [allCols])
   const def = useMemo(() => new Map(allCols.map((c) => [c.key, c])), [allCols])
@@ -202,7 +204,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
   )
 
   /** A row's saved values: inputs, then computed and results columns. */
-  const baseRow = (id: string, props: Record<string, unknown> | null | undefined) => ({ ...rowValues(props, allKeys), ...extra.values.get(id) })
+  const baseRow = (id: string, props: Record<string, unknown> | null | undefined) => ({ ...rowValues(props, allKeys, us), ...extra.values.get(id) })
   const getRow = (id: string, props: Record<string, unknown> | null | undefined) => drafts[id] ?? baseRow(id, props)
   /** One row as expression values: numeric columns are numbers. */
   const rowGetter = (f: Feature) => {
@@ -471,13 +473,13 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
 
   const problemCount = useMemo(() => {
     let n = 0
-    for (const f of rows) for (const c of cols) if (cellProblem(c, String(f.properties?.[c.key] ?? ''), nodeIds)) n++
+    for (const f of rows) for (const c of cols) if (cellProblem(c, rowValues(f.properties, [c.key], us)[c.key]!, nodeIds)) n++
     return n
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, colKeys.join(','), nodeIds])
+  }, [rows, colKeys.join(','), nodeIds, us])
 
   /** The row's edited values as a patch; with `base`, only those that changed. */
-  const buildPatch = (draft: Record<string, string>, base?: Record<string, string>): Record<string, unknown> => {
+  const buildPatch = (draft: Record<string, string>, base?: Record<string, string>, props?: Record<string, unknown>): Record<string, unknown> => {
     const patch: Record<string, unknown> = {}
     for (const c of editableAll) {
       const raw = draft[c.key]
@@ -491,6 +493,12 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
       } else if (raw !== '') {
         patch[c.key] = c.options ? (c.options.find((o) => o.toLowerCase() === raw.trim().toLowerCase()) ?? raw.trim()) : raw.trim()
       }
+    }
+    // Flow length is saved as the Width that gives it on the row's (new) area.
+    if (patch.flow_length != null) {
+      const w = widthFor(patch.area ?? props?.area, patch.flow_length, us)
+      if (w != null) patch.width = w
+      delete patch.flow_length
     }
     return patch
   }
@@ -514,7 +522,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
           .filter((id) => drafts[id])
           .map((id) => {
             const props = rowById.get(id)?.properties as Record<string, unknown> | undefined
-            return { object_type: tabObject, id, patch: buildPatch(drafts[id]!, props ? rowValues(props, allKeys) : undefined) }
+            return { object_type: tabObject, id, patch: buildPatch(drafts[id]!, props ? rowValues(props, allKeys, us) : undefined, props) }
           })
           .filter((it) => Object.keys(it.patch).length > 0),
       ),
