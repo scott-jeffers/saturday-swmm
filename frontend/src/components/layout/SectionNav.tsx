@@ -42,6 +42,7 @@ export function SectionNav({
         type="button"
         aria-current={on ? 'page' : undefined}
         onClick={() => onChange(x.id)}
+        title={x.label}
         className={cn(sideItemClass(true, on), compact && 'w-auto shrink-0')}
         style={!compact && x.depth ? { paddingLeft: 10 + x.depth * 14 } : undefined}
       >
