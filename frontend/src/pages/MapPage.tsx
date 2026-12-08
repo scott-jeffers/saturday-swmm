@@ -10,6 +10,8 @@ import {
   Map as MapIcon,
   Mountain,
   Play,
+  Pencil,
+  ListChecks,
   Waves,
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -1898,9 +1900,10 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             aria-label={label}
             aria-pressed={dockActive(d)}
             onClick={() => (dockActive(d) ? closeDock() : openDock(d))}
-            className={cn('inline-flex h-7 w-8 items-center justify-center rounded-md transition-colors', dockActive(d) ? 'bg-accent/15' : 'hover:bg-fg/[0.06]')}
+            className={cn('inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors', dockActive(d) ? 'bg-accent/15 font-medium text-accent-soft' : 'text-fg-soft hover:bg-fg/[0.06] hover:text-fg')}
           >
-            <Icon className={cn('h-4 w-4', tone)} />
+            <Icon className={cn('h-3.5 w-3.5', tone)} />
+            <span className="max-xl:hidden">{d === 'table' ? 'Table' : label}</span>
           </button>
         </Tooltip>
       ))}
@@ -1973,7 +1976,9 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     return a.join(' · ')
   }
   const compareShow = cmp.target ? (
-    <div role="group" aria-label="The map shows" className="flex shrink-0 items-center gap-0.5 rounded-md bg-fg/[0.05] p-0.5">
+    <div role="group" aria-label="The map shows" className="mr-1 flex shrink-0 items-center gap-1.5">
+      <span className="text-[12px] text-muted">Show</span>
+      <div className="flex items-center gap-0.5 rounded-md bg-fg/[0.05] p-0.5">
       {(
         [
           ['current', `Map shows ${shortLabel(cmp.current?.label ?? 'this run', cmp.target.label)} (solid lines)`],
@@ -1992,20 +1997,26 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
               if (k === 'change') setShowAllPeaks(true)
             }}
             className={cn(
-              'inline-flex h-6 w-8 items-center justify-center rounded',
-              cmp.mapMode === k ? 'bg-elevated text-fg shadow-sm' : 'text-muted hover:text-fg',
+              'inline-flex h-6 max-w-[9rem] items-center gap-1.5 rounded px-2 text-[12px]',
+              cmp.mapMode === k ? 'bg-elevated font-medium text-fg shadow-sm' : 'text-muted hover:text-fg',
             )}
           >
-            {k === 'change' ? (
-              <span className="text-[13px] font-semibold leading-none">Δ</span>
-            ) : (
-              <svg width="16" height="4" className={k === 'other' ? 'text-ic-scen' : ''} aria-hidden>
-                <line x1="0" y1="2" x2="16" y2="2" stroke="currentColor" strokeWidth="2.2" strokeDasharray={k === 'other' ? '4 3' : undefined} />
+            {k !== 'change' && (
+              <svg width="12" height="4" className={cn('shrink-0', k === 'other' ? 'text-ic-scen' : '')} aria-hidden>
+                <line x1="0" y1="2" x2="12" y2="2" stroke="currentColor" strokeWidth="2.2" strokeDasharray={k === 'other' ? '3 2' : undefined} />
               </svg>
             )}
+            <span className="truncate">
+              {k === 'current'
+                ? shortLabel(cmp.current?.label ?? 'This run', cmp.target?.label ?? '')
+                : k === 'other'
+                  ? shortLabel(cmp.target?.label ?? '', cmp.current?.label ?? '')
+                  : 'Difference'}
+            </span>
           </button>
         </Tooltip>
       ))}
+      </div>
     </div>
   ) : null
 
@@ -2100,13 +2111,13 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 'relative z-40 flex h-10 shrink-0 items-center gap-2 border-b border-border bg-elevated pl-1 pr-2 max-md:overflow-x-auto max-md:scrollbar-none',
               )}
             >
-              {(view === 'map' || paneOpen) && (
+              {phone && (view === 'map' || paneOpen) && (
                 <>
-                  {phone ? viewSwitcher : dockToggles}
+                  {viewSwitcher}
                   <span className="mx-0.5 h-5 w-px shrink-0 bg-border" aria-hidden />
                 </>
               )}
-              <div role="tablist" aria-label="Map mode" className="flex h-full shrink-0 items-stretch">
+              <div role="tablist" aria-label="Map mode" className="ml-1 flex shrink-0 items-center gap-0.5 rounded-md bg-fg/[0.05] p-0.5">
                 {(['edit', 'results', 'review'] as const).map((m) => (
                   <button
                     key={m}
@@ -2116,10 +2127,14 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                     onClick={() => setMapMode(m)}
                     title={{ edit: 'Draw and edit the network', results: 'Play the run: depths, flows and charts', review: 'Design checks, find by property, colour the map, cost' }[m]}
                     className={cn(
-                      '-mb-px border-b-2 px-3 text-[13px]',
-                      mapMode === m ? 'border-accent font-medium text-fg' : 'border-transparent text-muted hover:text-fg',
+                      'inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-[12.5px] transition-colors',
+                      mapMode === m ? 'bg-elevated font-medium text-fg shadow-sm' : 'text-muted hover:text-fg',
                     )}
                   >
+                    {(() => {
+                      const Icon = { edit: Pencil, results: Play, review: ListChecks }[m]
+                      return <Icon className={cn('h-3.5 w-3.5', mapMode === m && { edit: 'text-ic-tools', results: 'text-ic-results', review: 'text-ic-scen' }[m])} aria-hidden />
+                    })()}
                     {t(m.charAt(0).toUpperCase() + m.slice(1))}
                   </button>
                 ))}
@@ -2157,25 +2172,25 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                     }
                   />
                 )}
+                {mapMode === 'edit' && inheritance && (
+                  <TabTool
+                    active={showScenarioChanges}
+                    icon={<GitBranch className="h-3.5 w-3.5" />}
+                    label={`Changes vs ${inheritance.parentName}`}
+                    title={`Highlight what this scenario changed from ${inheritance.parentName}: green = added, amber = changed, dashed grey = removed`}
+                    onClick={() => setShowScenarioChanges((v) => !v)}
+                  />
+                )}
                 {mapMode === 'results' && (
                   <>
-                    <TabTool
-                      active={!bottomCollapsed}
-                      icon={<Clock className="h-3.5 w-3.5" />}
-                      label="Time bar"
-                      title="Play through the run"
-                      onClick={() => setBottomCollapsed((c) => !c)}
-                    />
+                    {compareShow}
                     <TabTool active={summaryOpen} icon={<ChartLine className="h-3.5 w-3.5" />} label="Run summary" disabled={!project.data?.has_out} onClick={() => setSummaryOpen((o) => !o)} />
-                    {compareShow && (
-                      <>
-                        <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden />
-                        {compareShow}
-                      </>
+                    <TabTool active={showFlowAnim} icon={<Waves className="h-3.5 w-3.5" />} label="Flow lines" title="Animate flow along the pipes" onClick={() => setShowFlowAnim((v) => !v)} />
+                    {bottomCollapsed && (
+                      <TabTool active={false} icon={<Clock className="h-3.5 w-3.5" />} label="Show time bar" title="Play through the run" onClick={() => setBottomCollapsed(false)} />
                     )}
                   </>
                 )}
-                <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden />
                 {showNetwork3D && (
                   <select
                     value={ve3d ?? ''}
@@ -2200,6 +2215,12 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 )}
               </div>
               </ToolbarFit.Provider>
+              {!phone && (
+                <>
+                  {dockToggles}
+                  <span className="h-5 w-px shrink-0 bg-border" aria-hidden />
+                </>
+              )}
               <TabTool
                 active={measureMode != null}
                 icon={<Ruler className="h-3.5 w-3.5" />}
@@ -2213,13 +2234,10 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
               />
               {phone && <LayersButton toolbar compact={mapMode === 'edit'} {...layerProps} />}
               <MapMoreMenu
-                active={showNetwork3D || showFlowAnim || selectByOpen || showScenarioChanges}
+                active={showNetwork3D || selectByOpen}
                 items={[
                   { kind: 'toggle', label: '3D pipes', icon: <Box className="h-3.5 w-3.5" />, title: 'Pipes at their depth below the map', checked: showNetwork3D, onChange: setShowNetwork3D },
                   { kind: 'toggle', label: 'Animate flow', icon: <Waves className="h-3.5 w-3.5" />, title: 'Animate flow along the pipes', checked: showFlowAnim, onChange: setShowFlowAnim },
-                  ...(inheritance
-                    ? [{ kind: 'toggle' as const, label: `Changes vs ${inheritance.parentName}`, icon: <GitBranch className="h-3.5 w-3.5" />, title: `Highlight what this scenario changed from ${inheritance.parentName}: green = added, amber = changed, dashed grey = removed`, checked: showScenarioChanges, onChange: setShowScenarioChanges }]
-                    : []),
                   { kind: 'sep' },
                   ...(mapMode !== 'review'
                     ? [{ kind: 'toggle' as const, label: 'Select by…', icon: <ListFilter className="h-3.5 w-3.5" />, title: 'Select elements by property or result, e.g. diameter < 12 in and slope < 0.5 %', checked: selectByOpen, onChange: setSelectByOpen }]

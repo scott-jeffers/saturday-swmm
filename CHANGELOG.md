@@ -5,6 +5,15 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**One scenario menu and a clearer map bar**
+- The project, scenario, storm and compare dropdowns are now one button ("drexel · With LID · 100-yr storm"). It opens one menu with Project, Scenario, Storm (or Results, online) and Compare with, top to bottom. While comparing, a "vs …" chip with a ✕ stays in the bar.
+- Map bar:
+  - Edit, Results and Review are one switch with icons, on the left.
+  - Only the current mode's tools show, each with a label.
+  - Table, Profile and Graphs sit on the right.
+  - Results gains Flow lines, and its time bar no longer needs a button.
+  - While comparing, "Show: With LID | No LID | Difference" replaces the line symbols.
+
 **Layers panel and map polish**
 - Each SWMM layer has an arrow that lists its elements, with a search box for long lists. Click one to select it and zoom to it.
 - Right-click any layer for its actions:

@@ -1,8 +1,7 @@
 /**
- * The header's breadcrumb: what you're looking at, and where to change it.
- *
- *   App:     Project ▾ / Scenario ▾ / Storm ▾
- *   Viewer:  Model ▾ / Results ▾
+ * What you're looking at, and where to change it: one button in the top bar
+ * ("drexel · With LID · 100-yr storm") that opens one menu with the project,
+ * scenario, storm (online: results) and comparison, top to bottom.
  *
  * A scenario is a version of the model (what you build); a storm is the
  * rainfall it's run under. Every scenario × storm pair has its own results:
@@ -10,7 +9,7 @@
  */
 import * as DM from '@radix-ui/react-dropdown-menu'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, BarChart3, Check, ChevronDown, CloudRain, FolderOpen, GitBranch, GitCompareArrows, LayoutDashboard, LayoutGrid, Pencil, Plus, Settings2, X } from 'lucide-react'
+import { ArrowLeftRight, Check, ChevronDown, CloudRain, FolderOpen, LayoutDashboard, LayoutGrid, Pencil, Plus, Settings2, X } from 'lucide-react'
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, type ProjectInfo } from '../../api/client'
@@ -26,49 +25,10 @@ import { Button, Dialog, DialogContent, useToast } from '../ui'
 // ------------------------------------------------------------------ parts
 
 /**
- * How tight the header is (set by the app shell, which measures it):
- * 0 everything in full; 1 the coordinate system and engine show as icons; 2 storm and
- * results show as icons too (their names on hover and in the menus), the comparison as a
- * chip; 3 the scenario and project names are capped; 4 the names shorten to fit as a last resort.
+ * How tight the header is (set by the app shell, which measures it): from 2 the storm
+ * name hides on narrower screens, from 3 the names are capped, at 4 they shorten to fit.
  */
 export const HeaderFit = createContext(0)
-
-function Trigger({ icon, label, title, strong, minor }: { icon?: ReactNode; label: string; title: string; strong?: boolean; /** Shown as its icon alone when the header is tight. */ minor?: boolean }) {
-  const fit = useContext(HeaderFit)
-  const iconOnly = Boolean(minor && icon && fit >= 2)
-  return (
-    <DM.Trigger
-      title={iconOnly ? `${title}: ${label}` : title}
-      aria-label={iconOnly ? `${title.split(':')[0]}: ${label}` : undefined}
-      className={cn(
-        'group inline-flex h-7 items-center gap-1.5 rounded-md px-1.5 outline-none transition-colors hover:bg-fg/[0.06] focus-visible:ring-2 focus-visible:ring-accent/50 data-[state=open]:bg-fg/[0.08]',
-        // Full size until the last step, so running out of room shows (and is measured).
-        fit >= 4 && !minor ? 'min-w-[4.5rem] shrink' : 'shrink-0',
-        strong ? (fit >= 3 ? 'max-w-[10rem]' : 'max-w-[16rem]') : !minor && fit >= 3 ? 'max-w-[9rem]' : '',
-        strong ? 'text-[14px] font-semibold text-fg' : 'text-[13px] text-fg-soft hover:text-fg',
-      )}
-    >
-      {icon}
-      {!iconOnly && <span className="truncate">{label}</span>}
-      <ChevronDown className="h-3 w-3 shrink-0 text-muted" aria-hidden />
-    </DM.Trigger>
-  )
-}
-
-function Menu({ children, label }: { children: ReactNode; label: string }) {
-  return (
-    <DM.Portal>
-      <DM.Content
-        align="start"
-        sideOffset={6}
-        aria-label={label}
-        className="z-[70] max-h-[min(560px,calc(100vh-5rem))] w-72 overflow-y-auto rounded-xl border border-border bg-elevated p-1.5 text-[13px] shadow-[var(--shadow-panel)]"
-      >
-        {children}
-      </DM.Content>
-    </DM.Portal>
-  )
-}
 
 function Heading({ children }: { children: ReactNode }) {
   return <DM.Label className="px-2 pb-1 pt-1.5 text-[11px] font-medium text-muted">{children}</DM.Label>
@@ -90,13 +50,6 @@ function Item({ children, onSelect, checked, hint, icon, inset }: { children: Re
 
 const Sep = () => <DM.Separator className="my-1 h-px bg-border" />
 
-function Slash() {
-  return (
-    <span className="shrink-0 select-none text-[14px] text-border-strong" aria-hidden>
-      /
-    </span>
-  )
-}
 
 /** Small dot: has results (filled) or not (ring). */
 function ResultDot({ has, stale }: { has: boolean; stale?: boolean }) {
@@ -110,157 +63,64 @@ function ResultDot({ has, stale }: { has: boolean; stale?: boolean }) {
 
 // ---------------------------------------------------------------- project
 
-function ProjectMenu({ project }: { project: ProjectInfo }) {
+/** The project list: recent, new, open, examples. Shown in the "Switch project" submenu. */
+function ProjectItems({ project }: { project: ProjectInfo }) {
   const navigate = useNavigate()
   const examples = useQuery({ queryKey: ['examples'], queryFn: api.examples, staleTime: Infinity, enabled: !IS_VIEWER })
   const recent = useMemo(() => (IS_VIEWER ? [] : readRecentProjects().slice(0, 6)), [project.path])
-  const name = project.inp_name.replace(/\.inp$/i, '')
   const open = (path: string) => navigate(path === project.path ? '/overview' : `/?open=${encodeURIComponent(path)}`)
-  return (
-    <DM.Root>
-      <Trigger strong label={IS_VIEWER ? name : project.path.split(/[/\\]/).pop() || name} title={project.path} />
-      <Menu label="Project">
-        <Item icon={<LayoutDashboard className="h-3.5 w-3.5" />} onSelect={() => navigate('/overview')}>
-          Project overview
+  return IS_VIEWER ? (
+    <>
+      <Item icon={<Plus className="h-3.5 w-3.5" />} onSelect={openNewModel}>
+        New model…
+      </Item>
+      <Item icon={<FolderOpen className="h-3.5 w-3.5" />} onSelect={() => navigate('/')}>
+        Open files…
+      </Item>
+      <Sep />
+      <Heading>Examples</Heading>
+      {[
+        ['lid', 'LID example'],
+        ['drexel', 'Drexel campus (with and without LID)'],
+        ['1d', 'Bellinge'],
+        ['2d', 'Bellinge 2D flood'],
+      ].map(([k, label]) => (
+        <Item key={k} onSelect={() => navigate(`/?example=${k}`)}>
+          {label}
         </Item>
-        <Sep />
-        {IS_VIEWER ? (
-          <>
-            <Item icon={<Plus className="h-3.5 w-3.5" />} onSelect={openNewModel}>
-              New model…
+      ))}
+    </>
+  ) : (
+    <>
+      {recent.length ? <Heading>Recent</Heading> : null}
+      {recent.map((r) => (
+        <Item key={r.path} checked={r.path === project.path} onSelect={() => open(r.path)} hint={r.path === project.path ? 'open' : undefined}>
+          <span title={r.path}>{r.path.split(/[/\\]/).pop() || r.name}</span>
+        </Item>
+      ))}
+      {recent.length ? <Sep /> : null}
+      <Item icon={<Plus className="h-3.5 w-3.5" />} onSelect={openNewModel}>
+        New model…
+      </Item>
+      <Item icon={<FolderOpen className="h-3.5 w-3.5" />} onSelect={() => navigate('/')}>
+        Open a project…
+      </Item>
+      {examples.data?.length ? (
+        <>
+          <Sep />
+          <Heading>Examples</Heading>
+          {examples.data.map((e) => (
+            <Item key={e.path} checked={e.path === project.path} onSelect={() => open(e.path)}>
+              {e.name}
             </Item>
-            <Item icon={<FolderOpen className="h-3.5 w-3.5" />} onSelect={() => navigate('/')}>
-              Open files…
-            </Item>
-            <Sep />
-            <Heading>Examples</Heading>
-            {[
-              ['lid', 'LID example'],
-              ['drexel', 'Drexel campus (with and without LID)'],
-              ['1d', 'Bellinge'],
-              ['2d', 'Bellinge 2D flood'],
-            ].map(([k, label]) => (
-              <Item key={k} onSelect={() => navigate(`/?example=${k}`)}>
-                {label}
-              </Item>
-            ))}
-          </>
-        ) : (
-          <>
-            {recent.length ? <Heading>Recent</Heading> : null}
-            {recent.map((r) => (
-              <Item key={r.path} checked={r.path === project.path} onSelect={() => open(r.path)} hint={r.path === project.path ? 'open' : undefined}>
-                <span title={r.path}>{r.path.split(/[/\\]/).pop() || r.name}</span>
-              </Item>
-            ))}
-            {recent.length ? <Sep /> : null}
-            <Item icon={<Plus className="h-3.5 w-3.5" />} onSelect={openNewModel}>
-              New model…
-            </Item>
-            <Item icon={<FolderOpen className="h-3.5 w-3.5" />} onSelect={() => navigate('/')}>
-              Open a project…
-            </Item>
-            {examples.data?.length ? (
-              <>
-                <Sep />
-                <Heading>Examples</Heading>
-                {examples.data.map((e) => (
-                  <Item key={e.path} checked={e.path === project.path} onSelect={() => open(e.path)}>
-                    {e.name}
-                  </Item>
-                ))}
-              </>
-            ) : null}
-          </>
-        )}
-      </Menu>
-    </DM.Root>
+          ))}
+        </>
+      ) : null}
+    </>
   )
 }
 
 // --------------------------------------------------------------- scenario
-
-function ScenarioMenu({ project }: { project: ProjectInfo }) {
-  const qc = useQueryClient()
-  const navigate = useNavigate()
-  const { toast } = useToast()
-  const scen = useQuery({ queryKey: ['scenarios'], queryFn: api.listScenarios, retry: false })
-  const matrix = useQuery({ queryKey: ['run-matrix'], queryFn: api.runMatrix, retry: false })
-  const [manage, setManage] = useState(false)
-  const [naming, setNaming] = useState<string | null>(null)
-  const storm = project.storm_id ?? 'model'
-  const cell = (sid: string) => matrix.data?.cells.find((c) => c.scenario === sid && c.storm === storm)
-
-  const activate = useMutation({
-    mutationFn: (id: string) => api.setActiveScenario(id),
-    onSuccess: (d) => {
-      qc.setQueryData(['scenarios'], d)
-      invalidateProjectQueries(qc)
-    },
-    onError: (e: Error) => toast({ title: 'Couldn’t switch scenario', description: e.message, tone: 'danger' }),
-  })
-  const create = useMutation({
-    mutationFn: (name: string) => api.createScenario(name, project.scenario_id ?? 'base'),
-    onSuccess: (d) => {
-      qc.setQueryData(['scenarios'], d)
-      setNaming(null)
-      invalidateProjectQueries(qc)
-      toast({ title: `Created “${d.scenarios.find((s) => s.id === d.active)?.name}” and switched to it`, description: 'Change the model here; its parent stays as it was.', tone: 'success' })
-    },
-    onError: (e: Error) => toast({ title: 'Couldn’t create the scenario', description: e.message, tone: 'danger' }),
-  })
-
-  return (
-    <>
-      <DM.Root>
-        <Trigger
-          icon={<GitBranch className="h-3.5 w-3.5 shrink-0 text-ic-scen" />}
-          label={(() => {
-            const path = scenarioPath(scen.data?.scenarios ?? [], scen.data?.active ?? '')
-            return path.length > 1 ? path.map((p) => p.name).join(' › ') : project.scenario_name ?? 'Base'
-          })()}
-          title="Scenario: the version of the model you're working in, and the scenarios it inherits from"
-        />
-        <Menu label="Scenario">
-          <Heading>Scenarios: versions of the model</Heading>
-          {scenarioTree(scen.data?.scenarios ?? []).map(({ s, depth }) => {
-            const c = cell(s.id)
-            return (
-              <Item key={s.id} checked={s.id === scen.data?.active} inset={depth} onSelect={() => s.id !== scen.data?.active && activate.mutate(s.id)} hint={<ResultDot has={Boolean(c?.has_results)} stale={c?.stale} />}>
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="truncate">{s.name}</span>
-                  <ScenarioBadges s={s} dot={false} />
-                </span>
-              </Item>
-            )
-          })}
-          {!scen.data && <p className="m-0 px-2 py-1.5 text-[12.5px] text-muted">{scen.isError ? 'Couldn’t load the scenarios.' : 'Loading the scenarios…'}</p>}
-          <Sep />
-          <Item icon={<Plus className="h-3.5 w-3.5" />} onSelect={() => setNaming(`${project.scenario_name ?? 'Base'} copy`)}>
-            New scenario from “{project.scenario_name ?? 'Base'}”…
-          </Item>
-          <Item icon={<Settings2 className="h-3.5 w-3.5" />} onSelect={() => setManage(true)}>
-            Manage scenarios…
-          </Item>
-          <Item icon={<LayoutGrid className="h-3.5 w-3.5" />} onSelect={() => navigate('/runs')}>
-            All runs
-          </Item>
-        </Menu>
-      </DM.Root>
-      {manage ? <ScenarioManager open={manage} onOpenChange={setManage} /> : null}
-      <NameDialog
-        open={naming !== null}
-        title="New scenario"
-        description={`A copy of “${project.scenario_name ?? 'Base'}” to change. It keeps its own results under every storm.`}
-        value={naming ?? ''}
-        busy={create.isPending}
-        onCancel={() => setNaming(null)}
-        onSubmit={(v) => create.mutate(v)}
-        action="Create"
-      />
-    </>
-  )
-}
 
 function NameDialog({ open, title, description, value, busy, onCancel, onSubmit, action }: { open: boolean; title: string; description: string; value: string; busy: boolean; onCancel: () => void; onSubmit: (v: string) => void; action: string }) {
   const [text, setText] = useState(value)
@@ -292,64 +152,6 @@ function NameDialog({ open, title, description, value, busy, onCancel, onSubmit,
     </Dialog>
   )
 }
-
-// ------------------------------------------------------------------ storm
-
-function StormMenu({ project }: { project: ProjectInfo }) {
-  const qc = useQueryClient()
-  const navigate = useNavigate()
-  const { toast } = useToast()
-  const storms = useQuery({ queryKey: ['storms'], queryFn: api.listStorms, retry: false })
-  const matrix = useQuery({ queryKey: ['run-matrix'], queryFn: api.runMatrix, retry: false })
-  const sid = project.scenario_id ?? 'base'
-  const cell = (storm: string) => matrix.data?.cells.find((c) => c.scenario === sid && c.storm === storm)
-  const activate = useMutation({
-    mutationFn: (id: string) => api.setActiveStorm(id),
-    onSuccess: () => invalidateProjectQueries(qc),
-    onError: (e: Error) => toast({ title: 'Couldn’t switch storm', description: e.message, tone: 'danger' }),
-  })
-  const list = storms.data?.storms ?? []
-  return (
-    <DM.Root>
-      <Trigger minor icon={<CloudRain className="h-3.5 w-3.5 shrink-0 text-ic-rain" />} label={project.storm_name ?? 'Model rainfall'} title="Storm: the rainfall the results are for" />
-      <Menu label="Storm">
-        <Heading>Storms: rainfall to run the model under</Heading>
-        {list.map((s) => {
-          const c = cell(s.id)
-          return (
-            <Item
-              key={s.id}
-              checked={s.id === (project.storm_id ?? 'model')}
-              onSelect={() => s.id !== project.storm_id && activate.mutate(s.id)}
-              hint={
-                <span className="inline-flex items-center gap-2">
-                  {s.total != null ? `${s.total.toFixed(2)} ${s.units === 'MM' ? 'mm' : 'in'}` : null}
-                  <ResultDot has={Boolean(c?.has_results)} stale={c?.stale} />
-                </span>
-              }
-            >
-              {s.name}
-            </Item>
-          )
-        })}
-        {list.length <= 1 ? (
-          <p className="m-0 px-2 py-1.5 text-[12px] leading-snug text-muted">
-            Add design storms (2-, 10-, 100-year…) on the Rainfall page to run every scenario under each without editing the model.
-          </p>
-        ) : null}
-        <Sep />
-        <Item icon={<Plus className="h-3.5 w-3.5" />} onSelect={() => navigate('/storm')}>
-          New design storm or rain record…
-        </Item>
-        <Item icon={<LayoutGrid className="h-3.5 w-3.5" />} onSelect={() => navigate('/runs')}>
-          All runs
-        </Item>
-      </Menu>
-    </DM.Root>
-  )
-}
-
-// ---------------------------------------------------------------- viewer
 
 /** One result set in the menu: click to show it; right-click, double-click or the pencil to rename; × removes it. */
 function ResultRow({ r, onShow, onRename, onRemove }: { r: { id: string; label: string; current: boolean }; onShow: () => void; onRename: (label: string) => void; onRemove: () => void }) {
@@ -434,166 +236,275 @@ function ResultRow({ r, onShow, onRename, onRemove }: { r: { id: string; label: 
   )
 }
 
-function ResultsMenu() {
-  const qc = useQueryClient()
-  const compare = useCompare()
-  const navigate = useNavigate()
-  const cur = compare.current
-  const sets = [...(cur ? [{ id: cur.id, label: cur.label, current: true }] : []), ...compare.targets.map((t) => ({ id: t.id, label: t.label, current: false }))]
-  if (!sets.length) return null
-  const store = () => import('../../viewer/store')
-  return (
-    <DM.Root>
-      <Trigger minor icon={<BarChart3 className="h-3.5 w-3.5 shrink-0 text-ic-results" />} label={cur?.label ?? 'Results'} title="Results: the run shown" />
-      <Menu label="Results">
-        <Heading>Results opened here</Heading>
-        {sets.map((r) => (
-          <ResultRow
-            key={r.id}
-            r={r}
-            onShow={async () => {
-              await (await store()).makeCurrent(r.id)
-              await qc.invalidateQueries()
-            }}
-            onRename={async (label) => {
-              await (await store()).updateResult(r.id, { label })
-              await qc.invalidateQueries()
-            }}
-            onRemove={async () => {
-              await (await store()).removeResult(r.id)
-              await qc.invalidateQueries()
-            }}
-          />
-        ))}
-        <p className="m-0 px-2 pb-1 pt-0.5 text-[11px] text-muted">Right-click a name to rename it.</p>
-        <Sep />
-        <Item icon={<Plus className="h-3.5 w-3.5" />} onSelect={() => navigate('/')}>
-          Add results (.rpt, .out)…
-        </Item>
-        <Item icon={<LayoutGrid className="h-3.5 w-3.5" />} onSelect={() => navigate('/results')}>
-          Compare runs
-        </Item>
-      </Menu>
-    </DM.Root>
-  )
-}
-
-// ------------------------------------------------------------- compare
-
-/** The dashed line other scenarios are drawn with on the map, Graphs and Profile. */
+/** The dashed line other runs are drawn with on the map, Graphs and Profile. */
 const Dashed = () => (
   <svg width="16" height="4" className="shrink-0 text-ic-scen" aria-hidden>
     <line x1="0" y1="2" x2="16" y2="2" stroke="currentColor" strokeWidth="2" strokeDasharray="4 3" />
   </svg>
 )
 
+/** "No LID · Model rainfall" vs "With LID · Model rainfall": only what differs. */
+function shortVs(label: string, other: string) {
+  const a = label.split(' · ')
+  const b = other.split(' · ')
+  while (a.length > 1 && b.length > 1 && a[a.length - 1] === b[b.length - 1]) {
+    a.pop()
+    b.pop()
+  }
+  return a.join(' · ')
+}
+
 /**
- * "vs …": what the current results are compared with, on the map (dashed),
- * in Graphs and in the Profile. Part of what you're looking at, so it sits in
- * the breadcrumb, not floating over the map.
+ * What you're looking at, as one button ("drexel · With LID · 100-yr storm") that
+ * opens one menu: project, scenario, storm (or results, online) and comparison,
+ * top to bottom.
  */
-function CompareMenu() {
+function ContextMenu({ project }: { project: ProjectInfo }) {
   const fit = useContext(HeaderFit)
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  const { toast } = useToast()
   const cmp = useCompare()
+  const scen = useQuery({ queryKey: ['scenarios'], queryFn: api.listScenarios, retry: false, enabled: !IS_VIEWER })
+  const storms = useQuery({ queryKey: ['storms'], queryFn: api.listStorms, retry: false, enabled: !IS_VIEWER })
+  const matrix = useQuery({ queryKey: ['run-matrix'], queryFn: api.runMatrix, retry: false, enabled: !IS_VIEWER })
+  const [manage, setManage] = useState(false)
+  const [naming, setNaming] = useState<string | null>(null)
+  const sid = project.scenario_id ?? 'base'
+  const stormId = project.storm_id ?? 'model'
+  const cell = (sc: string, st: string) => matrix.data?.cells.find((c) => c.scenario === sc && c.storm === st)
+
+  const activate = useMutation({
+    mutationFn: (id: string) => api.setActiveScenario(id),
+    onSuccess: (d) => {
+      qc.setQueryData(['scenarios'], d)
+      invalidateProjectQueries(qc)
+    },
+    onError: (e: Error) => toast({ title: 'Couldn’t switch scenario', description: e.message, tone: 'danger' }),
+  })
+  const create = useMutation({
+    mutationFn: (name: string) => api.createScenario(name, sid),
+    onSuccess: (d) => {
+      qc.setQueryData(['scenarios'], d)
+      setNaming(null)
+      invalidateProjectQueries(qc)
+      toast({ title: `Created “${d.scenarios.find((x) => x.id === d.active)?.name}” and switched to it`, description: 'Change the model here; its parent stays as it was.', tone: 'success' })
+    },
+    onError: (e: Error) => toast({ title: 'Couldn’t create the scenario', description: e.message, tone: 'danger' }),
+  })
+  const activateStorm = useMutation({
+    mutationFn: (id: string) => api.setActiveStorm(id),
+    onSuccess: () => invalidateProjectQueries(qc),
+    onError: (e: Error) => toast({ title: 'Couldn’t switch storm', description: e.message, tone: 'danger' }),
+  })
+
+  const name = IS_VIEWER ? project.inp_name.replace(/\.inp$/i, '') : project.path.split(/[/\\]/).pop() || project.inp_name
+  const scenName = (() => {
+    const path = scenarioPath(scen.data?.scenarios ?? [], scen.data?.active ?? '')
+    return path.length ? path[path.length - 1]!.name : project.scenario_name ?? 'Base'
+  })()
+  const parts = IS_VIEWER ? [cmp.current?.label].filter(Boolean) : [scenName, project.storm_name ?? 'Model rainfall']
+  const stormList = storms.data?.storms ?? []
   const ready = cmp.targets.filter((t) => t.has_results)
-  if (!cmp.current || !ready.length) return null
-  const scen = cmp.targets.filter((t) => t.kind === 'scenario')
-  const runs = cmp.targets.filter((t) => t.kind === 'run')
   const pick = (id: string | null) => {
     cmp.setTarget(id)
-    // The map shows results only in Results mode: switch it there when comparing starts.
     if (id) window.dispatchEvent(new Event('saturday-swmm-compare-started'))
   }
-  const target = cmp.target
-  // "No LID · Model rainfall" vs "With LID · Model rainfall": say only what differs.
-  const short = (label: string) => {
-    const a = label.split(' · ')
-    const b = (cmp.current?.label ?? '').split(' · ')
-    while (a.length > 1 && b.length > 1 && a[a.length - 1] === b[b.length - 1]) {
-      a.pop()
-      b.pop()
-    }
-    return a.join(' · ')
-  }
-  const canSwap = Boolean(target) && (IS_VIEWER || target?.kind === 'scenario')
+  const store = () => import('../../viewer/store')
+  const viewerSets = [
+    ...(cmp.current ? [{ id: cmp.current.id, label: cmp.current.label, current: true }] : []),
+    ...cmp.targets.filter((t) => t.kind === 'run').map((t) => ({ id: t.id, label: t.label, current: false })),
+  ]
+
   return (
-    <DM.Root>
-      {target ? (
+    <>
+      <DM.Root>
         <DM.Trigger
-          className="inline-flex h-7 min-w-0 max-w-[14rem] shrink-0 items-center gap-1.5 rounded-md border border-ic-scen/30 bg-ic-scen/[0.07] px-2 text-[12.5px] text-fg outline-none hover:bg-ic-scen/[0.12] focus-visible:ring-2 focus-visible:ring-accent/40"
-          title={`Compared with ${target.label}: dashed on the map, in Graphs and in the Profile`}
+          title="Project, scenario, storm and comparison"
+          className={cn(
+            'group inline-flex h-8 min-w-0 items-center gap-1.5 rounded-md px-2 text-[13px] outline-none transition-colors hover:bg-fg/[0.06] focus-visible:ring-2 focus-visible:ring-accent/50 data-[state=open]:bg-fg/[0.08]',
+            fit >= 4 ? 'shrink' : 'shrink-0',
+          )}
+        >
+          <span className={cn('truncate font-semibold text-fg', fit >= 3 ? 'max-w-[8rem]' : 'max-w-[14rem]')}>{name}</span>
+          {parts.map((p, i) => (
+            <span key={i} className={cn('inline-flex min-w-0 items-center gap-1.5', i > 0 && fit >= 2 && 'max-xl:hidden')}>
+              <span className="text-muted" aria-hidden>
+                ·
+              </span>
+              <span className={cn('truncate', i === 0 ? 'text-fg' : 'text-fg-soft', fit >= 3 ? 'max-w-[7rem]' : 'max-w-[12rem]')}>{p}</span>
+            </span>
+          ))}
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
+        </DM.Trigger>
+        <DM.Portal>
+          <DM.Content
+            align="start"
+            sideOffset={6}
+            aria-label="Project, scenario and storm"
+            className="z-[70] max-h-[min(640px,calc(100vh-5rem))] w-80 overflow-y-auto rounded-xl border border-border bg-elevated p-1.5 text-[13px] shadow-[var(--shadow-panel)]"
+          >
+            <Heading>Project</Heading>
+            <DM.Sub>
+              <DM.SubTrigger className="flex min-h-8 cursor-default items-center gap-2 rounded-md px-2 py-1 outline-none data-[highlighted]:bg-fg/[0.06] data-[state=open]:bg-fg/[0.06]">
+                <span className="grid w-4 shrink-0 place-items-center text-muted">
+                  <FolderOpen className="h-3.5 w-3.5" />
+                </span>
+                <span className="min-w-0 flex-1 truncate font-medium text-fg">{name}</span>
+                <span className="shrink-0 text-[11px] text-muted">Switch ›</span>
+              </DM.SubTrigger>
+              <DM.Portal>
+                <DM.SubContent sideOffset={6} className="z-[71] max-h-[min(560px,calc(100vh-5rem))] w-72 overflow-y-auto rounded-xl border border-border bg-elevated p-1.5 text-[13px] shadow-[var(--shadow-panel)]">
+                  <ProjectItems project={project} />
+                </DM.SubContent>
+              </DM.Portal>
+            </DM.Sub>
+            <Item icon={<LayoutDashboard className="h-3.5 w-3.5" />} onSelect={() => navigate('/overview')}>
+              Project overview
+            </Item>
+
+            {!IS_VIEWER && (
+              <>
+                <Sep />
+                <Heading>Scenario</Heading>
+                {scenarioTree(scen.data?.scenarios ?? []).map(({ s: sc, depth }) => {
+                  const c = cell(sc.id, stormId)
+                  return (
+                    <Item key={sc.id} checked={sc.id === scen.data?.active} inset={depth} onSelect={() => sc.id !== scen.data?.active && activate.mutate(sc.id)} hint={<ResultDot has={Boolean(c?.has_results)} stale={c?.stale} />}>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="truncate">{sc.name}</span>
+                        <ScenarioBadges s={sc} dot={false} />
+                      </span>
+                    </Item>
+                  )
+                })}
+                {!scen.data && <p className="m-0 px-2 py-1.5 text-[12.5px] text-muted">{scen.isError ? 'Couldn’t load the scenarios.' : 'Loading the scenarios…'}</p>}
+                <Item icon={<Plus className="h-3.5 w-3.5" />} onSelect={() => setNaming(`${project.scenario_name ?? 'Base'} copy`)}>
+                  New scenario from “{project.scenario_name ?? 'Base'}”…
+                </Item>
+
+                <Sep />
+                <Heading>Storm</Heading>
+                {stormList.map((st) => {
+                  const c = cell(sid, st.id)
+                  return (
+                    <Item
+                      key={st.id}
+                      checked={st.id === stormId}
+                      onSelect={() => st.id !== project.storm_id && activateStorm.mutate(st.id)}
+                      hint={
+                        <span className="inline-flex items-center gap-2">
+                          {st.total != null ? `${st.total.toFixed(2)} ${st.units === 'MM' ? 'mm' : 'in'}` : null}
+                          <ResultDot has={Boolean(c?.has_results)} stale={c?.stale} />
+                        </span>
+                      }
+                    >
+                      {st.name}
+                    </Item>
+                  )
+                })}
+                <Item icon={<CloudRain className="h-3.5 w-3.5" />} onSelect={() => navigate('/storm')}>
+                  New design storm or rain record…
+                </Item>
+              </>
+            )}
+
+            {IS_VIEWER && viewerSets.length > 0 && (
+              <>
+                <Sep />
+                <Heading>Results</Heading>
+                {viewerSets.map((r) => (
+                  <ResultRow
+                    key={r.id}
+                    r={r}
+                    onShow={async () => {
+                      await (await store()).makeCurrent(r.id)
+                      await qc.invalidateQueries()
+                    }}
+                    onRename={async (label) => {
+                      await (await store()).updateResult(r.id, { label })
+                      await qc.invalidateQueries()
+                    }}
+                    onRemove={async () => {
+                      await (await store()).removeResult(r.id)
+                      await qc.invalidateQueries()
+                    }}
+                  />
+                ))}
+                <Item icon={<Plus className="h-3.5 w-3.5" />} onSelect={() => navigate('/')}>
+                  Add results (.rpt, .out)…
+                </Item>
+              </>
+            )}
+
+            {cmp.current && ready.length > 0 && (
+              <>
+                <Sep />
+                <Heading>Compare with</Heading>
+                <Item checked={!cmp.target} onSelect={() => pick(null)}>
+                  None
+                </Item>
+                {cmp.targets.slice(0, 14).map((tg) => (
+                  <Item key={tg.id} checked={tg.id === cmp.target?.id} onSelect={() => tg.has_results && pick(tg.id)} hint={tg.has_results ? (tg.id === cmp.target?.id ? <Dashed /> : undefined) : 'not run yet'}>
+                    {tg.label}
+                  </Item>
+                ))}
+                {cmp.target && (IS_VIEWER || cmp.target.kind === 'scenario') && (
+                  <Item icon={<ArrowLeftRight className="h-3.5 w-3.5" />} onSelect={() => void cmp.swap()}>
+                    Make {shortVs(cmp.target.label, cmp.current.label)} the current one
+                  </Item>
+                )}
+              </>
+            )}
+
+            <Sep />
+            {!IS_VIEWER && (
+              <Item icon={<Settings2 className="h-3.5 w-3.5" />} onSelect={() => setManage(true)}>
+                Manage scenarios…
+              </Item>
+            )}
+            <Item icon={<LayoutGrid className="h-3.5 w-3.5" />} onSelect={() => navigate(IS_VIEWER ? '/results' : '/runs')}>
+              {IS_VIEWER ? 'Compare runs' : 'All runs'}
+            </Item>
+          </DM.Content>
+        </DM.Portal>
+      </DM.Root>
+
+      {cmp.target && cmp.current && (
+        <span
+          className="inline-flex h-7 min-w-0 max-w-[14rem] shrink-0 items-center gap-1.5 rounded-md border border-ic-scen/30 bg-ic-scen/[0.07] pl-2 pr-1 text-[12.5px] text-fg"
+          title={`Compared with ${cmp.target.label}: dashed on the map, in Graphs and in the Profile`}
         >
           <span className="text-[11.5px] text-muted">vs</span>
           <Dashed />
-          {fit < 2 && <span className="truncate max-lg:hidden">{short(target.label)}</span>}
-          <ChevronDown className="h-3 w-3 shrink-0 text-muted max-lg:hidden" />
-        </DM.Trigger>
-      ) : (
-        <DM.Trigger
-          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-muted outline-none hover:bg-fg/[0.06] hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40"
-          title="Compare these results with another scenario or run, on the map, in Graphs and in the Profile"
-        >
-          <GitCompareArrows className="h-3.5 w-3.5 text-ic-scen" />
-          {fit < 2 && <span className="max-lg:hidden">Compare</span>}
-        </DM.Trigger>
+          <span className="truncate">{shortVs(cmp.target.label, cmp.current.label)}</span>
+          <button type="button" aria-label="Stop comparing" title="Stop comparing" onClick={() => pick(null)} className="grid h-5 w-5 shrink-0 place-items-center rounded text-muted hover:bg-fg/[0.08] hover:text-fg">
+            <X className="h-3 w-3" />
+          </button>
+        </span>
       )}
-      <Menu label="Compare">
-        <Heading>Compare {cmp.current.label} with</Heading>
-        {scen.length > 0 && runs.length > 0 && <Heading>Scenarios</Heading>}
-        {scen.map((t) => (
-          <Item key={t.id} checked={t.id === target?.id} onSelect={() => t.has_results && pick(t.id)} hint={t.has_results ? undefined : 'not run yet'}>
-            {t.label}
-          </Item>
-        ))}
-        {runs.length > 0 && <Heading>{scen.length ? 'Earlier runs' : 'Results'}</Heading>}
-        {runs.slice(0, 12).map((t) => (
-          <Item key={t.id} checked={t.id === target?.id} onSelect={() => t.has_results && pick(t.id)} hint={t.has_results ? undefined : 'not run yet'}>
-            {t.label}
-          </Item>
-        ))}
-        {target && (
-          <>
-            <Sep />
-            {canSwap && (
-              <Item icon={<ArrowLeftRight className="h-3.5 w-3.5" />} onSelect={() => void cmp.swap()}>
-                Make {target.label} the current one
-              </Item>
-            )}
-            <Item icon={<X className="h-3.5 w-3.5" />} onSelect={() => pick(null)}>
-              Stop comparing
-            </Item>
-          </>
-        )}
-      </Menu>
-    </DM.Root>
+
+      {manage ? <ScenarioManager open={manage} onOpenChange={setManage} /> : null}
+      <NameDialog
+        open={naming !== null}
+        title="New scenario"
+        description={`A copy of “${project.scenario_name ?? 'Base'}” to change. It keeps its own results under every storm.`}
+        value={naming ?? ''}
+        busy={create.isPending}
+        onCancel={() => setNaming(null)}
+        onSubmit={(v) => create.mutate(v)}
+        action="Create"
+      />
+    </>
   )
 }
 
 // ------------------------------------------------------------------ bar
 
 export function ContextBar({ project }: { project: ProjectInfo }) {
-  const fit = useContext(HeaderFit)
   return (
-    <nav aria-label="What you're looking at" className={cn('flex min-w-0 items-center gap-0.5', fit >= 4 ? 'shrink overflow-hidden' : 'shrink-0')}>
-      <ProjectMenu project={project} />
-      <Slash />
-      <ScenarioMenu project={project} />
-      {/* Phones: project and scenario only; storm and comparison are on their pages. */}
-      <span className="contents max-md:hidden">
-        <Slash />
-        <StormMenu project={project} />
-      </span>
-      {/* Online, results are runs kept in this browser: pick which one the pages show. */}
-      {IS_VIEWER && (
-        <span className="contents max-md:hidden">
-          <Slash />
-          <ResultsMenu />
-        </span>
-      )}
-      <span className="contents max-md:hidden">
-        <span className="w-1.5 shrink-0" aria-hidden />
-        <CompareMenu />
-      </span>
+    <nav aria-label="What you're looking at" className="flex min-w-0 items-center gap-1.5">
+      <ContextMenu project={project} />
     </nav>
   )
 }
