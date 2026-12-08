@@ -809,7 +809,7 @@ export function TablePage() {
       >
         <TabsList className="flex h-auto flex-wrap gap-1">
           {tabMeta.map(({ value, label, count, icon: Icon, mapColor }) => (
-            <TabsTrigger key={value} value={value} className={cn('gap-1.5', count === 0 && 'opacity-40')}>
+            <TabsTrigger key={value} value={value} className={cn('gap-1.5', count === 0 && 'text-muted')}>
               <Icon className="h-3.5 w-3.5" style={{ color: mapColor }} strokeWidth={2.2} />
               {label}
               <span className="text-[11px] tabular-nums text-muted">{count}</span>
@@ -971,6 +971,7 @@ export function TablePage() {
                                   {editable && c === 'link_kind' ? (
                                     <select
                                       value={values[c] ?? ''}
+                                      aria-label={`${colLabel(c)} for ${id}`}
                                       onChange={(e) => {
                                         setCell(
                                           id,
@@ -1005,6 +1006,7 @@ export function TablePage() {
                                         else onCellKey(e, id, c)
                                       }}
                                       onPaste={(e) => onCellPaste(e, id, c)}
+                                      aria-label={`${colLabel(c)} for ${id}`}
                                       // Wide enough for the value (long coordinates, IDs), so nothing is cut off.
                                       style={{ minWidth: `${Math.min(18, Math.max(6, String(values[c] ?? '').length + 2))}ch` }}
                                       className={cn('w-full min-w-[5rem] rounded border border-transparent bg-transparent px-2 tabular-nums text-fg hover:border-border focus:border-accent focus:bg-surface focus:outline-none', compact ? 'h-6' : 'h-7')}

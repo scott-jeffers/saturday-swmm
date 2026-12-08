@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ListTree, Minus } from 'lucide-react'
 import { setPref, usePref } from '../../lib/prefs'
+import { ELEMENT_COLOR } from '../../lib/elementColors'
 import { isPhoneNow } from '../../lib/useMedia'
 import {
   linkFlowCssGradient,
@@ -90,13 +91,35 @@ function LegendMaxControl({
   )
 }
 
-const LINK_KINDS: [string, string, string][] = [
-  ['conduits', 'Conduit', '#1d4ed8'],
-  ['pumps', 'Pump', '#db2777'],
-  ['orifices', 'Orifice', '#7c3aed'],
-  ['weirs', 'Weir', '#ca8a04'],
-  ['outlets', 'Outlet', '#ea580c'],
+type Shape = 'dot' | 'triangle' | 'square' | 'line' | 'area'
+/** Every kind of element the map draws, keyed by the network's count names. */
+const ELEMENT_KINDS: [string, string, string, Shape][] = [
+  ['junctions', 'Junction', ELEMENT_COLOR.junction, 'dot'],
+  ['outfalls', 'Outfall', ELEMENT_COLOR.outfall, 'triangle'],
+  ['storage', 'Storage', ELEMENT_COLOR.storage, 'square'],
+  ['conduits', 'Conduit', ELEMENT_COLOR.conduit, 'line'],
+  ['pumps', 'Pump', ELEMENT_COLOR.pump, 'line'],
+  ['orifices', 'Orifice', ELEMENT_COLOR.orifice, 'line'],
+  ['weirs', 'Weir', ELEMENT_COLOR.weir, 'line'],
+  ['outlets', 'Outlet', ELEMENT_COLOR.outlet, 'line'],
+  ['subcatchments', 'Subcatchment', ELEMENT_COLOR.subcatchment, 'area'],
 ]
+
+function Swatch({ shape, color }: { shape: Shape; color: string }) {
+  if (shape === 'line') return <span aria-hidden className="h-0.5 w-4 shrink-0 rounded-full" style={{ background: color }} />
+  if (shape === 'triangle')
+    return (
+      <svg aria-hidden viewBox="0 0 10 10" className="h-2.5 w-4 shrink-0">
+        <path d="M5 0.5 L9.5 9.5 L0.5 9.5 Z" fill={color} />
+      </svg>
+    )
+  const box = shape === 'dot' ? 'h-2.5 w-2.5 rounded-full' : shape === 'square' ? 'h-2.5 w-2.5 rounded-[2px]' : 'h-2.5 w-3.5 rounded-[2px] border'
+  return (
+    <span className="flex w-4 shrink-0 justify-center" aria-hidden>
+      <span className={box} style={shape === 'area' ? { background: `${color}55`, borderColor: color } : { background: color }} />
+    </span>
+  )
+}
 
 /**
  * Legend frame with a minimise button in its title row. Minimised, it shrinks
@@ -176,9 +199,9 @@ export function MapLegend({
     return (
       <LegendShell title="Element types" width="w-44">
         <div className="space-y-1.5 text-muted">
-          {LINK_KINDS.filter(([key]) => !counts || (counts[key] ?? 0) > 0).map(([key, label, color]) => (
+          {ELEMENT_KINDS.filter(([key]) => !counts || (counts[key] ?? 0) > 0).map(([key, label, color, shape]) => (
             <div key={key} className="flex items-center gap-2">
-              <span className="h-0.5 w-4 rounded-full" style={{ background: color }} />
+              <Swatch shape={shape} color={color} />
               {label}
               {counts?.[key] != null && <span className="ml-auto tabular-nums">{counts[key]}</span>}
             </div>

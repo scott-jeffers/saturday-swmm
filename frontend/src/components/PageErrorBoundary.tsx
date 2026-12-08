@@ -72,7 +72,7 @@ export class PageErrorBoundary extends Component<Props, State> {
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="mt-4 h-8 rounded-lg bg-accent px-3 text-[13px] font-medium text-white hover:opacity-90"
+            className="mt-4 h-8 rounded-lg bg-accent-fill px-3 text-[13px] font-medium text-white hover:bg-accent-fill-hover"
           >
             Reload
           </button>

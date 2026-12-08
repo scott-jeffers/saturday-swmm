@@ -142,7 +142,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                     details.goTo!.onClick()
                     setDetails(null)
                   }}
-                  className="h-8 rounded-md bg-accent px-3 text-[12.5px] font-medium text-white hover:brightness-110"
+                  className="h-8 rounded-md bg-accent-fill px-3 text-[12.5px] font-medium text-white hover:bg-accent-fill-hover"
                 >
                   {details.goTo.label}
                 </button>

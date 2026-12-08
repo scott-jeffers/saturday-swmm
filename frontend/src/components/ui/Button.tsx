@@ -6,7 +6,7 @@ export type ButtonSize = 'sm' | 'md' | 'lg' | 'icon'
 
 const variantClass: Record<ButtonVariant, string> = {
   default: 'bg-elevated border-border-strong text-fg hover:bg-fg/5',
-  primary: 'bg-accent border-accent text-white hover:bg-accent-strong hover:border-accent-strong',
+  primary: 'bg-accent-fill border-accent-fill text-white hover:bg-accent-fill-hover hover:border-accent-fill-hover',
   danger: 'bg-danger border-danger text-white hover:opacity-90',
   ghost: 'bg-transparent border-transparent text-fg-soft hover:bg-fg/[0.06] hover:text-fg',
   outline: 'bg-transparent border-border-strong text-fg-soft hover:bg-fg/[0.04] hover:text-fg',
