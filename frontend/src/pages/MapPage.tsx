@@ -77,6 +77,7 @@ import { useT } from '../lib/i18n'
 import { recordMap, recordSvg, type MapRecording } from '../lib/mapRecorder'
 import { refreshAfterEdit, useEditHistory } from '../components/UndoRedo'
 import { MultiInspector } from '../components/inspector/MultiInspector'
+import { QuickGraphCard, QuickProfileCard, QUICK_GRAPH_MAX, quickGraphKeys } from '../components/map/QuickPopups'
 import { MapContextMenu, type MenuItem } from '../components/map/MapContextMenu'
 import type { GeomEditCommit, GeomEditSession } from '../components/map/GeometryEditor'
 import { ChangeLegend } from '../components/CompareBar'
@@ -392,6 +393,10 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   /** Everything selected (Shift/Ctrl-click, box select); includes `selection`. */
   const [multiSel, setMultiSel] = useState<NonNullable<Selection>[]>([])
   const [geomEdit, setGeomEdit] = useState<GeomEditSession | null>(null)
+  // Quick-look cards over the map, and the path picked by Shift-clicking a second node.
+  const [quickGraph, setQuickGraph] = useState<{ x: number; y: number; keys: string[] } | null>(null)
+  const [quickProfile, setQuickProfile] = useState<{ x: number; y: number; start: string; end: string; via: string[] } | null>(null)
+  const [pathSel, setPathSel] = useState<{ start: string; via: string[]; end: string; nodes: string[]; links: string[] } | null>(null)
   const [ctxMenu, setCtxMenu] = useState<{ target: Selection; lngLat: [number, number]; xy: [number, number]; point: { x: number; y: number } } | null>(null)
   const [bulkDeleteItems, setBulkDeleteItems] = useState<NonNullable<Selection>[] | null>(null)
   const [summaryOpen, setSummaryOpen] = useState(false)
@@ -1551,6 +1556,33 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     if (!stops.length) return null
     return profileRoute(network.data, profileStart, stops[stops.length - 1], stops.slice(0, -1))
   }, [pickMode, profileStart, profileVia, pickHover, network.data])
+  // The path picked by Shift-clicking, while it is still what is selected.
+  const activePath =
+    pathSel && selection?.object_type === 'node' && selection.id === pathSel.end && multiSel.length === pathSel.nodes.length + pathSel.links.length ? pathSel : null
+  /** Shift-click a node with a node selected: select the route between them (as Profile finds it). */
+  const selectPathTo = (target: string): boolean => {
+    if (!network.data) return false
+    const extending = activePath && activePath.end !== target && !activePath.nodes.includes(target)
+    // A new path starts from one selected node; a bigger selection keeps Shift-click adding to it.
+    const start = extending ? activePath!.start : selection?.object_type === 'node' && multiSel.length <= 1 ? selection.id : null
+    if (!start || start === target) return false
+    const via = extending ? [...activePath!.via, activePath!.end] : []
+    const route = profileRoute(network.data, start, target, via)
+    if (!route) {
+      toast({ title: `No route from ${start} to ${target}` })
+      return false
+    }
+    const nodes = [...new Set(route.nodes)]
+    const links = [...new Set(route.links)]
+    setPathSel({ start, via, end: target, nodes, links })
+    selectItems([
+      ...links.map((id) => ({ object_type: 'link', id }) as NonNullable<Selection>),
+      ...nodes.filter((n) => n !== target).map((id) => ({ object_type: 'node', id }) as NonNullable<Selection>),
+      { object_type: 'node', id: target },
+    ])
+    if (!extending) toast({ title: `Path ${start} → ${target}: ${links.length} link${links.length === 1 ? '' : 's'}`, description: 'Right-click it for a quick profile. Shift-click on to extend it.' })
+    return true
+  }
   const nodeIdList = useMemo(
     () => (network.data?.geojson.features ?? []).filter((f) => f.properties?.object_type === 'node').map((f) => String(f.properties?.id)),
     [network.data],
@@ -1701,8 +1733,40 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       ])
       toast({ title: `Selected ${r.nodes.length} nodes and ${r.links.length} links ${dir === 'up' ? 'upstream' : 'downstream'}`, tone: 'success' })
     }
+    const pt = ctxMenu.point
+    const hasOut = Boolean(project.data?.has_out)
+    const quickGraphItem = (keys: string[]): MenuItem => ({
+      label: keys.length > QUICK_GRAPH_MAX ? `Quick graph (first ${QUICK_GRAPH_MAX})` : 'Quick graph',
+      hint: hasOut ? undefined : 'run first',
+      icon: <ChartLine className="h-3.5 w-3.5" />,
+      disabled: !hasOut || !keys.length,
+      onSelect: () => setQuickGraph({ x: pt.x, y: pt.y, keys }),
+    })
     if (inMulti) {
-      items.push({ kind: 'header', label: `${multiSel.length} selected` })
+      const path = activePath
+      items.push({ kind: 'header', label: path ? `Path ${path.start} → ${path.end} · ${multiSel.length} selected` : `${multiSel.length} selected` })
+      if (path) {
+        items.push({
+          label: 'Quick profile',
+          icon: <Mountain className="h-3.5 w-3.5" />,
+          onSelect: () => setQuickProfile({ x: pt.x, y: pt.y, start: path.start, end: path.end, via: path.via }),
+        })
+        items.push({
+          label: 'Open in Profile',
+          icon: <Mountain className="h-3.5 w-3.5" />,
+          onSelect: () => {
+            showProfileBetween(path.start, path.end)
+            setProfileVia(path.via)
+          },
+        })
+      }
+      // A path graphs its nodes; any other selection graphs all of it.
+      const graphKeys = quickGraphKeys(path ? multiSel.filter((x) => x.object_type === 'node') : multiSel)
+      if (path) items.push({ kind: 'separator' })
+      items.push(quickGraphItem(graphKeys))
+      if (graphKeys.length)
+        items.push({ label: `Show ${graphKeys.length} in Graphs`, icon: <ChartLine className="h-3.5 w-3.5" />, onSelect: () => showInGraphs(graphKeys) })
+      items.push({ kind: 'separator' })
       items.push({ label: 'Copy IDs', icon: <Copy className="h-3.5 w-3.5" />, hint: 'Ctrl+C', onSelect: () => copy(multiSel.map((x) => x.id).join('\n'), `${multiSel.length} IDs`) })
       const selLinks = multiSel.filter((x) => x.object_type === 'link').map((x) => x.id)
       if (selLinks.length) {
@@ -1734,6 +1798,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
         const keys = group
           .filter((g) => g.object_type === 'node' || g.object_type === 'link' || g.object_type === 'subcatchment')
           .map((g) => `${g.object_type}:${g.id}`)
+        items.push(quickGraphItem(keys))
         items.push({
           label: keys.length > 1 ? `Show ${keys.length} in Graphs` : 'Show in Graphs',
           icon: <ChartLine className="h-3.5 w-3.5" />,
@@ -2466,6 +2531,11 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 showFlowAccum={showFlowAccum}
                 selection={selection}
                 onSelect={(sel, opts) => {
+                  if (sel && opts?.range && sel.object_type === 'node' && !multiSel.some((x) => sameSel(x, sel)) && selectPathTo(sel.id)) {
+                    setSelectedBoundaryId(null)
+                    setSelectedTriangleIndex(null)
+                    return
+                  }
                   if (sel && opts?.additive) {
                     const has = multiSel.some((x) => sameSel(x, sel))
                     const base = multiSel.length ? multiSel : selection ? [selection] : []
@@ -2545,8 +2615,14 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 profileLinkIds={profile.data?.path_link_ids}
                 profileWindow={profileWindow}
                 profilePickMode={pickMode}
-                profilePickedIds={pickMode === 'end' && profileStart ? [profileStart, ...profileVia, ...(pickRoute && pickHover ? [pickHover] : [])] : []}
-                profilePickRoute={pickRoute}
+                profilePickedIds={
+                  pickMode === 'end' && profileStart
+                    ? [profileStart, ...profileVia, ...(pickRoute && pickHover ? [pickHover] : [])]
+                    : activePath && !pickMode
+                      ? [activePath.start, ...activePath.via, activePath.end]
+                      : []
+                }
+                profilePickRoute={pickRoute ?? (activePath && !pickMode ? activePath : null)}
                 onProfileHoverNode={setPickHover}
                 showFlowAnim={showFlowAnim && cmpMapMode !== 'change'}
                 showNetwork3D={showNetwork3D}
@@ -3029,6 +3105,39 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
         </aside>
       </div>
 
+      {visible && quickGraph && (
+        <QuickGraphCard
+          key={quickGraph.keys.join('|')}
+          x={quickGraph.x}
+          y={quickGraph.y}
+          keys={quickGraph.keys}
+          flowUnits={String(project.data?.flow_units ?? 'CFS')}
+          runStamp={`${runStatus?.status ?? ''}-${runStatus?.out_path ?? ''}`}
+          onOpenInGraphs={() => {
+            showInGraphs(quickGraph.keys)
+            setQuickGraph(null)
+          }}
+          onClose={() => setQuickGraph(null)}
+        />
+      )}
+      {visible && quickProfile && (
+        <QuickProfileCard
+          key={`${quickProfile.start}|${quickProfile.via.join(',')}|${quickProfile.end}`}
+          x={quickProfile.x}
+          y={quickProfile.y}
+          start={quickProfile.start}
+          end={quickProfile.end}
+          via={quickProfile.via}
+          period={periods.data && periods.data.period_count > 0 ? queryPeriod : undefined}
+          timeLabel={periods.data && periods.data.period_count > 0 ? timeLabel : null}
+          onOpenInProfile={() => {
+            showProfileBetween(quickProfile.start, quickProfile.end)
+            setProfileVia(quickProfile.via)
+            setQuickProfile(null)
+          }}
+          onClose={() => setQuickProfile(null)}
+        />
+      )}
       {ctxMenu && <MapContextMenu x={ctxMenu.point.x} y={ctxMenu.point.y} items={contextItems()} onClose={() => setCtxMenu(null)} />}
       <AlertDialog
         open={Boolean(bulkDeleteItems)}

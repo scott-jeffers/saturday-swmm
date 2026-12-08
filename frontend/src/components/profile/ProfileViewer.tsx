@@ -44,6 +44,8 @@ interface ProfileViewerProps {
   /** Fill the parent's height (full-size Profile tab). The parent must be a sized flex item. */
   fill?: boolean
   embedded?: boolean
+  /** Just the drawing and its legend at this height, for a quick look in a small card. */
+  compactHeight?: number
   timeLabel?: string | null
   onSelect?: (sel: Sel) => void
   onShowOnMap?: (sel: Sel) => void
@@ -158,6 +160,7 @@ export function ProfileViewer({
   error,
   fill = false,
   embedded = false,
+  compactHeight,
   timeLabel,
   onSelect,
   onShowOnMap,
@@ -237,7 +240,7 @@ export function ProfileViewer({
     setCursor(null)
   }, [pathKey])
 
-  const screenH = fill ? Math.max(240, Math.floor(boxHeight)) : tall ? 460 : embedded ? 300 : 340
+  const screenH = compactHeight ? compactHeight : fill ? Math.max(240, Math.floor(boxHeight)) : tall ? 460 : embedded ? 300 : 340
   const svgW = fig ? fig.w : width
   const svgH = fig ? fig.h : screenH
   const height = fig ? fig.h - FIG_TOP - FIG_BOTTOM : screenH
@@ -1375,6 +1378,14 @@ export function ProfileViewer({
     </Dialog>
   )
 
+  if (compactHeight) {
+    return (
+      <div>
+        {chart}
+        {legend}
+      </div>
+    )
+  }
   if (fill) {
     // Full page: no card around it (the page is the frame), and the drawing takes the room left.
     return (

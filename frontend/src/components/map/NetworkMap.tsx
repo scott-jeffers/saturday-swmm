@@ -105,7 +105,8 @@ interface NetworkMapProps {
   /** Bump to pan/zoom the camera onto the current selection. */
   zoomToSelectionNonce?: number
   /** additive: Shift/Ctrl/Cmd held, so add to (or remove from) the selection. */
-  onSelect: (sel: Selection, opts?: { additive?: boolean }) => void
+  /** `range`: a plain Shift-click (no drag), which picks a path from a selected node. */
+  onSelect: (sel: Selection, opts?: { additive?: boolean; range?: boolean }) => void
   /** Everything selected (highlighted together); defaults to `selection`. */
   multiSelection?: NonNullable<Selection>[]
   /** Shift-drag box selection. */
@@ -2147,7 +2148,7 @@ export function NetworkMap({
         const f = pickFeature(p)
         const ot = String(f?.properties?.object_type ?? '')
         if (f?.properties && (ot === 'node' || ot === 'link' || ot === 'subcatchment'))
-          handlersRef.current.onSelect({ object_type: ot, id: String(f.properties.id) } as NonNullable<Selection>, { additive: true })
+          handlersRef.current.onSelect({ object_type: ot, id: String(f.properties.id) } as NonNullable<Selection>, { additive: true, range: !(ev.ctrlKey || ev.metaKey) })
         return
       }
       const feats = map.queryRenderedFeatures([b.start, p], {

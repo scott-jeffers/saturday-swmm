@@ -152,7 +152,7 @@ export function MultiInspector({
       <p className="m-0 text-xs text-fg-soft">
         {types.map((t) => `${byType[t].length} ${TYPE_LABEL[t]}`).join(', ')}
       </p>
-      <p className="mb-3 mt-1 text-[11px] text-muted">Shift- or Ctrl-click to add or remove; Shift-drag on the map to box-select.</p>
+      <p className="mb-3 mt-1 text-[11px] text-muted">Ctrl-click to add or remove; Shift-click a second node to select the path to it; Shift-drag on the map to box-select.</p>
 
       {!readOnly && field && (
         <div className="space-y-2 rounded-lg border border-border p-2.5">
