@@ -7,10 +7,13 @@ export function LocationPicker({
   lat,
   lon,
   onChange,
+  className = 'h-56',
 }: {
   lat: number
   lon: number
   onChange: (lat: number, lon: number) => void
+  /** Height of the map. */
+  className?: string
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
@@ -43,7 +46,7 @@ export function LocationPicker({
       },
       center: [lon, lat],
       zoom: 5,
-      attributionControl: {},
+      attributionControl: { compact: true },
     })
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
     const marker = new maplibregl.Marker({ color: '#0ea5e9' })
@@ -69,12 +72,18 @@ export function LocationPicker({
 
   useEffect(() => {
     markerRef.current?.setLngLat([lon, lat])
+    // A location set from outside (the model's own, or typed) recentres the map when the pin is off view or near its edge.
+    const map = mapRef.current
+    if (!map || !Number.isFinite(lat) || !Number.isFinite(lon)) return
+    const p = map.project([lon, lat])
+    const { clientWidth: w, clientHeight: h } = map.getContainer()
+    if (p.x < w * 0.15 || p.x > w * 0.85 || p.y < h * 0.2 || p.y > h * 0.85) map.easeTo({ center: [lon, lat], duration: 300 })
   }, [lat, lon])
 
   return (
     <div
       ref={containerRef}
-      className="h-56 w-full overflow-hidden rounded-xl border border-border"
+      className={`${className} w-full overflow-hidden rounded-lg border border-border`}
     />
   )
 }

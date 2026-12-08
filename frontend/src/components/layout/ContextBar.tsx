@@ -403,7 +403,7 @@ function ContextMenu({ project }: { project: ProjectInfo }) {
                     </Item>
                   )
                 })}
-                <Item icon={<CloudRain className="h-3.5 w-3.5" />} onSelect={() => navigate('/storm')}>
+                <Item icon={<CloudRain className="h-3.5 w-3.5" />} onSelect={() => navigate('/storm?tab=design')}>
                   New design storm or rain record…
                 </Item>
               </>
