@@ -357,7 +357,7 @@ export function GraphsView({
         {!checked.length && (
           <div className="flex h-full items-center justify-center text-center text-sm text-muted">
             <div>
-              <p className="m-0">Tick System values, LID units, junctions, conduits, subcatchments or time series on the left.</p>
+              <p className="m-0">Tick items on the left to graph them.</p>
               <p className="m-0 mt-1 text-xs">Everything ticked of one kind is drawn on one graph, so you can compare them.</p>
             </div>
           </div>

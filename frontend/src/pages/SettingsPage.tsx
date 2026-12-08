@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { ClimatologyPanel } from '../components/ClimatologyPanel'
-import { Link } from 'react-router-dom'
+import { IS_VIEWER } from '../lib/mode'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { DesktopOnly } from '../components/DesktopOnly'
 import { Map as MapIcon } from 'lucide-react'
@@ -9,7 +9,7 @@ import { EnginePanel } from '../components/EnginePanel'
 import { SimOptionsPanel } from '../components/SimOptionsPanel'
 import { setPref, usePref } from '../lib/prefs'
 import { LANGUAGES } from '../lib/i18n'
-import { Button, PageHeader, Panel, Switch, useToast } from '../components/ui'
+import { Button, PageHeader, Panel, Switch, Tabs, TabsList, TabsTrigger, useToast } from '../components/ui'
 import { ManualLink } from '../components/ManualLink'
 import { MANUAL } from '../lib/manual'
 import {
@@ -61,25 +61,26 @@ function fromLocalInput(value: string): { date: string; time: string } | null {
   }
 }
 
-const SETTINGS_SECTIONS: [string, string][] = [
-  ['s-engine', 'Engine'],
-  ['s-swmm', 'SWMM options'],
-  ['s-all', 'All options'],
-  ['s-climate', 'Climate'],
-  ['s-2d', '2D solver'],
-  ['s-bc', '2D boundaries'],
-  ['s-mesh', '2D meshing'],
-  ['s-app', 'Appearance'],
+/** One section at a time, picked from the list on the left (like Rainfall). */
+const SETTINGS_SECTIONS: { id: string; label: string; group: string; desktop?: boolean; blurb: string }[] = [
+  { id: 's-swmm', label: 'Run', group: 'Simulation', blurb: 'The simulation window, time steps, routing and threads.' },
+  { id: 's-all', label: 'All options', group: 'Simulation', blurb: 'Every [OPTIONS] setting, grouped like EPA SWMM. Leave a field blank for the SWMM default.' },
+  { id: 's-climate', label: 'Climate', group: 'Simulation', blurb: 'Temperature, evaporation, wind and snowmelt.' },
+  { id: 's-engine', label: 'Engine', group: 'Engine and 2D', desktop: true, blurb: 'Which engine runs the model.' },
+  { id: 's-2d', label: '2D solver', group: 'Engine and 2D', desktop: true, blurb: 'Written to [2D_OPTIONS]. Does not rebuild the mesh.' },
+  { id: 's-bc', label: '2D boundaries', group: 'Engine and 2D', desktop: true, blurb: 'Where water can leave the 2D surface.' },
+  { id: 's-mesh', label: '2D meshing', group: 'Engine and 2D', desktop: true, blurb: 'How the surface mesh is built. Draw the mesh area on the Map.' },
+  { id: 's-app', label: 'Appearance', group: 'App', blurb: 'Theme, language and the radio.' },
 ]
 
 export function SettingsPage({ projectPath }: { projectPath: string }) {
-  // /settings#s-climate (from Rainfall) opens at that section once the page has laid out.
-  useEffect(() => {
+  // /settings#s-climate (from Rainfall) opens on that section.
+  const sections = SETTINGS_SECTIONS.filter((x) => !(IS_VIEWER && x.desktop))
+  const [sec, setSec] = useState(() => {
     const id = window.location.hash.replace(/^#/, '')
-    if (!id.startsWith('s-')) return
-    const t = window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }), 400)
-    return () => window.clearTimeout(t)
-  }, [])
+    return sections.some((x) => x.id === id) ? id : 's-swmm'
+  })
+  const secMeta = sections.find((x) => x.id === sec) ?? sections[0]!
   const language = usePref('language', 'en')
   const queryClient = useQueryClient()
   const { toast } = useToast()
@@ -399,39 +400,26 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
   }
 
   return (
-    <div className="h-full overflow-auto px-6 py-5" id="settings-scroll">
+    <div className="min-w-0 flex-1 overflow-auto px-6 py-5" id="settings-scroll">
+      {/* Only the picked section shows. */}
+      <style>{`#settings-body [id^="s-"]:not(#${sec}){display:none}`}</style>
       <div className="mx-auto max-w-6xl">
         <PageHeader
           title="Simulation options"
-          actions={<ManualLink href={MANUAL.running}>Simulation options in the manual</ManualLink>}
-          description={
-            <>
-              Engine, simulation window, time steps, threads and the 2D solver. Apply writes the values to the INP. Draw the
-              mesh area on the{' '}
-              <Link to="/map" className="text-accent-soft underline-offset-2 hover:underline">
-                Map
-              </Link>
-              .
-            </>
-          }
+          actions={<ManualLink href={MANUAL.running}>In the manual</ManualLink>}
+          description={secMeta.blurb}
         />
-        <div className="flex gap-8">
-          <nav className="sticky top-0 hidden w-44 shrink-0 self-start pt-1 lg:block" aria-label="Settings sections">
-            {SETTINGS_SECTIONS.map(([id, label]) => (
-              <a
-                key={id}
-                href={`#${id}`}
-                onClick={(e) => {
-                  e.preventDefault()
-                  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                }}
-                className="block rounded-md px-2.5 py-1.5 text-[13px] text-muted hover:bg-fg/[0.05] hover:text-fg"
-              >
-                {label}
-              </a>
+        <Tabs value={sec} onValueChange={setSec} className="mb-4 flex-none">
+          <TabsList>
+            {sections.map((x) => (
+              <TabsTrigger key={x.id} value={x.id}>
+                {x.label}
+              </TabsTrigger>
             ))}
-          </nav>
-          <div className="flex min-w-0 max-w-3xl flex-1 flex-col gap-4 pb-16">
+          </TabsList>
+        </Tabs>
+        <div>
+          <div id="settings-body" className="flex min-w-0 flex-col gap-4 pb-16">
         <div id="s-engine" className="scroll-mt-4">
         {/* Online, EPA SWMM 5.2 runs in the browser; choosing and updating engines is the desktop's. */}
         <DesktopOnly block what="Choosing the engine">
@@ -440,14 +428,12 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
         </div>
 
 
-        <Panel id="s-swmm" className="scroll-mt-4" title="SWMM options">
+        <Panel id="s-swmm" className="scroll-mt-4">
           <label className="mb-4 flex items-center justify-between gap-4 text-[13px] font-medium text-fg">
             <span className="pr-2">
               Live rendering while running
               <span className="mt-0.5 block text-[12px] font-normal text-muted">
-                Paint current solver state on the map during a run (1D always; 2D when the
-                solver exposes surface depths). Off by default for performance. Applies on the
-                next Run.
+                Paint the map as the solver runs. Slower; applies on the next run.
               </span>
             </span>
             <Switch checked={liveRendering} onCheckedChange={setLiveRendering} />
@@ -519,8 +505,7 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
             </label>
           </div>
           <p className="mt-2 text-[11px] text-muted">
-            Machine reports {cpuCount} logical CPU{cpuCount === 1 ? '' : 's'}. THREADS 0 uses all
-            cores (1D and 2D).
+            {cpuCount} CPU{cpuCount === 1 ? '' : 's'} on this machine.
           </p>
           {swmmProblem && <p className="mt-2 text-[12px] text-danger">{swmmProblem}</p>}
           {swmmDirty && (
@@ -543,11 +528,10 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
         <ClimatologyPanel id="s-climate" className="scroll-mt-4" />
 
         {/* 2D surface flow runs with OpenSWMM 6, which needs the desktop app. */}
-        <DesktopOnly block what="2D surface flow">
+        <DesktopOnly block what="2D surface flow" className={IS_VIEWER ? 'hidden' : undefined}>
         <div className="flex flex-col gap-4">
-        <Panel id="s-2d" className="scroll-mt-4" title="2D solver options">
+        <Panel id="s-2d" className="scroll-mt-4">
           <p className="mb-3 text-[11px] text-muted">
-            Written to [2D_OPTIONS]. Does not rebuild the mesh.
             {twodOpts.data?.has_mesh
               ? ` Output: ${twodOpts.data.output_file ?? '—'}`
               : ' No mesh in INP yet.'}{' '}
@@ -613,7 +597,7 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
           </div>
         </Panel>
 
-        <Panel id="s-bc" className="scroll-mt-4" title="2D boundary conditions">
+        <Panel id="s-bc" className="scroll-mt-4">
           <p className="mb-3 text-[11px] text-muted">
             Set every open mesh edge to <span className="text-fg-soft">Normal flow</span> (water
             leaves following bed slope). OpenSWMM does <span className="text-fg-soft">not</span>{' '}
@@ -692,7 +676,7 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
           </div>
         </Panel>
 
-        <Panel id="s-mesh" className="scroll-mt-4" title="2D meshing">
+        <Panel id="s-mesh" className="scroll-mt-4">
           <p className="mb-3 text-[11px] text-muted">
             <MapIcon className="mr-1 inline h-3 w-3" />
             Use the map grid tool to draw an AOI, then Preview / Apply here.
@@ -801,7 +785,7 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
         </Panel>
         </div>
         </DesktopOnly>
-        <Panel id="s-app" className="scroll-mt-4" title="Appearance">
+        <Panel id="s-app" className="scroll-mt-4">
           <label className="mb-4 flex items-center justify-between gap-4 text-[13px] font-medium text-fg">
             <span>
               Radio in the sidebar

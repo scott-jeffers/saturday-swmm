@@ -2,7 +2,7 @@
  *  temperature, wind speed, snowmelt, areal depletion and monthly adjustments. */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, CloudSun } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
@@ -141,15 +141,7 @@ export function ClimatologyPanel({ id, className }: { id?: string; className?: s
     <Panel
       id={id}
       className={className}
-      title={
-        <span className="flex items-center gap-2">
-          <CloudSun className="h-4 w-4 text-ic-rain" aria-hidden /> Climate and evaporation
-        </span>
-      }
     >
-      <p className="-mt-1 mb-3 text-[11.5px] text-muted">
-        Evaporation, temperature, wind, snowmelt and monthly adjustments: SWMM’s [EVAPORATION], [TEMPERATURE] and [ADJUSTMENTS].
-      </p>
       <div className="mb-4 flex flex-wrap gap-1 border-b border-border pb-2" role="tablist" aria-label="Climate settings">
         {TABS.map((t) => (
           <button
