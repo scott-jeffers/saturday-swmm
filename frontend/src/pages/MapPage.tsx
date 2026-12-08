@@ -64,6 +64,7 @@ import { MapToolbar, SHORTCUT as DRAW_SHORTCUT, type DrawMode, type LinkDrawKind
 import { MapLegend } from '../components/map/MapLegend'
 import { RunSummaryCard } from '../components/RunSummaryCard'
 import { subscribeMapFocus, takeMapFocus } from '../lib/mapFocus'
+import { publishMapSelection, subscribeMapSelectionRequest, takeMapSelectionRequest } from '../lib/mapSelection'
 import { FindObject } from '../components/map/FindObject'
 import { ReviewPanel, SelectByAttribute } from '../components/map/ReviewPanel'
 import { PrintMapDialog } from '../components/map/PrintMapDialog'
@@ -659,6 +660,22 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     apply()
     return subscribeMapFocus(apply)
   }, [])
+
+  // Share the selection with the Elements table, and take the rows it sends ("Show on map").
+  useEffect(() => {
+    publishMapSelection(multiSel.length ? multiSel : selection ? [selection] : [])
+  }, [multiSel, selection])
+  useEffect(() => {
+    const apply = () => {
+      // Only the map on screen takes it (the page may remount on the way there).
+      if (!visible) return
+      const items = takeMapSelectionRequest()
+      if (items) selectItems(items)
+    }
+    apply()
+    return subscribeMapSelectionRequest(apply)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible])
 
   // The inspector opens on selection and gets out of the way otherwise.
   const hasSelection = Boolean(selection) || multiSel.length > 1 || selectedTriangleIndex != null || Boolean(selectedBoundaryId)

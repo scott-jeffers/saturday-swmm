@@ -340,7 +340,7 @@ export function toGeojson(m: ParsedModel) {
     features.push({
       type: 'Feature', id: `link:${lid}`,
       geometry: { type: 'LineString', coordinates: line },
-      properties: { object_type: 'link', id: lid, diameter: xs.geom1 ?? null, shape: xs.shape ?? null, ...attrs, ...m.offsetDepths(attrs) },
+      properties: { object_type: 'link', id: lid, diameter: xs.geom1 ?? null, shape: xs.shape ?? null, geom2: xs.geom2 ?? null, geom3: xs.geom3 ?? null, geom4: xs.geom4 ?? null, barrels: xs.barrels ?? null, ...attrs, ...m.offsetDepths(attrs) },
     })
   }
   for (const [nid, attrs] of m.allNodes()) {
