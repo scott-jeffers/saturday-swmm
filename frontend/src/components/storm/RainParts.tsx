@@ -2,7 +2,7 @@
  *  the one hyetograph chart every view uses, and the project's storm list. */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CloudRain, CloudSun, Droplets, Gauge, LayoutGrid, Library, MoreHorizontal, Pencil, Play, Thermometer, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronLeft, CloudRain, CloudSun, Droplets, Gauge, LayoutGrid, Library, MoreHorizontal, Pencil, Play, Thermometer, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -19,18 +19,18 @@ import { MANUAL } from '../../lib/manual'
 
 export type RainView = 'gages' | 'storms' | 'design' | 'record' | 'climate'
 
-type Group = 'storms' | 'make' | 'advanced'
-const VIEWS: { id: RainView; label: string; icon: typeof CloudRain; group: Group }[] = [
-  { id: 'storms', label: 'Storms', icon: Library, group: 'storms' },
-  { id: 'design', label: 'Design storm', icon: CloudRain, group: 'make' },
-  { id: 'record', label: 'Rain record', icon: CloudSun, group: 'make' },
-  { id: 'gages', label: 'Rain gages', icon: Gauge, group: 'advanced' },
-  { id: 'climate', label: 'Climate change', icon: Thermometer, group: 'advanced' },
+type Group = 'rain' | 'climate'
+/** Design storm and Rain record are ways to make a storm: reached from Storms' New storm menu, not the list. */
+const VIEWS: { id: RainView; label: string; icon: typeof CloudRain; group: Group; nav?: false }[] = [
+  { id: 'storms', label: 'Storms', icon: Library, group: 'rain' },
+  { id: 'design', label: 'Design storm', icon: CloudRain, group: 'rain', nav: false },
+  { id: 'record', label: 'Rain record', icon: CloudSun, group: 'rain', nav: false },
+  { id: 'gages', label: 'Rain gage', icon: Gauge, group: 'rain' },
+  { id: 'climate', label: 'Adjustments', icon: Thermometer, group: 'climate' },
 ]
 const GROUPS: { id: Group; label: string }[] = [
-  { id: 'storms', label: 'Storms' },
-  { id: 'make', label: 'Make a storm' },
-  { id: 'advanced', label: 'Model rain (advanced)' },
+  { id: 'rain', label: 'Rain' },
+  { id: 'climate', label: 'Climate' },
 ]
 
 /** The page opens on Storms: what the runs rain on. */
@@ -41,12 +41,14 @@ export function rainViewOf(tab: string | null): RainView {
   return VIEWS.some((v) => v.id === tab) ? (tab as RainView) : DEFAULT_RAIN_VIEW
 }
 
-/** The page's section list, styled like Model setup's: a column on wide screens, a row of tabs on narrow ones. */
-export function RainNav({ view, onChange, counts, hidden = [] }: { view: RainView; onChange: (v: RainView) => void; counts: Partial<Record<RainView, number>>; hidden?: RainView[] }) {
-  const shown = VIEWS.filter((v) => !hidden.includes(v.id) || v.id === view)
+/** The page's section list, styled like Model setup's: a column on wide screens, a row of tabs on narrow ones.
+ *  Making a storm counts as being in Storms. */
+export function RainNav({ view, onChange, counts, labels = {} }: { view: RainView; onChange: (v: RainView) => void; counts: Partial<Record<RainView, number>>; labels?: Partial<Record<RainView, string>> }) {
+  const shown = VIEWS.filter((v) => v.nav !== false)
+  const at: RainView = view === 'design' || view === 'record' ? 'storms' : view
   const item = (v: (typeof VIEWS)[number], compact = false) => {
     const Icon = v.icon
-    const on = v.id === view
+    const on = v.id === at
     return (
       <button
         key={v.id}
@@ -57,7 +59,7 @@ export function RainNav({ view, onChange, counts, hidden = [] }: { view: RainVie
       >
         {on && !compact && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent" aria-hidden />}
         <Icon className="h-4 w-4 shrink-0 text-ic-rain" strokeWidth={on ? 2.2 : 1.9} aria-hidden />
-        <span className="min-w-0 flex-1 truncate text-left">{v.label}</span>
+        <span className="min-w-0 flex-1 truncate text-left">{labels[v.id] ?? v.label}</span>
         {counts[v.id] != null && <span className="text-[11.5px] tabular-nums text-muted">{counts[v.id]}</span>}
       </button>
     )
@@ -80,10 +82,15 @@ export function RainNav({ view, onChange, counts, hidden = [] }: { view: RainVie
 }
 
 /** A view's header: title, one line on what it is for, and its actions. */
-export function ViewHeader({ title, children, actions }: { title: string; children?: ReactNode; actions?: ReactNode }) {
+export function ViewHeader({ title, children, actions, back }: { title: string; children?: ReactNode; actions?: ReactNode; back?: { label: string; on: () => void } }) {
   return (
     <header className="mb-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
       <div className="min-w-0">
+        {back && (
+          <button type="button" onClick={back.on} className="mb-1 inline-flex items-center gap-1 text-[12px] text-muted hover:text-fg">
+            <ChevronLeft className="h-3.5 w-3.5" aria-hidden /> {back.label}
+          </button>
+        )}
         <h1 className="m-0 text-[17px] font-semibold tracking-[-0.01em] text-fg">{title}</h1>
         {children && <p className="m-0 mt-0.5 max-w-[78ch] text-[12.5px] text-muted">{children}</p>}
       </div>
@@ -218,7 +225,8 @@ export function rainSummary(pts: RainPoint[], rateUnit: string, depthUnit: strin
 const kindLabel: Record<Storm['kind'], string> = { model: 'Model', design: 'Design', record: 'Record' }
 
 /** The project's storms, the model's own rain first: what each run rains on, and which scenarios have run under each. */
-export function StormsView({ onMake, select }: { onMake: (v: RainView) => void; select?: string | null }) {
+export function StormsView({ onMake, select, gage, modelPreview }: { onMake: (v: RainView) => void; select?: string | null; gage?: ReactNode; modelPreview?: ReactNode }) {
+  const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null)
   const qc = useQueryClient()
   const navigate = useNavigate()
   const { toast } = useToast()
@@ -269,7 +277,7 @@ export function StormsView({ onMake, select }: { onMake: (v: RainView) => void; 
   const actions = (s: Storm): RowAction[] => [
     { label: 'Run under this storm', icon: <Play className="h-3.5 w-3.5" />, on: () => open.mutate(s.id), hide: active === s.id },
     { label: 'Rename', icon: <Pencil className="h-3.5 w-3.5" />, on: () => (setPicked(s.id), setRenaming(s.id)), hide: s.kind === 'model' },
-    { label: 'Edit the rain gages', icon: <Gauge className="h-3.5 w-3.5" />, on: () => onMake('gages'), hide: s.kind !== 'model' },
+    { label: 'Edit the rain gage', icon: <Gauge className="h-3.5 w-3.5" />, on: () => onMake('gages'), hide: s.kind !== 'model' },
     { label: 'Delete…', icon: <Trash2 className="h-3.5 w-3.5" />, on: () => setDeleting(s), danger: true, separator: true, hide: s.kind === 'model' },
   ]
   const remove = useMutation({
@@ -292,14 +300,22 @@ export function StormsView({ onMake, select }: { onMake: (v: RainView) => void; 
         actions={
           <>
             <ManualLink href={MANUAL.rainfall}>In the manual</ManualLink>
-            <Button size="sm" variant="primary" onClick={() => navigate('/runs')}>
-              <LayoutGrid className="h-3.5 w-3.5" /> Run scenarios × storms
+            <Button
+              variant="primary"
+              aria-haspopup="menu"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect()
+                setNewMenu({ x: r.right - 224, y: r.bottom + 4 })
+              }}
+            >
+              New storm <ChevronDown className="h-3.5 w-3.5" aria-hidden />
             </Button>
           </>
         }
       >
-        The rain your runs use. Any scenario can run under any storm, without editing the .inp.
+        The rain your runs use. Every scenario can run under every storm.
       </ViewHeader>
+      {gage}
       {storms.isLoading ? (
         <p className="m-0 text-[13px] text-muted">Loading…</p>
       ) : storms.isError ? (
@@ -390,17 +406,14 @@ export function StormsView({ onMake, select }: { onMake: (v: RainView) => void; 
             )}
             {isModel ? (
               <div className="text-[12.5px] text-fg-soft">
-                <p className="m-0">Runs under this use the rain the .inp already has: {current?.note ?? 'none set'}. Any other storm replaces it for every subcatchment, so there’s nothing to assign.</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" onClick={() => onMake('gages')}>
-                    <Gauge className="h-3.5 w-3.5" /> Rain gages (several gages, radar)
-                  </Button>
-                  {active !== 'model' && (
+                {modelPreview ?? <p className="m-0">{current?.note ?? 'The rain the .inp’s gages read.'}</p>}
+                {active !== 'model' && (
+                  <div className="mt-3 flex flex-wrap gap-2 border-t border-border pt-3">
                     <Button size="sm" variant="ghost" onClick={() => open.mutate('model')}>
                       <Play className="h-3.5 w-3.5" /> Run under it
                     </Button>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             ) : text.isError ? (
               <p className="m-0 text-[12.5px] text-danger">{(text.error as Error).message}</p>
@@ -423,6 +436,16 @@ export function StormsView({ onMake, select }: { onMake: (v: RainView) => void; 
           </div>
         </div>
       )}
+      <RowMenu
+        at={newMenu}
+        label="New storm"
+        onClose={() => setNewMenu(null)}
+        actions={[
+          { label: 'Design storm (NOAA Atlas 14)', icon: <CloudRain className="h-3.5 w-3.5" />, on: () => onMake('design') },
+          { label: 'Rain record (measured rain)', icon: <CloudSun className="h-3.5 w-3.5" />, on: () => onMake('record') },
+          { label: 'Type a time series', icon: <LayoutGrid className="h-3.5 w-3.5" />, on: () => navigate('/series') },
+        ]}
+      />
       <RowMenu at={menu} label={menu ? `Storm ${menu.s.name}` : ''} actions={menu ? actions(menu.s) : []} onClose={() => setMenu(null)} />
       <AlertDialog
         open={!!deleting}
