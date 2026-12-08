@@ -1259,6 +1259,8 @@ export const api = {
   getCrsPresets: () =>
     request<{ presets: CrsPreset[] }>('/api/crs/presets').then((r) => r.presets),
   getInp: () => request<InpContent>('/api/inp'),
+  /** Another scenario's model text (to compare the open one with its parent). */
+  getScenarioInp: (id: string) => request<{ id: string; text: string }>(`/api/inp/scenario/${encodeURIComponent(id)}`),
   saveInp: (text: string) =>
     request<InpContent>('/api/inp', {
       method: 'PUT',
