@@ -24,12 +24,21 @@ around the crossroads of Lincoln Highway (Business US 30) and Pottstown Pike (PA
 * Storm: the NOAA Atlas 14 100-year 1-hour cloudburst (2.83 in), 11:30 to 12:30,
   run 11:00 to 16:00 with 5-minute reporting.
 
-Outputs: ``examples/Exton_2D`` (app). Package the run for the browser viewer with
-``python scripts/build_viewer_2d_example.py examples/Exton_2D frontend/public/examples/exton-2d exton-2d``.
+A second scenario, **Wider creek**, widens every creek channel on the mesh (Valley Creek,
+Lionville Run and the short tributary reaches) 2.5 times at bank-full, with the same depth
+and slope: benched channels, the kind of restoration that keeps more of a storm in the
+creek. It roughly halves the flooded area.
+
+Outputs: ``examples/Exton_2D`` (app). For the browser viewer, package each run with
+``scripts/build_viewer_2d_example.py``::
+
+    python scripts/build_viewer_2d_example.py examples/Exton_2D frontend/public/examples/exton-2d exton-2d
+    python scripts/build_viewer_2d_example.py examples/Exton_2D frontend/public/examples/exton-2d exton-2d-wider --scenario s-wider
 """
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -81,6 +90,8 @@ CREEK_AREA_SHARE = 1.25
 #: OpenSWMM replaces a coupled node's ponded area with the 2D cells around it.
 POND_COUPLED = 0.0
 EDGE_SLOPE = 0.005
+#: The Wider creek scenario: bank-full channel width on the mesh, times this.
+WIDEN = 2.5
 
 
 # ---------------------------------------------------------------- inp text helpers
@@ -210,7 +221,7 @@ def boundary_edges(tris: np.ndarray) -> list[tuple[int, int]]:
 
 
 # ---------------------------------------------------------------- the model
-def build_inp(src: Inp, verts: np.ndarray):
+def build_inp(src: Inp, verts: np.ndarray, widen: float = 1.0):
     """Return (inp text, coupling rows) for the 2D model."""
     from scipy.spatial import cKDTree
 
@@ -255,7 +266,8 @@ def build_inp(src: Inp, verts: np.ndarray):
         il = min(range(len(sta)), key=lambda k: abs(sta[k] - lb))
         ir = min(range(len(sta)), key=lambda k: abs(sta[k] - rb))
         bank = min(z[il], z[ir])
-        pts = [(min(z[k], bank), sta[k]) for k in range(il, ir + 1)]
+        mid = 0.5 * (sta[il] + sta[ir])
+        pts = [(min(z[k], bank), mid + (sta[k] - mid) * widen) for k in range(il, ir + 1)]
         pts[0] = (bank, pts[0][1])
         pts[-1] = (bank, pts[-1][1])
         tsect_bank[tid] = bank
@@ -425,8 +437,34 @@ def main() -> int:
     n_ch = sum(1 for _, _, a in coupling if a)
     print(f"  coupled nodes: {len(coupling)} ({n_ch} on the creeks)")
 
+    # Scenario: the creeks widened on the mesh (same mesh and coupling).
+    sdir = OUT / "scenarios" / "wider-creek"
+    sdir.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(OUT / "storms", sdir / "storms", dirs_exist_ok=True)
+    smodel, _ = build_inp(Inp(base_text), verts, widen=WIDEN)
+    for k, v in twod_sections(NAME).items():
+        if k == "2D_MESH_FILE":
+            v = [v[0], f"FILE  ../../{NAME}.2dm", ""]
+        smodel.set_section(k, v)
+    smodel.sec["TITLE"].insert(
+        2, f"Scenario: the creek channels on the mesh widened {WIDEN:g} times at bank-full (benched channels, assumed)."
+    )
+    (sdir / f"{NAME}.inp").write_text(smodel.text())
+    (OUT / "scenarios.json").write_text(json.dumps({
+        "version": 1,
+        "scenarios": [
+            {"id": "base", "name": "Existing creek", "parent": None, "inp": f"{NAME}.inp",
+             "created": "2026-12-08T00:00:00+00:00",
+             "description": "Valley Creek, its storm sewers and culverts as they are, under the 100-year 1-hour cloudburst."},
+            {"id": "s-wider", "name": "Wider creek", "parent": "base", "inp": f"scenarios/wider-creek/{NAME}.inp",
+             "created": "2026-12-08T00:00:00+00:00",
+             "description": f"The creek channels on the mesh widened {WIDEN:g} times (benched, same depth and slope), so more of the storm stays in the creek."},
+        ],
+    }, indent=2) + "\n")
+
     if RUN:
         run(OUT / f"{NAME}.inp")
+        run(sdir / f"{NAME}.inp")
     return 0
 
 

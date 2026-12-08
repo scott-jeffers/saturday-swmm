@@ -188,6 +188,8 @@ export function useResultsPlayback({
     envelope: showAllPeaks,
     variable: 'depth',
     source: meshSource,
+    // Refetched periods (after a run, or switching scenario or run) mean other results.
+    resultsKey: `${inpPath ?? ''}|${String(runStatus ?? '')}|${twodPeriods.dataUpdatedAt}`,
   })
 
   // Keep period in range when periods load / shrink.

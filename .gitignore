@@ -64,6 +64,8 @@ examples/**/*.csv
 !examples/Exton_Stormwater/*.out
 !examples/Exton_Stormwater/scenarios/culverts/*.rpt
 !examples/Exton_Stormwater/scenarios/culverts/*.out
+!examples/Exton_2D/scenarios.json
+!examples/Exton_2D/scenarios/
 # Exton source rasters and big layers are re-downloaded by the build script
 examples/Exton_Stormwater/source/*.tif
 examples/Exton_Stormwater/source/buildings.geojson

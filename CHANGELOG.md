@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Exton 2D: a before and after**
+- The Downtown Exton 2D example has a second scenario, **Wider creek**: the creek channels on the mesh widened 2.5 times at bank-full (benched, same depth and slope). In the 100-year cloudburst the flooded area drops from about 47 to 23 acres and the deepest water from 2.2 to 1.5 m.
+- In the browser viewer the example opens with both runs, ready to compare. Each run shows its own 2D flood depths, so switching between them on the map shows the flooding shrink.
+- The browser viewer can now hold 2D results for each run, not just one set per model.
+- Fixed: the map kept showing the previous run's 2D depths for a large mesh after switching to another scenario or run.
+
 **New example: Downtown Exton 2D flood**
 - A 1D-2D model of Valley Creek through downtown Exton, Pennsylvania: the Exton stormwater model with a 90,000-cell street and floodplain surface on 2024 USGS 3DEP 1 m lidar, run with OpenSWMM 6 under the NOAA Atlas 14 100-year 1-hour cloudburst (2.83 in).
 - Creek cross-sections stop at their banks on the mesh, so water that leaves the channel runs out over the floodplain in 2D, and every storm sewer structure and creek node on the mesh trades water with the surface in both directions. Manning's n on the surface follows NLCD 2021 imperviousness.
