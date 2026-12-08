@@ -6,12 +6,14 @@
  */
 import * as DM from '@radix-ui/react-dropdown-menu'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ChevronRight, Code2, FileText, LineChart, MoreHorizontal, Pencil, Plus, Search, Variable, Workflow } from 'lucide-react'
+import { AlertTriangle, ChevronRight, Code2, Cog, FileText, LineChart, MoreHorizontal, Pencil, Plus, Search, Variable, Workflow, type LucideIcon } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
-import { AlertDialog, Button, PageHeader, useToast } from '../components/ui'
+import { AlertDialog, Button, useToast } from '../components/ui'
+import { sideItemClass } from '../components/AppLifecycle'
 import { ManualLink } from '../components/ManualLink'
+import { ViewHeader } from '../components/storm/RainParts'
 import { cn } from '../lib/cn'
 import {
   ACTION_ATTRS,
@@ -50,13 +52,6 @@ type Ctx = {
 }
 
 type Known = KnownIds & { nodeKinds: Map<string, string> }
-
-/** What the right-hand pane shows. */
-type Mode =
-  | { kind: 'view' }
-  | { kind: 'edit'; index: number; text: string }
-  | { kind: 'variables'; editing: boolean }
-  | { kind: 'all' }
 
 const firstCol = (rows: { values: string[] }[] | undefined) => new Set((rows ?? []).map((r) => r.values[0] ?? '').filter(Boolean))
 
@@ -110,18 +105,31 @@ export function ControlsPage() {
   const byTarget = useMemo(() => rulesByTarget(doc.rules), [doc.rules])
   const declErrors = useMemo(() => checkDeclarations(doc.preamble, known), [doc.preamble, known])
 
+  const view = viewOf(params.get('tab'))
   const [query, setQuery] = useState('')
-  const [group, setGroup] = useState<'rules' | 'elements'>('rules')
-  const [mode, setMode] = useState<Mode>({ kind: 'view' })
+  const [editing, setEditing] = useState<{ index: number; text: string } | null>(null)
+  const [editingVars, setEditingVars] = useState(false)
   const [deleting, setDeleting] = useState<number | null>(null)
-  const busy = mode.kind === 'edit' || mode.kind === 'all' || (mode.kind === 'variables' && mode.editing)
+  const busy = editing != null || editingVars
   const picked = params.get('rule')
   const index = Math.max(0, doc.rules.findIndex((r) => r.name === picked))
   const rule = doc.rules[index] as Rule | undefined
-  const pick = (name: string) => {
-    setMode({ kind: 'view' })
+  const setView = (v: ControlsView) => {
+    setEditing(null)
+    setEditingVars(false)
     setParams(
       (p) => {
+        p.set('tab', v)
+        return p
+      },
+      { replace: true },
+    )
+  }
+  const pick = (name: string) => {
+    setEditing(null)
+    setParams(
+      (p) => {
+        p.set('tab', 'rules')
         p.set('rule', name)
         return p
       },
@@ -168,12 +176,13 @@ export function ControlsPage() {
     const firstLink = [...(known.linkKinds ?? [])].find(([, k]) => k !== 'conduit') ?? [...(known.linkKinds ?? [])][0]
     let n = doc.rules.length + 1
     while (doc.rules.some((r) => r.name.toUpperCase() === `RULE_${n}`)) n++
-    setMode({ kind: 'edit', index: -1, text: ruleTemplate(`RULE_${n}`, firstLink ? { id: firstLink[0], kind: firstLink[1] } : undefined, [...(known.nodes ?? [])][0]) })
+    setView('rules')
+    setEditing({ index: -1, text: ruleTemplate(`RULE_${n}`, firstLink ? { id: firstLink[0], kind: firstLink[1] } : undefined, [...(known.nodes ?? [])][0]) })
   }
   const duplicate = (i: number) => {
     const r = doc.rules[i]
     const name = freeName(r.name, doc.rules.map((x) => x.name))
-    setMode({ kind: 'edit', index: -1, text: r.text.replace(/^(\s*RULE\s+)\S+/i, `$1${name}`) })
+    setEditing({ index: -1, text: r.text.replace(/^(\s*RULE\s+)\S+/i, `$1${name}`) })
   }
   const move = (i: number, by: -1 | 1) => {
     const name = doc.rules[i].name
@@ -186,7 +195,7 @@ export function ControlsPage() {
   const menuFor = (i: number): MenuItem[] => {
     const r = doc.rules[i]
     return [
-      { label: 'Edit', on: () => setMode({ kind: 'edit', index: i, text: r.text }) },
+      { label: 'Edit', on: () => setEditing({ index: i, text: r.text }) },
       { label: 'Duplicate', on: () => duplicate(i) },
       { label: 'Move up', on: () => move(i, -1), disabled: i === 0 },
       { label: 'Move down', on: () => move(i, 1), disabled: i === doc.rules.length - 1 },
@@ -195,227 +204,195 @@ export function ControlsPage() {
     ]
   }
 
-  const header = (
-    <PageHeader
-      title="Control rules"
-      description="Rules that switch pumps and move gates and weirs while the model runs."
-      actions={
-        <>
-          {/* the empty state carries its own New rule */}
-          {(doc.rules.length > 0 || doc.preamble.trim() !== '' || mode.kind !== 'view') && (
-            <Button variant="primary" onClick={startNew} disabled={busy || !section.isSuccess}>
-              <Plus className="h-3.5 w-3.5" /> New rule
-            </Button>
-          )}
-          <ManualLink href={MANUAL.controls}>In the manual</ManualLink>
-        </>
-      }
+  const manual = <ManualLink href={MANUAL.controls}>In the manual</ManualLink>
+  const newRule = (
+    <Button size="sm" variant="primary" onClick={startNew} disabled={busy}>
+      <Plus className="h-3.5 w-3.5" /> New rule
+    </Button>
+  )
+
+  const ruleEditor = editing && (
+    <RuleEditor
+      key={`${editing.index}:${editing.text.length}`}
+      initial={editing.text}
+      isNew={editing.index < 0}
+      known={known}
+      variables={doc.variables}
+      otherNames={doc.rules.filter((_, i) => i !== editing.index).map((r) => r.name.toUpperCase())}
+      ctx={ctx}
+      saving={save.isPending}
+      onCancel={() => setEditing(null)}
+      onSave={(t) => {
+        const name = parseRule(t).name
+        save.mutate(replaceRule(text, editing.index, t), {
+          onSuccess: () => {
+            pick(name)
+            toast({ title: editing.index < 0 ? `Added rule ${name}` : `Saved rule ${name}`, tone: 'success' })
+          },
+        })
+      }}
     />
   )
 
-  const editorPane =
-    mode.kind === 'edit' ? (
-      <RuleEditor
-        key={`${mode.index}:${mode.text.length}`}
-        initial={mode.text}
-        isNew={mode.index < 0}
+  const rulesView = (
+    <>
+      <ViewHeader title="Rules" actions={<>{newRule}{manual}</>}>
+        Rules that switch pumps and move gates and weirs while the model runs.
+      </ViewHeader>
+      {!doc.rules.length && !editing ? (
+        <EmptyRules onNew={startNew} onPaste={() => setView('text')} />
+      ) : !doc.rules.length ? (
+        ruleEditor
+      ) : (
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(19rem,23rem)_minmax(0,1fr)]">
+          <aside className="flex min-w-0 flex-col rounded-[var(--radius-panel)] border border-border bg-elevated lg:sticky lg:top-0">
+            <div className="flex flex-col gap-2 border-b border-border p-3">
+              <label className="relative block">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Find a rule or element"
+                  aria-label="Find a rule or element"
+                  className="field h-8 w-full pl-8 text-[13px]"
+                />
+              </label>
+              {withErrors > 0 && (
+                <span className="inline-flex items-center gap-1 text-[12px] text-warning" title="Rules EPA SWMM would reject">
+                  <AlertTriangle className="h-3.5 w-3.5" /> {withErrors} rule{withErrors === 1 ? '' : 's'} to fix
+                </span>
+              )}
+            </div>
+            <ul className="m-0 list-none space-y-0.5 p-1.5" aria-label="Rules">
+              {shown.map(({ r, i }) => (
+                <RuleRow
+                  key={`${i}:${r.name}`}
+                  rule={r}
+                  on={i === index && !(editing && editing.index < 0)}
+                  disabled={busy}
+                  onPick={() => pick(r.name)}
+                  menu={menuFor(i)}
+                />
+              ))}
+              {!shown.length && <li className="px-3 py-2 text-[12px] text-muted">No rule matches “{query}”.</li>}
+            </ul>
+          </aside>
+          <section className="min-w-0">
+            {ruleEditor ||
+              (rule && (
+                <RuleCard
+                  rule={rule}
+                  ctx={ctx}
+                  hasResults={hasResults}
+                  onEdit={() => setEditing({ index, text: rule.text })}
+                  onChart={() => chart(rule)}
+                  menu={menuFor(index).filter((m) => m.label !== 'Edit' && m.label !== 'Show in Graphs')}
+                />
+              ))}
+          </section>
+        </div>
+      )}
+    </>
+  )
+
+  const elementsView = (
+    <>
+      <ViewHeader title="Controlled elements" actions={manual}>
+        Each pump, gate, weir and conduit a rule moves, and the rules that move it.
+      </ViewHeader>
+      {byTarget.size ? (
+        <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 xl:grid-cols-3" aria-label="Controlled elements">
+          {[...byTarget]
+            .sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }))
+            .map(([id, names]) => {
+              const k = known.linkKinds?.get(id) ?? 'pump'
+              return (
+                <li key={id} className="rounded-[var(--radius-panel)] border border-border bg-elevated px-3 py-2.5">
+                  <Chip kind={k} label={`${cap(k)} ${id}`} onClick={() => ctx.show({ object: k.toUpperCase(), id, attr: '', kind: 'link' })} />
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {names.map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => pick(n)}
+                        className="inline-flex items-center gap-0.5 rounded px-1 font-mono text-[11.5px] text-fg-soft hover:bg-fg/[0.06] hover:text-fg"
+                      >
+                        <ChevronRight className="h-3 w-3 text-muted" />
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </li>
+              )
+            })}
+        </ul>
+      ) : (
+        <div className="rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center">
+          <Cog className="mx-auto mb-2 h-6 w-6 text-ic-scen" />
+          <p className="m-0 text-[13px] text-fg">No rule moves anything yet.</p>
+        </div>
+      )}
+    </>
+  )
+
+  let body: ReactNode
+  if (section.isLoading) body = <p className="m-0 text-[13px] text-muted">Loading…</p>
+  else if (section.isError)
+    body = (
+      <div className="flex items-start gap-2 rounded-[var(--radius-panel)] border border-danger/40 bg-danger/[0.06] px-4 py-3 text-[13px] text-fg">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
+        <span className="flex-1">Couldn’t read the control rules: {(section.error as Error).message}</span>
+        <Button size="sm" variant="outline" onClick={() => void section.refetch()}>
+          Try again
+        </Button>
+      </div>
+    )
+  else if (view === 'rules') body = rulesView
+  else if (view === 'elements') body = elementsView
+  else if (view === 'variables')
+    body = (
+      <VariablesPanel
+        key={doc.preamble}
+        preamble={doc.preamble}
+        errors={declErrors}
         known={known}
-        variables={doc.variables}
-        otherNames={doc.rules.filter((_, i) => i !== mode.index).map((r) => r.name.toUpperCase())}
-        ctx={ctx}
+        editing={editingVars}
         saving={save.isPending}
-        onCancel={() => setMode({ kind: 'view' })}
-        onSave={(t) => {
-          const name = parseRule(t).name
-          save.mutate(replaceRule(text, mode.index, t), {
-            onSuccess: () => {
-              pick(name)
-              toast({ title: mode.index < 0 ? `Added rule ${name}` : `Saved rule ${name}`, tone: 'success' })
-            },
-          })
-        }}
-      />
-    ) : mode.kind === 'all' ? (
-      <SectionEditor
-        initial={text}
-        known={known}
-        saving={save.isPending}
-        onCancel={() => setMode({ kind: 'view' })}
+        manual={manual}
+        onEdit={setEditingVars}
         onSave={(t) =>
-          save.mutate(t, {
+          save.mutate(replacePreamble(text, t), {
             onSuccess: () => {
-              setMode({ kind: 'view' })
-              toast({ title: 'Saved the control rules', tone: 'success' })
+              setEditingVars(false)
+              toast({ title: 'Saved the named variables', tone: 'success' })
             },
           })
         }
       />
-    ) : null
+    )
+  else
+    body = (
+      <SectionEditor
+        key={text}
+        initial={text}
+        known={known}
+        saving={save.isPending}
+        manual={manual}
+        onSave={(t) => save.mutate(t, { onSuccess: () => toast({ title: 'Saved the control rules', tone: 'success' }) })}
+      />
+    )
 
   return (
-    <div className="h-full overflow-auto px-6 py-5">
-      <div className="mx-auto max-w-6xl">
-        {header}
-
-        {section.isLoading ? (
-          <p className="m-0 text-[13px] text-muted">Loading…</p>
-        ) : section.isError ? (
-          <div className="flex items-start gap-2 rounded-[var(--radius-panel)] border border-danger/40 bg-danger/[0.06] px-4 py-3 text-[13px] text-fg">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
-            <span className="flex-1">Couldn’t read the control rules: {(section.error as Error).message}</span>
-            <Button size="sm" variant="outline" onClick={() => void section.refetch()}>
-              Try again
-            </Button>
-          </div>
-        ) : !doc.rules.length && !doc.preamble.trim() && mode.kind === 'view' ? (
-          <div className="rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center">
-            <Workflow className="mx-auto mb-2 h-6 w-6 text-ic-scen" />
-            <p className="m-0 text-[13px] text-fg">This model has no control rules, so pumps, gates and weirs keep their set states.</p>
-            <div className="mt-4 flex justify-center gap-2">
-              <Button size="sm" variant="primary" onClick={startNew}>
-                <Plus className="h-3.5 w-3.5" /> New rule
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setMode({ kind: 'all' })}>
-                <FileText className="h-3.5 w-3.5" /> Paste rules as text
-              </Button>
-            </div>
-          </div>
-        ) : !doc.rules.length && !doc.preamble.trim() ? (
-          editorPane
-        ) : (
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(19rem,23rem)_minmax(0,1fr)]">
-            <aside className="flex min-w-0 flex-col rounded-[var(--radius-panel)] border border-border bg-elevated lg:sticky lg:top-0">
-              <div className="flex flex-col gap-2 border-b border-border p-3">
-                <label className="relative block">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-                  <input
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Find a rule or element"
-                    aria-label="Find a rule or element"
-                    className="field h-8 w-full pl-8 text-[13px]"
-                  />
-                </label>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="inline-flex rounded-lg border border-border p-0.5" role="group" aria-label="List by">
-                    {(
-                      [
-                        ['rules', `Rules ${doc.rules.length}`],
-                        ['elements', `Controlled ${byTarget.size}`],
-                      ] as const
-                    ).map(([k, label]) => (
-                      <button
-                        key={k}
-                        type="button"
-                        aria-pressed={group === k}
-                        onClick={() => setGroup(k)}
-                        className={cn('h-7 rounded-md px-2.5 text-[12px]', group === k ? 'bg-fg/[0.08] font-medium text-fg' : 'text-muted hover:text-fg')}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  {withErrors > 0 && (
-                    <span className="inline-flex items-center gap-1 text-[12px] text-warning" title="Rules EPA SWMM would reject">
-                      <AlertTriangle className="h-3.5 w-3.5" /> {withErrors} to fix
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {group === 'rules' ? (
-                <ul className="m-0 list-none space-y-0.5 p-1.5" aria-label="Rules">
-                  {shown.map(({ r, i }) => (
-                    <RuleRow
-                      key={`${i}:${r.name}`}
-                      rule={r}
-                      on={mode.kind !== 'variables' && i === index && !(mode.kind === 'edit' && mode.index < 0) && mode.kind !== 'all'}
-                      disabled={busy}
-                      onPick={() => pick(r.name)}
-                      menu={menuFor(i)}
-                    />
-                  ))}
-                  {!shown.length && <li className="px-3 py-2 text-[12px] text-muted">{doc.rules.length ? `No rule matches “${query}”.` : 'No rules yet.'}</li>}
-                </ul>
-              ) : (
-                <ul className="m-0 list-none space-y-1.5 p-2" aria-label="Controlled elements">
-                  {[...byTarget]
-                    .filter(([id, names]) => !q || id.toLowerCase().includes(q) || names.some((n) => n.toLowerCase().includes(q)))
-                    .sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }))
-                    .map(([id, names]) => {
-                      const k = known.linkKinds?.get(id) ?? 'pump'
-                      return (
-                        <li key={id} className="rounded-lg border border-border px-3 py-2">
-                          <Chip kind={k} label={`${cap(k)} ${id}`} onClick={() => ctx.show({ object: k.toUpperCase(), id, attr: '', kind: 'link' })} />
-                          <div className="mt-1.5 flex flex-wrap gap-1">
-                            {names.map((n) => (
-                              <button
-                                key={n}
-                                type="button"
-                                onClick={() => {
-                                  pick(n)
-                                  setGroup('rules')
-                                }}
-                                className="inline-flex items-center gap-0.5 rounded px-1 font-mono text-[11.5px] text-fg-soft hover:bg-fg/[0.06] hover:text-fg"
-                              >
-                                <ChevronRight className="h-3 w-3 text-muted" />
-                                {n}
-                              </button>
-                            ))}
-                          </div>
-                        </li>
-                      )
-                    })}
-                  {!byTarget.size && <li className="px-1 py-1 text-[12px] text-muted">No rule moves anything yet.</li>}
-                </ul>
-              )}
-
-              <div className="flex flex-col gap-0.5 border-t border-border p-1.5">
-                <SideButton
-                  on={mode.kind === 'variables'}
-                  disabled={busy}
-                  onClick={() => setMode({ kind: 'variables', editing: false })}
-                  icon={<Variable className="h-3.5 w-3.5" />}
-                  label="Named variables"
-                  aside={
-                    declErrors.length ? (
-                      <AlertTriangle className="h-3.5 w-3.5 text-warning" aria-label="Has problems" />
-                    ) : (
-                      <span className="tabular-nums">{doc.variables.length}</span>
-                    )
-                  }
-                />
-                <SideButton on={mode.kind === 'all'} disabled={busy} onClick={() => setMode({ kind: 'all' })} icon={<FileText className="h-3.5 w-3.5" />} label="Edit all as text" />
-              </div>
-            </aside>
-
-            <section className="min-w-0">
-              {editorPane ??
-                (mode.kind === 'variables' ? (
-                  <VariablesPanel
-                    preamble={doc.preamble}
-                    errors={declErrors}
-                    known={known}
-                    editing={mode.editing}
-                    saving={save.isPending}
-                    onEdit={(editing) => setMode({ kind: 'variables', editing })}
-                    onSave={(t) =>
-                      save.mutate(replacePreamble(text, t), {
-                        onSuccess: () => {
-                          setMode({ kind: 'variables', editing: false })
-                          toast({ title: 'Saved the named variables', tone: 'success' })
-                        },
-                      })
-                    }
-                  />
-                ) : rule ? (
-                  <RuleCard rule={rule} ctx={ctx} hasResults={hasResults} onEdit={() => setMode({ kind: 'edit', index, text: rule.text })} onChart={() => chart(rule)} menu={menuFor(index).filter((m) => m.label !== 'Edit' && m.label !== 'Show in Graphs')} />
-                ) : (
-                  <div className="rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center text-[13px] text-muted">No rules yet. Use New rule to write one.</div>
-                ))}
-            </section>
-          </div>
-        )}
+    <div className="flex h-full min-h-0 flex-col md:flex-row">
+      <ControlsNav
+        view={view}
+        onChange={setView}
+        disabled={busy}
+        counts={section.isSuccess ? { rules: doc.rules.length, elements: byTarget.size, variables: doc.variables.length } : {}}
+        alerts={{ rules: withErrors > 0, variables: declErrors.length > 0 }}
+      />
+      <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+        <div className="mx-auto max-w-6xl px-5 pb-10 pt-5 sm:px-6">{body}</div>
       </div>
 
       <AlertDialog
@@ -435,6 +412,85 @@ export function ControlsPage() {
           })
         }}
       />
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ nav
+
+type ControlsView = 'rules' | 'elements' | 'variables' | 'text'
+
+const VIEWS: { id: ControlsView; label: string; icon: LucideIcon; group: 'rules' | 'definitions' }[] = [
+  { id: 'rules', label: 'Rules', icon: Workflow, group: 'rules' },
+  { id: 'elements', label: 'Controlled elements', icon: Cog, group: 'rules' },
+  { id: 'variables', label: 'Named variables', icon: Variable, group: 'definitions' },
+  { id: 'text', label: 'All as text', icon: FileText, group: 'definitions' },
+]
+
+const viewOf = (tab: string | null): ControlsView => (VIEWS.some((v) => v.id === tab) ? (tab as ControlsView) : 'rules')
+
+/** The page's section list, styled like Water quality's: a column on wide screens, a row of tabs on narrow ones. */
+function ControlsNav({
+  view,
+  onChange,
+  disabled,
+  counts,
+  alerts,
+}: {
+  view: ControlsView
+  onChange: (v: ControlsView) => void
+  disabled?: boolean
+  counts: Partial<Record<ControlsView, number>>
+  alerts: Partial<Record<ControlsView, boolean>>
+}) {
+  const item = (v: (typeof VIEWS)[number], compact = false) => {
+    const Icon = v.icon
+    const on = v.id === view
+    return (
+      <button
+        key={v.id}
+        type="button"
+        aria-current={on ? 'page' : undefined}
+        disabled={disabled && !on}
+        onClick={() => onChange(v.id)}
+        className={cn(sideItemClass(true, on), compact && 'w-auto shrink-0', 'disabled:opacity-50')}
+      >
+        {on && !compact && <span className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r bg-accent" aria-hidden />}
+        <Icon className="h-4 w-4 shrink-0 text-ic-scen" strokeWidth={on ? 2.2 : 1.9} aria-hidden />
+        <span className="min-w-0 flex-1 truncate text-left">{v.label}</span>
+        {alerts[v.id] && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-label="Needs fixing" />}
+        {counts[v.id] != null && <span className="text-[11.5px] tabular-nums text-muted">{counts[v.id]}</span>}
+      </button>
+    )
+  }
+  return (
+    <>
+      <nav aria-label="Control rules" className="print-hidden hidden w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border bg-elevated px-2 py-3 md:flex">
+        <div className="px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Control rules</div>
+        {VIEWS.filter((v) => v.group === 'rules').map((v) => item(v))}
+        <div className="px-2.5 pb-1 pt-4 text-[11px] font-medium uppercase tracking-wide text-muted">Definitions</div>
+        {VIEWS.filter((v) => v.group === 'definitions').map((v) => item(v))}
+      </nav>
+      <nav aria-label="Control rules" className="print-hidden flex gap-1 overflow-x-auto border-b border-border bg-elevated px-3 py-1.5 md:hidden">
+        {VIEWS.map((v) => item(v, true))}
+      </nav>
+    </>
+  )
+}
+
+function EmptyRules({ onNew, onPaste }: { onNew: () => void; onPaste: () => void }) {
+  return (
+    <div className="rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center">
+      <Workflow className="mx-auto mb-2 h-6 w-6 text-ic-scen" />
+      <p className="m-0 text-[13px] text-fg">This model has no control rules, so pumps, gates and weirs keep their set states.</p>
+      <div className="mt-4 flex justify-center gap-2">
+        <Button size="sm" variant="outline" onClick={onNew}>
+          <Plus className="h-3.5 w-3.5" /> Write a rule
+        </Button>
+        <Button size="sm" variant="outline" onClick={onPaste}>
+          <FileText className="h-3.5 w-3.5" /> Paste rules as text
+        </Button>
+      </div>
     </div>
   )
 }
@@ -529,25 +585,6 @@ function RuleRow({ rule: r, on, disabled, onPick, menu }: { rule: Rule; on: bool
         </DM.Root>
       )}
     </li>
-  )
-}
-
-function SideButton({ on, disabled, onClick, icon, label, aside }: { on: boolean; disabled?: boolean; onClick: () => void; icon: ReactNode; label: string; aside?: ReactNode }) {
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      aria-current={on || undefined}
-      className={cn(
-        'flex h-8 items-center gap-2 rounded-lg border px-3 text-left text-[12.5px] transition-colors disabled:opacity-50',
-        on ? 'border-accent/50 bg-accent/[0.07] text-fg' : 'border-transparent text-fg-soft hover:bg-fg/[0.04] hover:text-fg',
-      )}
-    >
-      <span className="text-ic-scen">{icon}</span>
-      <span className="flex-1">{label}</span>
-      {aside && <span className="text-[11.5px] text-muted">{aside}</span>}
-    </button>
   )
 }
 
@@ -954,6 +991,7 @@ function VariablesPanel({
   known,
   editing,
   saving,
+  manual,
   onEdit,
   onSave,
 }: {
@@ -962,62 +1000,71 @@ function VariablesPanel({
   known: KnownIds
   editing: boolean
   saving: boolean
+  manual: ReactNode
   onEdit: (editing: boolean) => void
   onSave: (text: string) => void
 }) {
   const [t, setT] = useState(preamble)
   const live = useMemo(() => checkDeclarations(t, known), [t, known])
   const lines = preamble.split('\n').filter((l) => /^\s*(VARIABLE|EXPRESSION)\b/i.test(l))
-  if (editing)
-    return (
-      <article className="rounded-[var(--radius-panel)] border border-accent/40 bg-elevated p-4">
-        <header className="mb-3 flex flex-wrap items-center gap-2">
-          <h2 className="m-0 flex-1 text-[15px] font-semibold text-fg">Edit named variables</h2>
-          <Button size="sm" variant="ghost" onClick={() => onEdit(false)}>
-            Cancel
-          </Button>
-          <Button size="sm" variant="primary" disabled={saving || live.length > 0 || t.trim() === preamble.trim()} onClick={() => onSave(t)}>
-            {saving ? 'Saving…' : 'Save'}
-          </Button>
-        </header>
-        <textarea value={t} onChange={(e) => setT(e.target.value)} spellCheck={false} aria-label="Named variables" rows={Math.max(6, t.split('\n').length + 1)} className={textareaCls} onKeyDown={(e) => e.key === 'Escape' && onEdit(false)} />
-        <p className="m-0 mb-3 mt-1 text-[11.5px] text-muted">
-          <span className="font-mono">VARIABLE name = NODE id DEPTH</span> or <span className="font-mono">EXPRESSION name = formula</span>, one per line.
-        </p>
-        <Problems errors={live} />
-      </article>
-    )
+  const actions = editing ? (
+    <>
+      <Button size="sm" variant="ghost" onClick={() => onEdit(false)}>
+        Cancel
+      </Button>
+      <Button size="sm" variant="primary" disabled={saving || live.length > 0 || t.trim() === preamble.trim()} onClick={() => onSave(t)}>
+        {saving ? 'Saving…' : 'Save'}
+      </Button>
+    </>
+  ) : (
+    <>
+      <Button
+        size="sm"
+        variant="primary"
+        onClick={() => {
+          setT(preamble)
+          onEdit(true)
+        }}
+      >
+        <Pencil className="h-3.5 w-3.5" /> Edit variables
+      </Button>
+      {manual}
+    </>
+  )
   return (
-    <article className="rounded-[var(--radius-panel)] border border-border bg-elevated p-4">
-      <header className="mb-3 flex flex-wrap items-center gap-2">
-        <h2 className="m-0 flex-1 text-[15px] font-semibold text-fg">Named variables</h2>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            setT(preamble)
-            onEdit(true)
-          }}
-        >
-          <Pencil className="h-3.5 w-3.5" /> Edit
-        </Button>
-      </header>
-      {lines.length ? (
-        <ul className="m-0 mb-3 list-none space-y-1 rounded-lg bg-fg/[0.025] px-3 py-2 font-mono text-[12.5px] text-fg-soft">
-          {lines.map((l, i) => (
-            <li key={i}>{l.trim()}</li>
-          ))}
-        </ul>
+    <>
+      <ViewHeader title="Named variables" actions={actions}>
+        Names for a value, such as a node’s depth, that rules and expressions can use.
+      </ViewHeader>
+      {editing ? (
+        <div className="rounded-[var(--radius-panel)] border border-accent/40 bg-elevated p-4">
+          <textarea value={t} onChange={(e) => setT(e.target.value)} spellCheck={false} aria-label="Named variables" rows={Math.max(6, t.split('\n').length + 1)} className={textareaCls} onKeyDown={(e) => e.key === 'Escape' && onEdit(false)} />
+          <p className="m-0 mb-3 mt-1 text-[11.5px] text-muted">
+            <span className="font-mono">VARIABLE name = NODE id DEPTH</span> or <span className="font-mono">EXPRESSION name = formula</span>, one per line.
+          </p>
+          <Problems errors={live} />
+        </div>
+      ) : lines.length ? (
+        <div className="space-y-3">
+          <ul className="m-0 list-none space-y-1 rounded-[var(--radius-panel)] border border-border bg-elevated px-4 py-3 font-mono text-[12.5px] text-fg-soft">
+            {lines.map((l, i) => (
+              <li key={i}>{l.trim()}</li>
+            ))}
+          </ul>
+          <Problems errors={errors} />
+        </div>
       ) : (
-        <p className="m-0 mb-3 text-[13px] text-muted">None yet. A variable names a value, such as a node’s depth, so rules and expressions can use it.</p>
+        <div className="rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center">
+          <Variable className="mx-auto mb-2 h-6 w-6 text-ic-scen" />
+          <p className="m-0 text-[13px] text-fg">No named variables. Rules can still name each element directly.</p>
+        </div>
       )}
-      <Problems errors={errors} />
-    </article>
+    </>
   )
 }
 
 /** The whole section as text, as EPA SWMM's Control Rules Editor shows it. */
-function SectionEditor({ initial, known, saving, onCancel, onSave }: { initial: string; known: KnownIds; saving: boolean; onCancel: () => void; onSave: (text: string) => void }) {
+function SectionEditor({ initial, known, saving, manual, onSave }: { initial: string; known: KnownIds; saving: boolean; manual: ReactNode; onSave: (text: string) => void }) {
   const [t, setT] = useState(initial)
   const doc = useMemo(() => parseControls(t, known), [t, known])
   const problems = useMemo(
@@ -1026,33 +1073,40 @@ function SectionEditor({ initial, known, saving, onCancel, onSave }: { initial: 
   )
   const changed = t.trim() !== initial.trim()
   return (
-    <article className="rounded-[var(--radius-panel)] border border-accent/40 bg-elevated p-4">
-      <header className="mb-3 flex flex-wrap items-center gap-2">
-        <h2 className="m-0 flex-1 text-[15px] font-semibold text-fg">All rules as text</h2>
-        <span className="text-[12px] text-muted">
-          {doc.rules.length} rule{doc.rules.length === 1 ? '' : 's'}
-        </span>
-        <Button size="sm" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button size="sm" variant="primary" disabled={saving || !changed || problems.length > 0} onClick={() => onSave(t.replace(/\s+$/, ''))}>
-          {saving ? 'Saving…' : 'Save'}
-        </Button>
-      </header>
+    <>
+      <ViewHeader
+        title="All as text"
+        actions={
+          <>
+            {changed && (
+              <Button size="sm" variant="ghost" onClick={() => setT(initial)}>
+                Discard
+              </Button>
+            )}
+            <Button size="sm" variant="primary" disabled={saving || !changed || problems.length > 0} onClick={() => onSave(t.replace(/\s+$/, ''))}>
+              {saving ? 'Saving…' : 'Save'}
+            </Button>
+            {manual}
+          </>
+        }
+      >
+        Every rule and variable at once, as EPA SWMM’s editor shows them. Paste rules here.
+      </ViewHeader>
       <textarea
         value={t}
         onChange={(e) => setT(e.target.value)}
         spellCheck={false}
         aria-label="Control rules text"
-        rows={Math.min(28, Math.max(12, t.split('\n').length + 1))}
+        rows={Math.min(30, Math.max(14, t.split('\n').length + 1))}
         className={textareaCls}
         onKeyDown={(e) => {
           if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && changed && !problems.length) onSave(t.replace(/\s+$/, ''))
-          if (e.key === 'Escape') onCancel()
         }}
       />
-      <p className="m-0 mb-3 mt-1 text-[11.5px] text-muted">Paste or edit every rule at once. Ctrl+Enter saves.</p>
+      <p className="m-0 mb-3 mt-1 text-[11.5px] text-muted">
+        {doc.rules.length} rule{doc.rules.length === 1 ? '' : 's'}. Ctrl+Enter saves.
+      </p>
       {problems.length ? <Problems errors={problems} /> : doc.rules.length > 0 && <p className="m-0 text-[12px] text-success">EPA SWMM will read every rule.</p>}
-    </article>
+    </>
   )
 }
