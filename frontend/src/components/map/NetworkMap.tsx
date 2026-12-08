@@ -4,6 +4,7 @@ import { FlowParticles } from './FlowParticles'
 import { SurfaceFlow, type SurfaceField } from './SurfaceFlow'
 import { MapLabels } from './MapLabels'
 import { MeasureTool, type MeasureMode, type MeasureResult } from './MeasureTool'
+import { GeometryEditor, type GeomEditCommit, type GeomEditSession } from './GeometryEditor'
 import { styleColor, styleOpacity, styleSize, type MapStyle } from '../../lib/mapStyle'
 import { buildNodeIconImageData } from '../../lib/nodeIcons'
 import { useQuery } from '@tanstack/react-query'
@@ -182,6 +183,10 @@ interface NetworkMapProps {
   verticalExaggeration?: number | null
   onProfileNodePick?: (nodeId: string, opts?: { shift?: boolean }) => void
   onNodeDragEnd?: (nodeId: string, x: number, y: number) => void
+  /** Move / reshape / reconnect from the right-click menu (Edit mode). Null when none. */
+  geomEdit?: GeomEditSession | null
+  /** The edit finished (one change to save) or was cancelled (null). */
+  onGeomEditEnd?: (commit: GeomEditCommit | null) => void
   drawMode?: DrawMode
   /** Edit mode: the tools dock sits at the bottom, so the viewer's how-to hint stays out of its way. */
   editing?: boolean
@@ -1423,6 +1428,8 @@ export function NetworkMap({
   verticalExaggeration = null,
   onProfileNodePick,
   onNodeDragEnd,
+  geomEdit = null,
+  onGeomEditEnd,
   drawMode = 'select',
   editing = false,
   scenarioChanges = null,
@@ -1501,6 +1508,9 @@ export function NetworkMap({
   }
   const mapRef = useRef<MapLibreMap | null>(null)
   const dragNodeIdRef = useRef<string | null>(null)
+  const geomEditorRef = useRef<GeometryEditor | null>(null)
+  const [geomHint, setGeomHint] = useState<string | null>(null)
+  const geomEditing = () => Boolean(geomEditorRef.current?.active)
   const middlePanRef = useRef({ active: false, lastX: 0, lastY: 0 })
   const hoverRafRef = useRef<number | null>(null)
   const hoverElRef = useRef<HTMLDivElement | null>(null)
@@ -1542,6 +1552,7 @@ export function NetworkMap({
     onContextMenu,
     onProfileNodePick,
     onNodeDragEnd,
+    onGeomEditEnd,
     profilePickMode,
     networkCrs: network.crs,
     drawMode,
@@ -1570,6 +1581,7 @@ export function NetworkMap({
     onContextMenu,
     onProfileNodePick,
     onNodeDragEnd,
+    onGeomEditEnd,
     profilePickMode,
     networkCrs: network.crs,
     drawMode,
@@ -1598,6 +1610,13 @@ export function NetworkMap({
   )
   const wgsGeojsonRef = useRef(wgsGeojson)
   wgsGeojsonRef.current = wgsGeojson
+  // Start (or replace) a move / reshape / reconnect; drop it when the page clears it.
+  useEffect(() => {
+    const ed = geomEditorRef.current
+    if (!ed) return
+    if (geomEdit) ed.start(geomEdit)
+    else ed.stop()
+  }, [geomEdit])
   const scenarioOverlay = useMemo(
     () => (scenarioChanges ? { ...scenarioChanges, ghosts: scenarioChanges.ghosts ? reprojectGeoJson(scenarioChanges.ghosts, network.crs) : null } : null),
     [scenarioChanges, network.crs],
@@ -1829,6 +1848,15 @@ export function NetworkMap({
       ;(window as unknown as { __ssMap?: maplibregl.Map }).__ssMap = map
     }
 
+    geomEditorRef.current = new GeometryEditor(map, {
+      toWgs: (x, y) => projectToWgs84(x, y, networkRef.current.crs || undefined) as [number, number],
+      toProject: (lng, lat) => wgs84ToProject(lng, lat, handlersRef.current.networkCrs) as [number, number],
+      wgsNetwork: () => wgsGeojsonRef.current,
+      projNetwork: () => networkRef.current.geojson,
+      onEnd: (c) => handlersRef.current.onGeomEditEnd?.(c),
+      onHint: setGeomHint,
+    })
+
     const canvas = map.getCanvas()
     const blockContextMenu = (e: Event) => e.preventDefault()
     canvas.addEventListener('contextmenu', blockContextMenu)
@@ -1940,7 +1968,7 @@ export function NetworkMap({
     }
 
     map.on('click', (e) => {
-      if (handlersRef.current.measuring) return
+      if (handlersRef.current.measuring || geomEditing()) return
       const h = handlersRef.current
       const mode = h.drawMode
 
@@ -2058,6 +2086,10 @@ export function NetworkMap({
     map.on('mouseup', (e) => {
       if (handlersRef.current.measuring) return
       if (e.originalEvent.button !== 2 || !rightDown) return
+      if (geomEditing()) {
+        rightDown = null
+        return
+      }
       const moved = Math.hypot(e.point.x - rightDown.x, e.point.y - rightDown.y)
       rightDown = null
       const h = handlersRef.current
@@ -2128,7 +2160,7 @@ export function NetworkMap({
       'mousedown',
       (ev: MouseEvent) => {
         const h = handlersRef.current
-        if (h.measuring || !ev.shiftKey || ev.button !== 0 || h.drawMode !== 'select' || !h.onBoxSelect || h.profilePickMode) return
+        if (h.measuring || geomEditing() || !ev.shiftKey || ev.button !== 0 || h.drawMode !== 'select' || !h.onBoxSelect || h.profilePickMode) return
         ev.preventDefault()
         ev.stopPropagation()
         map.dragPan.disable()
@@ -2143,7 +2175,7 @@ export function NetworkMap({
     )
 
     map.on('dblclick', (e) => {
-      if (handlersRef.current.measuring) return
+      if (handlersRef.current.measuring || geomEditing()) return
       const h = handlersRef.current
       if (h.drawMode === 'add-subcatchment') {
         e.preventDefault()
@@ -2165,6 +2197,10 @@ export function NetworkMap({
 
     map.on('mousemove', (e) => {
       if (handlersRef.current.measuring) return
+      if (geomEditing()) {
+        setHover(null)
+        return
+      }
       if (dragNodeIdRef.current || middlePanRef.current.active) return
       if (e.originalEvent.buttons !== 0) return
       const point = e.point
@@ -2249,7 +2285,7 @@ export function NetworkMap({
 
     map.on('mousedown', (e) => {
       if (handlersRef.current.measuring) return
-      if (e.originalEvent.button === 1) return
+      if (e.originalEvent.button === 1 || geomEditing()) return
       if (handlersRef.current.drawMode !== 'select') return
       if (!e.originalEvent.altKey || handlersRef.current.profilePickMode) return
       const feats = map.queryRenderedFeatures(e.point, {
@@ -2313,6 +2349,8 @@ export function NetworkMap({
       canvas.removeEventListener('mousedown', preventAutoScroll)
       window.removeEventListener('mouseup', windowMouseUp)
       window.removeEventListener('keydown', onKey)
+      geomEditorRef.current?.stop()
+      geomEditorRef.current = null
       map.remove()
       mapRef.current = null
       if (getCurrentMap() === map) setCurrentMap(null)
@@ -3539,6 +3577,19 @@ export function NetworkMap({
         <span className="ml-1.5 capitalize text-muted" />
         <div className="tabular-nums text-fg-soft empty:hidden" />
       </div>
+      {geomHint && (
+        <div role="status" className="map-overlay absolute bottom-[calc(var(--map-dock-h,0.75rem)+0.5rem)] left-1/2 z-30 flex w-max max-w-[min(46rem,calc(100%-2rem))] -translate-x-1/2 items-center gap-3 px-3 py-1.5 text-[12px] text-fg-soft" data-testid="geom-edit-bar">
+          <span className="min-w-0">{geomHint}</span>
+          {geomEdit?.mode !== 'reconnect' && (
+            <button type="button" onClick={() => geomEditorRef.current?.finish()} className="shrink-0 rounded-md bg-accent px-2.5 py-1 text-[12px] font-medium text-white hover:opacity-90">
+              Done
+            </button>
+          )}
+          <button type="button" onClick={() => geomEditorRef.current?.cancel()} className="shrink-0 rounded-md px-2 py-1 text-[12px] text-fg-soft hover:bg-fg/[0.08]">
+            Cancel
+          </button>
+        </div>
+      )}
       {zoomHint && (
         <div role="status" className="map-overlay pointer-events-none absolute bottom-[calc(var(--map-dock-h,0.75rem)+0.5rem)] left-1/2 z-30 -translate-x-1/2 whitespace-nowrap px-3 py-1.5 text-[12px] text-fg-soft">
           Zoomed in so elements land at a usable size. Click again to place.

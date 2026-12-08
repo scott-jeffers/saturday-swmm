@@ -39,6 +39,29 @@ class Merge(BaseModel):
     remove: str
 
 
+class Geometry(BaseModel):
+    nodes: dict[str, list[float]] = {}
+    vertices: dict[str, list[list[float]]] = {}
+    polygons: dict[str, list[list[float]]] = {}
+    label: Optional[str] = None
+
+
+class Reconnect(BaseModel):
+    link: str
+    end: str
+    node: str
+
+
+@router.post("/geometry")
+def geometry(body: Geometry) -> dict[str, Any]:
+    return network_tools_service.set_geometry(body.nodes, body.vertices, body.polygons, body.label)
+
+
+@router.post("/reconnect")
+def reconnect(body: Reconnect) -> dict[str, Any]:
+    return network_tools_service.reconnect(body.link, body.end, body.node)
+
+
 @router.post("/reverse")
 def reverse(body: Links) -> dict[str, Any]:
     return network_tools_service.reverse(body.links)

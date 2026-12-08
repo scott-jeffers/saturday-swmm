@@ -365,6 +365,79 @@ class NetworkToolsService:
         self._save(m, f"Split {link_id} at {round(fraction * 100)} %")
         return {"node": nid, "links": [link_id, new_link]}
 
+    # ------------------------------------------------------------ geometry
+    def set_geometry(
+        self,
+        nodes: Optional[dict[str, list[float]]] = None,
+        vertices: Optional[dict[str, list[list[float]]]] = None,
+        polygons: Optional[dict[str, list[list[float]]]] = None,
+        label: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Move nodes, reshape links (their bends) and subcatchment outlines in one undo step.
+
+        Coordinates are in the model's own units. Links are drawn from their end
+        nodes' coordinates, so a moved node carries its links' ends with it.
+        """
+        nodes, vertices, polygons = nodes or {}, vertices or {}, polygons or {}
+        m = self._load()
+
+        def pt(v: Any, what: str) -> tuple[float, float]:
+            if not isinstance(v, (list, tuple)) or len(v) < 2 or not all(math.isfinite(float(c)) for c in v[:2]):
+                raise HTTPException(status_code=400, detail=f"Bad coordinates for {what}")
+            return float(v[0]), float(v[1])
+
+        for nid, xy in nodes.items():
+            if not m.node_section(nid):
+                raise HTTPException(status_code=404, detail=f"Node not found: {nid}")
+            x, y = pt(xy, nid)
+            m.rows("COORDINATES")[nid] = [f"{nid}  {_fmt(x)}  {_fmt(y)}"]
+        for lid, pts in vertices.items():
+            if not m.link_section(lid):
+                raise HTTPException(status_code=404, detail=f"Link not found: {lid}")
+            m.set_vertices(lid, [pt(p, lid) for p in pts])
+        for sid, pts in polygons.items():
+            if sid not in m.rows("SUBCATCHMENTS"):
+                raise HTTPException(status_code=404, detail=f"Subcatchment not found: {sid}")
+            ring = [pt(p, sid) for p in pts]
+            if len(ring) > 1 and ring[0] == ring[-1]:
+                ring.pop()
+            if len(ring) < 3:
+                raise HTTPException(status_code=400, detail=f"{sid} needs at least three corners")
+            m.rows("POLYGONS")[sid] = [f"{sid}  {_fmt(x)}  {_fmt(y)}" for x, y in ring]
+        n = len(nodes) + len(vertices) + len(polygons)
+        if not n:
+            return {"changed": 0}
+        if not label:
+            only = next(iter([*nodes, *vertices, *polygons]))
+            label = f"Move {only}" if nodes and n == 1 else f"Reshape {only}" if n == 1 else f"Edit the shape of {n} objects"
+        self._save(m, label)
+        return {"changed": n}
+
+    # ----------------------------------------------------------- reconnect
+    def reconnect(self, link_id: str, end: str, node_id: str) -> dict[str, Any]:
+        """Attach one end of a link to a different node (its bends stay)."""
+        if end not in ("from", "to"):
+            raise HTTPException(status_code=400, detail="end must be from or to")
+        m = self._load()
+        sec = m.link_section(link_id)
+        if not sec:
+            raise HTTPException(status_code=404, detail=f"Link not found: {link_id}")
+        if not m.node_section(node_id):
+            raise HTTPException(status_code=404, detail=f"Node not found: {node_id}")
+        t = m.toks(sec, link_id)
+        assert t is not None
+        i = 1 if end == "from" else 2
+        other = t[2] if end == "from" else t[1]
+        if node_id == other:
+            raise HTTPException(status_code=400, detail="A link can't start and end at the same node")
+        old = t[i]
+        if old == node_id:
+            return {"link": link_id, "from_node": t[1], "to_node": t[2]}
+        t[i] = node_id
+        m.set_toks(sec, link_id, t)
+        self._save(m, f"Reconnect {link_id} ({end} {old} → {node_id})")
+        return {"link": link_id, "from_node": t[1], "to_node": t[2]}
+
     # -------------------------------------------------------------- merge
     def merge(self, keep: str, remove: str) -> dict[str, Any]:
         if keep == remove:
