@@ -118,6 +118,37 @@ const stormOf = (r: ResultSet) => r.stormId ?? 'model'
 type ScenRow = { id: string; name: string; parent: string | null; inp: string; description?: string; [k: string]: unknown }
 type StormRow = { id: string; name: string; [k: string]: unknown }
 
+/** The project's scenario tree as its scenarios.json says, before the editor has started
+ *  (it starts on the first edit or comparison; listing shouldn't wait for it). */
+function localScenarios(): { active: string; scenarios: (ScenRow & Record<string, unknown>)[] } | null {
+  const p = getProject()!
+  const f = p.projectFiles?.['scenarios.json']
+  if (!f) return null
+  try {
+    const j = JSON.parse(new TextDecoder().decode(f)) as { scenarios?: ScenRow[] }
+    const list = (j.scenarios ?? []).filter((s) => s && typeof s.id === 'string')
+    if (!list.some((s) => s.id === 'base')) return null
+    return {
+      active: p.scenario?.id ?? 'base',
+      scenarios: list.map((s) => ({
+        created: '',
+        description: '',
+        locked: false,
+        changes: 0,
+        flags: 0,
+        behind: 0,
+        ...s,
+        parent: s.parent ?? null,
+        exists: s.id === 'base' || Boolean(p.projectFiles?.[s.inp]),
+        has_results: false,
+        children: list.filter((c) => c.parent === s.id).map((c) => c.id),
+      })),
+    }
+  } catch {
+    return null
+  }
+}
+
 /** The project's scenarios and storms: from the editor once a project has any, else Base and the model's own rain. */
 async function scenariosAndStorms(): Promise<{ scenarios: ScenRow[]; activeScenario: string; storms: StormRow[]; activeStorm: string }> {
   const p = getProject()!
@@ -126,7 +157,11 @@ async function scenariosAndStorms(): Promise<{ scenarios: ScenRow[]; activeScena
   let activeScenario = 'base'
   let storms: StormRow[] = [{ id: 'model', name: 'Model rainfall', kind: 'model' }]
   let activeStorm = 'model'
-  if (backendStarted() || files.includes('scenarios.json')) {
+  const local = !backendStarted() ? localScenarios() : null
+  if (local) {
+    scenarios = local.scenarios
+    activeScenario = local.active
+  } else if (backendStarted() || files.includes('scenarios.json')) {
     const r = await callBackend('GET', '/api/scenarios', '', null)
     if (r.status < 400) {
       const j = r.json as { active: string; scenarios: ScenRow[] }
@@ -405,6 +440,8 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
           // A model with no scenarios yet doesn't need the editor started to say so.
           if (!backendStarted() && !p.projectFiles?.['scenarios.json'])
             return ok(withResults({ active: 'base', scenarios: [{ id: 'base', name: 'Base', parent: null, inp: p.inpName, created: '', description: '', locked: false, exists: true, has_results: false, children: [], changes: 0, flags: 0, behind: 0, results_stale: false }] }))
+          const local = method === 'GET' && !backendStarted() ? localScenarios() : null
+          if (local) return ok(withResults(local))
           const r = await callBackend(method, path, url.search.replace(/^\?/, ''), body)
           if (r.status < 400) r.json = withResults(r.json as Parameters<typeof withResults>[0])
           return r

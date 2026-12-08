@@ -234,9 +234,14 @@ export async function makeCurrent(id: string) {
   notify()
 }
 
-export async function updateResult(id: string, patch: { label?: string }) {
+export async function updateResult(id: string, patch: { label?: string; scenarioId?: string; scenarioName?: string; inpPrint?: string }) {
   const r = project?.results.find((x) => x.id === id)
   if (r && patch.label !== undefined) r.label = patch.label.slice(0, 120)
+  if (r && patch.scenarioId !== undefined) {
+    r.scenarioId = patch.scenarioId
+    r.scenarioName = patch.scenarioName
+  }
+  if (r && patch.inpPrint !== undefined) r.inpPrint = patch.inpPrint
   await save()
   notify()
 }
