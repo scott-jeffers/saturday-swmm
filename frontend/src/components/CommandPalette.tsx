@@ -90,7 +90,7 @@ export function CommandPalette({ enabled }: { enabled: boolean }) {
                   run: () =>
                     void api.createSnapshot(`Snapshot ${new Date().toLocaleString()}`).then(() => qc.invalidateQueries({ queryKey: ['snapshots'] })),
                 },
-                { id: 'm-edit', label: 'Map: Edit mode', group: 'Actions', run: mode('edit') },
+                { id: 'm-edit', label: 'Map: edit the network', group: 'Actions', run: mode('edit') },
                 {
                   id: 'a-lengths',
                   label: 'Set every conduit length from the map',
@@ -103,8 +103,8 @@ export function CommandPalette({ enabled }: { enabled: boolean }) {
                 // A review package is a folder of the desktop's files; online the model is already in the browser.
                 ...(IS_VIEWER ? [] : [{ id: 'a-share', label: 'Download a review package (.zip) for the browser viewer', group: 'Actions', run: () => window.open('/api/projects/package', '_self') }]),
               ],
-          { id: 'm-results', label: 'Map: Results mode', group: 'Actions', run: mode('results') },
-          { id: 'm-review', label: 'Map: Review mode (design checks)', group: 'Actions', run: mode('review') },
+          { id: 'm-results', label: 'Map: show results', group: 'Actions', run: mode('results') },
+          { id: 'm-review', label: 'Map: design checks and cost', group: 'Actions', run: mode('review') },
         ]
       : []
     const general: Cmd[] = [

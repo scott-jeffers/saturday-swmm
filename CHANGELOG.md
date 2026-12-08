@@ -5,6 +5,21 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**No more map modes**
+- Edit / Results / Review is replaced by two toggles on the map bar:
+  - **Edit** turns the drawing tools on and off.
+  - **Results** shows depths, flows and the time bar. It's on by default when the scenario has results, and it comes on by itself after a run.
+- Review's jobs moved:
+  - Colouring the map is now graduated colours in Layers.
+  - Find by property is **Select by…** in the ⋯ menu.
+  - Design checks and the cost estimate are **Design checks and cost** in the ⋯ menu.
+- Each layer has one colour choice, whatever is showing: **Results** (the default: depths, flows and runoff when there are results, and the colour you pick otherwise), **Single** (always that colour, even over results), or **Graduated** (by a value, even over results).
+
+**One bottom panel for Table, Profile and Graphs**
+- Table, Profile and Graphs share one panel under the map, with one set of tabs. When it's collapsed, the tabs stay as a thin strip; click a tab to open it, and click it again to collapse.
+- ⤢ fills the window with the panel. This replaces the full-page views and the beside-the-map option.
+- The Table, Profile and Graphs buttons leave the map bar. Pop out moves to the panel's header, and the time bar's ✕ is gone.
+
 **Elements table: every SWMM input, and mass editing**
 - Every tab shows all of its SWMM inputs, in column groups (for example Subcatchment, Subareas and Infiltration). New columns include subarea n and depression storage, % routed, infiltration parameters (named for the model's method), snow pack, conduit initial and max flow, Geom1 to Geom4 and barrels, storage curve coefficients, orifice open/close time and weir end contractions.
 - The Columns menu is grouped: show or hide a whole group at once, or "Show all".
@@ -33,7 +48,6 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Pick the value, a colour ramp (with Flip), and either Classes (3 to 9, with natural breaks, equal interval or quantile) or a smooth Gradient.
 - Links can also get wider lines for higher values.
 - A legend shows the classes in the style panel and under the layer in the tree.
-- Layer colours show in Edit and Review. Results mode keeps colouring by results.
 
 **One scenario menu and a clearer map bar**
 - The project, scenario, storm and compare dropdowns are now one button ("drexel · With LID · 100-yr storm"). It opens one menu with Project, Scenario, Storm (or Results, online) and Compare with, top to bottom. While comparing, a "vs …" chip with a ✕ stays in the bar.

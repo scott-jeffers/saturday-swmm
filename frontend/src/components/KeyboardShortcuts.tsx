@@ -32,7 +32,7 @@ const GROUPS: [string, [string, string][]][] = [
     ['Enter', 'Finish a subcatchment or mesh outline'],
     ['Alt drag', 'Move a node'],
   ]],
-  ['Map, Edit mode', [
+  ['Map, while editing', [
     ['V', 'Select'],
     ['J / O / S', 'Add a junction, outfall or storage unit'],
     ['L', 'Draw a link (conduit, pump, orifice, weir or outlet)'],

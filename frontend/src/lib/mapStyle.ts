@@ -22,7 +22,12 @@ export const STYLE_KEYS = [
 export type StyleKey = (typeof STYLE_KEYS)[number]
 
 /** `graduated`: colour by an attribute instead of one colour. */
-export type ElementStyle = { size?: number; opacity?: number; color?: string; graduated?: Graduated }
+/**
+ * colourBy: how the layer is coloured. Left out, it shows results when there
+ * are results and `color` otherwise; 'single' keeps `color` even then. With
+ * `graduated` set, the layer is coloured by that value.
+ */
+export type ElementStyle = { size?: number; opacity?: number; color?: string; colourBy?: 'single'; graduated?: Graduated }
 export type MapStyle = Partial<Record<StyleKey, ElementStyle>>
 
 /** A short palette keeps the choice quick and the map legible. */
@@ -47,7 +52,7 @@ export const styleSize = (style: MapStyle, key: StyleKey) => style[key]?.size ??
 export const styleOpacity = (style: MapStyle, key: StyleKey) => style[key]?.opacity ?? 1
 
 export function isStyled(s: ElementStyle | undefined): boolean {
-  return !!s && (s.size != null || s.opacity != null || s.color != null || s.graduated != null)
+  return !!s && (s.size != null || s.opacity != null || s.color != null || s.colourBy != null || s.graduated != null)
 }
 
 function parse(raw: string): MapStyle {
