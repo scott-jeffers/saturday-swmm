@@ -7,10 +7,10 @@ import { Activity, FileUp, Percent } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { cn } from '../../lib/cn'
-import { freeName, hoursOf, seriesStats, seriesXY, trim, usedBy, type Sections, type TimeSeries } from '../../lib/seriesData'
+import { freeName, hoursOf, rainDepth, seriesStats, seriesXY, trim, usedBy, type Sections, type TimeSeries } from '../../lib/seriesData'
 import { Button } from '../ui'
 import { ImportDialog } from './ImportDialog'
-import { EmptyEditor, Grid, ItemHeader, ItemList, Stat, axisTick, fmt, hhmm, tooltipStyle, type ListItem } from './shared'
+import { EmptyEditor, Grid, ItemHeader, ItemList, Stat, axisTick, fmt, focusName, hhmm, itemMenu, tooltipStyle, useConfirmDelete, type ListItem } from './shared'
 
 const GROUP_ORDER = ['Rainfall', 'Inflows', 'Outfall stage', 'Climate', 'Not used']
 
@@ -31,6 +31,7 @@ export function TimeSeriesTab({
   pick,
   setPick,
   onRename,
+  us,
 }: {
   list: TimeSeries[]
   setList: (l: TimeSeries[]) => void
@@ -39,8 +40,10 @@ export function TimeSeriesTab({
   pick: string | null
   setPick: (n: string | null) => void
   onRename: (from: string, to: string) => void
+  us: boolean
 }) {
   const [importing, setImporting] = useState(false)
+  const [confirmDelete, deleteDialog] = useConfirmDelete('time series')
   const [scale, setScale] = useState('')
   const current = list.find((s) => s.name === pick) ?? list[0] ?? null
   const items: ListItem[] = useMemo(
@@ -57,6 +60,20 @@ export function TimeSeriesTab({
   }
   const refs = current ? usedBy('timeseries', current.name, secs) : []
   const rain = refs.some((r) => r.section === 'RAINGAGES')
+  // The first gage that reads this series: its format and interval turn values into a depth.
+  const gage = current && rain ? secs.RAINGAGES?.map((r) => r.values.map((v) => v.replace(/^"|"$/g, ''))).find((v) => v[4]?.toUpperCase() === 'TIMESERIES' && v[5]?.toUpperCase() === current.name.toUpperCase()) : undefined
+  const duplicate = (name: string) => {
+    const src = list.find((s) => s.name === name)
+    if (!src) return
+    const n = freeName(`${name}_copy`, list.map((s) => s.name))
+    setList([...list, { ...src, name: n, points: src.points.map((p) => ({ ...p })) }])
+    setPick(n)
+  }
+  const remove = (name: string) =>
+    confirmDelete(name, usedBy('timeseries', name, secs), () => {
+      setList(list.filter((s) => s.name !== name))
+      setPick(null)
+    })
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 max-md:flex-col">
@@ -69,6 +86,7 @@ export function TimeSeriesTab({
         addLabel="New time series"
         missing={missing}
         onCreateMissing={(n) => add(n)}
+        menu={(n) => itemMenu({ onRename: focusName, onDuplicate: () => duplicate(n), onDelete: () => remove(n) })}
         extra={
           <Button variant="outline" size="sm" className="w-full" onClick={() => setImporting(true)}>
             <FileUp className="h-3.5 w-3.5" /> Import from a file or Excel
@@ -85,15 +103,10 @@ export function TimeSeriesTab({
               onRename(current.name, to)
               setPick(to)
             }}
-            onDuplicate={() => {
-              const n = freeName(`${current.name}_copy`, list.map((s) => s.name))
-              setList([...list, { ...current, name: n, points: current.points.map((p) => ({ ...p })) }])
-              setPick(n)
-            }}
-            onDelete={() => {
-              setList(list.filter((s) => s.name !== current.name))
-              setPick(null)
-            }}
+            onDuplicate={() => duplicate(current.name)}
+            onDelete={() => remove(current.name)}
+            desc={current.desc}
+            onDesc={(desc) => update({ desc })}
           >
             <div className="inline-flex rounded-md border border-border p-0.5 text-[12px]" role="radiogroup" aria-label="Where the values are">
               {(['inline', 'file'] as const).map((k) => (
@@ -116,32 +129,29 @@ export function TimeSeriesTab({
                 <span className="mb-1 block text-[12px] text-muted">File path (relative to the .inp file, or absolute)</span>
                 <input value={current.file} onChange={(e) => update({ file: e.target.value })} className="field h-8 w-full font-mono text-[12.5px]" />
               </label>
-              <p className="m-0 max-w-xl text-[12.5px] leading-relaxed text-fg-soft">
-                SWMM reads the values from this file when the model runs. Each line holds a date, time and value (or hours and a value); lines starting with a semicolon are comments. To bring the
-                values into the model instead, switch to <span className="font-medium text-fg">In the model</span> and import the file.
-              </p>
+              <p className="m-0 max-w-xl text-[12px] text-muted">SWMM reads it at run time: a date, time and value on each line, or hours and a value.</p>
             </div>
           ) : (
-            <SeriesBody s={current} rain={rain} onPoints={(points) => update({ points })} scale={scale} setScale={setScale} onImport={() => setImporting(true)} />
+            <SeriesBody s={current} rain={rain} depth={rainDepth(current, gage)} us={us} onPoints={(points) => update({ points })} scale={scale} setScale={setScale} onImport={() => setImporting(true)} />
           )}
         </div>
       ) : (
         <EmptyEditor
           icon={<Activity className="h-5 w-5 text-ic-rain" />}
-          title="No time series yet"
-          body="Time series give the model values that change over time: rainfall for a rain gage, an inflow hydrograph at a node, an outfall’s stage, or temperature and evaporation. Type values in, paste them from a spreadsheet, or import a file."
+          body="No time series yet. They carry rainfall, inflows, outfall stages and climate data over time."
           actions={
             <>
-              <Button variant="primary" onClick={() => add()}>
+              <Button variant="primary" size="sm" onClick={() => add()}>
                 New time series
               </Button>
-              <Button variant="outline" onClick={() => setImporting(true)}>
+              <Button variant="outline" size="sm" onClick={() => setImporting(true)}>
                 <FileUp className="h-3.5 w-3.5" /> Import
               </Button>
             </>
           }
         />
       )}
+      {deleteDialog}
       <ImportDialog
         open={importing}
         onOpenChange={setImporting}
@@ -162,7 +172,7 @@ export function TimeSeriesTab({
   )
 }
 
-function SeriesBody({ s, rain, onPoints, scale, setScale, onImport }: { s: TimeSeries; rain: boolean; onPoints: (p: TimeSeries['points']) => void; scale: string; setScale: (v: string) => void; onImport: () => void }) {
+function SeriesBody({ s, rain, depth, us, onPoints, scale, setScale, onImport }: { s: TimeSeries; rain: boolean; depth: number | null; us: boolean; onPoints: (p: TimeSeries['points']) => void; scale: string; setScale: (v: string) => void; onImport: () => void }) {
   const xy = useMemo(() => seriesXY(s), [s])
   const stats = useMemo(() => seriesStats(s), [s])
   const data = xy.x.map((x, i) => ({ x, y: xy.y[i] }))
@@ -199,7 +209,7 @@ function SeriesBody({ s, rain, onPoints, scale, setScale, onImport }: { s: TimeS
         <Stat label="Covers" value={stats ? hhmm(stats.span) : '–'} />
         <Stat label="Lowest" value={stats ? fmt(stats.min) : '–'} />
         <Stat label="Highest" value={stats ? fmt(stats.max) : '–'} />
-        <Stat label={rain ? 'Sum of values' : 'Area under curve (value·h)'} value={stats ? fmt(rain ? stats.total : stats.integral) : '–'} />
+        {rain ? <Stat label={`Rain depth (${us ? 'in' : 'mm'})`} value={depth != null ? fmt(depth) : '–'} /> : <Stat label="Area under curve (value·h)" value={stats ? fmt(stats.integral) : '–'} />}
         {invalid.size > 0 && <Stat label="To check" value={`${invalid.size} row${invalid.size === 1 ? '' : 's'}`} tone="warn" />}
       </div>
       <div className="h-56 rounded-lg border border-border bg-elevated px-1 pt-2">

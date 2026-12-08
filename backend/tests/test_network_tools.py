@@ -110,3 +110,55 @@ def test_rims_from_dem(tmp_path: Path, monkeypatch):
     reasons = {x["id"]: x["reason"] for x in out["skipped"]}
     assert "below the invert" in reasons["J2"] and "rim" in reasons["OF1"]
     assert c.get("/api/edits").json()["undo"][0] == "Set 1 rim from the DEM"
+
+
+def test_geometry_moves_and_reshapes_in_one_step(tmp_path: Path):
+    c, inp = _open(tmp_path)
+    before = inp.read_text()
+    a = _link(c, "C1")
+    frm = a["from_node"]
+    sub = "S1"
+    r = c.post(
+        "/api/model/tools/geometry",
+        json={
+            "nodes": {frm: [123.5, 456.25]},
+            "vertices": {"C1": [[1, 2], [3, 4]]},
+            "polygons": {sub: [[0, 0], [10, 0], [10, 10], [0, 0]]},
+        },
+        headers=H,
+    )
+    assert r.status_code == 200, r.text
+    text = inp.read_text()
+    assert f"{frm}  123.5  456.25" in text
+    assert "C1  1  2" in text and "C1  3  4" in text
+    assert f"{sub}  10  10" in text and text.count(f"\n{sub}  0  0") == 1  # closing point dropped
+    net = c.get("/api/model/network").json()["geojson"]["features"]
+    line = next(f for f in net if f["properties"]["object_type"] == "link" and f["properties"]["id"] == "C1")
+    assert line["geometry"]["coordinates"][:3] == [[123.5, 456.25], [1, 2], [3, 4]]
+    assert c.get("/api/edits").json()["undo"][0] == "Edit the shape of 3 objects"
+    c.post("/api/edits/undo", headers=H)
+    assert inp.read_text() == before
+
+
+def test_geometry_rejects_bad_input(tmp_path: Path):
+    c, _ = _open(tmp_path)
+    assert c.post("/api/model/tools/geometry", json={"nodes": {"nope": [0, 0]}}, headers=H).status_code == 404
+    sub = "S1"
+    assert c.post("/api/model/tools/geometry", json={"polygons": {sub: [[0, 0], [1, 1]]}}, headers=H).status_code == 400
+
+
+def test_reconnect(tmp_path: Path):
+    c, inp = _open(tmp_path)
+    before = inp.read_text()
+    a = _link(c, "C1")
+    others = [f["properties"]["id"] for f in c.get("/api/model/network").json()["geojson"]["features"]
+              if f["properties"]["object_type"] == "node" and f["properties"]["id"] not in (a["from_node"], a["to_node"])]
+    r = c.post("/api/model/tools/reconnect", json={"link": "C1", "end": "to", "node": others[0]}, headers=H)
+    assert r.status_code == 200, r.text
+    b = _link(c, "C1")
+    assert (b["from_node"], b["to_node"]) == (a["from_node"], others[0])
+    assert c.get("/api/edits").json()["undo"][0].startswith("Reconnect C1")
+    bad = c.post("/api/model/tools/reconnect", json={"link": "C1", "end": "to", "node": a["from_node"]}, headers=H)
+    assert bad.status_code == 400
+    c.post("/api/edits/undo", headers=H)
+    assert inp.read_text() == before

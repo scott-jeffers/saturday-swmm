@@ -458,6 +458,7 @@ export type ProfileResults = {
   flood?: Map<string, number>
   maxDepth?: Map<string, number>
   flow?: Map<string, number>
+  velocity?: Map<string, number>
   maxFlow?: Map<string, number>
 }
 
@@ -582,6 +583,7 @@ export function buildProfile(
         invert_us: us, invert_ds: ds, diameter: diam, crown_us: us + diam, crown_ds: ds + diam,
         link_kind: la.link_kind ?? null, shape: xs.shape ?? null,
         flow: results?.flow?.get(lid) ?? null, max_flow: results?.maxFlow?.get(lid) ?? null,
+        velocity: results?.velocity?.get(lid) ?? null,
         reversed: !(fromN === nid && toN === next),
       })
       distance += length

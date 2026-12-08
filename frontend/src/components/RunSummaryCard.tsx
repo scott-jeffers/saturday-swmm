@@ -78,12 +78,12 @@ function IssueFold({ errors, warnings }: { errors: string[]; warnings: string[] 
   )
 }
 
-export function RunSummaryBody({ s }: { s: RptSummary }) {
+export function RunSummaryBody({ s, wide = false }: { s: RptSummary; wide?: boolean }) {
   const engine = engineFromReport(s.engine)
   const pct = (v?: number | null) => (v == null ? '—' : `${v.toFixed(2)} %`)
   return (
     <>
-      <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+      <div className={`grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3 ${wide ? 'lg:grid-cols-6' : ''}`}>
         <Stat label="Runoff continuity error" value={pct(s.runoff_continuity_pct)} tone={continuityTone(s.runoff_continuity_pct)} />
         <Stat label="Routing continuity error" value={pct(s.routing_continuity_pct)} tone={continuityTone(s.routing_continuity_pct)} />
         <Stat label="Flooded nodes" value={String(s.flooded_nodes ?? 0)} tone={s.flooded_nodes ? 'text-warning' : undefined} />

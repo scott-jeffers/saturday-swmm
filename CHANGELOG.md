@@ -12,6 +12,49 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Storms: right-click a storm to run under it, rename it or delete it, and set how long runs keep going after it.
 - Climate change shows the adjustments already in the model and can remove them.
 - Design storm starts on SCS Type II, and NOAA depths show in mm when the storm is in mm. Shorter helper text throughout the page.
+**Move and reshape on the map (Edit mode)**
+- Right-click a node or subcatchment and choose **Move**: it follows the pointer and a click places it. A moved node takes its links' ends with it.
+- Right-click a link or subcatchment and choose **Edit vertices**: drag a bend, drag a segment to add one, right-click a bend or press Del to remove it. Bends snap to nodes and to neighbouring subcatchment corners (hold Alt to place freely). Enter, **Done** or a click on empty map finishes; Esc cancels.
+- Right-click a link for **Reconnect upstream end** or **Reconnect downstream end**, then click the node to attach it to.
+- Each edit is written to the model's coordinates, vertices and polygons and saved as one undo step.
+
+**INP text page**
+- The Text view now reads like a SWMM editor: section headers, comments, numbers, dates and keywords each have their own colour, and every section folds.
+- Problems are marked as you type, with a count under the editor: unknown sections, rows missing fields, words where numbers go, names that point at nothing, and duplicate names. Saving with errors asks first.
+- Hover a value to see its field name (Length, Roughness…); F12 or Ctrl+click jumps to where a name is defined, and Shift+F12 lists every use.
+- A right-click menu: go to definition, find every use, zoom to the object on the map, open the section as a table, copy and paste.
+- Compare a scenario with its parent side by side, with changes highlighted and unchanged stretches folded away.
+- Ctrl+S saves the text (it used to open the browser's save dialog), and saving or discarding keeps your place.
+- The section list follows the cursor, shows problem counts, works again when you pick the section you're already in, and lists sections it didn't know about under "Other". The page follows the Rainfall layout: one header with Save and a ⋯ menu in place of the Find, Replace and Go to line buttons.
+- Unsaved text typed in one scenario is flagged if you switch to another, so it isn't saved into the wrong one by accident.
+
+**Results**
+- The summary tables are now a list on the left with one table at a time on the right, under a new **Tables** tab, as in SWMM's own Summary Results window. A dot marks tables with flooding, surcharge or pipes over capacity.
+- New tables from the report: LID Performance, Groundwater, Flow Classification, Subcatchment Washoff and Link Pollutant Load. Outfall Loading now shows each pollutant's load, and Subcatchment Runoff and Outfall Loading show their units (so they convert to SI).
+- The run summary has a **Continuity and routing details** fold: every continuity balance from the status report in full, the time-step critical elements, unstable links, non-converging nodes and the routing time-step summary.
+- Problems, worst first: pipes full for under 3 minutes are listed apart, so the ones that matter come first.
+- Fixed: Compare runs ranked the "biggest changes" by mixing columns in different units (hours with volumes), so a node that flooded less could come first. It now ranks by the first column (flood volume, max depth, max flow, peak runoff).
+- The report file (.rpt) is now a view of the Report tab. Shorter helper text, an empty state with a Run button, and one Print button.
+**Simulation options, laid out like EPA SWMM**
+- A section list on the left like Rainfall: General, Dates, Time steps, Dynamic wave, Reporting and files, Climate (and Engine and 2D in the desktop app). The duplicate Run tab is gone; every option has one home and one Save bar.
+- Plain names instead of raw keywords (Dynamic wave, Hazen-Williams, Dampen), SWMM's default shown in each empty field, process models as switches, and an Apply defaults button for Dynamic wave.
+- New: report file options ([REPORT]: input summary, control actions, averages, which elements) and hotstart and interface files ([FILES]).
+- Fixed: saving the run window always reset the report start to the start; now it only follows the start when it was the same.
+
+**Water quality page**
+- Laid out like Rainfall: a section list on the left (Pollutants, Treatment, Land uses, Coverage, Initial buildup) with one section at a time, and a list-and-details view for pollutants and land uses.
+- New: **Treatment** edits node treatment expressions ([TREATMENT]), checking each one and the names it uses before saving. **Initial buildup** edits the pollutant already on each subcatchment at the start ([LOADINGS]).
+- Fixed: the pollutant table's dropdowns were too narrow to read. Renaming a pollutant or land use now happens when you finish typing, so a half-typed or duplicate name no longer breaks its buildup, washoff, coverage or treatment links; renaming a pollutant also updates treatment expressions.
+- Right-click (or ⋯) a pollutant or land use to duplicate or delete it, a Coverage column to make every shown subcatchment that land use, or a row to clear it. Buildup from a time series picks from the model's time series.
+
+**Graphs**
+- The legend under each graph is gone: the chips above it are the legend, and when comparing runs a small key says which is solid and which is dashed. Hover a chip to pick its line out; right-click it for the element menu.
+- A graph draws up to 40 elements (was 12), each in its own colour. Past 16 the chips fold into "+N more".
+- The hover readout lists values largest first and stops at ten.
+- Time can read as dates or as elapsed hours, as in EPA SWMM. The CSV has both.
+- Values, when comparing runs, adds the change in peak and volume.
+- Save any graph as a PNG.
+- The empty page offers "Graph outfall inflow".
 
 **Scenarios**
 - Online, the example models open with their alternative as a real scenario (for example drexel's "No LID (campus today)"), with its run attached, instead of only as a second set of results. The Scenarios and Runs pages now list it.
@@ -21,6 +64,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 **SWMM manual on saturday-swmm.com**
 - The EPA SWMM 5.2 User's Manual and the three-volume Reference Manual now live at [saturday-swmm.com/manual](https://saturday-swmm.com/manual/), in the site's own design: every chapter, figure, table and equation, a sidebar that follows your place, and search across all five manuals (press <kbd>/</kbd>).
+- The manual is set for long reading: Source Serif text at a comfortable size and line length, Inter for headings and tables, JetBrains Mono for code and input-file lines.
 - Every manual link in the app points there, and the Control rules link now opens the control rule format itself (Appendix C).
 
 **Design pass on Model setup, Table, Profile, Graphs and Results**

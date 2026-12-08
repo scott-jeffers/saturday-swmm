@@ -178,6 +178,10 @@ export interface RptSummary {
   errors?: string[]
   elapsed?: string | null
   highest_continuity_errors?: string[]
+  /** The status report's continuity blocks: rows of (item, value per column). */
+  continuity?: { title: string; columns: string[]; units: string[]; rows: (string | number | null)[][] }[]
+  /** The status report's routing notes (time-step critical elements, non-converging nodes, …), as written. */
+  diagnostics?: { title: string; lines: string[] }[]
   tables?: RptTable[]
 }
 
@@ -736,6 +740,8 @@ export interface ProfileLink {
   shape?: string | null
   flow?: number | null
   max_flow?: number | null
+  /** Velocity at the shown time, for the energy grade line. */
+  velocity?: number | null
   /** The path runs against the link's from→to direction. */
   reversed?: boolean
 }
@@ -1145,7 +1151,7 @@ export const api = {
       '/api/model/objects/bulk-delete',
       { method: 'POST', body: JSON.stringify({ items, cascade }) },
     ),
-  networkTool: <T = Record<string, unknown>>(tool: 'reverse' | 'lengths' | 'rims-from-dem' | 'interpolate' | 'split' | 'merge', body: Record<string, unknown>) =>
+  networkTool: <T = Record<string, unknown>>(tool: 'reverse' | 'lengths' | 'rims-from-dem' | 'interpolate' | 'split' | 'merge' | 'geometry' | 'reconnect', body: Record<string, unknown>) =>
     request<T>(`/api/model/tools/${tool}`, { method: 'POST', body: JSON.stringify(body) }),
   siteDem: (resolution_m: number) =>
     request<{ file: string; width: number; height: number; vertical_unit: string; note: string | null }>('/api/site-data/dem', { method: 'POST', body: JSON.stringify({ resolution_m }) }),
@@ -1253,6 +1259,8 @@ export const api = {
   getCrsPresets: () =>
     request<{ presets: CrsPreset[] }>('/api/crs/presets').then((r) => r.presets),
   getInp: () => request<InpContent>('/api/inp'),
+  /** Another scenario's model text (to compare the open one with its parent). */
+  getScenarioInp: (id: string) => request<{ id: string; text: string }>(`/api/inp/scenario/${encodeURIComponent(id)}`),
   saveInp: (text: string) =>
     request<InpContent>('/api/inp', {
       method: 'PUT',

@@ -723,6 +723,33 @@
    "Peak Runoff",
    "Runoff Coeff"
   ],
+  "LID Performance Summary": [
+   "Subcatchment",
+   "LID Control",
+   "Total Inflow",
+   "Evap Loss",
+   "Infil Loss",
+   "Surface Outflow",
+   "Drain Outflow",
+   "Initial Storage",
+   "Final Storage",
+   "Continuity Error"
+  ],
+  "Groundwater Summary": [
+   "Subcatchment",
+   "Total Infil",
+   "Total Evap",
+   "Total Lower Seepage",
+   "Total Lateral Outflow",
+   "Maximum Lateral Outflow",
+   "Average Upper Moist",
+   "Average Water Table",
+   "Final Upper Moist",
+   "Final Water Table"
+  ],
+  "Subcatchment Washoff Summary": [
+   "Subcatchment"
+  ],
   "Node Depth Summary": [
    "Node",
    "Type",
@@ -789,6 +816,19 @@
    "Max/Full Flow",
    "Max/Full Depth"
   ],
+  "Flow Classification Summary": [
+   "Conduit",
+   "Adjusted/Actual Length",
+   "Dry",
+   "Up Dry",
+   "Down Dry",
+   "Sub Crit",
+   "Sup Crit",
+   "Up Crit",
+   "Down Crit",
+   "Norm Ltd",
+   "Inlet Ctrl"
+  ],
   "Conduit Surcharge Summary": [
    "Conduit",
    "Hours Full Both Ends",
@@ -808,10 +848,16 @@
    "Power Usage",
    "% Time Off Pump Curve Low",
    "% Time Off Pump Curve High"
+  ],
+  "Link Pollutant Load Summary": [
+   "Link"
   ]
  },
  "rpt_object_kind": {
   "Subcatchment Runoff Summary": "subcatchment",
+  "LID Performance Summary": "subcatchment",
+  "Groundwater Summary": "subcatchment",
+  "Subcatchment Washoff Summary": "subcatchment",
   "Node Depth Summary": "node",
   "Node Inflow Summary": "node",
   "Node Surcharge Summary": "node",
@@ -819,10 +865,31 @@
   "Storage Volume Summary": "node",
   "Outfall Loading Summary": "node",
   "Link Flow Summary": "link",
+  "Flow Classification Summary": "link",
   "Conduit Surcharge Summary": "link",
-  "Pumping Summary": "link"
+  "Pumping Summary": "link",
+  "Link Pollutant Load Summary": "link"
  },
- "rpt_unit_pattern": "^(Feet|Meters|in|mm|CFS|CMS|LPS|MGD|GPM|MLD|ft/sec|m/sec|10\\^6 (gal|ltr)|Percent|kW-hr|1000 ft3|1000 m3|acre-feet|hectare-m)$",
+ "rpt_unit_pattern": "^(Feet|Meters|in|mm|CFS|CMS|LPS|MGD|GPM|MLD|ft/sec|m/sec|10\\^6 (gal|ltr)|Percent|kW-hr|1000 ft3|1000 m3|acre-feet|hectare-m|ft|m|%|lbs|kg|LOGN)$",
+ "rpt_pollutant_columns": [
+  "Link Pollutant Load Summary",
+  "Outfall Loading Summary",
+  "Subcatchment Washoff Summary"
+ ],
+ "rpt_continuity_titles": [
+  "Runoff Quantity Continuity",
+  "Runoff Quality Continuity",
+  "Groundwater Continuity",
+  "Flow Routing Continuity",
+  "Quality Routing Continuity"
+ ],
+ "rpt_diagnostic_titles": [
+  "Highest Continuity Errors",
+  "Time-Step Critical Elements",
+  "Highest Flow Instability Indexes",
+  "Most Frequent Nonconverging Nodes",
+  "Routing Time Step Summary"
+ ],
  "out_vars": {
   "node": [
    [

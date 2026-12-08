@@ -97,15 +97,18 @@ export function ReportDocument({ embedded = false }: { embedded?: boolean }) {
 
   return (
     <div className="print:bg-white">
-      <div className="print-hidden mx-auto mb-4 flex max-w-[52rem] items-center gap-3">
-        <div className="flex-1">
-          {!embedded && <h1 className="m-0 text-[19px] font-semibold text-fg">Report</h1>}
-          <p className="m-0 mt-1 text-[13px] text-muted">A summary of the model and its last run, ready to print or save as PDF. Design checks use the rules from Design checks on the map (⋯ menu).</p>
+      {/* In Results, the page header has the Print button. */}
+      {!embedded && (
+        <div className="print-hidden mx-auto mb-4 flex max-w-[52rem] items-center gap-3">
+          <div className="flex-1">
+            <h1 className="m-0 text-[19px] font-semibold text-fg">Report</h1>
+            <p className="m-0 mt-1 text-[13px] text-muted">A summary of the model and its last run, ready to print or save as PDF. Design checks use the rules from Design checks on the map (⋯ menu).</p>
+          </div>
+          <Button variant="primary" onClick={() => window.print()}>
+            <Printer className="h-3.5 w-3.5" /> Print or save as PDF
+          </Button>
         </div>
-        <Button variant="primary" onClick={() => window.print()}>
-          <Printer className="h-3.5 w-3.5" /> Print or save as PDF
-        </Button>
-      </div>
+      )}
       <article className="mx-auto max-w-[52rem] rounded-md bg-white px-12 py-10 font-sans text-[11pt] leading-snug text-slate-900 shadow-[var(--shadow-panel)] print:max-w-none print:rounded-none print:px-0 print:py-0 print:shadow-none">
         <header className="border-b-2 border-slate-800 pb-3">
           <div className="text-[10pt] uppercase tracking-wide text-slate-500">SWMM model results</div>

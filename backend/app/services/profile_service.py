@@ -94,7 +94,7 @@ class ProfileService:
         """Per-node depth/head/flooding at a period plus max depth over the run;
         per-link flow at the period and peak |flow|. Empty when there are no results."""
         out_path = project_service.out_path()
-        res: dict[str, dict[str, float]] = {k: {} for k in ("depth", "head", "flood", "max_depth", "flow", "max_flow")}
+        res: dict[str, dict[str, float]] = {k: {} for k in ("depth", "head", "flood", "max_depth", "flow", "max_flow", "velocity")}
         if not out_path.is_file():
             return res
         try:
@@ -111,6 +111,7 @@ class ProfileService:
                 res["head"] = dict(zip(node_ids, (float(v) for v in out.node_result(period, OutNodeVar.HEAD))))
                 res["flood"] = dict(zip(node_ids, (float(v) for v in out.node_result(period, OutNodeVar.OVERFLOW))))
                 res["flow"] = dict(zip(link_ids, (float(v) for v in out.link_result(period, OutLinkVar.FLOW))))
+                res["velocity"] = dict(zip(link_ids, (float(v) for v in out.link_result(period, OutLinkVar.VELOCITY))))
         except Exception:
             pass
         return res
@@ -211,6 +212,7 @@ class ProfileService:
                         "shape": xs.get("shape"),
                         "flow": r["flow"].get(lid),
                         "max_flow": r["max_flow"].get(lid),
+                        "velocity": r["velocity"].get(lid),
                         "reversed": not (from_n == nid and to_n == path_nodes[i + 1]),
                     }
                 )
