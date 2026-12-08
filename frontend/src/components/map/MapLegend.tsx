@@ -124,19 +124,33 @@ function Swatch({ shape, color }: { shape: Shape; color: string }) {
  * Legend frame with a minimise button in its title row. Minimised, it shrinks
  * to a small "Legend" pill in the same corner. Remembered between sessions.
  */
-function LegendShell({ title, width, children }: { title: string; width: string; children: ReactNode }) {
+export function LegendShell({
+  title,
+  width,
+  chip = 'Legend',
+  prefKey = 'legend-folded',
+  children,
+}: {
+  title: string
+  width: string
+  /** Text on the minimised pill. */
+  chip?: string
+  /** Remembered folded/open setting; each legend can keep its own. */
+  prefKey?: string
+  children: ReactNode
+}) {
   // Folded until asked for, so it doesn't cover the map.
-  const collapsed = usePref('legend-folded', '1') === '1'
+  const collapsed = usePref(prefKey, '1') === '1'
   if (collapsed) {
     return (
       <button
         type="button"
-        onClick={() => setPref('legend-folded', '0')}
+        onClick={() => setPref(prefKey, '0')}
         className="map-overlay absolute bottom-[var(--map-dock-h,0.75rem)] right-3 z-10 inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-fg-soft hover:text-fg"
         aria-label={`Show ${title.toLowerCase()}`}
         title={`Show ${title.toLowerCase()}`}
       >
-        <ListTree className="h-3.5 w-3.5" /> Legend
+        <ListTree className="h-3.5 w-3.5" /> {chip}
       </button>
     )
   }
@@ -146,7 +160,7 @@ function LegendShell({ title, width, children }: { title: string; width: string;
         <span className="min-w-0 flex-1 truncate font-medium text-fg-soft">{title}</span>
         <button
           type="button"
-          onClick={() => setPref('legend-folded', '1')}
+          onClick={() => setPref(prefKey, '1')}
           className="-m-1 rounded p-1 text-muted hover:bg-fg/5 hover:text-fg"
           aria-label="Minimise legend"
           title="Minimise legend"
