@@ -43,6 +43,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Storm columns keep a steady width instead of stretching across the page, and an **Add scenario** row sits under the scenarios like **Add storm** beside the storms.
 
 **Rainfall**
+- Design storm is laid out like Rain record: 1 Where, 2 Return periods, 3 Shape on the left; the hyetograph, Add as storms, More options and Write into the .inp on the right.
 - Rainfall is down to Storms, Rain gage and Climate adjustments. Storms shows the model’s rain gage on one line and makes new storms from one New storm menu (Design storm, Rain record). The rain gage is a plain form with EPA SWMM’s own fields; a model with several gages lists them in a read-only table beside the same form.
 - Design storm is one step: pick return periods (24-hour SCS Type II with NOAA depths by default), see the hyetograph, and press Add or Add and run. Location, duration, distribution, uplift, your own depth and writing into the .inp sit under Customize. Rain gages only show when the model has more than one, and a single-gage model never asks which gage to use.
 - Every group in the Rainfall section list is labelled (Storms, Make a storm, Model rain), Climate change shows how many adjustments the model has, and each view links to its part of the manual, as on Simulation options and Water quality.
