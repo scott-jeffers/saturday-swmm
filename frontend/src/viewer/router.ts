@@ -163,22 +163,27 @@ async function scenariosAndStorms(): Promise<{ scenarios: ScenRow[]; activeScena
   let activeScenario = 'base'
   let storms: StormRow[] = [{ id: 'model', name: 'Model rainfall', kind: 'model' }]
   let activeStorm = 'model'
-  const local = !backendStarted() ? localScenarios() : null
-  if (local) {
-    scenarios = local.scenarios
-    activeScenario = local.active
-  } else if (backendStarted() || files.includes('scenarios.json')) {
-    const r = await callBackend('GET', '/api/scenarios', '', null)
-    if (r.status < 400) {
-      const j = r.json as { active: string; scenarios: ScenRow[] }
-      scenarios = j.scenarios
-      activeScenario = j.active
+  // The editor's lists once it runs; if it can't (still loading, or failed to load), what the project's files say.
+  const ask = async (path: string) => {
+    try {
+      const r = await callBackend('GET', path, '', null)
+      return r.status < 400 ? r.json : null
+    } catch {
+      return null
     }
   }
+  const local = localScenarios()
+  const fromEditor = backendStarted() || (files.includes('scenarios.json') && !local) ? ((await ask('/api/scenarios')) as { active: string; scenarios: ScenRow[] } | null) : null
+  if (fromEditor) {
+    scenarios = fromEditor.scenarios
+    activeScenario = fromEditor.active
+  } else if (local) {
+    scenarios = local.scenarios
+    activeScenario = local.active
+  }
   if (backendStarted() || files.some((k) => k.startsWith('storms/'))) {
-    const r = await callBackend('GET', '/api/storms', '', null)
-    if (r.status < 400) {
-      const j = r.json as { active: string; storms: StormRow[] }
+    const j = (await ask('/api/storms')) as { active: string; storms: StormRow[] } | null
+    if (j) {
       storms = j.storms
       activeStorm = j.active
     }

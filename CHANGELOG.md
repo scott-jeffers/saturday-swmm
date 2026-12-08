@@ -5,6 +5,8 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+- Scenarios page uses the Model setup section list. Each scenario is an item with its number of runs, under a "Compare" group with a side-by-side view. A picked scenario shows its runs and what differs from its parent. Online, run results still show if the editor can't load.
+
 **Rainfall**
 - The page now starts on **Storms**: the model's own rain first, then each storm, with which scenarios have run under each and whether those results are out of date. **Run scenarios × storms** is the one main button. Making a storm (design storm, rain record) comes next, and the rain gages and climate adjustments sit under "Model rain (advanced)".
 - Design storm is laid out as steps: where, how much rain, shape, add. NOAA Atlas 14 depths load by themselves into a table; click a depth to use it. **Add storm** takes you to the new storm. Writing a storm into the .inp is still there, as "Write it into the .inp instead".
