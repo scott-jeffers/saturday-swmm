@@ -5,6 +5,15 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**INP text page**
+- The Text view now reads like a SWMM editor: section headers, comments, numbers, dates and keywords each have their own colour, and every section folds.
+- Problems are marked as you type, with a count under the editor: unknown sections, rows missing fields, words where numbers go, names that point at nothing, and duplicate names. Saving with errors asks first.
+- Hover a value to see its field name (Length, Roughness…); F12 or Ctrl+click jumps to where a name is defined, and Shift+F12 lists every use.
+- A right-click menu: go to definition, find every use, zoom to the object on the map, open the section as a table, copy and paste.
+- Compare a scenario with its parent side by side, with changes highlighted and unchanged stretches folded away.
+- Ctrl+S saves the text (it used to open the browser's save dialog), and saving or discarding keeps your place.
+- The section list follows the cursor, shows problem counts, works again when you pick the section you're already in, and lists sections it didn't know about under "Other". The page follows the Rainfall layout: one header with Save and a ⋯ menu in place of the Find, Replace and Go to line buttons.
+- Unsaved text typed in one scenario is flagged if you switch to another, so it isn't saved into the wrong one by accident.
 **Results**
 - The summary tables are now a list on the left with one table at a time on the right, under a new **Tables** tab, as in SWMM's own Summary Results window. A dot marks tables with flooding, surcharge or pipes over capacity.
 - New tables from the report: LID Performance, Groundwater, Flow Classification, Subcatchment Washoff and Link Pollutant Load. Outfall Loading now shows each pollutant's load, and Subcatchment Runoff and Outfall Loading show their units (so they convert to SI).
