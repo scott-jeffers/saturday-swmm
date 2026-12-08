@@ -89,7 +89,9 @@ import { useFitLevel } from '../hooks/useFitLevel'
 import { subscribeGraphRequests } from '../lib/graphRequest'
 import { FillFromMapMenu } from '../components/map/FillFromMapMenu'
 import type { MeasureMode, MeasureResult } from '../components/map/MeasureTool'
-import { useMapStyle, type StyleKey } from '../lib/mapStyle'
+import { STYLE_KEYS, styleColor, useMapStyle, type StyleKey } from '../lib/mapStyle'
+import { buildAttributes } from '../lib/elementAttributes'
+import { gradColor, gradLegend, gradPosition, gradScale, type LegendRow } from '../lib/graduated'
 import { ProjectCrsControls } from '../components/ProjectCrsControls'
 import { GisPanel } from '../components/map/GisPanel'
 import { MapMoreMenu } from '../components/map/MapMoreMenu'
@@ -699,6 +701,49 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   }, [network.data])
   const kindObject = (k: StyleKey): 'node' | 'link' | 'subcatchment' =>
     k === 'junction' || k === 'outfall' || k === 'storage' ? 'node' : k === 'subcatchment' ? 'subcatchment' : 'link'
+
+  // Graduated colours set on a layer in the Layers panel (colour by an attribute).
+  const rptForStyle = useQuery({ queryKey: ['rpt-summary', 'review', project.data?.has_out], queryFn: api.getRptSummary, retry: false, enabled: Boolean(project.data?.has_out) })
+  const styleAttrs = useMemo(
+    () => (network.data ? buildAttributes(network.data.geojson.features as GeoJSON.Feature[], rptForStyle.data?.available ? rptForStyle.data.tables : undefined, usUnits) : []),
+    [network.data, rptForStyle.data, usUnits],
+  )
+  const attrOptions = useMemo(() => {
+    const out: Record<'node' | 'link' | 'subcatchment', { key: string; label: string; group: string; unit?: string }[]> = { node: [], link: [], subcatchment: [] }
+    for (const a of styleAttrs) if (a.values.size) out[a.target].push({ key: a.key, label: a.label, group: a.group, unit: a.unit })
+    return out
+  }, [styleAttrs])
+  const layerGrad = useMemo(() => {
+    const legends: Partial<Record<StyleKey, LegendRow[]>> = {}
+    const byTarget: Partial<Record<'node' | 'link' | 'subcatchment', { colorById: Record<string, string>; widthById: Record<string, number> }>> = {}
+    for (const k of STYLE_KEYS) {
+      const g = mapStyle.style[k]?.graduated
+      if (!g || k === 'outfall' || k === 'storage') continue
+      const target = kindObject(k)
+      const a = styleAttrs.find((x) => x.key === g.attr && x.target === target)
+      const ids = layerElements[k] ?? []
+      if (!a || !ids.length) continue
+      const scale = gradScale(ids.map((id) => a.values.get(id)).filter((v): v is number => v != null), g)
+      if (!scale) continue
+      legends[k] = gradLegend(scale)
+      const t = (byTarget[target] ??= { colorById: {}, widthById: {} })
+      for (const id of ids) {
+        const v = a.values.get(id)
+        if (v == null) continue
+        t.colorById[id] = gradColor(v, scale)
+        if (g.widths && target === 'link') t.widthById[id] = 1.5 + 5 * gradPosition(v, scale)
+      }
+    }
+    const thematics: ThematicStyle[] = []
+    for (const [target, t] of Object.entries(byTarget) as ['node' | 'link' | 'subcatchment', { colorById: Record<string, string>; widthById: Record<string, number> }][]) {
+      // Kinds of the same target without graduated colours keep their own colour.
+      for (const k of STYLE_KEYS)
+        if (kindObject(k) === target && !(k in legends)) for (const id of layerElements[k] ?? []) t.colorById[id] ??= styleColor(mapStyle.style, k)
+      thematics.push({ target, colorById: t.colorById, fallback: '#94a3b8', ...(target === 'link' && Object.keys(t.widthById).length ? { widthById: Object.fromEntries(Object.keys(t.colorById).map((id) => [id, t.widthById[id] ?? 2])) } : {}) })
+    }
+    return { thematics, legends }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapStyle.style, styleAttrs, layerElements])
   const layerVisible: Record<StyleKey, boolean> = {
     junction: showJunctions,
     outfall: showOutfalls,
@@ -2063,6 +2108,9 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
           note: flowAccum.data?.polygon_count ? `${flowAccum.data.polygon_count.toLocaleString()} polygons` : undefined,
         },
     elements: layerElements,
+    attributes: attrOptions,
+    graduatedLegend: layerGrad.legends,
+    graduatedOff: mapMode === 'results',
     onPickElement: (k, id) => {
       selectItems([{ object_type: kindObject(k), id }])
       setZoomNonce((n) => n + 1)
@@ -2093,6 +2141,12 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     ) : undefined,
   }
   const layersDocked = usePref('layers-dock', '1') === '1'
+  // Review's colouring wins for its element type; layer colours apply outside Results.
+  const mapThematic = useMemo(() => {
+    const list = mapMode === 'results' ? [] : layerGrad.thematics
+    const all = thematic ? [...list.filter((t) => t.target !== thematic.target), thematic] : list
+    return all.length ? all : null
+  }, [mapMode, layerGrad.thematics, thematic])
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -2433,7 +2487,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 show3DBuildings={show3DBuildings && !crsUnconfirmed}
                 measureMode={measureMode}
                 onMeasureChange={setMeasure}
-                thematic={thematic}
+                thematic={mapThematic}
                 network={network.data}
                 basemap={basemap}
                 showSubcatchments={showSubcatchments}

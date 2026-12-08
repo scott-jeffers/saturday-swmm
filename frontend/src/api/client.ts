@@ -1,4 +1,5 @@
 import type { FeatureCollection } from 'geojson'
+import type { Graduated, GradScale } from '../lib/graduated'
 import { readStoredProjectPath } from '../lib/projectSession'
 
 export type RunStatus = 'idle' | 'running' | 'completed' | 'failed' | 'cancelled'
@@ -765,6 +766,8 @@ export interface GisLayerStyle {
   fill_opacity?: number
   point_radius?: number
   label_field?: string
+  /** Colour by a numeric field; the scale is computed when it's set. `{}` turns it off. */
+  graduated?: (Partial<Graduated> & { scale?: GradScale }) | null
 }
 
 export interface GisWebSource {

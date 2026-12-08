@@ -4,6 +4,7 @@
  * stacked by z_order under the SWMM network.
  */
 
+import { gradExpression, type GradScale } from '../../../lib/graduated'
 import type maplibregl from 'maplibre-gl'
 import type { Map as MapLibreMap, GeoJSONSource } from 'maplibre-gl'
 import type { GisLayer } from '../../../api/client'
@@ -143,10 +144,12 @@ export function syncGisBackgroundLayers(map: MapLibreMap, backgroundLayers: GisL
     }
     const polys: maplibregl.FilterSpecification = ['any', ['==', ['geometry-type'], 'Polygon'], ['==', ['geometry-type'], 'MultiPolygon']]
     const points: maplibregl.FilterSpecification = ['any', ['==', ['geometry-type'], 'Point'], ['==', ['geometry-type'], 'MultiPoint']]
-    const fillPaint = { 'fill-color': color, 'fill-opacity': layer.opacity * (st.fill_opacity ?? 0.25) }
-    const linePaint = { 'line-color': color, 'line-width': st.line_width ?? 1.5, 'line-opacity': layer.opacity }
+    const g = st.graduated
+    const paintColor = g?.attr && g.scale ? gradExpression(g.attr, g.scale as GradScale, color) : color
+    const fillPaint = { 'fill-color': paintColor, 'fill-opacity': layer.opacity * (st.fill_opacity ?? 0.25) }
+    const linePaint = { 'line-color': paintColor, 'line-width': st.line_width ?? 1.5, 'line-opacity': layer.opacity }
     const ptPaint = {
-      'circle-color': color,
+      'circle-color': paintColor,
       'circle-radius': st.point_radius ?? 4,
       'circle-opacity': layer.opacity,
       'circle-stroke-color': '#ffffff',

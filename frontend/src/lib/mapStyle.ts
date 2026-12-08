@@ -6,6 +6,7 @@
 import { useCallback, useMemo } from 'react'
 import { ELEMENT_COLOR } from './elementColors'
 import { getPref, setPref, usePref } from './prefs'
+import type { Graduated } from './graduated'
 
 export const STYLE_KEYS = [
   'junction',
@@ -20,7 +21,8 @@ export const STYLE_KEYS = [
 ] as const
 export type StyleKey = (typeof STYLE_KEYS)[number]
 
-export type ElementStyle = { size?: number; opacity?: number; color?: string }
+/** `graduated`: colour by an attribute instead of one colour. */
+export type ElementStyle = { size?: number; opacity?: number; color?: string; graduated?: Graduated }
 export type MapStyle = Partial<Record<StyleKey, ElementStyle>>
 
 /** A short palette keeps the choice quick and the map legible. */
@@ -45,7 +47,7 @@ export const styleSize = (style: MapStyle, key: StyleKey) => style[key]?.size ??
 export const styleOpacity = (style: MapStyle, key: StyleKey) => style[key]?.opacity ?? 1
 
 export function isStyled(s: ElementStyle | undefined): boolean {
-  return !!s && (s.size != null || s.opacity != null || s.color != null)
+  return !!s && (s.size != null || s.opacity != null || s.color != null || s.graduated != null)
 }
 
 function parse(raw: string): MapStyle {

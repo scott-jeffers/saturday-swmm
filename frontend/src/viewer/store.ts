@@ -312,6 +312,7 @@ export async function patchGisLayer(id: string, patch: { visible?: boolean; opac
     const st = { ...(l.style ?? {}) }
     for (const [k, v] of Object.entries(patch.style)) if (v !== undefined && v !== null) (st as Record<string, unknown>)[k] = v
     if (st.label_field === '') delete st.label_field
+    if (st.graduated && !st.graduated.attr) delete st.graduated
     l.style = st
   }
   project!.gisLayers = [...project!.gisLayers!]

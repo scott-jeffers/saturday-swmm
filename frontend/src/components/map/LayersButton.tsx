@@ -18,6 +18,8 @@ import { LABEL_OPTIONS, labelPrefKey, type LabelKind } from '../../lib/labelText
 import { useLabelChoices } from '../../lib/labelPrefs'
 import type { BasemapMode } from './MapCanvas'
 import { MapContextMenu, type MenuItem } from './MapContextMenu'
+import { ColourModeSwitch, defaultGraduated, GradLegend, GraduatedEditor, type AttrOption } from './GraduatedEditor'
+import type { LegendRow } from '../../lib/graduated'
 
 /** Little painted previews, so the choice reads at a glance without loading tiles. */
 const BACKGROUNDS: { mode: BasemapMode; label: string; swatch: CSSProperties }[] = [
@@ -131,6 +133,12 @@ export type LayersButtonProps = {
   onPickElement?: (key: StyleKey, id: string) => void
   /** Select every element of a layer and zoom to them. */
   onSelectLayer?: (key: StyleKey) => void
+  /** Numeric attributes each element type can be coloured by. */
+  attributes?: Record<'node' | 'link' | 'subcatchment', AttrOption[]>
+  /** The classes of each layer coloured by an attribute, for the tree. */
+  graduatedLegend?: Partial<Record<StyleKey, LegendRow[]>>
+  /** Results mode colours by results, so graduated colours wait for Edit and Review. */
+  graduatedOff?: boolean
   /** Flow lines animated along the pipes. */
   flow?: { on: boolean; onToggle: (v: boolean) => void }
   /** Background GIS layers (DEMs and vector files), shown at the bottom. */
@@ -205,6 +213,9 @@ function LayersBody(p: LayersButtonProps) {
     const color = styleColor(p.style, r.key)
     const kind = r.key as LabelKind
     const opts = LABEL_OPTIONS[kind]
+    const target = r.shape === 'line' ? 'link' : r.shape === 'area' ? 'subcatchment' : 'node'
+    const canGrad = r.key !== 'outfall' && r.key !== 'storage'
+    const gradOpts = p.attributes?.[target] ?? []
     return (
       <div className="mb-2 ml-6 mr-1 mt-0.5 space-y-2.5 rounded-lg bg-fg/[0.035] p-2.5">
         <Slider
@@ -225,20 +236,43 @@ function LayersBody(p: LayersButtonProps) {
           format={(v) => `${Math.round(v * 100)}%`}
           onChange={(v) => p.onStyle(r.key, { opacity: v >= 0.999 ? undefined : v })}
         />
-        <div>
-          <div className="mb-1 text-[11px] text-muted">Colour{p.resultsMode && r.key !== 'storage' && r.key !== 'outfall' ? ' (shows results here; applies in Edit)' : ''}</div>
-          <div className="flex flex-wrap gap-1.5">
-            {STYLE_SWATCHES.map((c) => (
-              <button
-                key={c}
-                type="button"
-                aria-label={`Colour ${c}`}
-                onClick={() => p.onStyle(r.key, { color: c })}
-                className={cn('h-5 w-5 rounded-full ring-1 ring-black/20 transition-transform hover:scale-110', color === c && 'ring-2 ring-accent ring-offset-1 ring-offset-elevated')}
-                style={{ background: c }}
-              />
-            ))}
-          </div>
+        <div className="space-y-2">
+          <div className="text-[11px] text-muted">Colour{p.resultsMode && r.key !== 'storage' && r.key !== 'outfall' ? ' (shows results here; applies in Edit)' : ''}</div>
+          {canGrad && (
+            <ColourModeSwitch
+              graduated={Boolean(st?.graduated)}
+              onSingle={() => p.onStyle(r.key, { graduated: undefined })}
+              onGraduated={() => {
+                const first = gradOpts[0]
+                if (first) p.onStyle(r.key, { graduated: defaultGraduated(first.key) })
+              }}
+              disabled={!gradOpts.length}
+            />
+          )}
+          {st?.graduated && canGrad ? (
+            <GraduatedEditor
+              value={st.graduated}
+              options={gradOpts}
+              onChange={(g) => p.onStyle(r.key, { graduated: g })}
+              widths={r.shape === 'line'}
+              legend={p.graduatedLegend?.[r.key]}
+              unit={gradOpts.find((o) => o.key === st.graduated?.attr)?.unit}
+            />
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {STYLE_SWATCHES.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  aria-label={`Colour ${c}`}
+                  onClick={() => p.onStyle(r.key, { color: c })}
+                  className={cn('h-5 w-5 rounded-full ring-1 ring-black/20 transition-transform hover:scale-110', color === c && 'ring-2 ring-accent ring-offset-1 ring-offset-elevated')}
+                  style={{ background: c }}
+                />
+              ))}
+            </div>
+          )}
+          {st?.graduated && p.graduatedOff && <p className="m-0 text-[11px] text-muted">Results mode colours by results. These colours show in Edit and Review.</p>}
         </div>
         {opts && (
           <label className="flex items-center gap-2 text-[11px] text-muted">
@@ -310,6 +344,9 @@ function LayersBody(p: LayersButtonProps) {
                   )}
                 </div>
                 {isOpen && props(r)}
+                {!isOpen && p.graduatedLegend?.[r.key] && !p.graduatedOff && (
+                  <GradLegend rows={p.graduatedLegend[r.key]!} className="mb-1 ml-12 mt-0.5" />
+                )}
                 {listed === r.key && (
                   <ElementList
                     ids={p.elements?.[r.key] ?? []}

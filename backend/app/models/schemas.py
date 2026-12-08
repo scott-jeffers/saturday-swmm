@@ -690,6 +690,9 @@ class GisLayerStyle(BaseModel):
     fill_opacity: Optional[float] = None
     point_radius: Optional[float] = None
     label_field: Optional[str] = None
+    # Colour by a numeric field: {attr, palette, reverse, mode, classes, method,
+    # scale: {mode, edges, colors}}. An empty dict (or no attr) turns it off.
+    graduated: Optional[dict[str, Any]] = None
 
 
 class GisWebSource(BaseModel):
