@@ -400,7 +400,7 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
 
   return (
     <div className="h-full overflow-auto px-6 py-5" id="settings-scroll">
-      <div className="mx-auto max-w-5xl">
+      <div className="mx-auto max-w-6xl">
         <PageHeader
           title="Simulation options"
           actions={<ManualLink href={MANUAL.running}>Simulation options in the manual</ManualLink>}

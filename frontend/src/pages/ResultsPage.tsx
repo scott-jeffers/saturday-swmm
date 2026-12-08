@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { CalibrationPanel } from '../components/results/CalibrationPanel'
 import { SensitivityRuns } from '../components/results/SensitivityRuns'
 import { useQuery } from '@tanstack/react-query'
-import { ChartColumnIncreasing, Download, FileCode2, FileText, GitCompareArrows, ListChecks, Printer, Target } from 'lucide-react'
+import { Download, FileCode2, FileText, GitCompareArrows, ListChecks, Printer, Target } from 'lucide-react'
 import { ReportDocument } from './ReportPage'
 import { CompareRuns } from '../components/results/CompareRuns'
 import { exportNetworkGeoJson } from '../lib/exportFiles'
@@ -12,21 +11,18 @@ import { ReportTables } from '../components/ReportTables'
 import { RunSummaryBody, useRunSummary } from '../components/RunSummaryCard'
 import { ProblemsList } from '../components/results/ProblemsList'
 import { api } from '../api/client'
-import { TimeSeriesChart } from '../components/TimeSeriesChart'
 import { useRunStatus } from '../hooks/useRunStatus'
-import { useObjectSeries, type SeriesKind } from '../hooks/useObjectSeries'
 import { Button, PageHeader, Panel, Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui'
 
-type ResultsTab = 'summary' | 'report' | 'charts' | 'compare' | 'calibration' | 'rpt'
-const TABS: ResultsTab[] = ['summary', 'report', 'charts', 'compare', 'calibration', 'rpt']
+type ResultsTab = 'summary' | 'report' | 'compare' | 'calibration' | 'rpt'
+// Graphs are their own tab in the top bar.
+const TABS: ResultsTab[] = ['summary', 'report', 'compare', 'calibration', 'rpt']
 
 export function ResultsPage() {
   // The tab is in the address (results?tab=report), so other pages can link to one.
   const [params, setParams] = useSearchParams()
   const tab = (TABS.includes(params.get('tab') as ResultsTab) ? params.get('tab') : 'summary') as ResultsTab
   const setTab = (t: ResultsTab) => setParams((p) => (p.set('tab', t), p), { replace: true })
-  const [kind, setKind] = useState<SeriesKind>('node')
-  const [selectedId, setSelectedId] = useState('')
   const { data: runStatus } = useRunStatus()
 
   const project = useQuery({
@@ -44,67 +40,7 @@ export function ResultsPage() {
 
   const summary = useRunSummary([project.data?.inp_path, project.data?.has_rpt, runStatus?.status, runStatus?.engine])
 
-  const hasOut = Boolean(project.data?.has_out || runStatus?.status === 'completed')
 
-  const nodes = useQuery({
-    queryKey: ['out-nodes', project.data?.inp_path, project.data?.has_out, runStatus?.status],
-    queryFn: api.getNodes,
-    enabled: hasOut,
-    retry: false,
-  })
-
-  const links = useQuery({
-    queryKey: ['out-links', project.data?.inp_path, project.data?.has_out, runStatus?.status],
-    queryFn: api.getLinks,
-    enabled: hasOut,
-    retry: false,
-  })
-
-  const subs = useQuery({
-    queryKey: [
-      'out-subcatchments',
-      project.data?.inp_path,
-      project.data?.has_out,
-      runStatus?.status,
-    ],
-    queryFn: api.getSubcatchments,
-    enabled: hasOut,
-    retry: false,
-  })
-
-  const ids =
-    kind === 'node'
-      ? (nodes.data?.ids ?? [])
-      : kind === 'link'
-        ? (links.data?.ids ?? [])
-        : (subs.data?.ids ?? [])
-
-  // Start on the busiest element (deepest node, biggest flow, most runoff), not just the first one.
-  useEffect(() => {
-    if (selectedId || ids.length === 0) return
-    const pick: Record<SeriesKind, [string, string]> = {
-      node: ['Node Depth Summary', 'Maximum Depth'],
-      link: ['Link Flow Summary', 'Maximum Flow'],
-      subcatchment: ['Subcatchment Runoff Summary', 'Peak Runoff'],
-    }
-    const [title, col] = pick[kind]
-    const t = summary.data?.tables?.find((x) => x.title === title)
-    const ci = t ? t.columns.indexOf(col) : -1
-    let best: string | null = null
-    if (t && ci > 0) {
-      let max = -Infinity
-      for (const r of t.rows) {
-        const v = Number(r[ci])
-        if (Number.isFinite(v) && v > max && ids.includes(String(r[0]))) {
-          max = v
-          best = String(r[0])
-        }
-      }
-    }
-    setSelectedId(best ?? ids[0]!)
-  }, [ids, selectedId, kind, summary.data])
-
-  const objectSeries = useObjectSeries(kind, selectedId || null)
 
   if (project.isError) {
     return (
@@ -157,10 +93,6 @@ export function ResultsPage() {
           <TabsTrigger value="report">
             <FileText className="h-3.5 w-3.5" />
             Report
-          </TabsTrigger>
-          <TabsTrigger value="charts">
-            <ChartColumnIncreasing className="h-3.5 w-3.5" />
-            Graphs
           </TabsTrigger>
           <TabsTrigger value="compare">
             <GitCompareArrows className="h-3.5 w-3.5" />
@@ -236,85 +168,6 @@ export function ResultsPage() {
           </Panel>
         </TabsContent>
 
-        <TabsContent value="charts" className="mt-4 pb-6">
-          <Panel className="min-h-[420px]">
-            <p className="m-0 mb-3 text-[12px] text-muted">
-              One element at a time. For several at once, comparisons, rainfall and the system totals, use{' '}
-              <Link to="/map" className="text-accent-soft hover:underline">Graphs beside the map</Link>.
-            </p>
-            <div className="mb-4 flex flex-wrap gap-3">
-              <label className="flex items-center gap-2 text-sm">
-                <span className="text-muted">Type</span>
-                <select
-                  value={kind}
-                  onChange={(e) => {
-                    setKind(e.target.value as SeriesKind)
-                    setSelectedId('')
-                  }}
-                  className="field h-8 w-auto text-[13px]"
-                >
-                  <option value="node">Node</option>
-                  <option value="link">Link</option>
-                  <option value="subcatchment">Subcatchment</option>
-                </select>
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <span className="text-muted">Object</span>
-                <select
-                  value={selectedId}
-                  onChange={(e) => setSelectedId(e.target.value)}
-                  className="field h-8 w-auto max-w-xs text-[13px]"
-                >
-                  {ids.length === 0 && <option value="">No objects</option>}
-                  {ids.map((id) => (
-                    <option key={id} value={id}>
-                      {id}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <span className="text-muted">Variable</span>
-                <select
-                  id="variable-select"
-                  value={objectSeries.variable}
-                  onChange={(e) => objectSeries.setVariable(e.target.value)}
-                  className="field h-8 w-auto text-[13px]"
-                  disabled={objectSeries.variables.length === 0}
-                >
-                  {objectSeries.variables.length === 0 && (
-                    <option value={objectSeries.variable}>Loading…</option>
-                  )}
-                  {objectSeries.variables.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.label}
-                      {v.unit ? ` (${v.unit})` : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            {objectSeries.series.isError && (
-              <p className="text-sm text-danger">
-                {(objectSeries.series.error as Error).message}
-              </p>
-            )}
-            {!selectedId && (
-              <p className="text-sm text-muted">
-                {project.data?.has_out
-                  ? 'Loading objects from existing results…'
-                  : 'Run a simulation to populate chart objects.'}
-              </p>
-            )}
-            <TimeSeriesChart
-              series={objectSeries.series.data}
-              yLabel={objectSeries.yLabel}
-              variables={objectSeries.variables}
-              variable={objectSeries.variable}
-              onVariableChange={objectSeries.setVariable}
-            />
-          </Panel>
-        </TabsContent>
       </Tabs>
     </div>
   )

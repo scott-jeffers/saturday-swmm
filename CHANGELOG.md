@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Fixes and a tidy pass**
+- Layer style panel: it has a ✕ and a Done button, and Esc closes it.
+- Table: the grid fills the page, so its scrollbars stay on screen and you can scroll sideways to every column. The ID column stays pinned.
+- Graphs: the time bar is gone. Right-click an element in the list and choose **Select in inspector**.
+- Results: the icon has its own colour. The Graphs sub-tab is gone, since Graphs is a top tab.
+- Simulation options uses the same page width as the other Model setup pages.
+
 **Full-page tabs and a cleaner map**
 - The top bar now reads Map, Model setup, Table, Profile, Graphs and Results.
   - Table, Profile and Graphs are full pages. Profile and Graphs have a **Show on map** button that keeps the selection, and the Table's "Show on map" does the same.
