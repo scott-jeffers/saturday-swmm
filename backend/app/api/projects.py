@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from typing import Any, Optional
+
 from fastapi import APIRouter, Query, Request, HTTPException
+from pydantic import BaseModel
 
 from app.models.schemas import (
     BrowseFileRequest,
@@ -81,6 +84,23 @@ def set_project_crs(body: ProjectCrsRequest) -> ProjectInfo:
 def set_simulation_engine(body: ProjectSimulationEngineRequest) -> ProjectInfo:
     """Set simulation engine: auto (default), openswmm, pyswmm (EPA SWMM 5.2) or flow_accum."""
     return project_service.set_simulation_engine(body.simulation_engine)
+
+
+class ProjectViewsBody(BaseModel):
+    graphs: Optional[list[dict[str, Any]]] = None
+    profiles: Optional[list[dict[str, Any]]] = None
+
+
+@router.get("/views")
+def get_project_views() -> dict[str, Any]:
+    """Saved graphs and profiles kept in the project's settings file."""
+    return project_service.get_views()
+
+
+@router.put("/views")
+def set_project_views(body: ProjectViewsBody) -> dict[str, Any]:
+    """Save the project's graphs and/or profiles (a list left out is kept as it is)."""
+    return project_service.set_views(body.model_dump())
 
 
 @router.get("/package")

@@ -33,6 +33,7 @@ import { KeyboardShortcuts } from '../KeyboardShortcuts'
 import { ModelCheckDialog } from '../ModelCheckDialog'
 import { UndoRedoControls } from '../UndoRedo'
 import { IS_VIEWER } from '../../lib/mode'
+import { useProjectViewsSync } from '../../lib/projectViews'
 import { PageErrorBoundary } from '../PageErrorBoundary'
 import { useFitLevel } from '../../hooks/useFitLevel'
 import { DesktopOnly } from '../DesktopOnly'
@@ -492,6 +493,8 @@ export function AppShell({
   })
 
   useVersionMismatchNotice()
+  // Saved graphs and profiles are kept in the project folder, not only in this browser.
+  useProjectViewsSync(project.data?.path, !IS_VIEWER)
   const audio = useBroadcastAudio()
   const [audioOpen, setAudioOpen] = useState(false)
   const [crsOpen, setCrsOpen] = useState(false)

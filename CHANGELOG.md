@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Saved graphs and profiles travel with the project**
+- Saved graphs (Graphs tab) and saved profiles are kept in the project's settings file, `.saturday-swmm.json`, instead of only in the browser. Copy or zip the project folder, open it on another computer, or restore it from History, and they come with it.
+- Graphs and profiles saved before this are moved into the project the first time it's opened.
+- Saturday-SWMM Online writes them into the project .zip it saves and takes them back when the .zip is opened. Opening a different model no longer shows the previous model's saved graphs.
+
 **New example: Downtown Exton 2D flood**
 - A 1D-2D model of Valley Creek through downtown Exton, Pennsylvania: the Exton stormwater model with a 90,000-cell street and floodplain surface on 2024 USGS 3DEP 1 m lidar, run with OpenSWMM 6 under the NOAA Atlas 14 100-year 1-hour cloudburst (2.83 in).
 - Creek cross-sections stop at their banks on the mesh, so water that leaves the channel runs out over the floodplain in 2D, and every storm sewer structure and creek node on the mesh trades water with the surface in both directions. Manning's n on the surface follows NLCD 2021 imperviousness.
