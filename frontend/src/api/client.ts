@@ -1132,6 +1132,7 @@ export const api = {
   }) => request<Storm>('/api/storms', { method: 'POST', body: JSON.stringify(body) }),
   updateStorm: (id: string, body: { name?: string; after_hours?: number }) =>
     request<Storm>(`/api/storms/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  stormText: (id: string) => request<Storm & { text: string }>(`/api/storms/${encodeURIComponent(id)}/text`),
   deleteStorm: (id: string) => request<StormList>(`/api/storms/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   setActiveStorm: (id: string) => request<ProjectInfo>('/api/storms/active', { method: 'PUT', body: JSON.stringify({ id }) }),
   runEnvelope: (id: string) => request<OutSnapshotResponse>(`/api/runs/archive/${encodeURIComponent(id)}/envelope`),
