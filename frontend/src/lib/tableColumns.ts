@@ -26,6 +26,8 @@ export type ColDef = {
   optional?: boolean
 }
 
+import { FLOW_LENGTH_HINT } from './flowLength'
+
 const YES_NO = ['YES', 'NO'] as const
 const XSECTION_SHAPES = [
   'CIRCULAR', 'FORCE_MAIN', 'FILLED_CIRCULAR', 'RECT_CLOSED', 'RECT_OPEN', 'TRAPEZOIDAL', 'TRIANGULAR',
@@ -64,7 +66,11 @@ const INFIL_LABELS: Record<string, [string, UnitKind?][]> = {
 }
 
 /** The columns for one tab. Infiltration labels follow the model's infiltration method. */
-export function columnsFor(tab: TabKind, infiltration?: string | null): ColDef[] {
+/**
+ * `flowLength`: the "Flow length instead of width" preference. The subcatchments tab then shows
+ * `flow_length` (area ÷ width) in Width's place; the table saves it back as Width.
+ */
+export function columnsFor(tab: TabKind, infiltration?: string | null, flowLength = false): ColDef[] {
   switch (tab) {
     case 'junctions':
       return [
@@ -173,7 +179,9 @@ export function columnsFor(tab: TabKind, infiltration?: string | null): ColDef[]
         { key: 'outlet', label: 'Outlet', group: 'Subcatchment' },
         { key: 'area', label: 'Area', group: 'Subcatchment', num: true, unit: 'subarea' },
         { key: 'pct_imperv', label: '% impervious', group: 'Subcatchment', num: true, unit: 'pct' },
-        { key: 'width', label: 'Width', group: 'Subcatchment', num: true, unit: 'len' },
+        flowLength
+          ? { key: 'flow_length', label: 'Flow length', group: 'Subcatchment', num: true, unit: 'len', hint: FLOW_LENGTH_HINT }
+          : { key: 'width', label: 'Width', group: 'Subcatchment', num: true, unit: 'len' },
         { key: 'slope', label: 'Slope', group: 'Subcatchment', num: true, unit: 'pct' },
         { key: 'curb_len', label: 'Curb length', group: 'Subcatchment', num: true, unit: 'len' },
         { key: 'snow_pack', label: 'Snow pack', group: 'Subcatchment' },
@@ -219,7 +227,7 @@ export function cellProblem(col: ColDef, raw: string, nodeIds: Set<string>): str
   if (!col.num || v === '') return null
   const n = Number(v)
   if (!Number.isFinite(n)) return 'Not a number'
-  if (['length', 'roughness', 'area', 'width'].includes(c) && n <= 0) return 'Must be greater than zero'
+  if (['length', 'roughness', 'area', 'width', 'flow_length'].includes(c) && n <= 0) return 'Must be greater than zero'
   if (['max_depth', 'init_depth', 'sur_depth', 'aponded', 'diameter', 'pct_imperv', 'slope', 'curb_len', 'n_imperv', 'n_perv', 's_imperv', 's_perv', 'pct_zero', 'pct_routed', 'geom2', 'barrels'].includes(c) && n < 0)
     return 'Cannot be negative'
   if (['pct_imperv', 'pct_zero', 'pct_routed'].includes(c) && n > 100) return 'Cannot exceed 100 %'

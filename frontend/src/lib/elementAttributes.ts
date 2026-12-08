@@ -4,6 +4,7 @@
  */
 import type { Feature } from 'geojson'
 import type { RptTable } from '../api/client'
+import { flowLengthOf } from './flowLength'
 
 export type Target = 'node' | 'link' | 'subcatchment'
 export type AttrGroup = 'Model' | 'Derived' | 'Results'
@@ -103,6 +104,13 @@ export function buildAttributes(features: Feature[], tables: RptTable[] | undefi
   }
   if (slope.size) out.push({ key: 'd:slope', label: 'Slope', group: 'Derived', target: 'link', unit: '%', values: slope })
   if (cover.size) out.push({ key: 'd:cover', label: 'Minimum cover', group: 'Derived', target: 'link', unit: unitText('len', us), values: cover })
+  // Overland flow length = area ÷ width (what the "Flow length instead of width" preference edits).
+  const flowLen = new Map<string, number>()
+  for (const f of by.subcatchment) {
+    const L = flowLengthOf(f.properties?.area, f.properties?.width, us)
+    if (L != null) flowLen.set(String(f.properties?.id), L)
+  }
+  if (flowLen.size) out.push({ key: 'd:flow_length', label: 'Flow length', group: 'Derived', target: 'subcatchment', unit: unitText('len', us), values: flowLen })
 
   // Results: every numeric column of every report table, keyed by element.
   for (const t of tables ?? []) {

@@ -14,6 +14,7 @@ import { useInheritance } from '../../hooks/useInheritance'
 import { useScenarioActions } from '../scenarios/ChangesPanel'
 import { Tooltip } from '../ui'
 import { explainError, type Explained } from '../../lib/explainError'
+import { FLOW_LENGTH_HINT, flowLengthOf, isUsFlow, useFlowLengthPref, widthFor } from '../../lib/flowLength'
 
 interface ObjectInspectorProps {
   selection: Selection
@@ -29,7 +30,14 @@ type FieldDef = {
   options?: Array<{ value: string; label: string }>
   /** Physical quantity, for the unit suffix: L length, Q flow, A area, Ar subcatchment area. */
   unit?: 'L' | 'Q' | 'A' | 'Ar' | 'V' | 'R'
+  /** Shown on hover over the label. */
+  hint?: string
 }
+
+/** Width as overland flow length (a preference): shown in Width's place and saved as Width. */
+const FLOW_LENGTH_FIELD: FieldDef = { key: 'flow_length', label: 'Flow length', kind: 'number', unit: 'L', hint: FLOW_LENGTH_HINT }
+/** The model field a form field is stored in (for scenario markers and save errors). */
+const modelKey = (key: string) => (key === 'flow_length' ? 'width' : key)
 
 const opts = (...v: string[]) => v.map((x) => ({ value: x, label: x }))
 const YES_NO = opts('NO', 'YES')
@@ -259,6 +267,7 @@ const NUMBER_KEYS = new Set([
   'area',
   'pct_imperv',
   'width',
+  'flow_length',
   'slope',
   'curb_len',
   'n_imperv',
@@ -359,6 +368,7 @@ function buildPatch(
   form: Record<string, string>,
   fields: FieldDef[],
   saved: Record<string, string>,
+  us: boolean,
 ): { patch: ModelObjectPatch; errors: Record<string, string> } {
   const patch: ModelObjectPatch = {}
   const errors: Record<string, string> = {}
@@ -386,6 +396,15 @@ function buildPatch(
   if (selection.object_type === 'link' && patch.geom1 != null) {
     patch.diameter = patch.geom1
   }
+  // Flow length is saved as the Width that gives it on this area.
+  const p = patch as Record<string, unknown>
+  if (p.flow_length != null) {
+    const area = p.area ?? form.area ?? saved.area
+    const w = widthFor(area, p.flow_length, us)
+    if (w == null) errors.flow_length = Number(p.flow_length) > 0 ? 'Set the area first: flow length is saved as width = area ÷ flow length.' : 'Flow length must be greater than zero.'
+    else p.width = w
+    delete p.flow_length
+  }
   return { patch, errors }
 }
 
@@ -411,6 +430,8 @@ export function ObjectInspector({
   }, [selection?.object_type, tab])
 
   const projectInfo = useQuery({ queryKey: ['project'], queryFn: api.currentProject })
+  const us = isUsFlow(projectInfo.data?.flow_units)
+  const flowLen = useFlowLengthPref() && selection?.object_type === 'subcatchment'
   // In a child scenario: which values are this scenario's own, and which come from its parent.
   const inh = useInheritance(projectInfo.data?.scenario_id)
   const scenarioActions = useScenarioActions(inh?.sid ?? 'base')
@@ -434,6 +455,7 @@ export function ObjectInspector({
     if (next.diameter != null && (next.geom1 == null || next.geom1 === '')) {
       next.geom1 = next.diameter
     }
+    if (selection?.object_type === 'subcatchment') next.flow_length = String(flowLengthOf(a.area, a.width, us) ?? '')
     const key = `${selection?.object_type}:${detail.data.id}`
     if (loadedId.current !== key) {
       loadedId.current = key
@@ -451,7 +473,7 @@ export function ObjectInspector({
       })
     }
     setSaved(next)
-  }, [detail.data, selection?.object_type])
+  }, [detail.data, selection?.object_type, us])
 
   const fields = useMemo(() => {
     if (!selection) return [] as FieldDef[]
@@ -474,6 +496,7 @@ export function ObjectInspector({
         const textual = /name/i.test(name)
         return [{ ...f, label: name, kind: textual ? 'text' : f.kind, unit: /slope|code|slots|removed|exponent|roughness/i.test(name) || textual ? undefined : 'L' }]
       }
+      if (f.key === 'width' && flowLen) return [FLOW_LENGTH_FIELD]
       const ip = /^infil_p([1-5])$/.exec(f.key)
       if (ip && infil) {
         const d = infil[Number(ip[1]) - 1]
@@ -481,7 +504,7 @@ export function ObjectInspector({
       }
       return [f]
     })
-  }, [selection, detail.data, form, projectInfo.data?.infiltration])
+  }, [selection, detail.data, form, projectInfo.data?.infiltration, flowLen])
 
   const save = useMutation({
     mutationFn: async (patch: ModelObjectPatch) => {
@@ -493,9 +516,12 @@ export function ObjectInspector({
       setSaved((prev) => {
         const n = { ...prev }
         for (const k of keys) n[k] = String((patch as Record<string, unknown>)[k])
+        // Area or Width changed: flow length follows from them.
+        if (n.flow_length != null) n.flow_length = String(flowLengthOf(n.area, n.width, us) ?? '')
         return n
       })
-      setFieldErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !keys.includes(k))))
+      if (keys.includes('width') && flowLen) setForm((f) => ({ ...f, flow_length: String(flowLengthOf(f.area, patch.width, us) ?? f.flow_length) }))
+      setFieldErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !keys.includes(modelKey(k)))))
       setGeneralError(null)
       setSavedAt(Date.now())
       void queryClient.invalidateQueries({ queryKey: ['network'] })
@@ -507,7 +533,8 @@ export function ObjectInspector({
     onError: (err, patch) => {
       const e = explainError(err)
       const keys = Object.keys(patch)
-      const field = e.field && keys.includes(e.field) ? e.field : keys.length === 1 ? keys[0] : null
+      let field = e.field && keys.includes(e.field) ? e.field : keys.length === 1 ? keys[0] : null
+      if (field === 'width' && flowLen) field = 'flow_length'
       if (field) setFieldErrors((prev) => ({ ...prev, [field]: { message: e.message, fix: e.fix } }))
       else setGeneralError(e)
     },
@@ -517,7 +544,7 @@ export function ObjectInspector({
   const commit = (override?: Record<string, string>) => {
     if (!selection) return
     const f = override ? { ...form, ...override } : form
-    const { patch, errors } = buildPatch(selection, f, fields, saved)
+    const { patch, errors } = buildPatch(selection, f, fields, saved, us)
     setFieldErrors((prev) => {
       const n = { ...prev }
       for (const k of Object.keys(override ?? f)) if (!errors[k] && f[k] === (saved[k] ?? '')) delete n[k]
@@ -624,28 +651,30 @@ export function ObjectInspector({
       )}
       {/* Never show the last element's values under this element's name while it loads. */}
       <div className="mb-3 space-y-2" hidden={detail.data?.id !== selection?.id}>
-        {fields.map(({ key, label, readOnly, kind, options, unit }) => (
+        {fields.map(({ key, label, readOnly, kind, options, unit, hint }) => (
           <label
             key={key}
-            className={`block text-xs ${inh?.byField.has(`${objKey}:${key}`) ? 'border-l-2 border-accent pl-2' : ''}`}
+            className={`block text-xs ${inh?.byField.has(`${objKey}:${modelKey(key)}`) ? 'border-l-2 border-accent pl-2' : ''}`}
             data-field={key}
           >
             <span className="mb-1 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[12px] text-fg-soft">
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 flex-1" title={hint}>
                 {label}
                 {unitText(unit, projectInfo.data?.flow_units) && (
                   <span className="ml-1 text-[10px] text-muted/80">({unitText(unit, projectInfo.data?.flow_units)})</span>
                 )}
               </span>
               {(() => {
-                const ch = inh?.byField.get(`${objKey}:${key}`)
-                const fl = inh?.flagsByField.get(`${objKey}:${key}`)
+                const ch = inh?.byField.get(`${objKey}:${modelKey(key)}`)
+                const fl = inh?.flagsByField.get(`${objKey}:${modelKey(key)}`)
                 if (!ch && !fl) return null
                 const item = { section: (ch ?? fl)!.section, id: selection.id, field: (ch ?? fl)!.field }
+                // The parent's value is a Width; under Flow length, show it as one.
+                const shown = (v: string | null | undefined) => (key === 'flow_length' && v != null ? String(flowLengthOf(form.area, v, us) ?? v) : v)
                 return (
                   <span className="flex w-full min-w-0 flex-wrap items-center gap-1 text-[10.5px]">
                     {fl && (
-                      <Tooltip content={`${inh!.parentName} changed this to ${fl.parent_new ?? '—'} (was ${fl.parent_old ?? '—'}); this scenario keeps ${fl.mine ?? '—'}`}>
+                      <Tooltip content={`${inh!.parentName} changed this to ${shown(fl.parent_new) ?? '—'} (was ${shown(fl.parent_old) ?? '—'}); this scenario keeps ${shown(fl.mine) ?? '—'}`}>
                         <button
                           type="button"
                           className="rounded bg-warning/20 px-1 font-medium text-warning hover:bg-warning/30"
@@ -659,7 +688,7 @@ export function ObjectInspector({
                       </Tooltip>
                     )}
                     {ch && (
-                      <Tooltip content={`Changed in this scenario. ${inh!.parentName}: ${Array.isArray(ch.parent) ? 'several lines' : (ch.parent ?? '—')}. Click to use ${inh!.parentName}’s value again.`}>
+                      <Tooltip content={`Changed in this scenario. ${inh!.parentName}: ${Array.isArray(ch.parent) ? 'several lines' : (shown(ch.parent) ?? '—')}. Click to use ${inh!.parentName}’s value again.`}>
                         <button
                           type="button"
                           aria-label={`Reset ${label} to ${inh!.parentName}`}
@@ -669,7 +698,7 @@ export function ObjectInspector({
                             scenarioActions.reset.mutate([item])
                           }}
                         >
-                          <RotateCcw className="h-3 w-3" aria-hidden /> {inh!.parentName}: {Array.isArray(ch.parent) ? '…' : (ch.parent ?? '—')}
+                          <RotateCcw className="h-3 w-3" aria-hidden /> {inh!.parentName}: {Array.isArray(ch.parent) ? '…' : (shown(ch.parent) ?? '—')}
                         </button>
                       </Tooltip>
                     )}

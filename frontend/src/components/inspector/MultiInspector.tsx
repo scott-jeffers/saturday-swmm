@@ -3,7 +3,7 @@
  * set, add to or multiply one field on all of them (one undo step).
  */
 
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, Table2, Trash2, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useMemo, useState } from 'react'
@@ -11,6 +11,7 @@ import { api, type ModelNetwork } from '../../api/client'
 import type { Selection } from '../map/NetworkMap'
 import { refreshAfterEdit } from '../UndoRedo'
 import { Button, Panel, useToast } from '../ui'
+import { flowLengthOf, isUsFlow, useFlowLengthPref, widthFor } from '../../lib/flowLength'
 
 type Item = NonNullable<Selection>
 type Field = { key: string; label: string; numeric: boolean; kinds?: string[] }
@@ -58,6 +59,9 @@ export function MultiInspector({
   const qc = useQueryClient()
   const navigate = useNavigate()
   const { toast } = useToast()
+  const project = useQuery({ queryKey: ['project'], queryFn: api.currentProject })
+  const us = isUsFlow(project.data?.flow_units)
+  const flowLen = useFlowLengthPref()
   const props = useMemo(() => {
     const m = new Map<string, Record<string, unknown>>()
     for (const f of network?.geojson.features ?? []) {
@@ -76,7 +80,15 @@ export function MultiInspector({
   const activeType = byType[type] ? type : types[0]
   const targets = byType[activeType] ?? []
   const kinds = new Set(targets.map((t) => String(props.get(`${t.object_type}:${t.id}`)?.[t.object_type === 'node' ? 'node_kind' : 'link_kind'] ?? '')))
-  const fields = (FIELDS[activeType] ?? []).filter((f) => !f.kinds || [...kinds].some((k) => f.kinds!.includes(k)))
+  const fields = (FIELDS[activeType] ?? [])
+    .filter((f) => !f.kinds || [...kinds].some((k) => f.kinds!.includes(k)))
+    // Flow length (a preference) in Width's place: each one saved as the Width that gives it on its own area.
+    .map((f) => (f.key === 'width' && flowLen ? { key: 'flow_length', label: 'Flow length', numeric: true } : f))
+  /** A field's current value on one element (flow length worked out from area and width). */
+  const current = (t: Item, key: string): unknown => {
+    const p = props.get(`${t.object_type}:${t.id}`)
+    return key === 'flow_length' ? flowLengthOf(p?.area, p?.width, us) : p?.[key]
+  }
   // The Elements table tab these belong to (one kind at a time, like the table).
   const tableTab = (() => {
     if (kinds.size !== 1) return activeType === 'subcatchment' ? 'subcatchments' : null
@@ -91,7 +103,7 @@ export function MultiInspector({
   const [value, setValue] = useState('')
 
   const values = field
-    ? targets.map((t) => props.get(`${t.object_type}:${t.id}`)?.[field.key]).filter((v) => typeof v === 'number') as number[]
+    ? targets.map((t) => current(t, field.key)).filter((v) => typeof v === 'number') as number[]
     : []
   const range = values.length ? [Math.min(...values), Math.max(...values)] : null
 
@@ -103,12 +115,16 @@ export function MultiInspector({
         const p = props.get(`${t.object_type}:${t.id}`)
         return field.kinds.includes(String(p?.[t.object_type === 'node' ? 'node_kind' : 'link_kind'] ?? ''))
       })
-      const list = eligible.map((t) => {
-        const cur = Number(props.get(`${t.object_type}:${t.id}`)?.[field!.key] ?? 0)
+      const list = eligible.flatMap((t) => {
+        const cur = Number(current(t, field!.key) ?? 0)
         const next = !field!.numeric || mode === 'set' ? v : mode === 'add' ? cur + (v as number) : cur * (v as number)
+        if (field!.key === 'flow_length') {
+          const w = widthFor(props.get(`${t.object_type}:${t.id}`)?.area, next, us)
+          return w == null ? [] : [{ object_type: t.object_type, id: t.id, patch: { width: w } as Record<string, unknown> }]
+        }
         const patch: Record<string, unknown> = { [field!.key]: next }
         if (field!.key === 'diameter') patch.geom1 = next
-        return { object_type: t.object_type, id: t.id, patch }
+        return [{ object_type: t.object_type, id: t.id, patch }]
       })
       return api.bulkPatch(list)
     },
