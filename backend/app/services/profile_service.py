@@ -90,11 +90,29 @@ class ProfileService:
             lengths.extend(d)
         return nodes, links, lengths
 
+    _max_cap: Optional[tuple[tuple[str, float], dict[str, float]]] = None
+
+    def _max_capacity(self, out: Any, out_path: Any, link_ids: list[str]) -> dict[str, float]:
+        """Highest fraction full of each link over the run (cached per output file)."""
+        from openswmm.engine import OutLinkVar
+
+        key = (str(out_path), out_path.stat().st_mtime)
+        if self._max_cap is not None and self._max_cap[0] == key:
+            return self._max_cap[1]
+        best = [0.0] * len(link_ids)
+        for p in range(int(out.period_count)):
+            for i, v in enumerate(out.link_result(p, OutLinkVar.CAPACITY)):
+                if i < len(best) and float(v) > best[i]:
+                    best[i] = float(v)
+        res = dict(zip(link_ids, best))
+        self._max_cap = (key, res)
+        return res
+
     def _results(self, period: Optional[int]) -> dict[str, dict[str, float]]:
         """Per-node depth/head/flooding at a period plus max depth over the run;
         per-link flow at the period and peak |flow|. Empty when there are no results."""
         out_path = project_service.out_path()
-        res: dict[str, dict[str, float]] = {k: {} for k in ("depth", "head", "flood", "max_depth", "flow", "max_flow", "velocity")}
+        res: dict[str, dict[str, float]] = {k: {} for k in ("depth", "head", "flood", "max_depth", "flow", "max_flow", "velocity", "capacity", "max_capacity")}
         if not out_path.is_file():
             return res
         try:
@@ -112,6 +130,8 @@ class ProfileService:
                 res["flood"] = dict(zip(node_ids, (float(v) for v in out.node_result(period, OutNodeVar.OVERFLOW))))
                 res["flow"] = dict(zip(link_ids, (float(v) for v in out.link_result(period, OutLinkVar.FLOW))))
                 res["velocity"] = dict(zip(link_ids, (float(v) for v in out.link_result(period, OutLinkVar.VELOCITY))))
+                res["capacity"] = dict(zip(link_ids, (float(v) for v in out.link_result(period, OutLinkVar.CAPACITY))))
+            res["max_capacity"] = self._max_capacity(out, out_path, link_ids)
         except Exception:
             pass
         return res
@@ -213,6 +233,8 @@ class ProfileService:
                         "flow": r["flow"].get(lid),
                         "max_flow": r["max_flow"].get(lid),
                         "velocity": r["velocity"].get(lid),
+                        "capacity": r["capacity"].get(lid),
+                        "max_capacity": r["max_capacity"].get(lid),
                         "reversed": not (from_n == nid and to_n == path_nodes[i + 1]),
                     }
                 )
