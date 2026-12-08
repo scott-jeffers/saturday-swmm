@@ -5,6 +5,15 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Graphs**
+- The legend under each graph is gone: the chips above it are the legend, and when comparing runs a small key says which is solid and which is dashed. Hover a chip to pick its line out; right-click it for the element menu.
+- A graph draws up to 40 elements (was 12), each in its own colour. Past 16 the chips fold into "+N more".
+- The hover readout lists values largest first and stops at ten.
+- Time can read as dates or as elapsed hours, as in EPA SWMM. The CSV has both.
+- Values, when comparing runs, adds the change in peak and volume.
+- Save any graph as a PNG.
+- The empty page offers "Graph outfall inflow".
+
 **Scenarios**
 - Online, the example models open with their alternative as a real scenario (for example drexel's "No LID (campus today)"), with its run attached, instead of only as a second set of results. The Scenarios and Runs pages now list it.
 - The Scenarios page lists the scenario tree with each one's run results. Pick one to see its runs under every storm and what differs from its parent or any other scenario. The page no longer says "0 differences" when the comparison fails.
