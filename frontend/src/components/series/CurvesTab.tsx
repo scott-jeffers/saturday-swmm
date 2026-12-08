@@ -1,15 +1,18 @@
 /**
- * Curves: storage, pump, rating, diversion, tidal, control, shape and weir
- * curves, with axes in the model's units and what each type is for.
+ * One kind of curve (storage, pump, rating, diversion, tidal, control, shape
+ * or weir), with axes in the model's units. Changing a curve's type to another
+ * kind moves it, and the page, to that kind.
  */
-import { Spline } from 'lucide-react'
 import { useMemo } from 'react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { CURVE_TYPES, curveMeaning, freeName, usedBy, type Curve, type Sections } from '../../lib/seriesData'
 import { Button } from '../ui'
+import { CURVE_KINDS, curveKindOf, type CurveKind } from './SeriesNav'
 import { EmptyEditor, Grid, ItemHeader, ItemList, Stat, axisTick, fmt, focusName, itemMenu, tooltipStyle, useConfirmDelete } from './shared'
 
 export function CurvesTab({
+  kind,
+  onKind,
   list,
   setList,
   secs,
@@ -20,6 +23,8 @@ export function CurvesTab({
   us,
   flow,
 }: {
+  kind: CurveKind
+  onKind: (k: CurveKind) => void
   list: Curve[]
   setList: (l: Curve[]) => void
   secs: Sections
@@ -30,27 +35,35 @@ export function CurvesTab({
   us: boolean
   flow: string
 }) {
-  const current = list.find((c) => c.name === pick) ?? list[0] ?? null
-  const [confirmDelete, deleteDialog] = useConfirmDelete('curve')
+  const k = CURVE_KINDS.find((x) => x.id === kind)!
+  const mine = useMemo(() => list.filter((c) => curveKindOf(c.type) === kind), [list, kind])
+  const current = mine.find((c) => c.name === pick) ?? mine[0] ?? null
+  const [confirmDelete, deleteDialog] = useConfirmDelete(k.one)
+  const several = k.types.length > 1 || kind === 'other'
   const label = (t: string) => curveMeaning(t, us, flow).label
   const items = useMemo(
     () =>
-      [...list]
+      [...mine]
         .sort((a, b) => CURVE_TYPES.indexOf(a.type as never) - CURVE_TYPES.indexOf(b.type as never))
         .map((c) => {
           const x = c.points.map((p) => Number(p[0]))
           const unordered = x.some((v, i) => i > 0 && !(v > x[i - 1]!))
-          return { name: c.name, group: label(c.type), sub: `${c.points.length}`, warn: unordered ? 'X values must increase down the table' : undefined }
+          return { name: c.name, group: several ? label(c.type) : undefined, sub: `${c.points.length}`, warn: unordered ? 'X values must increase down the table' : undefined }
         }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, us, flow],
+    [mine, us, flow, several],
   )
-  const add = (type: string = current?.type || 'STORAGE', name?: string) => {
+  const add = (type: string = current?.type || k.types[0] || 'STORAGE', name?: string) => {
     const n = name ?? freeName(type === 'STORAGE' ? 'Storage_curve' : type.startsWith('PUMP') ? 'Pump_curve' : `${label(type)}_curve`, list.map((c) => c.name))
     setList([...list, { name: n, type, points: [['0', '0'], ['', '']] }])
     setPick(n)
   }
-  const update = (patch: Partial<Curve>) => current && setList(list.map((c) => (c.name === current.name ? { ...c, ...patch } : c)))
+  const update = (patch: Partial<Curve>) => {
+    if (!current) return
+    setList(list.map((c) => (c.name === current.name ? { ...c, ...patch } : c)))
+    // A new type of another kind takes the curve, and the page, there.
+    if (patch.type && curveKindOf(patch.type) !== kind) onKind(curveKindOf(patch.type))
+  }
   const duplicate = (name: string) => {
     const src = list.find((c) => c.name === name)
     if (!src) return
@@ -66,7 +79,7 @@ export function CurvesTab({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 max-md:flex-col">
-      <ItemList noun="curves" items={items} current={current?.name ?? null} onPick={setPick} onAdd={() => add()} addLabel="New curve" missing={missing} onCreateMissing={(n) => add(guessType(n, secs), n)} menu={(n) => itemMenu({ onRename: focusName, onDuplicate: () => duplicate(n), onDelete: () => remove(n) })} />
+      <ItemList noun={`${k.one}s`} items={items} current={current?.name ?? null} onPick={setPick} onAdd={() => add()} addLabel={`New ${k.one}`} missing={missing.filter((m) => curveKindOf(guessType(m.name, secs)) === kind)} onCreateMissing={(n) => add(guessType(n, secs), n)} menu={(n) => itemMenu({ onRename: focusName, onDuplicate: () => duplicate(n), onDelete: () => remove(n) })} />
       {current ? (
         <CurveEditor
           c={current}
@@ -84,12 +97,14 @@ export function CurvesTab({
         />
       ) : (
         <EmptyEditor
-          icon={<Spline className="h-5 w-5 text-ic-data" />}
-          body="No curves yet. They give storage areas, pump flows, outlet ratings, tides and custom shapes."
+          icon={<k.icon className="h-5 w-5 text-ic-data" />}
+          body={`No ${k.one}s in this model yet.`}
           actions={
-            <Button variant="primary" size="sm" onClick={() => add('STORAGE')}>
-              New curve
-            </Button>
+            kind !== 'other' && (
+              <Button variant="primary" size="sm" onClick={() => add(k.types[kind === 'pump' ? 2 : 0])}>
+                New {k.one}
+              </Button>
+            )
           }
         />
       )}
