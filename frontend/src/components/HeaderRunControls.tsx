@@ -59,7 +59,7 @@ function startRun() {
 }
 
 /** Compact simulation controls for the app header (top-right). */
-export function HeaderRunControls() {
+export function HeaderRunControls({ showCheck = true }: { showCheck?: boolean } = {}) {
   const t = useT()
   const queryClient = useQueryClient()
   const { toast } = useToast()
@@ -227,6 +227,7 @@ export function HeaderRunControls() {
   const busy = running || starting
   return (
     <div className="flex min-w-0 items-center gap-1.5">
+{showCheck && (
       <Tooltip content="Check the model input for errors before running (Ctrl+Shift+K)" side="bottom">
         <button
           type="button"
@@ -239,6 +240,7 @@ export function HeaderRunControls() {
           <span className="hidden xl:inline">{t('Check model')}</span>
         </button>
       </Tooltip>
+      )}
       <ModelCheckDialog
         open={checkOpen}
         onOpenChange={setCheckOpen}

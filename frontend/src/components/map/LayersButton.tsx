@@ -1,7 +1,6 @@
 import { ToolbarFit } from '../ui/fit'
-import { ChevronRight, Eye, EyeOff, Layers, RotateCcw } from 'lucide-react'
-import { Fragment, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { useResolvedTheme } from '../../lib/theme'
+import { ChevronRight, Layers, PanelLeftClose, RotateCcw, Table2 } from 'lucide-react'
+import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { cn } from '../../lib/cn'
 import {
   isStyled,
@@ -88,6 +87,10 @@ function Glyph({ shape, color, opacity }: { shape: Row['shape']; color: string; 
 }
 
 export type LayersButtonProps = {
+  /** Desktop: the button shows and hides the docked panel instead of opening a popover. */
+  dock?: { open: boolean; onToggle: () => void }
+  /** Opens an element type's attribute table under the map. */
+  onOpenTable?: (key: StyleKey) => void
   basemap: BasemapMode
   onBasemap: (b: BasemapMode) => void
   customTiles: string
@@ -129,18 +132,284 @@ export type LayersButtonProps = {
   compact?: boolean
 }
 
-/** "None" follows the theme: a light grid in light mode. */
-const BLANK_LIGHT_SWATCH: CSSProperties = {
-  background:
-    'linear-gradient(#0b122014 1px, transparent 1px) 0 0 / 10px 10px, linear-gradient(90deg, #0b122014 1px, transparent 1px) 0 0 / 10px 10px, #eef1f5',
+/** A layer's on/off box, as in desktop GIS. */
+function LayerCheck({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return (
+    <input
+      type="checkbox"
+      checked={checked}
+      disabled={disabled}
+      aria-label={label}
+      onChange={(e) => onChange(e.target.checked)}
+      className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-[var(--color-accent)] disabled:cursor-default disabled:opacity-40"
+    />
+  )
+}
+
+/** A collapsible group heading in the layer tree. */
+function Group({ title, open, onToggle, action, children }: { title: string; open: boolean; onToggle: () => void; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="mb-1">
+      <div className="flex h-8 items-center gap-1 pr-1">
+        <button type="button" onClick={onToggle} aria-expanded={open} className="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-md px-1 text-left text-[11px] font-semibold uppercase tracking-wide text-muted hover:text-fg">
+          <ChevronRight className={cn('h-3.5 w-3.5 shrink-0 transition-transform', open && 'rotate-90')} aria-hidden />
+          {title}
+        </button>
+        {action}
+      </div>
+      {open && children}
+    </section>
+  )
+}
+
+const rowClass = 'group flex h-7 items-center gap-2 rounded-md pl-6 pr-1 hover:bg-fg/[0.05]'
+
+/** The layer tree: the SWMM model, then reference layers (GIS files, buildings, floodplain), then the basemap. */
+function LayersBody(p: LayersButtonProps) {
+  const labelChoice = useLabelChoices()
+  const [expanded, setExpanded] = useState<StyleKey | null>(null)
+  const [openGroups, setOpenGroups] = useState({ swmm: true, ref: true, base: true })
+  const flip = (k: keyof typeof openGroups) => setOpenGroups((g) => ({ ...g, [k]: !g[k] }))
+  const rows = ROWS.filter((r) => (p.counts[r.key] ?? 0) > 0)
+  const props = (r: Row) => {
+    const st = p.style[r.key]
+    const color = styleColor(p.style, r.key)
+    const kind = r.key as LabelKind
+    const opts = LABEL_OPTIONS[kind]
+    return (
+      <div className="mb-2 ml-6 mr-1 mt-0.5 space-y-2.5 rounded-lg bg-fg/[0.035] p-2.5">
+        <Slider
+          label={r.shape === 'area' ? 'Outline' : 'Size'}
+          min={0.4}
+          max={2.5}
+          step={0.1}
+          value={styleSize(p.style, r.key)}
+          format={(v) => `${Math.round(v * 100)}%`}
+          onChange={(v) => p.onStyle(r.key, { size: Math.abs(v - 1) < 0.001 ? undefined : v })}
+        />
+        <Slider
+          label="Opacity"
+          min={0.1}
+          max={1}
+          step={0.05}
+          value={styleOpacity(p.style, r.key)}
+          format={(v) => `${Math.round(v * 100)}%`}
+          onChange={(v) => p.onStyle(r.key, { opacity: v >= 0.999 ? undefined : v })}
+        />
+        <div>
+          <div className="mb-1 text-[11px] text-muted">Colour{p.resultsMode && r.key !== 'storage' && r.key !== 'outfall' ? ' (shows results here; applies in Edit)' : ''}</div>
+          <div className="flex flex-wrap gap-1.5">
+            {STYLE_SWATCHES.map((c) => (
+              <button
+                key={c}
+                type="button"
+                aria-label={`Colour ${c}`}
+                onClick={() => p.onStyle(r.key, { color: c })}
+                className={cn('h-5 w-5 rounded-full ring-1 ring-black/20 transition-transform hover:scale-110', color === c && 'ring-2 ring-accent ring-offset-1 ring-offset-elevated')}
+                style={{ background: c }}
+              />
+            ))}
+          </div>
+        </div>
+        {opts && (
+          <label className="flex items-center gap-2 text-[11px] text-muted">
+            <span className="w-12 shrink-0">Label</span>
+            <select className="field h-7 min-w-0 flex-1 py-0 text-[12px]" value={labelChoice[kind]} onChange={(e) => setPref(labelPrefKey(kind), e.target.value)}>
+              {opts.map(([k, l]) => (
+                <option key={k} value={k}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {isStyled(st) && (
+          <button type="button" onClick={() => p.onStyle(r.key, null)} className="inline-flex items-center gap-1 text-[11px] text-accent-soft hover:underline">
+            <RotateCcw className="h-3 w-3" /> Reset {r.label.toLowerCase()}
+          </button>
+        )}
+      </div>
+    )
+  }
+  const sf = p.surface
+  const surfaceOpen = expanded === ('surface' as StyleKey)
+  const backgrounds = BACKGROUNDS.filter((b) => p.hasCrs || b.mode === 'projected' || b.mode === 'custom' || b.mode === p.basemap)
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto px-1.5 py-2 text-[12.5px]">
+      <Group title="SWMM model" open={openGroups.swmm} onToggle={() => flip('swmm')}>
+        <ul className="m-0 list-none p-0">
+          {rows.map((r) => {
+            const vis = p.visible[r.key]
+            const isOpen = expanded === r.key
+            return (
+              <li key={r.key}>
+                <div className={cn(rowClass, isOpen && 'bg-fg/[0.05]')}>
+                  <LayerCheck checked={vis} onChange={() => p.onToggle(r.key)} label={`Show ${r.label}`} />
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    title="Style and labels"
+                    onClick={() => setExpanded(isOpen ? null : r.key)}
+                    className={cn('flex h-full min-w-0 flex-1 items-center gap-2 text-left', !vis && 'opacity-50')}
+                  >
+                    <span className="flex w-4 justify-center">
+                      <Glyph shape={r.shape} color={styleColor(p.style, r.key)} opacity={styleOpacity(p.style, r.key)} />
+                    </span>
+                    <span className="flex-1 truncate text-fg-soft">{r.label}</span>
+                    {isStyled(p.style[r.key]) && <span className="h-1.5 w-1.5 rounded-full bg-accent" title="Styled" />}
+                    <span className="text-[11px] tabular-nums text-muted">{(p.counts[r.key] ?? 0).toLocaleString('en-US')}</span>
+                  </button>
+                  {p.onOpenTable && (
+                    <button
+                      type="button"
+                      aria-label={`Open the ${r.label} attribute table`}
+                      title="Attribute table"
+                      onClick={() => p.onOpenTable?.(r.key)}
+                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted opacity-0 hover:bg-fg/[0.08] hover:text-fg focus-visible:opacity-100 group-hover:opacity-100"
+                    >
+                      <Table2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                {isOpen && props(r)}
+              </li>
+            )
+          })}
+          {sf && (
+            <li>
+              <div className={rowClass}>
+                <LayerCheck
+                  checked={sf.mesh || sf.depth}
+                  label="Show 2D surface"
+                  onChange={(on) => {
+                    sf.onMesh(on)
+                    sf.onDepth(on && sf.hasResults)
+                  }}
+                />
+                <button type="button" aria-expanded={surfaceOpen} onClick={() => setExpanded(surfaceOpen ? null : ('surface' as StyleKey))} className="flex h-full min-w-0 flex-1 items-center gap-2 text-left">
+                  <span className="flex w-4 justify-center">
+                    <span className="h-2.5 w-3.5 rounded-[2px]" style={{ background: 'linear-gradient(90deg,#38bdf8,#22c55e,#facc15,#ef4444)', opacity: Math.max(0.3, sf.opacity) }} />
+                  </span>
+                  <span className="flex-1 truncate text-fg-soft">2D surface</span>
+                  <span className="text-[11px] tabular-nums text-muted">{sf.triangles.toLocaleString('en-US')}</span>
+                </button>
+              </div>
+              {surfaceOpen && (
+                <div className="mb-2 ml-6 mr-1 mt-0.5 space-y-2.5 rounded-lg bg-fg/[0.035] p-2.5">
+                  <Slider label="Opacity" min={0.1} max={1} step={0.05} value={sf.opacity} format={(v) => `${Math.round(v * 100)}%`} onChange={sf.onOpacity} />
+                  <label className="flex items-center justify-between gap-2 text-[12px] text-fg-soft">
+                    Mesh outline
+                    <Switch checked={sf.mesh} onCheckedChange={sf.onMesh} />
+                  </label>
+                  <label className={cn('flex items-center justify-between gap-2 text-[12px] text-fg-soft', !sf.hasResults && 'opacity-50')}>
+                    Flood depth
+                    <Switch checked={sf.depth && sf.hasResults} disabled={!sf.hasResults} onCheckedChange={sf.onDepth} />
+                  </label>
+                  {!sf.hasResults && <p className="m-0 text-[11px] text-muted">Depths show after a 2D run, in Results.</p>}
+                  {sf.onBoundaries && (
+                    <label className="flex items-center justify-between gap-2 text-[12px] text-fg-soft" title="Open mesh edges and their boundary conditions; click an edge to edit it">
+                      Boundaries
+                      <Switch checked={Boolean(sf.boundaries)} onCheckedChange={sf.onBoundaries} />
+                    </label>
+                  )}
+                </div>
+              )}
+            </li>
+          )}
+          <li>
+            <label className={rowClass} title="Element labels show when you zoom in. Pick what each type shows in its style options.">
+              <LayerCheck checked={p.showLabels} onChange={p.onShowLabels} label="Show labels" />
+              <span className="flex w-4 justify-center text-[11px] font-semibold text-muted" aria-hidden>
+                Aa
+              </span>
+              <span className="flex-1 truncate text-fg-soft">Labels</span>
+              <span className="text-[11px] text-muted">zoomed in</span>
+            </label>
+          </li>
+        </ul>
+      </Group>
+
+      <Group title="Reference layers" open={openGroups.ref} onToggle={() => flip('ref')}>
+        <ul className="m-0 list-none p-0">
+          <li>
+            <label className={cn(rowClass, !p.hasCrs && 'opacity-50')} title={p.hasCrs ? 'Tilt the map to see them' : 'Set the coordinate system first'}>
+              <LayerCheck checked={p.show3DBuildings} disabled={!p.hasCrs} onChange={p.onShow3DBuildings} label="Show 3D buildings" />
+              <span className="flex w-4 justify-center">
+                <span className="h-2.5 w-2.5 rounded-[1px] bg-fg/30" />
+              </span>
+              <span className="flex-1 truncate text-fg-soft">3D buildings</span>
+            </label>
+          </li>
+          {p.floodplain?.available && (
+            <li>
+              <label className={rowClass} title="HAND floodplain polygons from the DEM flow-accumulation run">
+                <LayerCheck checked={p.floodplain.on} onChange={p.floodplain.onToggle} label="Show floodplain" />
+                <span className="flex w-4 justify-center">
+                  <span className="h-2.5 w-3.5 rounded-[2px] border border-sky-400 bg-sky-400/30" />
+                </span>
+                <span className="flex-1 truncate text-fg-soft">Floodplain</span>
+              </label>
+            </li>
+          )}
+        </ul>
+        {p.gis && <div className="pl-6 pr-1 pt-1">{p.gis}</div>}
+      </Group>
+
+      <Group title="Basemap" open={openGroups.base} onToggle={() => flip('base')}>
+        <div className="pl-6 pr-1">
+          <select className="field h-7 w-full text-[12px]" aria-label="Basemap" value={p.basemap} onChange={(e) => p.onBasemap(e.target.value as BasemapMode)}>
+            {backgrounds.map((b) => (
+              <option key={b.mode} value={b.mode}>
+                {b.mode === 'projected' ? 'None (grid)' : b.mode === 'custom' ? 'Custom tiles…' : b.label}
+              </option>
+            ))}
+          </select>
+          {!p.hasCrs && <p className="m-0 mt-1 text-[11px] text-muted">Set the coordinate system to use street and satellite maps.</p>}
+          {p.basemap === 'custom' && (
+            <input
+              className="field mt-2 h-7 w-full font-mono text-[11px]"
+              aria-label="Custom tile URL"
+              defaultValue={p.customTiles}
+              placeholder="https://tile.example.com/{z}/{x}/{y}.png"
+              onBlur={(e) => p.onCustomTiles(e.target.value.trim())}
+              onKeyDown={(e) => e.key === 'Enter' && p.onCustomTiles((e.target as HTMLInputElement).value.trim())}
+            />
+          )}
+        </div>
+      </Group>
+    </div>
+  )
+}
+
+/** Layers as a panel docked on the left of the map, the way GIS tools show them. */
+export function LayersDock(p: LayersButtonProps & { onClose: () => void }) {
+  return (
+    <aside aria-label="Layers" className="print-hidden flex h-full w-[260px] shrink-0 flex-col border-r border-border bg-elevated max-md:hidden">
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border pl-3 pr-1.5">
+        <h2 className="m-0 flex-1 text-[13px] font-semibold">Layers</h2>
+        <button type="button" onClick={p.onClose} aria-label="Hide the layers panel" className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-fg/[0.06] hover:text-fg">
+          <PanelLeftClose className="h-4 w-4" />
+        </button>
+      </div>
+      <LayersBody {...p} />
+    </aside>
+  )
+}
+
+/** The Layers panel folded away: a thin strip on the left that brings it back. */
+export function LayersRail({ onOpen }: { onOpen: () => void }) {
+  return (
+    <div className="print-hidden flex h-full w-9 shrink-0 flex-col items-center border-r border-border bg-elevated pt-1.5 max-md:hidden">
+      <button type="button" onClick={onOpen} aria-label="Show the layers panel" title="Layers" className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-fg/[0.06] hover:text-fg">
+        <Layers className="h-4 w-4 text-ic-land" />
+      </button>
+    </div>
+  )
 }
 
 export function LayersButton(p: LayersButtonProps) {
   const squeezed = useContext(ToolbarFit) >= 1
-  const labelChoice = useLabelChoices()
-  const theme = useResolvedTheme()
   const [open, setOpen] = useState(false)
-  const [expanded, setExpanded] = useState<StyleKey | null>(null)
   const root = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -160,21 +429,19 @@ export function LayersButton(p: LayersButtonProps) {
     }
   }, [open])
 
-  const rows = ROWS.filter((r) => (p.counts[r.key] ?? 0) > 0)
-
   return (
     <div ref={root} className="pointer-events-auto relative">
       <button
         type="button"
-        aria-expanded={open}
+        aria-expanded={p.dock ? p.dock.open : open}
         aria-label="Layers"
-        title="Layers: background, visibility and style"
-        onClick={() => setOpen((v) => !v)}
+        title={p.dock ? (p.dock.open ? 'Hide the layers panel' : 'Show the layers panel') : 'Layers: background, visibility and style'}
+        onClick={() => (p.dock ? p.dock.onToggle() : setOpen((v) => !v))}
         className={
           p.toolbar
             ? cn(
                 'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors',
-                open ? 'bg-accent/15 font-medium text-accent-soft' : 'text-fg-soft hover:bg-fg/[0.06] hover:text-fg',
+                (p.dock ? p.dock.open : open) ? 'bg-accent/15 font-medium text-accent-soft' : 'text-fg-soft hover:bg-fg/[0.06] hover:text-fg',
               )
             : cn(
                 'inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium shadow-[var(--shadow-panel)] backdrop-blur transition-colors',
@@ -186,7 +453,7 @@ export function LayersButton(p: LayersButtonProps) {
         {p.toolbar ? !squeezed && <span className={p.compact ? 'hidden 2xl:inline' : 'hidden lg:inline'}>Layers</span> : 'Layers'}
       </button>
 
-      {open && (
+      {open && !p.dock && (
         <div
           role="dialog"
           aria-label="Layers"
@@ -197,249 +464,7 @@ export function LayersButton(p: LayersButtonProps) {
             'max-md:fixed max-md:inset-x-2 max-md:top-[7.5rem] max-md:w-auto max-md:max-h-[calc(100vh-9rem)]',
           )}
         >
-          <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            <h3 className="m-0 mb-2 text-[12px] font-semibold text-fg">Background</h3>
-            <div className="grid grid-cols-3 gap-2">
-              {BACKGROUNDS.map((b) => {
-                const disabled = !p.hasCrs && b.mode !== 'projected' && b.mode !== 'custom'
-                const on = p.basemap === b.mode
-                return (
-                  <button
-                    key={b.mode}
-                    type="button"
-                    disabled={disabled}
-                    title={disabled ? 'Set the coordinate system first' : b.label}
-                    onClick={() => p.onBasemap(b.mode)}
-                    className="group flex flex-col items-center gap-1 disabled:opacity-40"
-                  >
-                    <span
-                      className={cn(
-                        'block h-11 w-full rounded-md ring-1 ring-border transition',
-                        on ? 'ring-2 ring-accent' : 'group-hover:ring-border-strong',
-                        b.mode === 'custom' && 'border border-dashed border-border-strong bg-fg/[0.03] ring-0',
-                      )}
-                      style={b.mode === 'projected' && theme === 'light' ? BLANK_LIGHT_SWATCH : b.swatch}
-                    >
-                      {b.mode === 'custom' && <span className="flex h-full items-center justify-center text-[15px] text-muted">+</span>}
-                    </span>
-                    <span className={cn('text-[11px]', on ? 'font-medium text-fg' : 'text-muted')}>{b.label}</span>
-                  </button>
-                )
-              })}
-            </div>
-            {p.basemap === 'custom' && (
-              <input
-                className="field mt-2 h-7 w-full font-mono text-[11px]"
-                aria-label="Custom tile URL"
-                defaultValue={p.customTiles}
-                placeholder="https://tile.example.com/{z}/{x}/{y}.png"
-                onBlur={(e) => p.onCustomTiles(e.target.value.trim())}
-                onKeyDown={(e) => e.key === 'Enter' && p.onCustomTiles((e.target as HTMLInputElement).value.trim())}
-              />
-            )}
-
-            <h3 className="m-0 mb-1 mt-4 text-[12px] font-semibold text-fg">Elements</h3>
-            <ul className="m-0 list-none p-0">
-              {rows.map((r) => {
-                const vis = p.visible[r.key]
-                const st = p.style[r.key]
-                const isOpen = expanded === r.key
-                const color = styleColor(p.style, r.key)
-                return (
-                  <li key={r.key} className="rounded-md">
-                    <div className="flex h-8 items-center gap-1">
-                      <button
-                        type="button"
-                        aria-label={`${vis ? 'Hide' : 'Show'} ${r.label}`}
-                        aria-pressed={vis}
-                        onClick={() => p.onToggle(r.key)}
-                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-fg/[0.06] hover:text-fg"
-                      >
-                        {vis ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                      </button>
-                      <button
-                        type="button"
-                        aria-expanded={isOpen}
-                        onClick={() => setExpanded(isOpen ? null : r.key)}
-                        className={cn('flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left text-[12px] hover:bg-fg/[0.06]', !vis && 'opacity-50')}
-                      >
-                        <span className="flex w-4 justify-center">
-                          <Glyph shape={r.shape} color={color} opacity={styleOpacity(p.style, r.key)} />
-                        </span>
-                        <span className="flex-1 truncate text-fg-soft">{r.label}</span>
-                        {isStyled(st) && <span className="h-1.5 w-1.5 rounded-full bg-accent" title="Styled" />}
-                        <span className="text-[10px] tabular-nums text-muted">{(p.counts[r.key] ?? 0).toLocaleString('en-US')}</span>
-                        <ChevronRight className={cn('h-3.5 w-3.5 text-muted transition-transform', isOpen && 'rotate-90')} />
-                      </button>
-                    </div>
-                    {isOpen && (
-                      <div className="mb-2 ml-8 mr-1 space-y-2.5 rounded-lg bg-fg/[0.035] p-2.5">
-                        <Slider
-                          label={r.shape === 'area' ? 'Outline' : 'Size'}
-                          min={0.4}
-                          max={2.5}
-                          step={0.1}
-                          value={styleSize(p.style, r.key)}
-                          format={(v) => `${Math.round(v * 100)}%`}
-                          onChange={(v) => p.onStyle(r.key, { size: Math.abs(v - 1) < 0.001 ? undefined : v })}
-                        />
-                        <Slider
-                          label="Opacity"
-                          min={0.1}
-                          max={1}
-                          step={0.05}
-                          value={styleOpacity(p.style, r.key)}
-                          format={(v) => `${Math.round(v * 100)}%`}
-                          onChange={(v) => p.onStyle(r.key, { opacity: v >= 0.999 ? undefined : v })}
-                        />
-                        <div>
-                          <div className="mb-1 text-[11px] text-muted">
-                            Colour{p.resultsMode && r.key !== 'storage' && r.key !== 'outfall' ? ' (shows results here; applies in Edit)' : ''}
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {STYLE_SWATCHES.map((c) => (
-                              <button
-                                key={c}
-                                type="button"
-                                aria-label={`Colour ${c}`}
-                                onClick={() => p.onStyle(r.key, { color: c })}
-                                className={cn('h-5 w-5 rounded-full ring-1 ring-black/20 transition-transform hover:scale-110', color === c && 'ring-2 ring-accent ring-offset-1 ring-offset-elevated')}
-                                style={{ background: c }}
-                              />
-                            ))}
-                          </div>
-                        </div>
-                        {isStyled(st) && (
-                          <button type="button" onClick={() => p.onStyle(r.key, null)} className="inline-flex items-center gap-1 text-[11px] text-accent-soft hover:underline">
-                            <RotateCcw className="h-3 w-3" /> Reset {r.label.toLowerCase()}
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </li>
-                )
-              })}
-              {p.surface && (() => {
-                const sf = p.surface
-                const vis = sf.mesh || sf.depth
-                const isOpen = expanded === ('surface' as StyleKey)
-                return (
-                  <li className="rounded-md">
-                    <div className="flex h-8 items-center gap-1">
-                      <button
-                        type="button"
-                        aria-label={`${vis ? 'Hide' : 'Show'} 2D surface`}
-                        aria-pressed={vis}
-                        onClick={() => {
-                          if (vis) {
-                            sf.onMesh(false)
-                            sf.onDepth(false)
-                          } else {
-                            sf.onMesh(true)
-                            if (sf.hasResults) sf.onDepth(true)
-                          }
-                        }}
-                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-fg/[0.06] hover:text-fg"
-                      >
-                        {vis ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                      </button>
-                      <button
-                        type="button"
-                        aria-expanded={isOpen}
-                        onClick={() => setExpanded(isOpen ? null : ('surface' as StyleKey))}
-                        className={cn('flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left text-[12px] hover:bg-fg/[0.06]', !vis && 'opacity-50')}
-                      >
-                        <span className="flex w-4 justify-center">
-                          <span className="h-2.5 w-3.5 rounded-[2px]" style={{ background: 'linear-gradient(90deg,#38bdf8,#22c55e,#facc15,#ef4444)', opacity: Math.max(0.3, sf.opacity) }} />
-                        </span>
-                        <span className="flex-1 truncate text-fg-soft">2D surface</span>
-                        <span className="text-[10px] tabular-nums text-muted">{sf.triangles.toLocaleString('en-US')}</span>
-                        <ChevronRight className={cn('h-3.5 w-3.5 text-muted transition-transform', isOpen && 'rotate-90')} />
-                      </button>
-                    </div>
-                    {isOpen && (
-                      <div className="mb-2 ml-8 mr-1 space-y-2.5 rounded-lg bg-fg/[0.035] p-2.5">
-                        <Slider label="Opacity" min={0.1} max={1} step={0.05} value={sf.opacity} format={(v) => `${Math.round(v * 100)}%`} onChange={sf.onOpacity} />
-                        <label className="flex items-center justify-between gap-2 text-[12px] text-fg-soft">
-                          Mesh outline
-                          <Switch checked={sf.mesh} onCheckedChange={sf.onMesh} />
-                        </label>
-                        <label className={cn('flex items-center justify-between gap-2 text-[12px] text-fg-soft', !sf.hasResults && 'opacity-50')}>
-                          Flood depth
-                          <Switch checked={sf.depth && sf.hasResults} disabled={!sf.hasResults} onCheckedChange={sf.onDepth} />
-                        </label>
-                        {!sf.hasResults && <p className="m-0 text-[11px] text-muted">Depths show after a 2D run, in Results.</p>}
-                        {sf.onBoundaries && (
-                          <label className="flex items-center justify-between gap-2 text-[12px] text-fg-soft" title="Open mesh edges and their boundary conditions; click an edge to edit it">
-                            Boundaries
-                            <Switch checked={Boolean(sf.boundaries)} onCheckedChange={sf.onBoundaries} />
-                          </label>
-                        )}
-                      </div>
-                    )}
-                  </li>
-                )
-              })()}
-            </ul>
-
-            <h3 className="m-0 mb-1 mt-4 text-[12px] font-semibold text-fg">On the map</h3>
-            <label className="flex h-8 items-center justify-between gap-2 text-[12px] text-fg-soft">
-              <span>
-                Labels <span className="text-[11px] text-muted">· when zoomed in</span>
-              </span>
-              <Switch checked={p.showLabels} onCheckedChange={p.onShowLabels} />
-            </label>
-            {p.showLabels && (
-              <div className="mb-2 rounded-lg bg-fg/[0.03] p-2" role="group" aria-label="What labels show">
-                <p className="m-0 mb-1.5 text-[11px] text-muted">What each element's label shows</p>
-                <div className="grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1">
-                  {(rows.length ? rows : ROWS.slice(0, 4)).map((r) => {
-                    const kind = r.key as LabelKind
-                    const opts = LABEL_OPTIONS[kind]
-                    if (!opts) return null
-                    const v = labelChoice[kind]
-                    return (
-                      <Fragment key={r.key}>
-                        <label htmlFor={`label-${r.key}`} className={cn('text-[12px]', v === 'none' ? 'text-muted' : 'text-fg-soft')}>
-                          {r.label}
-                        </label>
-                        <select
-                          id={`label-${r.key}`}
-                          className={cn('field h-7 w-full text-[12px]', v === 'none' && 'text-muted')}
-                          value={v}
-                          onChange={(e) => setPref(labelPrefKey(kind), e.target.value)}
-                        >
-                          {opts.map(([k, l]) => (
-                            <option key={k} value={k}>
-                              {l}
-                            </option>
-                          ))}
-                        </select>
-                      </Fragment>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
-            <label className={cn('flex h-8 items-center justify-between gap-2 text-[12px] text-fg-soft', !p.hasCrs && 'opacity-50')}>
-              <span>
-                3D buildings <span className="text-[11px] text-muted">· tilt to see</span>
-              </span>
-              <Switch checked={p.show3DBuildings} disabled={!p.hasCrs} onCheckedChange={p.onShow3DBuildings} />
-            </label>
-            {p.floodplain && (
-              <label
-                className={cn('flex h-8 items-center justify-between gap-2 text-[12px] text-fg-soft', !p.floodplain.available && 'opacity-50')}
-                title={p.floodplain.available ? 'HAND floodplain polygons from the DEM flow-accumulation run' : 'Run with the DEM flow-accumulation engine to make these'}
-              >
-                <span>
-                  Floodplain {p.floodplain.note && <span className="text-[11px] text-muted">· {p.floodplain.note}</span>}
-                </span>
-                <Switch checked={p.floodplain.on && p.floodplain.available} disabled={!p.floodplain.available} onCheckedChange={p.floodplain.onToggle} />
-              </label>
-            )}
-            {p.gis && <div className="mt-3">{p.gis}</div>}
-          </div>
+          <LayersBody {...p} />
         </div>
       )}
     </div>

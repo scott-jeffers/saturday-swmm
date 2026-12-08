@@ -12,6 +12,38 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - The browser viewer's About page shows the commit it was built from and its EPA SWMM and Pyodide versions, since the website updates between releases.
 - The website's example run uses the same PySWMM and EPA SWMM toolkit versions as the desktop release.
 
+**One dock under the map**
+- Attribute table, Profile and Graphs now share one dock with tabs, and only one is open at a time. It opens from the three icons at the left of the map toolbar.
+- The dock sits under the map by default. One click moves it beside the map. The map/split switches are gone.
+- The attribute table in the dock hides element types the model doesn't have.
+
+**A shorter map toolbar**
+- The map toolbar keeps the view and mode switchers, the Results tools, Measure and a ⋯ menu.
+- The ⋯ menu holds 3D pipes, Animate flow, Changes vs parent, Select by…, Print or export… and Keep the inspector open.
+
+**One Layers tree for SWMM and GIS layers**
+- The Layers panel is a tree in the style of desktop GIS, with three groups. SWMM model has a checkbox, symbol and count for each element type, plus Labels. Reference layers holds 3D buildings, the floodplain and your GIS files and web layers. Basemap is a single dropdown.
+- Click a layer to set its style and what its label shows. The table icon appears on hover.
+- The separate GIS panel and the Layers and GIS toolbar buttons are gone. "Add a layer…" holds files, web layers, DEMs and Site data (US).
+- Fold the panel to a thin strip with its button. The strip's Layers icon brings it back.
+
+**One top bar and a status bar (desktop)**
+- The tabs, project, scenario, storm and comparison, undo and redo, Run, Search and a single menu now share one bar. The second header row is gone.
+- Overview leaves the tabs. Open it from the project menu.
+- The coordinate system, simulation engine, Check model and save state move to a thin status bar along the bottom.
+- History, Python console, Projects, theme, Radio, shortcuts, the SWMM manual, About and Quit are in the ☰ menu.
+
+**Workspace tabs instead of the sidebar (desktop)**
+- Six tabs across the top: Overview, Map, Model setup, Rainfall, Scenarios, Results. The flooded-node count sits on Results.
+- Model setup lists Simulation options, Elements, LID controls, Water quality, Control rules, Series & curves and INP text down the left; Scenarios lists Scenarios and Runs.
+- History and the Python console are icons on the right of the top bar; keyboard shortcuts, the SWMM manual and About are under one Help menu.
+- Every page keeps its address, so bookmarks and links still work. Phones keep the slide-in menu.
+
+**Layers panel on the Map (desktop)**
+- Layers sit in a panel docked on the left of the map, like a GIS: SWMM layers first (show, hide, size, opacity, colour), then labels, 3D buildings and floodplain, then the background map.
+- The Layers button in the map toolbar shows and hides the panel; it stays as you left it. While it is open, the map legend leaves out the element types the panel already lists.
+- Each layer has a table button that opens its attribute table under the map, the same editable table as Model setup → Elements. Switch element types in its tabs; Close hides it.
+
 **Accessibility**
 - Filled buttons (Run, Open project, Add this storm…) use a darker blue so white labels meet 4.5:1 contrast.
 - Links inside sentences are underlined, not told apart by colour alone.

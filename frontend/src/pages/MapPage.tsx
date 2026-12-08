@@ -2,8 +2,8 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncE
 import {
   Box,
   Pin as PinIcon,
-  PinOff,
   X as XIcon,
+  Table2,
   ExternalLink,
   Clock,
   ChartLine,
@@ -81,7 +81,8 @@ import { buildGraph, routeToOutfall, topOfBranch, trace } from '../lib/networkTr
 import { IS_VIEWER } from '../lib/mode'
 import { useInheritance } from '../hooks/useInheritance'
 import { GettingStarted } from '../components/map/GettingStarted'
-import { LayersButton } from '../components/map/LayersButton'
+import { LayersButton, LayersDock, LayersRail, type LayersButtonProps } from '../components/map/LayersButton'
+import { TablePage, type TabKind } from './TablePage'
 import { ToolbarFit } from '../components/ui/fit'
 import { useFitLevel } from '../hooks/useFitLevel'
 import { subscribeGraphRequests } from '../lib/graphRequest'
@@ -90,6 +91,8 @@ import type { MeasureMode, MeasureResult } from '../components/map/MeasureTool'
 import { useMapStyle, type StyleKey } from '../lib/mapStyle'
 import { ProjectCrsControls } from '../components/ProjectCrsControls'
 import { GisPanel } from '../components/map/GisPanel'
+import { MapMoreMenu } from '../components/map/MapMoreMenu'
+import { BackgroundLayersPanel } from '../components/map/BackgroundLayersPanel'
 import { ObjectInspector } from '../components/inspector/ObjectInspector'
 import { BoundaryInspector } from '../components/inspector/BoundaryInspector'
 import { TriangleInspector } from '../components/inspector/TriangleInspector'
@@ -235,6 +238,19 @@ function gisConduitLength(
   return Number.isFinite(len) && len > 0 ? len : undefined
 }
 
+/** Layers panel row → its attribute table tab. */
+const TABLE_KIND: Record<StyleKey, TabKind> = {
+  junction: 'junctions',
+  outfall: 'outfalls',
+  storage: 'storage',
+  conduit: 'conduits',
+  pump: 'pumps',
+  orifice: 'orifices',
+  weir: 'weirs',
+  outlet: 'outlets',
+  subcatchment: 'subcatchments',
+}
+
 export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const queryClient = useQueryClient()
   const { toast } = useToast()
@@ -300,12 +316,23 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const view: WorkspaceView = (viewPref as string) === 'series' ? 'charts' : WORKSPACE_VIEWS.includes(viewPref) ? viewPref : 'map'
   const [graphChecked, setGraphChecked] = useState<string[]>([])
   const setView = (v: WorkspaceView) => setPref('workspace-view', v)
+  // A layer's attribute table, in the same dock as Profile and Graphs (desktop): one at a time.
+  const [attrTable, setAttrTableState] = useState<TabKind | null>(null)
+  const lastTable = useRef<TabKind>('junctions')
+  const setAttrTable = (k: TabKind | null) => {
+    if (k) {
+      lastTable.current = k
+      if (view !== 'map') setPref('workspace-view', 'map')
+    }
+    setAttrTableState(k)
+  }
   const [viewHeight, setViewHeight] = useState(600)
   const [viewWidth, setViewWidth] = useState(1200)
   // Split view: Profile and Graphs sit beside or below the map
   // instead of covering it, so a selection shows in all of them at once.
   const splitPref = usePref('workspace-split', '')
-  const split: '' | 'right' | 'below' = splitPref === 'right' || splitPref === 'below' ? splitPref : ''
+  // Desktop: Profile and Graphs open in a dock under the map (or beside it); phones show them full screen.
+  const split: '' | 'right' | 'below' = phone ? '' : splitPref === 'right' ? 'right' : 'below'
   const paneSizePref = Number(usePref(`workspace-split-${split || 'right'}`, '')) || 0
   const paneOpen = Boolean(split) && !phone && view !== 'map'
   // Default: a fair share of the space; never so big the map disappears.
@@ -1797,6 +1824,79 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
 
   // Map / Profile / Graphs, and the split-view buttons: on the map's
   // tool row, or atop a Profile/Graphs view (full or split) so you can switch back.
+  type DockTab = 'table' | 'profile' | 'charts'
+  const dockActive = (d: DockTab) => (d === 'table' ? attrTable != null : attrTable == null && view === d)
+  const openDock = (d: DockTab) => {
+    if (d === 'table') setAttrTable(attrTable ?? lastTable.current)
+    else {
+      setAttrTableState(null)
+      if (d === 'profile') setShowProfile(true)
+      setView(d)
+    }
+  }
+  const closeDock = () => {
+    setAttrTableState(null)
+    setView('map')
+  }
+  const DOCK_TABS: { d: DockTab; label: string; Icon: typeof MapIcon; tone: string }[] = [
+    { d: 'table', label: 'Attribute table', Icon: Table2, tone: 'text-ic-data' },
+    { d: 'profile', label: WORKSPACE_LABEL.profile, Icon: WORKSPACE_ICON.profile, tone: WORKSPACE_TONE.profile },
+    { d: 'charts', label: WORKSPACE_LABEL.charts, Icon: WORKSPACE_ICON.charts, tone: WORKSPACE_TONE.charts },
+  ]
+  /** The dock's own header: its tabs, where it sits, and close. */
+  const dockHeader = (
+    <div className="flex h-9 shrink-0 items-stretch gap-1 border-b border-border bg-elevated pl-1 pr-1.5">
+      <div role="tablist" aria-label="Panel under the map" className="flex items-stretch">
+        {DOCK_TABS.map(({ d, label, Icon, tone }) => (
+          <button
+            key={d}
+            type="button"
+            role="tab"
+            aria-selected={dockActive(d)}
+            onClick={() => openDock(d)}
+            className={cn('-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 text-[12.5px]', dockActive(d) ? 'border-accent font-medium text-fg' : 'border-transparent text-muted hover:text-fg')}
+          >
+            <Icon className={cn('h-3.5 w-3.5', tone)} />
+            {label}
+          </button>
+        ))}
+      </div>
+      <span className="flex-1" />
+      {attrTable == null && (
+        <Tooltip content={split === 'right' ? 'Dock under the map' : 'Dock beside the map'}>
+          <button
+            type="button"
+            aria-label={split === 'right' ? 'Dock under the map' : 'Dock beside the map'}
+            onClick={() => setPref('workspace-split', split === 'right' ? 'below' : 'right')}
+            className="my-auto inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-fg/[0.06] hover:text-fg"
+          >
+            {split === 'right' ? <Rows2 className="h-3.5 w-3.5" /> : <Columns2 className="h-3.5 w-3.5" />}
+          </button>
+        </Tooltip>
+      )}
+      <button type="button" aria-label="Close the panel" title="Close" onClick={closeDock} className="my-auto inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-fg/[0.06] hover:text-fg">
+        <XIcon className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  )
+  /** Toolbar toggles that open the dock on one of its tabs. */
+  const dockToggles = (
+    <div role="group" aria-label="Panels" className="flex shrink-0 items-center gap-0.5">
+      {DOCK_TABS.map(({ d, label, Icon, tone }) => (
+        <Tooltip key={d} content={dockActive(d) ? `Hide ${label.toLowerCase()}` : label}>
+          <button
+            type="button"
+            aria-label={label}
+            aria-pressed={dockActive(d)}
+            onClick={() => (dockActive(d) ? closeDock() : openDock(d))}
+            className={cn('inline-flex h-7 w-8 items-center justify-center rounded-md transition-colors', dockActive(d) ? 'bg-accent/15' : 'hover:bg-fg/[0.06]')}
+          >
+            <Icon className={cn('h-4 w-4', tone)} />
+          </button>
+        </Tooltip>
+      ))}
+    </div>
+  )
   const viewSwitcher = (
     <div className="flex shrink-0 items-center gap-1">
       <div role="tablist" aria-label="Views" className="flex items-center gap-0.5 rounded-md bg-fg/[0.05] p-0.5">
@@ -1900,6 +2000,70 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     </div>
   ) : null
 
+  // One set of props for the toolbar button and the docked panel.
+  const layerProps: Omit<LayersButtonProps, 'toolbar' | 'compact' | 'dock' | 'onOpenTable'> = {
+    basemap,
+    onBasemap: setBasemap,
+    customTiles: customTilesUrl,
+    onCustomTiles: (u) => setPref('custom-tiles-url', u),
+    hasCrs: !crsUnconfirmed,
+    visible: layerVisible,
+    counts: layerCounts,
+    onToggle: toggleLayer,
+    style: mapStyle.style,
+    onStyle: mapStyle.update,
+    showLabels,
+    onShowLabels: (v) => setPref('map-labels2', v ? '1' : '0'),
+    show3DBuildings,
+    onShow3DBuildings: (v) => setPref(`map-buildings:${viewKey}`, v ? '1' : '0'),
+    resultsMode: resultsSymbology && canShowResults,
+    surface: twodInfo.data?.has_mesh
+      ? {
+          triangles: twodInfo.data.triangle_count,
+          mesh: show2dMesh,
+          onMesh: setShow2dMesh,
+          depth: show2dDepth,
+          onDepth: setShow2dDepth,
+          hasResults: Boolean(hasTwoDResults),
+          opacity: meshOpacity,
+          boundaries: show2dBoundaries,
+          onBoundaries: (v: boolean) => {
+            setShow2dBoundaries(v)
+            if (!v) setSelectedBoundaryId(null)
+          },
+          onOpacity: (v) => setPref('mesh-opacity', String(v)),
+        }
+      : null,
+    floodplain: IS_VIEWER
+      ? { on: false, onToggle: () => undefined, available: false, note: 'Desktop app' }
+      : {
+          on: showFlowAccum,
+          onToggle: setShowFlowAccum,
+          available: Boolean(flowAccum.data?.available),
+          note: flowAccum.data?.polygon_count ? `${flowAccum.data.polygon_count.toLocaleString()} polygons` : undefined,
+        },
+    gis: projectPath ? (
+      <BackgroundLayersPanel
+        {...gisLayerPanelProps}
+        tree
+        extra={
+          <button
+            type="button"
+            onClick={() => setPref('gis-panel', '1')}
+            className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-fg/[0.06]"
+          >
+            <Globe className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" />
+            <span>
+              <span className="block text-[12px] text-fg">Site data (US)…</span>
+              <span className="block text-[11px] text-muted">Elevation, impervious cover and soils</span>
+            </span>
+          </button>
+        }
+      />
+    ) : undefined,
+  }
+  const layersDocked = usePref('layers-dock', '1') === '1'
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="relative flex min-h-0 flex-1">
@@ -1919,7 +2083,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             >
               {(view === 'map' || paneOpen) && (
                 <>
-                  {viewSwitcher}
+                  {phone ? viewSwitcher : dockToggles}
                   <span className="mx-0.5 h-5 w-px shrink-0 bg-border" aria-hidden />
                 </>
               )}
@@ -1993,7 +2157,6 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                   </>
                 )}
                 <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden />
-                <TabTool active={showNetwork3D} icon={<Box className="h-3.5 w-3.5" />} label="3D" compact={mapMode === 'edit'} title="Pipes at their depth below the map" onClick={() => setShowNetwork3D((v) => !v)} />
                 {showNetwork3D && (
                   <select
                     value={ve3d ?? ''}
@@ -2010,7 +2173,6 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                     ))}
                   </select>
                 )}
-                <TabTool active={showFlowAnim} icon={<Waves className="h-3.5 w-3.5" />} label="Flow" compact={mapMode === 'edit'} title="Animate flow along the pipes" onClick={() => setShowFlowAnim((v) => !v)} />
                 {liveActive && (
                   <span className="ml-2 inline-flex shrink-0 items-center gap-1.5 text-[11px] text-accent-soft">
                     <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-success" />
@@ -2019,115 +2181,56 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 )}
               </div>
               </ToolbarFit.Provider>
-              {inheritance && (
-                <TabTool
-                  active={showScenarioChanges}
-                  icon={<GitBranch className="h-3.5 w-3.5" />}
-                  label={`Changes vs ${inheritance.parentName}`}
-                  compact={mapMode === 'edit'}
-                  title={`Highlight what this scenario changed from ${inheritance.parentName}: green = added, amber = changed, dashed grey = removed`}
-                  onClick={() => setShowScenarioChanges((v) => !v)}
-                />
-              )}
-              {mapMode !== 'review' && (
-                <TabTool
-                  active={selectByOpen}
-                  icon={<ListFilter className="h-3.5 w-3.5" />}
-                  label="Select by…"
-                  compact={mapMode === 'edit'}
-                  title="Select elements by property or result, e.g. diameter < 12 in and slope < 0.5 %"
-                  onClick={() => setSelectByOpen((v) => !v)}
-                />
-              )}
-              <TabTool
-                active={printOpen}
-                icon={<Printer className="h-3.5 w-3.5" />}
-                label="Print"
-                compact={mapMode === 'edit' || mapMode === 'review'}
-                title="Print the map or save it as a PDF or PNG, with a title, legend and scale bar"
-                onClick={() => setPrintOpen(true)}
-              />
               <TabTool
                 active={measureMode != null}
                 icon={<Ruler className="h-3.5 w-3.5" />}
-                label="Measure" compact={mapMode === 'edit'}
+                label="Measure"
+                compact
                 title="Measure distance or area"
                 onClick={() => {
                   setMeasure(null)
                   setMeasureMode((m) => (m ? null : 'distance'))
                 }}
               />
-              <LayersButton
-                toolbar
-                compact={mapMode === 'edit'}
-                basemap={basemap}
-                onBasemap={setBasemap}
-                customTiles={customTilesUrl}
-                onCustomTiles={(u) => {
-                  setPref('custom-tiles-url', u)
-                }}
-                hasCrs={!crsUnconfirmed}
-                visible={layerVisible}
-                counts={layerCounts}
-                onToggle={toggleLayer}
-                style={mapStyle.style}
-                onStyle={mapStyle.update}
-                showLabels={showLabels}
-                onShowLabels={(v) => setPref('map-labels2', v ? '1' : '0')}
-                show3DBuildings={show3DBuildings}
-                onShow3DBuildings={(v) => setPref(`map-buildings:${viewKey}`, v ? '1' : '0')}
-                resultsMode={resultsSymbology && canShowResults}
-                surface={
-                  twodInfo.data?.has_mesh
-                    ? {
-                        triangles: twodInfo.data.triangle_count,
-                        mesh: show2dMesh,
-                        onMesh: setShow2dMesh,
-                        depth: show2dDepth,
-                        onDepth: setShow2dDepth,
-                        hasResults: Boolean(hasTwoDResults),
-                        opacity: meshOpacity,
-                        boundaries: show2dBoundaries,
-                        onBoundaries: (v: boolean) => {
-                          setShow2dBoundaries(v)
-                          if (!v) setSelectedBoundaryId(null)
-                        },
-                        onOpacity: (v) => setPref('mesh-opacity', String(v)),
-                      }
-                    : null
-                }
-                floodplain={
-                  IS_VIEWER
-                    ? { on: false, onToggle: () => undefined, available: false, note: 'Desktop app' }
-                    : {
-                        on: showFlowAccum,
-                        onToggle: setShowFlowAccum,
-                        available: Boolean(flowAccum.data?.available),
-                        note: flowAccum.data?.polygon_count ? `${flowAccum.data.polygon_count.toLocaleString()} polygons` : undefined,
-                      }
-                }
-              />
-              <TabTool
-                active={gisOpen}
-                icon={<Globe className="h-3.5 w-3.5" />}
-                label="GIS" compact={mapMode === 'edit'}
-                title="Background layers, and elevation, impervious cover and soils data"
-                onClick={() => setPref('gis-panel', gisOpen ? '0' : '1')}
-              />
-              <TabTool
-                active={inspectorPinned}
-                icon={inspectorPinned ? <PinIcon className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
-                label="Inspector" compact={mapMode === 'edit'}
-                title={inspectorPinned ? 'The inspector stays open. Click to let it close when nothing is selected.' : 'The inspector opens when you select something. Click to keep it open.'}
-                onClick={() => {
-                  setPref('inspector-pinned', inspectorPinned ? '0' : '1')
-                  setInspectorWidth((w) => (w < PANEL_MIN_W ? INSPECTOR_DEFAULT_W : w))
-                }}
+              {phone && <LayersButton toolbar compact={mapMode === 'edit'} {...layerProps} />}
+              <MapMoreMenu
+                active={showNetwork3D || showFlowAnim || selectByOpen || showScenarioChanges}
+                items={[
+                  { kind: 'toggle', label: '3D pipes', icon: <Box className="h-3.5 w-3.5" />, title: 'Pipes at their depth below the map', checked: showNetwork3D, onChange: setShowNetwork3D },
+                  { kind: 'toggle', label: 'Animate flow', icon: <Waves className="h-3.5 w-3.5" />, title: 'Animate flow along the pipes', checked: showFlowAnim, onChange: setShowFlowAnim },
+                  ...(inheritance
+                    ? [{ kind: 'toggle' as const, label: `Changes vs ${inheritance.parentName}`, icon: <GitBranch className="h-3.5 w-3.5" />, title: `Highlight what this scenario changed from ${inheritance.parentName}: green = added, amber = changed, dashed grey = removed`, checked: showScenarioChanges, onChange: setShowScenarioChanges }]
+                    : []),
+                  { kind: 'sep' },
+                  ...(mapMode !== 'review'
+                    ? [{ kind: 'toggle' as const, label: 'Select by…', icon: <ListFilter className="h-3.5 w-3.5" />, title: 'Select elements by property or result, e.g. diameter < 12 in and slope < 0.5 %', checked: selectByOpen, onChange: setSelectByOpen }]
+                    : []),
+                  { kind: 'action', label: 'Print or export…', icon: <Printer className="h-3.5 w-3.5" />, title: 'Print the map or save it as a PDF or PNG, with a title, legend and scale bar', onSelect: () => setPrintOpen(true) },
+                  { kind: 'sep' },
+                  {
+                    kind: 'toggle',
+                    label: 'Keep the inspector open',
+                    icon: <PinIcon className="h-3.5 w-3.5" />,
+                    title: 'Otherwise the inspector opens when you select something',
+                    checked: inspectorPinned,
+                    onChange: (v) => {
+                      setPref('inspector-pinned', v ? '1' : '0')
+                      setInspectorWidth((w) => (w < PANEL_MIN_W ? INSPECTOR_DEFAULT_W : w))
+                    },
+                  },
+                ]}
               />
             </div>
             </ToolbarFit.Provider>
           )}
           <div className="relative flex min-h-[18%] flex-1 overflow-hidden">
+            {!phone && mapMode !== 'review' && (
+              layersDocked ? (
+                <LayersDock {...layerProps} onOpenTable={(key) => setAttrTable(TABLE_KIND[key])} onClose={() => setPref('layers-dock', '0')} />
+              ) : (
+                <LayersRail onOpen={() => setPref('layers-dock', '1')} />
+              )
+            )}
             {network.data && mapMode === 'review' && (
               <ReviewPanel
                 network={network.data}
@@ -2144,6 +2247,17 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             className="relative min-w-0 flex-1 overflow-hidden"
             style={mapMode === 'edit' && network.data ? ({ '--map-dock-h': '5.25rem' } as React.CSSProperties) : undefined}
           >
+            {!phone && attrTable && (
+              <section
+                aria-label="Attribute table"
+                className="absolute inset-x-0 bottom-0 z-40 flex h-[42%] min-h-[220px] flex-col border-t border-border-strong bg-surface shadow-[0_-8px_24px_-12px_rgba(0,0,0,0.5)]"
+              >
+                {dockHeader}
+                <div className="min-h-0 flex-1">
+                  <TablePage embedded docked kind={attrTable} />
+                </div>
+              </section>
+            )}
             {(delin || delinBusy) && (
               <section aria-label="Delineated area" className="absolute left-3 top-14 z-30 w-[300px] rounded-xl border border-border bg-elevated p-3 text-[12px] shadow-[var(--shadow-panel)]">
                 {delinBusy && !delin ? (
@@ -2588,6 +2702,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 flow: String(project.data?.flow_units ?? 'CFS').toLowerCase().replace('cms', 'm³/s').replace('lps', 'L/s').replace('mld', 'ML/d'),
               }}
               counts={network.data?.counts}
+              hideElementTypes={!phone && layersDocked && mapMode !== 'review'}
               depthMax={symbology.depthMax}
               flowMax={symbology.flowMax}
               runoffMax={symbology.runoffMax}
@@ -2718,21 +2833,11 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                   )}
                 />
               )}
-              <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-elevated pl-1 pr-2">
-                {/* Split view: the tabs stay on the map's tool row, so they don't jump across. */}
-                {paneOpen ? (
-                  <span className="inline-flex items-center gap-1.5 pl-2 text-[13px] font-medium text-fg">
-                    {(() => {
-                      const Icon = WORKSPACE_ICON[view]
-                      return <Icon className={cn('h-3.5 w-3.5', WORKSPACE_TONE[view])} />
-                    })()}
-                    {WORKSPACE_LABEL[view]}
-                  </span>
-                ) : (
-                  viewSwitcher
-                )}
-
-              </div>
+              {paneOpen ? (
+                dockHeader
+              ) : (
+                <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-elevated pl-1 pr-2">{viewSwitcher}</div>
+              )}
               {/* In split view the time bar under the map drives the pane too. */}
               {view === 'charts' && project.data?.has_out && hasResultPeriods && (!paneOpen || dockHidden) && (
                 <div className="shrink-0 border-b border-border bg-elevated px-4 py-2">{workspaceSlider}</div>
@@ -2760,7 +2865,6 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             )}
           >
             <GisPanel
-              layers={gisLayerPanelProps}
               onClose={() => setPref('gis-panel', '0')}
               onSelectSubcatchment={(id) => {
                 selectItems([{ object_type: 'subcatchment', id }])

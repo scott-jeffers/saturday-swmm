@@ -17,7 +17,7 @@ import { cn } from '../lib/cn'
 import { useElementMenu } from '../components/ElementMenu'
 
 const TAB_KINDS = ['junctions', 'outfalls', 'storage', 'conduits', 'pumps', 'orifices', 'weirs', 'outlets', 'subcatchments'] as const
-type TabKind =
+export type TabKind =
   | 'junctions'
   | 'outfalls'
   | 'storage'
@@ -302,14 +302,19 @@ function filterLinks(features: Feature[], kind: string) {
   return features.filter((f) => String(f.properties?.link_kind ?? '') === kind)
 }
 
-export function TablePage() {
+/**
+ * `embedded`: shown as an attribute table under the map, opened from a layer in the Layers
+ * panel. It starts on `kind`, ignores the page's URL and shows a Close button instead of the
+ * page description.
+ */
+export function TablePage({ embedded = false, docked = false, kind, onClose }: { embedded?: boolean; /** Under the map's dock tabs: no title of its own. */ docked?: boolean; kind?: TabKind; onClose?: () => void } = {}) {
   const queryClient = useQueryClient()
   const { toast } = useToast()
   // ?tab=conduits&ids=C1,C2: open on that tab showing just those rows (from a map selection).
   const [params, setParams] = useSearchParams()
-  const [tab, setTab] = useState<TabKind>(() => (TAB_KINDS.includes(params.get('tab') as TabKind) ? (params.get('tab') as TabKind) : 'junctions'))
+  const [tab, setTab] = useState<TabKind>(() => kind ?? (TAB_KINDS.includes(params.get('tab') as TabKind) ? (params.get('tab') as TabKind) : 'junctions'))
   const onlyIds = useMemo(() => {
-    const raw = params.get('ids')
+    const raw = embedded ? null : params.get('ids')
     return raw ? new Set(raw.split(',').filter(Boolean)) : null
   }, [params])
   const clearOnly = () => {
@@ -318,10 +323,14 @@ export function TablePage() {
     setParams(next, { replace: true })
   }
   // Arriving with ?tab= (from "Open in table") switches tab even if the page is already open.
-  const paramTab = params.get('tab')
+  const paramTab = embedded ? null : params.get('tab')
   useEffect(() => {
     if (paramTab && TAB_KINDS.includes(paramTab as TabKind)) setTab(paramTab as TabKind)
   }, [paramTab])
+  // Embedded: clicking another layer's table switches this one.
+  useEffect(() => {
+    if (kind) setTab(kind)
+  }, [kind])
   const [filter, setFilter] = useState('')
   const compact = usePref('table-density', '') === 'compact'
   const hiddenPref = usePref(`table-hidden-${tab}`, '')
@@ -691,12 +700,14 @@ export function TablePage() {
     grouped.outlets.length
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
+    <div className={cn('flex h-full min-h-0 flex-col', embedded ? 'gap-2 px-3 pb-2 pt-2' : 'gap-3 p-4')}>
       <PageHeader
-        className="pb-1"
-        title="Elements"
+        className={docked ? 'pb-0' : 'pb-1'}
+        title={docked ? <span className="sr-only">Attribute table</span> : embedded ? 'Attribute table' : 'Elements'}
         description={
-          network.data
+          embedded
+            ? undefined
+            : network.data
             ? `${networkCounts({ junctions: grouped.junctions.length, outfalls: grouped.outfalls.length, storage: grouped.storage.length, links: linkTotal, subcatchments: grouped.subs.length })}. Click a value to edit it; it saves when you leave the cell or press Enter.${problemCount ? ` ${problemCount} value${problemCount === 1 ? ' looks' : 's look'} wrong on this tab (red).` : ''}`
             : undefined
         }
@@ -790,6 +801,11 @@ export function TablePage() {
             >
               <Rows3 className="h-3.5 w-3.5" /> {compact ? 'Compact' : 'Comfortable'}
             </Button>
+            {embedded && onClose && (
+              <Button size="md" variant="ghost" onClick={onClose} aria-label="Close the attribute table">
+                <X className="h-3.5 w-3.5" /> Close
+              </Button>
+            )}
           </>
         }
       />
@@ -808,7 +824,7 @@ export function TablePage() {
         }}
       >
         <TabsList className="flex h-auto flex-wrap gap-1">
-          {tabMeta.map(({ value, label, count, icon: Icon, mapColor }) => (
+          {tabMeta.filter((m) => !embedded || m.count > 0 || m.value === tab).map(({ value, label, count, icon: Icon, mapColor }) => (
             <TabsTrigger key={value} value={value} className={cn('gap-1.5', count === 0 && 'text-muted')}>
               <Icon className="h-3.5 w-3.5" style={{ color: mapColor }} strokeWidth={2.2} />
               {label}

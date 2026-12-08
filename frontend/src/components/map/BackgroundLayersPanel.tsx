@@ -59,9 +59,15 @@ export function BackgroundLayersPanel({
   onProjectCrsApplied,
   onZoomToLayer,
   bare,
+  tree,
+  extra,
 }: {
   /** In a panel of its own: no top rule. */
   bare?: boolean
+  /** Inside the Layers tree: checkboxes and one line per layer, no heading of its own. */
+  tree?: boolean
+  /** Shown under the Add menu's items (the tree adds Site data there). */
+  extra?: React.ReactNode
   projectPath: string
   projectCrs?: string
   /** The model's extent in lon/lat (west, south, east, north), for feature service queries. */
@@ -185,17 +191,31 @@ export function BackgroundLayersPanel({
   }
 
   return (
-    <div className={cn('space-y-2', !bare && 'border-t border-border pt-3')}>
-      <div className="relative flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-fg-soft">
-          <Globe className="h-3.5 w-3.5 text-muted" />
-          {bare ? 'Background layers' : 'GIS layers'}
-        </span>
-        <Button size="sm" variant="outline" disabled={ingest.isPending || Boolean(busy)} onClick={() => setAddOpen((o) => !o)} aria-expanded={addOpen}>
-          <Plus className="h-3.5 w-3.5" /> Add
-        </Button>
+    <div className={cn(tree ? 'flex flex-col gap-0.5' : 'space-y-2', !bare && !tree && 'border-t border-border pt-3')}>
+      <div className={cn('relative flex items-center gap-2', tree ? 'order-last' : 'justify-between')}>
+        {!tree && (
+          <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-fg-soft">
+            <Globe className="h-3.5 w-3.5 text-muted" />
+            {bare ? 'Background layers' : 'GIS layers'}
+          </span>
+        )}
+        {tree ? (
+          <button
+            type="button"
+            disabled={ingest.isPending || Boolean(busy)}
+            onClick={() => setAddOpen((o) => !o)}
+            aria-expanded={addOpen}
+            className="inline-flex h-7 items-center gap-1.5 rounded-md px-1 text-[12px] text-accent-soft hover:bg-fg/[0.05] disabled:opacity-50"
+          >
+            <Plus className="h-3.5 w-3.5" /> Add a layer…
+          </button>
+        ) : (
+          <Button size="sm" variant="outline" disabled={ingest.isPending || Boolean(busy)} onClick={() => setAddOpen((o) => !o)} aria-expanded={addOpen}>
+            <Plus className="h-3.5 w-3.5" /> Add
+          </Button>
+        )}
         {addOpen ? (
-          <div className="absolute right-0 top-9 z-10 w-56 rounded-lg border border-border bg-elevated p-1 shadow-[var(--shadow-panel)]" role="menu">
+          <div className={cn('absolute top-9 z-10 w-56 rounded-lg', tree ? 'left-0' : 'right-0', ' border border-border bg-elevated p-1 shadow-[var(--shadow-panel)]')} role="menu">
             <MenuItem
               icon={<Upload className="h-3.5 w-3.5" />}
               label="File…"
@@ -218,6 +238,7 @@ export function BackgroundLayersPanel({
                 <MenuItem icon={<Mountain className="h-3.5 w-3.5" />} label="DEM…" hint="GeoTIFF elevation" onClick={() => undefined} />
               </DesktopOnly>
             )}
+            {extra ? <div onClick={() => setAddOpen(false)}>{extra}</div> : null}
           </div>
         ) : null}
         <input
@@ -235,27 +256,37 @@ export function BackgroundLayersPanel({
       </div>
       {ingest.isPending || busy ? <p className="text-[11px] text-muted">{busy ?? 'Importing and reprojecting…'}</p> : null}
       {layers.isError ? <p className="text-[11px] text-danger">{(layers.error as Error).message}</p> : null}
-      {list.length === 0 && !layers.isLoading ? (
+      {list.length === 0 && !layers.isLoading && !tree ? (
         <p className="text-[11px] leading-relaxed text-muted">
           Add parcels, buildings, inlets or aerial imagery behind the model, from a file or a web map service. Click a feature on the map to see its attributes.
         </p>
       ) : null}
 
-      <ul className="m-0 list-none space-y-1 p-0">
+      <ul className={cn('m-0 list-none p-0', tree ? 'space-y-0.5' : 'space-y-1')}>
         {list.map((layer, i) => {
           const src = layer.source_crs?.trim() || null
           const color = layerColor(layer)
           const open = editing === layer.id
           return (
-            <li key={layer.id} className={cn('rounded-lg border px-2 py-1.5', open ? 'border-border-strong bg-fg/[0.03]' : 'border-transparent hover:border-border')}>
-              <div className="flex items-center gap-2">
-                <Switch checked={layer.visible} onCheckedChange={(v) => patch.mutate({ id: layer.id, visible: v })} aria-label={`Show ${layer.name}`} />
+            <li key={layer.id} className={cn(tree ? 'group rounded-md' : 'rounded-lg border px-2 py-1.5', tree ? (open ? 'bg-fg/[0.04] pb-1' : 'hover:bg-fg/[0.05]') : open ? 'border-border-strong bg-fg/[0.03]' : 'border-transparent hover:border-border')}>
+              <div className={cn('flex items-center gap-2', tree && 'h-7 pr-1')}>
+                {tree ? (
+                  <input
+                    type="checkbox"
+                    checked={layer.visible}
+                    onChange={(e) => patch.mutate({ id: layer.id, visible: e.target.checked })}
+                    aria-label={`Show ${layer.name}`}
+                    className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+                  />
+                ) : (
+                  <Switch checked={layer.visible} onCheckedChange={(v) => patch.mutate({ id: layer.id, visible: v })} aria-label={`Show ${layer.name}`} />
+                )}
                 <button
                   type="button"
                   className="flex min-w-0 flex-1 items-center gap-2 text-left"
                   onClick={() => setEditing(open ? null : layer.id)}
                   aria-expanded={open}
-                  title="Style and options"
+                  title={tree ? `${describe(layer)}: style and options` : 'Style and options'}
                 >
                   {layer.type === 'vector' ? (
                     <span className="h-3 w-3 shrink-0 rounded-sm border" style={{ background: `${color}55`, borderColor: color }} aria-hidden />
@@ -265,11 +296,11 @@ export function BackgroundLayersPanel({
                     <Globe className="h-3 w-3 shrink-0 text-muted" aria-hidden />
                   )}
                   <span className="min-w-0 flex-1">
-                    <span className={cn('block truncate text-[12px] font-medium', layer.visible ? 'text-fg' : 'text-muted')}>{layer.name}</span>
-                    <span className="block truncate text-[10px] text-muted">{describe(layer)}</span>
+                    <span className={cn('block truncate', tree ? 'text-[12.5px]' : 'text-[12px] font-medium', layer.visible ? (tree ? 'text-fg-soft' : 'text-fg') : 'text-muted')}>{layer.name}</span>
+                    {!tree && <span className="block truncate text-[10px] text-muted">{describe(layer)}</span>}
                   </span>
                 </button>
-                <div className="flex shrink-0 items-center">
+                <div className={cn('flex shrink-0 items-center', tree && !open && 'opacity-0 focus-within:opacity-100 group-hover:opacity-100')}>
                   <IconBtn label={`Move ${layer.name} up`} disabled={i === 0} onClick={() => move(layer, 1)}>
                     <ChevronUp className="h-3.5 w-3.5" />
                   </IconBtn>
@@ -280,7 +311,7 @@ export function BackgroundLayersPanel({
               </div>
 
               {open ? (
-                <div className="mt-2 space-y-2 border-t border-border pt-2 text-[11px] text-muted">
+                <div className={cn('space-y-2 text-[11px] text-muted', tree ? 'mx-1 mt-1 rounded-lg bg-fg/[0.035] p-2.5' : 'mt-2 border-t border-border pt-2')}>
                   {layer.type === 'vector' ? (
                     <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Colour">
                       {LAYER_COLORS.map((c) => (
