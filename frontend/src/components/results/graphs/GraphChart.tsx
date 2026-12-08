@@ -61,16 +61,22 @@ export const PRINT_THEME: Theme = {
 
 export const MARGIN = { left: 58, right: 18, top: 22, bottom: 36 }
 const PANE_GAP = 26
+/** Margins grow with the text so bigger labels still fit. */
+export function marginFor(size: number) {
+  const k = Math.max(1, size / SCREEN_THEME.size)
+  return { left: Math.round(MARGIN.left * k), right: MARGIN.right, top: Math.round(MARGIN.top * k), bottom: Math.round(MARGIN.bottom * k), gap: Math.round(PANE_GAP * k) }
+}
 
 type PaneBox = { top: number; height: number; pane: ChartPane; y: (v: number) => number; ticks: number[] }
 
 /** Where each pane sits, and its y scale, for the x range shown. */
-export function layoutPanes(panes: ChartPane[], view: XRange, height: number): PaneBox[] {
-  const inner = height - MARGIN.top - MARGIN.bottom - PANE_GAP * Math.max(0, panes.length - 1)
+export function layoutPanes(panes: ChartPane[], view: XRange, height: number, size = SCREEN_THEME.size): PaneBox[] {
+  const M = marginFor(size)
+  const inner = height - M.top - M.bottom - M.gap * Math.max(0, panes.length - 1)
   const others = panes.filter((p) => !p.rain).length
   const rainH = others ? Math.max(64, Math.min(150, inner * 0.2)) : inner
   const rest = others ? (inner - rainH * panes.filter((p) => p.rain).length) / others : 0
-  let top = MARGIN.top
+  let top = M.top
   return panes.map((pane) => {
     const h = Math.max(40, pane.rain ? rainH : rest)
     let lo = Infinity, hi = -Infinity
@@ -95,7 +101,7 @@ export function layoutPanes(panes: ChartPane[], view: XRange, height: number): P
     // Rain hangs down from the top: zero at the top edge.
     const y = pane.rain ? (v: number) => t + ((v - a) / (b - a || 1)) * h : (v: number) => t + h - ((v - a) / (b - a || 1)) * h
     const box = { top, height: h, pane, y, ticks }
-    top += h + PANE_GAP
+    top += h + M.gap
     return box
   })
 }
@@ -221,12 +227,13 @@ export type ChartSvgProps = {
 
 /** The drawing alone: used on screen and, with PRINT_THEME, for export. */
 export function ChartSvg({ panes, view, width, height, time, theme, hoverX, drag, children, offsetY = 0, peaks = true }: ChartSvgProps) {
-  const x0 = MARGIN.left, x1 = width - MARGIN.right
+  const M = marginFor(theme.size)
+  const x0 = M.left, x1 = width - M.right
   const sx = (x: number) => x0 + ((x - view[0]) / (view[1] - view[0] || 1)) * (x1 - x0)
-  const boxes = layoutPanes(panes, view, height)
-  const bottom = boxes.length ? boxes[boxes.length - 1]!.top + boxes[boxes.length - 1]!.height : height - MARGIN.bottom
+  const boxes = layoutPanes(panes, view, height, theme.size)
+  const bottom = boxes.length ? boxes[boxes.length - 1]!.top + boxes[boxes.length - 1]!.height : height - M.bottom
   const offset = time.kind === 'clock' ? ((time.t0 / 3_600_000) % 24 + 24) % 24 : 0
-  const xt = timeTicks(view[0], view[1], Math.max(2, Math.floor((x1 - x0) / 84)), offset)
+  const xt = timeTicks(view[0], view[1], Math.max(2, Math.floor((x1 - x0) / (84 * Math.max(1, theme.size / SCREEN_THEME.size)))), offset)
   const label = (x: number) => (time.kind === 'clock' ? fmtClock(time.t0 + x * 3_600_000) : fmtElapsed(x))
   // Dates under the clock: at the first tick and wherever a day starts.
   const dayAt = (x: number, i: number) => {
@@ -328,7 +335,7 @@ export function ChartSvg({ panes, view, width, height, time, theme, hoverX, drag
       )}
       {hoverX != null && hoverX >= view[0] && hoverX <= view[1] && (
         <g pointerEvents="none">
-          <line x1={sx(hoverX)} x2={sx(hoverX)} y1={MARGIN.top} y2={bottom} stroke={theme.text} strokeOpacity={0.45} />
+          <line x1={sx(hoverX)} x2={sx(hoverX)} y1={M.top} y2={bottom} stroke={theme.text} strokeOpacity={0.45} />
           {boxes.map((b) =>
             b.pane.rain
               ? null
@@ -339,7 +346,7 @@ export function ChartSvg({ panes, view, width, height, time, theme, hoverX, drag
           )}
         </g>
       )}
-      {drag && <rect x={sx(Math.min(...drag))} y={MARGIN.top} width={Math.abs(sx(drag[1]) - sx(drag[0]))} height={bottom - MARGIN.top} fill="var(--color-accent)" fillOpacity={0.12} />}
+      {drag && <rect x={sx(Math.min(...drag))} y={M.top} width={Math.abs(sx(drag[1]) - sx(drag[0]))} height={bottom - M.top} fill="var(--color-accent)" fillOpacity={0.12} />}
       {children}
     </g>
   )
@@ -354,6 +361,7 @@ export function GraphChart({
   time,
   height,
   timeTitle,
+  textScale = 1,
 }: {
   panes: ChartPane[]
   full: XRange
@@ -363,7 +371,11 @@ export function GraphChart({
   height: number
   /** The readout's heading for a time. */
   timeTitle: (x: number) => string
+  /** Text size, 1 = the usual. */
+  textScale?: number
 }) {
+  const theme = useMemo(() => ({ ...SCREEN_THEME, size: SCREEN_THEME.size * textScale }), [textScale])
+  const M = marginFor(theme.size)
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(800)
   const [hover, setHover] = useState<{ x: number; px: number; py: number } | null>(null)
@@ -378,7 +390,7 @@ export function GraphChart({
   }, [])
   const toX = (clientX: number) => {
     const r = ref.current!.getBoundingClientRect()
-    const f = (clientX - r.left - MARGIN.left) / Math.max(1, r.width - MARGIN.left - MARGIN.right)
+    const f = (clientX - r.left - M.left) / Math.max(1, r.width - M.left - M.right)
     return view[0] + Math.min(1, Math.max(0, f)) * (view[1] - view[0])
   }
   const clamp = (lo: number, hi: number): XRange | null => {
@@ -403,14 +415,15 @@ export function GraphChart({
       e.preventDefault()
       const r = el.getBoundingClientRect()
       const v = viewRef.current
-      const f = Math.min(1, Math.max(0, (e.clientX - r.left - MARGIN.left) / Math.max(1, r.width - MARGIN.left - MARGIN.right)))
+      const f = Math.min(1, Math.max(0, (e.clientX - r.left - M.left) / Math.max(1, r.width - M.left - M.right)))
       const c = v[0] + f * (v[1] - v[0])
       const k = e.deltaY < 0 ? 0.8 : 1.25
       onView(clampRef.current(c - (c - v[0]) * k, c + (v[1] - c) * k))
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  }, [onView])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onView, M.left])
 
   const readout = useMemo(() => {
     if (!hover) return null
@@ -448,7 +461,7 @@ export function GraphChart({
       onDoubleClick={() => onView(null)}
     >
       <svg width={width} height={height} role="img" aria-label={panes.map((p) => p.title).join(', ')} style={{ display: 'block', overflow: 'visible' }}>
-        <ChartSvg panes={panes} view={view} width={width} height={height} time={time} theme={SCREEN_THEME} hoverX={drag ? null : (hover?.x ?? null)} drag={drag} />
+        <ChartSvg panes={panes} view={view} width={width} height={height} time={time} theme={theme} hoverX={drag ? null : (hover?.x ?? null)} drag={drag} />
       </svg>
       {hover && !drag && readout && rows > 0 && (
         <div

@@ -19,6 +19,8 @@ export type Figure = {
   title: string
   subtitle: string
   footer: string
+  /** Text size, 1 = the usual. */
+  textScale?: number
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -51,7 +53,8 @@ function legend(f: Figure, w: number, font: number, y0: number) {
 /** The whole figure as SVG text. */
 export async function figureSvg(f: Figure, size: FigureSize): Promise<{ svg: string; w: number; h: number; scale: number }> {
   const { renderToStaticMarkup } = await import('react-dom/server')
-  const { w, h, scale, font } = SIZES[size]
+  const { w, h, scale } = SIZES[size]
+  const font = SIZES[size].font * (f.textScale ?? 1)
   const pad = 16
   const titleSize = font + 4
   const lg = legend(f, w - 2 * pad, font, pad + titleSize + font + 22)
