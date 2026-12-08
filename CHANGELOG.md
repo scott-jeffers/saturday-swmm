@@ -14,6 +14,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Storms: right-click a storm to run under it, rename it or delete it, and set how long runs keep going after it.
 - Climate change shows the adjustments already in the model and can remove them.
 - Design storm starts on SCS Type II, and NOAA depths show in mm when the storm is in mm. Shorter helper text throughout the page.
+- The browser viewer is now **Saturday-SWMM Online**, at [saturday-swmm.com/app](https://saturday-swmm.com/app/). Old /viewer links, including deep links, forward there. The download is called Saturday-SWMM Desktop where the two are compared.
 - Online: the open scenario keeps its own name (for example "With LID") in the Results subtitle and the printed report, instead of "Base".
 **Move and reshape on the map (Edit mode)**
 - Right-click a node or subcatchment and choose **Move**: it follows the pointer and a click places it. A moved node takes its links' ends with it.

@@ -5,7 +5,7 @@ import { cn } from '../lib/cn'
 import { Tooltip } from './ui'
 
 /** What the online version says about a control that needs the desktop app. */
-export const DESKTOP_ONLY_HINT = 'Works in the desktop app, which runs on your computer. It is shown here so the online version looks the same.'
+export const DESKTOP_ONLY_HINT = 'Works in Saturday-SWMM Desktop, which runs on your computer. It is shown here so Saturday-SWMM Online looks the same.'
 
 /**
  * Something that only works in the desktop app. In the desktop app it renders
@@ -66,10 +66,10 @@ export function DesktopOnlyBanner({ what, children }: { what: string; children?:
     <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-border bg-elevated/60 px-4 py-2.5 text-[13px] text-fg-soft" role="note">
       <Monitor className="h-4 w-4 shrink-0 text-muted" aria-hidden />
       <span className="min-w-0 flex-1">
-        <strong className="font-semibold text-fg">{what} works in the desktop app.</strong> {children ?? 'Everything is shown so you can look around; the controls that need it are greyed out here.'}
+        <strong className="font-semibold text-fg">{what} works in Saturday-SWMM Desktop.</strong> {children ?? 'Everything is shown so you can look around; the controls that need it are greyed out here.'}
       </span>
       <a href={DOWNLOAD_URL} target="_blank" rel="noreferrer" className="shrink-0 font-medium text-accent-soft hover:underline">
-        Get the desktop app
+        Get Saturday-SWMM Desktop
       </a>
     </div>
   )

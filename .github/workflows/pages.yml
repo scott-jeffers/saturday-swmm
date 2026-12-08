@@ -1,7 +1,8 @@
 name: Website
 
 # Publishes site/ to GitHub Pages (https://saturday-swmm.com) whenever it
-# changes on main, with the browser viewer built from frontend/ at /viewer/
+# changes on main, with Saturday-SWMM Online built from frontend/ at /app/
+# (old /viewer/ links forward there via site/viewer/index.html and site/404.html)
 # and the SWMM manual built from manual/ at /manual/.
 # Repository setting required once:
 #   Settings -> Pages -> Build and deployment -> Source: GitHub Actions
@@ -47,13 +48,13 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
-      - name: Build the browser viewer
+      - name: Build Saturday-SWMM Online
         working-directory: frontend
         run: |
           npm ci --no-audit --no-fund
           npx vitest run src/viewer
           npm run build:viewer
-          cp -r dist-viewer ../site/viewer
+          cp -r dist-viewer ../site/app
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

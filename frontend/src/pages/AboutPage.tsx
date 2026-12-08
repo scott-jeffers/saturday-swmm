@@ -91,18 +91,18 @@ export function AboutPage() {
         </div>
 
         {IS_VIEWER && (
-          <Panel title="The browser viewer">
+          <Panel title="Saturday-SWMM Online">
             <div className="space-y-3 text-sm leading-relaxed text-fg-soft">
               <p className="m-0">
-                This is the browser version of Saturday-SWMM (version {displayVersion(__APP_VERSION__)}). It reads SWMM{' '}
-                <code>.inp</code>, <code>.rpt</code> and <code>.out</code> files inside your browser with the same logic as the
-                desktop app, and runs 1D models with EPA SWMM 5.2 compiled to WebAssembly. Nothing is uploaded: your files stay in this browser’s storage until you close them on the start
+                This is Saturday-SWMM Online, the browser version of Saturday-SWMM (version {displayVersion(__APP_VERSION__)}). It reads SWMM{' '}
+                <code>.inp</code>, <code>.rpt</code> and <code>.out</code> files inside your browser with the same logic as
+                Saturday-SWMM Desktop, and runs 1D models with EPA SWMM 5.2 compiled to WebAssembly. Nothing is uploaded: your files stay in this browser’s storage until you close them on the start
                 page.
               </p>
               <p className="m-0">
                 Editing works here too: the map, tables, options, LID controls, control rules and the <code>.inp</code> text,
                 with undo. It uses the desktop app’s own Python code, which starts in this tab on your first edit. Scenarios,
-                design storms, 2D flooding and site data need the desktop app, which runs OpenSWMM&nbsp;6 or EPA&nbsp;SWMM&nbsp;5
+                design storms, 2D flooding and site data need Saturday-SWMM Desktop, which runs OpenSWMM&nbsp;6 or EPA&nbsp;SWMM&nbsp;5
                 on your own computer.{' '}
                 <a href={DOWNLOAD_URL} className="text-accent-soft hover:underline">
                   Download it
