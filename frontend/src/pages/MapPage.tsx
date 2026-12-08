@@ -1836,37 +1836,43 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const viewRoom = (paneBelow ? paneSize : viewHeight) - (project.data?.has_out && hasResultPeriods && !(paneOpen && !dockHidden) ? 50 : 0) - 24
   const graphsStacked = false
   const profileView = (
-    <div>
-                      <ProfileViewer
-      fillHeight={viewRoom - 150}
-                        embedded
-                        profile={profile.data}
-                        start={profileStart}
-                        end={profileEnd}
-                        onStartChange={setProfileStart}
-                        onEndChange={setProfileEnd}
-                        via={profileVia}
-                        onViaChange={setProfileVia}
-                        nodeIds={nodeIdList}
-                        onToOutfall={() => {
-                          const r = graph && profileStart ? routeToOutfall(graph, profileStart) : null
-                          if (r) {
-                            setProfileVia([])
-                            setProfileEnd(r.outfall)
-                          } else toast({ title: 'No outfall downstream', description: `Nothing drains from ${profileStart} to an outfall.`, tone: 'danger' })
-                        }}
-                        pickMode={pickMode}
-                        onPickMode={setPickMode}
-                        loading={profile.isFetching && !profile.data}
-                        error={profile.isError ? (profile.error as Error).message : null}
-                        compare={profileCompare}
-                        timeLabel={
-                          periods.data && periods.data.period_count > 0 ? timeLabel : null
-                        }
-                        onSelect={setSelection}
-                        onWindowChange={setProfileZoom}
-                      />
-                    </div>
+    <ProfileViewer
+      fill
+      profile={profile.data}
+      start={profileStart}
+      end={profileEnd}
+      onStartChange={setProfileStart}
+      onEndChange={setProfileEnd}
+      via={profileVia}
+      onViaChange={setProfileVia}
+      nodeIds={nodeIdList}
+      onToOutfall={() => {
+        const r = graph && profileStart ? routeToOutfall(graph, profileStart) : null
+        if (r) {
+          setProfileVia([])
+          setProfileEnd(r.outfall)
+        } else toast({ title: 'No outfall downstream', description: `Nothing drains from ${profileStart} to an outfall.`, tone: 'danger' })
+      }}
+      outfallOf={(id) => (graph ? (routeToOutfall(graph, id)?.outfall ?? null) : null)}
+      pickMode={pickMode}
+      onPickMode={setPickMode}
+      loading={profile.isFetching && !profile.data}
+      error={profile.isError ? (profile.error as Error).message : null}
+      compare={profileCompare}
+      timeLabel={periods.data && periods.data.period_count > 0 ? timeLabel : null}
+      onSelect={setSelection}
+      onShowOnMap={(t) => {
+        selectItems([t])
+        setInspectorCollapsed(false)
+        if (!paneOpen) setView('map')
+        setZoomNonce((n) => n + 1)
+      }}
+      onShowInGraphs={(t) => {
+        setGraphChecked((cur) => [...new Set([...cur, `${t.object_type}:${t.id}`])])
+        setView('charts')
+      }}
+      onWindowChange={setProfileZoom}
+    />
   )
   const chartsView = network.data ? (
     <div className="flex h-full min-h-0 flex-col gap-3">
@@ -2776,7 +2782,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-elevated pl-1 pr-2">{viewSwitcher}</div>
               )}
               {/* In split view the time bar under the map drives the pane too. */}
-              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+              <div className={cn('min-h-0 flex-1 px-4 py-3', view === 'profile' && !profilePopped ? 'flex flex-col overflow-hidden' : 'overflow-y-auto')}>
                 {view === 'profile' && (profilePopped ? (
                   <p className="text-sm text-muted">The profile is open in its own window.</p>
                 ) : profileView)}
