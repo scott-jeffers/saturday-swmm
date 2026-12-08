@@ -55,11 +55,13 @@ export function SaveToModel({
   }, [gages, isNew, onGageChange])
   const stem = filename.replace(/\.dat$/i, '')
   const replacing = !isNew
+  // The usual model has one gage for every subcatchment: no gage to pick then.
+  const single = gages.length <= 1
 
   return (
     <div className="flex flex-col gap-3.5 text-[12.5px]">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
+      <div className={single ? 'grid gap-3' : 'grid gap-3 sm:grid-cols-2'}>
+        {!single && <div>
           <label htmlFor={`${id}-g`} className="block font-medium text-fg-soft">
             Rain gage
           </label>
@@ -85,7 +87,7 @@ export function SaveToModel({
               onChange={(e) => onGageChange(e.target.value.replace(/\s+/g, '_'))}
             />
           )}
-        </div>
+        </div>}
         <div>
           <label htmlFor={`${id}-f`} className="block font-medium text-fg-soft">
             Rain file
@@ -102,7 +104,9 @@ export function SaveToModel({
         </div>
       </div>
       <p className="m-0 text-[12px] text-muted">
-        {replacing ? (
+        {single ? (
+          replacing ? <>The rain gage ({gage}) will read this file instead of what it reads now.</> : <>Adds a rain gage that reads this file.</>
+        ) : replacing ? (
           <>
             <span className="font-medium text-fg-soft">{gage}</span> will read this file instead of what it reads now.
           </>
@@ -114,10 +118,12 @@ export function SaveToModel({
         {note}
       </p>
       <div className="space-y-2">
-        <label className="flex cursor-pointer items-center gap-2.5 text-fg-soft">
-          <Switch checked={applyAll} onCheckedChange={onApplyAllChange} />
-          Use this gage for every subcatchment
-        </label>
+        {!single && (
+          <label className="flex cursor-pointer items-center gap-2.5 text-fg-soft">
+            <Switch checked={applyAll} onCheckedChange={onApplyAllChange} />
+            Use this gage for every subcatchment
+          </label>
+        )}
         {onSyncTimesChange && (
           <label className="flex cursor-pointer items-center gap-2.5 text-fg-soft">
             <Switch checked={!!syncTimes} onCheckedChange={onSyncTimesChange} />

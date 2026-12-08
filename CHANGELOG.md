@@ -23,6 +23,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Storm columns keep a steady width instead of stretching across the page, and an **Add scenario** row sits under the scenarios like **Add storm** beside the storms.
 
 **Rainfall**
+- Design storm is one step: pick return periods (24-hour SCS Type II with NOAA depths by default), see the hyetograph, and press Add or Add and run. Location, duration, distribution, uplift, your own depth and writing into the .inp sit under Customize. Rain gages only show when the model has more than one, and a single-gage model never asks which gage to use.
 - Every group in the Rainfall section list is labelled (Storms, Make a storm, Model rain), Climate change shows how many adjustments the model has, and each view links to its part of the manual, as on Simulation options and Water quality.
 - The page now starts on **Storms**: the model's own rain first, then each storm, with which scenarios have run under each and whether those results are out of date. **Run scenarios × storms** is the one main button. Making a storm (design storm, rain record) comes next, and the rain gages and climate adjustments sit under "Model rain (advanced)".
 - Design storm is laid out as steps: where, how much rain, shape, add. NOAA Atlas 14 depths load by themselves into a table; click a depth to use it. **Add storm** takes you to the new storm. Writing a storm into the .inp is still there, as "Write it into the .inp instead".
