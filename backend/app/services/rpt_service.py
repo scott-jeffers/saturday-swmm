@@ -19,6 +19,17 @@ COLUMNS: dict[str, list[str]] = {
         "Imperv Runoff", "Perv Runoff", "Total Runoff", "Total Runoff Volume",
         "Peak Runoff", "Runoff Coeff",
     ],
+    "LID Performance Summary": [
+        "Subcatchment", "LID Control", "Total Inflow", "Evap Loss", "Infil Loss",
+        "Surface Outflow", "Drain Outflow", "Initial Storage", "Final Storage", "Continuity Error",
+    ],
+    "Groundwater Summary": [
+        "Subcatchment", "Total Infil", "Total Evap", "Total Lower Seepage", "Total Lateral Outflow",
+        "Maximum Lateral Outflow", "Average Upper Moist", "Average Water Table",
+        "Final Upper Moist", "Final Water Table",
+    ],
+    # One column per pollutant follows the ID (see POLLUTANT_COLUMNS).
+    "Subcatchment Washoff Summary": ["Subcatchment"],
     "Node Depth Summary": [
         "Node", "Type", "Average Depth", "Maximum Depth", "Maximum HGL",
         "Days", "Time of Max", "Reported Max Depth",
@@ -43,6 +54,10 @@ COLUMNS: dict[str, list[str]] = {
         "Link", "Type", "Maximum Flow", "Days", "Time of Max", "Maximum Velocity",
         "Max/Full Flow", "Max/Full Depth",
     ],
+    "Flow Classification Summary": [
+        "Conduit", "Adjusted/Actual Length", "Dry", "Up Dry", "Down Dry", "Sub Crit",
+        "Sup Crit", "Up Crit", "Down Crit", "Norm Ltd", "Inlet Ctrl",
+    ],
     "Conduit Surcharge Summary": [
         "Conduit", "Hours Full Both Ends", "Hours Full Upstream", "Hours Full Dnstream",
         "Hours Above Full Normal Flow", "Hours Capacity Limited",
@@ -51,11 +66,18 @@ COLUMNS: dict[str, list[str]] = {
         "Pump", "Percent Utilized", "Number of Start-Ups", "Min Flow", "Avg Flow", "Max Flow",
         "Total Volume", "Power Usage", "% Time Off Pump Curve Low", "% Time Off Pump Curve High",
     ],
+    "Link Pollutant Load Summary": ["Link"],
 }
+
+# Tables that end with one column per pollutant, named in the header line above the units.
+POLLUTANT_COLUMNS = {"Subcatchment Washoff Summary", "Outfall Loading Summary", "Link Pollutant Load Summary"}
 
 # Which map object each table's first column names.
 OBJECT_KIND = {
     "Subcatchment Runoff Summary": "subcatchment",
+    "LID Performance Summary": "subcatchment",
+    "Groundwater Summary": "subcatchment",
+    "Subcatchment Washoff Summary": "subcatchment",
     "Node Depth Summary": "node",
     "Node Inflow Summary": "node",
     "Node Surcharge Summary": "node",
@@ -63,15 +85,34 @@ OBJECT_KIND = {
     "Storage Volume Summary": "node",
     "Outfall Loading Summary": "node",
     "Link Flow Summary": "link",
+    "Flow Classification Summary": "link",
     "Conduit Surcharge Summary": "link",
     "Pumping Summary": "link",
+    "Link Pollutant Load Summary": "link",
 }
+
+# The status report's continuity blocks, in report order.
+CONTINUITY_TITLES = (
+    "Runoff Quantity Continuity",
+    "Runoff Quality Continuity",
+    "Groundwater Continuity",
+    "Flow Routing Continuity",
+    "Quality Routing Continuity",
+)
+# The status report's routing notes, shown as they are written.
+DIAGNOSTIC_TITLES = (
+    "Highest Continuity Errors",
+    "Time-Step Critical Elements",
+    "Highest Flow Instability Indexes",
+    "Most Frequent Nonconverging Nodes",
+    "Routing Time Step Summary",
+)
 
 _STAR = re.compile(r"^\s*\*{5,}\s*$")
 _DASH = re.compile(r"^\s*-{10,}\s*$")
 _UNIT = re.compile(
     r"^(Feet|Meters|in|mm|CFS|CMS|LPS|MGD|GPM|MLD|ft/sec|m/sec|10\^6 (gal|ltr)|Percent|kW-hr|"
-    r"1000 ft3|1000 m3|acre-feet|hectare-m)$"
+    r"1000 ft3|1000 m3|acre-feet|hectare-m|ft|m|%|lbs|kg|LOGN)$"
 )
 _NUM = re.compile(r"^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$")
 
@@ -107,6 +148,21 @@ def _sections(lines: list[str]) -> dict[str, list[str]]:
     return out
 
 
+def _ends(line: str) -> list[int]:
+    return [m.end() for m in re.finditer(r"\S+", line)]
+
+
+def _units_at(line: str) -> list[tuple[str, int]]:
+    """Unit tokens with the column where each ends, "10^6 gal" kept as one."""
+    out: list[tuple[str, int]] = []
+    for m in re.finditer(r"\S+", line):
+        if out and out[-1][0] == "10^6":
+            out[-1] = (f"10^6 {m.group()}", m.end())
+        else:
+            out.append((m.group(), m.end()))
+    return out
+
+
 def _table(title: str, body: list[str]) -> Optional[dict[str, Any]]:
     dashes = [k for k, ln in enumerate(body) if _DASH.match(ln)]
     if len(dashes) < 2:
@@ -114,6 +170,7 @@ def _table(title: str, body: list[str]) -> Optional[dict[str, Any]]:
     head = body[dashes[0] + 1 : dashes[1]]
     units_line = head[-1] if head else ""
     rows: list[list[Any]] = []
+    first_row = ""
     for ln in body[dashes[1] + 1 :]:
         if not ln.strip():
             if rows:
@@ -121,9 +178,14 @@ def _table(title: str, body: list[str]) -> Optional[dict[str, Any]]:
             continue
         if _DASH.match(ln):
             break  # e.g. the System total under Outfall Loading
+        first_row = first_row or ln
         toks = ln.split()
         rows.append([_num(t) for t in toks])
     cols = COLUMNS.get(title) or [f"Col {k + 1}" for k in range(max((len(r) for r in rows), default=0))]
+    extra = max((len(r) for r in rows), default=0) - len(cols)
+    if title in POLLUTANT_COLUMNS and extra > 0 and len(head) >= 2:
+        names = head[-2].split()
+        cols = cols + (names[-extra:] if len(names) >= extra else [f"Pollutant {k + 1}" for k in range(extra)])
     rows = [r + [None] * (len(cols) - len(r)) if len(r) < len(cols) else r[: len(cols)] for r in rows]
     utoks = units_line.split()
     merged: list[str] = []
@@ -132,7 +194,15 @@ def _table(title: str, body: list[str]) -> Optional[dict[str, Any]]:
             merged[-1] = f"10^6 {t}"
         else:
             merged.append(t)
-    units = [u if _UNIT.match(u) else "" for u in merged] if len(merged) == len(cols) else [""] * len(cols)
+    if len(merged) == len(cols):
+        units = [u if _UNIT.match(u) else "" for u in merged]
+    elif first_row:
+        # Headings and numbers are right-aligned: give each column the unit that ends where it ends.
+        at = {end: u for u, end in _units_at(units_line) if _UNIT.match(u)}
+        units = [next((at[e] for e in (end, end - 1, end + 1) if e in at), "") for end in _ends(first_row)][: len(cols)]
+        units += [""] * (len(cols) - len(units))
+    else:
+        units = [""] * len(cols)
     units[0] = ""
     return {"title": title, "object": OBJECT_KIND.get(title), "columns": cols, "units": units, "rows": rows}
 
@@ -144,6 +214,36 @@ def _continuity(body: list[str]) -> Optional[float]:
             if m:
                 return float(m.group(1))
     return None
+
+
+_DOTS = re.compile(r"^\s*(.+?)\s*\.{3,}\s*(.*)$")
+
+
+def _continuity_tables(lines: list[str]) -> list[dict[str, Any]]:
+    """Each continuity block as rows of (item, value per column), with its column names and units."""
+    out: list[dict[str, Any]] = []
+    for i, ln in enumerate(lines):
+        title = next((t for t in CONTINUITY_TITLES if ln.strip().startswith(t)), None)
+        if not title or i == 0 or not lines[i - 1].strip().startswith("****"):
+            continue
+        units = re.split(r"\s{2,}", ln.strip()[len(title) :].strip()) if ln.strip() != title else []
+        names = re.split(r"\s{2,}", lines[i - 1].strip().lstrip("*").strip()) if lines[i - 1].strip().lstrip("*").strip() else []
+        n = max(len(units), len(names))
+        names = names + [""] * (n - len(names))
+        units = units + [""] * (n - len(units))
+        rows: list[list[Any]] = []
+        for body in lines[i + 2 :]:
+            if not body.strip():
+                if rows:
+                    break
+                continue
+            m = _DOTS.match(body)
+            if not m:
+                break
+            rows.append([m.group(1).strip(), *[_num(t) for t in m.group(2).split()]])
+        if rows:
+            out.append({"title": title, "columns": names, "units": units, "rows": rows})
+    return out
 
 
 def parse_report(text: str) -> dict[str, Any]:
@@ -179,6 +279,12 @@ def parse_report(text: str) -> dict[str, Any]:
         "highest_continuity_errors": [
             ln.strip() for ln in secs.get("Highest Continuity Errors", []) if ln.strip()
         ][:10],
+        "continuity": _continuity_tables(lines),
+        "diagnostics": [
+            {"title": t, "lines": [ln.strip() for ln in secs[t] if ln.strip()][:20]}
+            for t in DIAGNOSTIC_TITLES
+            if t in secs and any(ln.strip() for ln in secs[t])
+        ],
         "tables": list(tables.values()),
     }
 

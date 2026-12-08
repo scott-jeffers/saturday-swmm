@@ -5,12 +5,17 @@ import T from './tables.json'
 const COLUMNS = T.rpt_columns as Record<string, string[]>
 const OBJECT_KIND = T.rpt_object_kind as Record<string, string>
 const UNIT = new RegExp(T.rpt_unit_pattern)
+const POLLUTANT_COLUMNS = new Set(T.rpt_pollutant_columns as string[])
+const CONTINUITY_TITLES = T.rpt_continuity_titles as string[]
+const DIAGNOSTIC_TITLES = T.rpt_diagnostic_titles as string[]
+const DOTS = /^\s*(.+?)\s*\.{3,}\s*(.*)$/
 const STAR = /^\s*\*{5,}\s*$/
 const DASH = /^\s*-{10,}\s*$/
 const NUM = /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/
 
 type Cell = string | number | null
 export type RptTable = { title: string; object: string | null; columns: string[]; units: string[]; rows: Cell[][] }
+export type ContinuityTable = { title: string; columns: string[]; units: string[]; rows: Cell[][] }
 
 const num = (t: string): Cell => (NUM.test(t) ? Number(t) : t)
 
@@ -42,28 +47,55 @@ function sections(lines: string[]): Map<string, string[]> {
   return out
 }
 
+const ends = (line: string) => [...line.matchAll(/\S+/g)].map((m) => m.index! + m[0].length)
+
+/** Unit tokens with the column where each ends, "10^6 gal" kept as one. */
+function unitsAt(line: string): [string, number][] {
+  const out: [string, number][] = []
+  for (const m of line.matchAll(/\S+/g)) {
+    const end = m.index! + m[0].length
+    if (out.length && out[out.length - 1][0] === '10^6') out[out.length - 1] = [`10^6 ${m[0]}`, end]
+    else out.push([m[0], end])
+  }
+  return out
+}
+
 function table(title: string, body: string[]): RptTable | null {
   const dashes = body.flatMap((ln, k) => (DASH.test(ln) ? [k] : []))
   if (dashes.length < 2) return null
   const head = body.slice(dashes[0] + 1, dashes[1])
   const unitsLine = head.length ? head[head.length - 1] : ''
   let rows: Cell[][] = []
+  let firstRow = ''
   for (const ln of body.slice(dashes[1] + 1)) {
     if (!ln.trim()) {
       if (rows.length) break
       continue
     }
     if (DASH.test(ln)) break
+    firstRow ||= ln
     rows.push(ln.trim().split(/\s+/).map(num))
   }
-  const cols = COLUMNS[title] ?? Array.from({ length: Math.max(0, ...rows.map((r) => r.length)) }, (_, k) => `Col ${k + 1}`)
+  let cols = COLUMNS[title] ?? Array.from({ length: Math.max(0, ...rows.map((r) => r.length)) }, (_, k) => `Col ${k + 1}`)
+  const extra = Math.max(0, ...rows.map((r) => r.length)) - cols.length
+  if (POLLUTANT_COLUMNS.has(title) && extra > 0 && head.length >= 2) {
+    const names = head[head.length - 2].trim().split(/\s+/).filter(Boolean)
+    cols = [...cols, ...(names.length >= extra ? names.slice(-extra) : Array.from({ length: extra }, (_, k) => `Pollutant ${k + 1}`))]
+  }
   rows = rows.map((r) => (r.length < cols.length ? [...r, ...Array(cols.length - r.length).fill(null)] : r.slice(0, cols.length)))
   const merged: string[] = []
   for (const t of unitsLine.trim().split(/\s+/).filter(Boolean)) {
     if (merged.length && merged[merged.length - 1] === '10^6') merged[merged.length - 1] = `10^6 ${t}`
     else merged.push(t)
   }
-  const units = merged.length === cols.length ? merged.map((u) => (UNIT.test(u) ? u : '')) : cols.map(() => '')
+  let units: string[]
+  if (merged.length === cols.length) units = merged.map((u) => (UNIT.test(u) ? u : ''))
+  else if (firstRow) {
+    // Headings and numbers are right-aligned: give each column the unit that ends where it ends.
+    const at = new Map(unitsAt(unitsLine).filter(([u]) => UNIT.test(u)).map(([u, e]) => [e, u]))
+    units = ends(firstRow).map((e) => at.get(e) ?? at.get(e - 1) ?? at.get(e + 1) ?? '').slice(0, cols.length)
+    while (units.length < cols.length) units.push('')
+  } else units = cols.map(() => '')
   if (units.length) units[0] = ''
   return { title, object: OBJECT_KIND[title] ?? null, columns: cols, units, rows }
 }
@@ -76,6 +108,34 @@ function continuity(body: string[] | undefined): number | null {
     }
   }
   return null
+}
+
+/** Each continuity block as rows of (item, value per column), with its column names and units. */
+function continuityTables(lines: string[]): ContinuityTable[] {
+  const out: ContinuityTable[] = []
+  lines.forEach((ln, i) => {
+    const title = CONTINUITY_TITLES.find((t) => ln.trim().startsWith(t))
+    if (!title || i === 0 || !lines[i - 1].trim().startsWith('****')) return
+    const rest = ln.trim().slice(title.length).trim()
+    let units = rest ? rest.split(/\s{2,}/) : []
+    const prev = lines[i - 1].trim().replace(/^\*+/, '').trim()
+    let names = prev ? prev.split(/\s{2,}/) : []
+    const n = Math.max(units.length, names.length)
+    names = [...names, ...Array(n - names.length).fill('')]
+    units = [...units, ...Array(n - units.length).fill('')]
+    const rows: Cell[][] = []
+    for (const body of lines.slice(i + 2)) {
+      if (!body.trim()) {
+        if (rows.length) break
+        continue
+      }
+      const m = DOTS.exec(body)
+      if (!m) break
+      rows.push([m[1].trim(), ...m[2].split(/\s+/).filter(Boolean).map(num)])
+    }
+    if (rows.length) out.push({ title, columns: names, units, rows })
+  })
+  return out
 }
 
 export function parseReport(text: string) {
@@ -111,6 +171,11 @@ export function parseReport(text: string) {
     errors: errors.slice(0, 200),
     elapsed: el ? el.slice(el.indexOf(':') + 1).trim() : null,
     highest_continuity_errors: (secs.get('Highest Continuity Errors') ?? []).filter((l) => l.trim()).map((l) => l.trim()).slice(0, 10),
+    continuity: continuityTables(lines),
+    diagnostics: DIAGNOSTIC_TITLES.filter((t) => (secs.get(t) ?? []).some((l) => l.trim())).map((t) => ({
+      title: t,
+      lines: secs.get(t)!.filter((l) => l.trim()).map((l) => l.trim()).slice(0, 20),
+    })),
     tables: [...tables.values()],
   }
 }

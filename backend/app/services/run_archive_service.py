@@ -339,7 +339,9 @@ class RunArchiveService:
             rows = []
             for oid in sorted(set(rows_a) | set(rows_b)):
                 vals = []
-                score = 0.0
+                # The first column is the headline (flood volume, max depth, max flow): rank by it,
+                # then by the next. Columns have different units, so they can't be mixed into one number.
+                score: list[float] = []
                 for c, _ in cols:
                     i = idx.get(c)
                     va = rows_a.get(oid, [None] * 99)[i] if i is not None else None
@@ -347,8 +349,7 @@ class RunArchiveService:
                     fa = va if isinstance(va, (int, float)) else (0.0 if oid not in rows_a and title == "Node Flooding Summary" else None)
                     fb = vb if isinstance(vb, (int, float)) else (0.0 if oid not in rows_b and title == "Node Flooding Summary" else None)
                     d = (fb - fa) if fa is not None and fb is not None else None
-                    if d is not None:
-                        score = max(score, abs(d))
+                    score.append(abs(d) if d is not None else 0.0)
                     vals.append({"a": fa, "b": fb, "delta": d})
                 rows.append({"id": oid, "values": vals, "_score": score})
             rows.sort(key=lambda r: r["_score"], reverse=True)

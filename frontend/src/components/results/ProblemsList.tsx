@@ -32,6 +32,9 @@ function num(v: unknown): number {
 
 const hrs = (h: number) => `${h < 10 ? h.toFixed(2) : h.toFixed(1)} h`
 
+/** Pipes full for less than this (hours) are listed apart: a report step or two at the peak. */
+export const BRIEF_HOURS = 0.05
+
 /** Exported for tests. */
 export function problemsFromSummary(s: RptSummary, pressurized: Set<string> = new Set()): Problem[] {
   const tables = s.tables ?? []
@@ -103,7 +106,12 @@ export function ProblemsList({ summary }: { summary: RptSummary }) {
   )
   const problems = useMemo(() => problemsFromSummary(summary, forceMains), [summary, forceMains])
   const [all, setAll] = useState(false)
-  const shown = all ? problems : problems.slice(0, 12)
+  const [brief, setBrief] = useState(false)
+  // Pipes that were full for only a moment at the peak would bury the ones that matter.
+  const isBrief = (p: Problem) => p.kind === 'surcharge' && p.severity < BRIEF_HOURS
+  const main = problems.filter((p) => !isBrief(p))
+  const short = problems.filter(isBrief)
+  const shown = [...(all ? main : main.slice(0, 12)), ...(brief ? short : [])]
 
   if (problems.length === 0) {
     return (
@@ -138,11 +146,18 @@ export function ProblemsList({ summary }: { summary: RptSummary }) {
           )
         })}
       </ul>
-      {problems.length > 12 && (
-        <button type="button" onClick={() => setAll((v) => !v)} className="mt-2 text-xs text-accent-soft hover:underline">
-          {all ? 'Show the worst 12' : `Show all ${problems.length}`}
-        </button>
-      )}
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+        {main.length > 12 && (
+          <button type="button" onClick={() => setAll((v) => !v)} className="text-xs text-accent-soft hover:underline">
+            {all ? 'Show the worst 12' : `Show all ${main.length}`}
+          </button>
+        )}
+        {short.length > 0 && (
+          <button type="button" onClick={() => setBrief((v) => !v)} className="text-xs text-accent-soft hover:underline">
+            {brief ? 'Hide the brief ones' : `${short.length} more pipe${short.length === 1 ? ' was' : 's were'} full for under 3 minutes`}
+          </button>
+        )}
+      </div>
     </div>
   )
 }

@@ -14,6 +14,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Ctrl+S saves the text (it used to open the browser's save dialog), and saving or discarding keeps your place.
 - The section list follows the cursor, shows problem counts, works again when you pick the section you're already in, and lists sections it didn't know about under "Other". The page follows the Rainfall layout: one header with Save and a ⋯ menu in place of the Find, Replace and Go to line buttons.
 - Unsaved text typed in one scenario is flagged if you switch to another, so it isn't saved into the wrong one by accident.
+**Results**
+- The summary tables are now a list on the left with one table at a time on the right, under a new **Tables** tab, as in SWMM's own Summary Results window. A dot marks tables with flooding, surcharge or pipes over capacity.
+- New tables from the report: LID Performance, Groundwater, Flow Classification, Subcatchment Washoff and Link Pollutant Load. Outfall Loading now shows each pollutant's load, and Subcatchment Runoff and Outfall Loading show their units (so they convert to SI).
+- The run summary has a **Continuity and routing details** fold: every continuity balance from the status report in full, the time-step critical elements, unstable links, non-converging nodes and the routing time-step summary.
+- Problems, worst first: pipes full for under 3 minutes are listed apart, so the ones that matter come first.
+- Fixed: Compare runs ranked the "biggest changes" by mixing columns in different units (hours with volumes), so a node that flooded less could come first. It now ranks by the first column (flood volume, max depth, max flow, peak runoff).
+- The report file (.rpt) is now a view of the Report tab. Shorter helper text, an empty state with a Run button, and one Print button.
 **Simulation options, laid out like EPA SWMM**
 - A section list on the left like Rainfall: General, Dates, Time steps, Dynamic wave, Reporting and files, Climate (and Engine and 2D in the desktop app). The duplicate Run tab is gone; every option has one home and one Save bar.
 - Plain names instead of raw keywords (Dynamic wave, Hazen-Williams, Dampen), SWMM's default shown in each empty field, process models as switches, and an Apply defaults button for Dynamic wave.
