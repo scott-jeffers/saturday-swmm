@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**One dock under the map**
+- Attribute table, Profile and Graphs now share one dock with tabs, and only one is open at a time. It opens from the three icons at the left of the map toolbar.
+- The dock sits under the map by default. One click moves it beside the map. The map/split switches are gone.
+- The attribute table in the dock hides element types the model doesn't have.
+
 **A shorter map toolbar**
 - The map toolbar keeps the view and mode switchers, the Results tools, Measure and a ⋯ menu.
 - The ⋯ menu holds 3D pipes, Animate flow, Changes vs parent, Select by…, Print or export… and Keep the inspector open.

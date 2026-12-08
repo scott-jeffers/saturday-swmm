@@ -3,6 +3,7 @@ import {
   Box,
   Pin as PinIcon,
   X as XIcon,
+  Table2,
   ExternalLink,
   Clock,
   ChartLine,
@@ -315,12 +316,23 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const view: WorkspaceView = (viewPref as string) === 'series' ? 'charts' : WORKSPACE_VIEWS.includes(viewPref) ? viewPref : 'map'
   const [graphChecked, setGraphChecked] = useState<string[]>([])
   const setView = (v: WorkspaceView) => setPref('workspace-view', v)
+  // A layer's attribute table, in the same dock as Profile and Graphs (desktop): one at a time.
+  const [attrTable, setAttrTableState] = useState<TabKind | null>(null)
+  const lastTable = useRef<TabKind>('junctions')
+  const setAttrTable = (k: TabKind | null) => {
+    if (k) {
+      lastTable.current = k
+      if (view !== 'map') setPref('workspace-view', 'map')
+    }
+    setAttrTableState(k)
+  }
   const [viewHeight, setViewHeight] = useState(600)
   const [viewWidth, setViewWidth] = useState(1200)
   // Split view: Profile and Graphs sit beside or below the map
   // instead of covering it, so a selection shows in all of them at once.
   const splitPref = usePref('workspace-split', '')
-  const split: '' | 'right' | 'below' = splitPref === 'right' || splitPref === 'below' ? splitPref : ''
+  // Desktop: Profile and Graphs open in a dock under the map (or beside it); phones show them full screen.
+  const split: '' | 'right' | 'below' = phone ? '' : splitPref === 'right' ? 'right' : 'below'
   const paneSizePref = Number(usePref(`workspace-split-${split || 'right'}`, '')) || 0
   const paneOpen = Boolean(split) && !phone && view !== 'map'
   // Default: a fair share of the space; never so big the map disappears.
@@ -1812,6 +1824,79 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
 
   // Map / Profile / Graphs, and the split-view buttons: on the map's
   // tool row, or atop a Profile/Graphs view (full or split) so you can switch back.
+  type DockTab = 'table' | 'profile' | 'charts'
+  const dockActive = (d: DockTab) => (d === 'table' ? attrTable != null : attrTable == null && view === d)
+  const openDock = (d: DockTab) => {
+    if (d === 'table') setAttrTable(attrTable ?? lastTable.current)
+    else {
+      setAttrTableState(null)
+      if (d === 'profile') setShowProfile(true)
+      setView(d)
+    }
+  }
+  const closeDock = () => {
+    setAttrTableState(null)
+    setView('map')
+  }
+  const DOCK_TABS: { d: DockTab; label: string; Icon: typeof MapIcon; tone: string }[] = [
+    { d: 'table', label: 'Attribute table', Icon: Table2, tone: 'text-ic-data' },
+    { d: 'profile', label: WORKSPACE_LABEL.profile, Icon: WORKSPACE_ICON.profile, tone: WORKSPACE_TONE.profile },
+    { d: 'charts', label: WORKSPACE_LABEL.charts, Icon: WORKSPACE_ICON.charts, tone: WORKSPACE_TONE.charts },
+  ]
+  /** The dock's own header: its tabs, where it sits, and close. */
+  const dockHeader = (
+    <div className="flex h-9 shrink-0 items-stretch gap-1 border-b border-border bg-elevated pl-1 pr-1.5">
+      <div role="tablist" aria-label="Panel under the map" className="flex items-stretch">
+        {DOCK_TABS.map(({ d, label, Icon, tone }) => (
+          <button
+            key={d}
+            type="button"
+            role="tab"
+            aria-selected={dockActive(d)}
+            onClick={() => openDock(d)}
+            className={cn('-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 text-[12.5px]', dockActive(d) ? 'border-accent font-medium text-fg' : 'border-transparent text-muted hover:text-fg')}
+          >
+            <Icon className={cn('h-3.5 w-3.5', tone)} />
+            {label}
+          </button>
+        ))}
+      </div>
+      <span className="flex-1" />
+      {attrTable == null && (
+        <Tooltip content={split === 'right' ? 'Dock under the map' : 'Dock beside the map'}>
+          <button
+            type="button"
+            aria-label={split === 'right' ? 'Dock under the map' : 'Dock beside the map'}
+            onClick={() => setPref('workspace-split', split === 'right' ? 'below' : 'right')}
+            className="my-auto inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-fg/[0.06] hover:text-fg"
+          >
+            {split === 'right' ? <Rows2 className="h-3.5 w-3.5" /> : <Columns2 className="h-3.5 w-3.5" />}
+          </button>
+        </Tooltip>
+      )}
+      <button type="button" aria-label="Close the panel" title="Close" onClick={closeDock} className="my-auto inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-fg/[0.06] hover:text-fg">
+        <XIcon className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  )
+  /** Toolbar toggles that open the dock on one of its tabs. */
+  const dockToggles = (
+    <div role="group" aria-label="Panels" className="flex shrink-0 items-center gap-0.5">
+      {DOCK_TABS.map(({ d, label, Icon, tone }) => (
+        <Tooltip key={d} content={dockActive(d) ? `Hide ${label.toLowerCase()}` : label}>
+          <button
+            type="button"
+            aria-label={label}
+            aria-pressed={dockActive(d)}
+            onClick={() => (dockActive(d) ? closeDock() : openDock(d))}
+            className={cn('inline-flex h-7 w-8 items-center justify-center rounded-md transition-colors', dockActive(d) ? 'bg-accent/15' : 'hover:bg-fg/[0.06]')}
+          >
+            <Icon className={cn('h-4 w-4', tone)} />
+          </button>
+        </Tooltip>
+      ))}
+    </div>
+  )
   const viewSwitcher = (
     <div className="flex shrink-0 items-center gap-1">
       <div role="tablist" aria-label="Views" className="flex items-center gap-0.5 rounded-md bg-fg/[0.05] p-0.5">
@@ -1915,8 +2000,6 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     </div>
   ) : null
 
-  // A layer's attribute table, docked under the map (desktop).
-  const [attrTable, setAttrTable] = useState<TabKind | null>(null)
   // One set of props for the toolbar button and the docked panel.
   const layerProps: Omit<LayersButtonProps, 'toolbar' | 'compact' | 'dock' | 'onOpenTable'> = {
     basemap,
@@ -2000,7 +2083,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             >
               {(view === 'map' || paneOpen) && (
                 <>
-                  {viewSwitcher}
+                  {phone ? viewSwitcher : dockToggles}
                   <span className="mx-0.5 h-5 w-px shrink-0 bg-border" aria-hidden />
                 </>
               )}
@@ -2167,9 +2250,12 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             {!phone && attrTable && (
               <section
                 aria-label="Attribute table"
-                className="absolute inset-x-0 bottom-0 z-40 h-[42%] min-h-[220px] border-t border-border-strong bg-surface shadow-[0_-8px_24px_-12px_rgba(0,0,0,0.5)]"
+                className="absolute inset-x-0 bottom-0 z-40 flex h-[42%] min-h-[220px] flex-col border-t border-border-strong bg-surface shadow-[0_-8px_24px_-12px_rgba(0,0,0,0.5)]"
               >
-                <TablePage embedded kind={attrTable} onClose={() => setAttrTable(null)} />
+                {dockHeader}
+                <div className="min-h-0 flex-1">
+                  <TablePage embedded docked kind={attrTable} />
+                </div>
               </section>
             )}
             {(delin || delinBusy) && (
@@ -2747,21 +2833,11 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                   )}
                 />
               )}
-              <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-elevated pl-1 pr-2">
-                {/* Split view: the tabs stay on the map's tool row, so they don't jump across. */}
-                {paneOpen ? (
-                  <span className="inline-flex items-center gap-1.5 pl-2 text-[13px] font-medium text-fg">
-                    {(() => {
-                      const Icon = WORKSPACE_ICON[view]
-                      return <Icon className={cn('h-3.5 w-3.5', WORKSPACE_TONE[view])} />
-                    })()}
-                    {WORKSPACE_LABEL[view]}
-                  </span>
-                ) : (
-                  viewSwitcher
-                )}
-
-              </div>
+              {paneOpen ? (
+                dockHeader
+              ) : (
+                <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-elevated pl-1 pr-2">{viewSwitcher}</div>
+              )}
               {/* In split view the time bar under the map drives the pane too. */}
               {view === 'charts' && project.data?.has_out && hasResultPeriods && (!paneOpen || dockHidden) && (
                 <div className="shrink-0 border-b border-border bg-elevated px-4 py-2">{workspaceSlider}</div>
