@@ -187,6 +187,12 @@ export interface UpdateComponent {
   installed: string | null
   loaded?: string | null
   latest: string | null
+  /** Engines: version shipped with (and tested by) the latest Saturday-SWMM release. */
+  tested?: string | null
+  /** Engines: the version "Update" installs (tested, or latest when untested releases are on). */
+  offered?: string | null
+  /** Engines: a newer upstream release that no Saturday-SWMM release has tested yet. */
+  untested_available?: boolean
   update_available: boolean
   can_update: boolean
   how_to_update?: string | null
@@ -200,6 +206,8 @@ export interface UpdateComponent {
 export interface UpdatesStatus {
   checked_at: string
   distribution: 'portable' | 'source'
+  /** Offer engine releases newer than the tested ones. */
+  include_untested?: boolean
   restart_required: boolean
   can_restart: boolean
   updates_available: number
@@ -1172,6 +1180,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ version: version ?? null }),
     }),
+  setUpdateSettings: (settings: { include_untested: boolean }) =>
+    request<UpdatesStatus>('/api/updates/settings', { method: 'POST', body: JSON.stringify(settings) }),
   rollbackUpdate: (id: string) =>
     request<UpdatesStatus>(`/api/updates/${encodeURIComponent(id)}/rollback`, { method: 'POST' }),
   restartApp: (into?: string) =>

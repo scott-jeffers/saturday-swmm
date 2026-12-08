@@ -1,0 +1,61 @@
+name: Engine watch
+
+# Weekly check for new releases of the engines Saturday-SWMM draws on:
+# OpenSWMM, PySWMM and swmm-toolkit (desktop), EPA SWMM and Pyodide (browser
+# viewer). When any is newer than what ships, it opens (or updates) one issue,
+# "New engine releases", with the versions and how to update; when everything
+# is current again it closes that issue. See scripts/check_engines.py.
+on:
+  schedule:
+    - cron: "17 7 * * 1" # Mondays 07:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: engine-watch
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --quiet packaging
+      - id: check
+        run: python scripts/check_engines.py --github-output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+          OUTDATED: ${{ steps.check.outputs.outdated }}
+          REPORT: ${{ steps.check.outputs.report }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          marker='<!-- engine-watch -->'
+          title='New engine releases'
+          num=$(gh api "repos/$R/issues?state=open&per_page=100" \
+                --jq "[.[] | select(.pull_request == null) | select(.body // \"\" | contains(\"$marker\"))][0].number // empty")
+          if [ "${OUTDATED:-0}" -gt 0 ]; then
+            body=$(printf '%s\n\n%s\n\n_Checked %s by [Engine watch](%s)._\n' "$marker" "$REPORT" "$(date -u +%F)" "$RUN_URL")
+            if [ -n "$num" ]; then
+              gh api -X PATCH "repos/$R/issues/$num" -f body="$body" >/dev/null
+              echo "Updated issue #$num"
+            else
+              gh api -X POST "repos/$R/issues" -f title="$title" -f body="$body" --jq '"Opened issue #\(.number)"'
+            fi
+          elif [ -n "$num" ]; then
+            gh api -X POST "repos/$R/issues/$num/comments" -f body="All engines are current again ($(date -u +%F)). Closing." >/dev/null
+            gh api -X PATCH "repos/$R/issues/$num" -f state=closed -f state_reason=completed >/dev/null
+            echo "Closed issue #$num"
+          else
+            echo "All engines current; no issue open."
+          fi

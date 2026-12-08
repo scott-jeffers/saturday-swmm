@@ -16,6 +16,10 @@ class InstallRequest(BaseModel):
     version: Optional[str] = None
 
 
+class SettingsRequest(BaseModel):
+    include_untested: bool
+
+
 class RestartRequest(BaseModel):
     into: Optional[str] = None
 
@@ -23,6 +27,12 @@ class RestartRequest(BaseModel):
 @router.get("")
 def get_updates(force: bool = False) -> dict[str, Any]:
     return updates_service.status(force=force)
+
+
+@router.post("/settings")
+def update_settings(body: SettingsRequest) -> dict[str, Any]:
+    """Opt in to (or out of) engine releases no Saturday-SWMM release has tested yet."""
+    return updates_service.set_settings(body.include_untested)
 
 
 @router.post("/all")

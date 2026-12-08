@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Engine updates you can trust**
+- OpenSWMM 6.0.0a4.dev3 (from 6.0.0a4.dev1).
+- About → Updates now offers each engine at the version the latest Saturday-SWMM release was tested with. Newer engine releases are shown as untested; turn on **Offer untested engine releases** to get them as soon as they're out.
+- A weekly check flags new OpenSWMM, PySWMM, EPA SWMM and Pyodide releases in a GitHub issue.
+- The browser viewer's About page shows the commit it was built from and its EPA SWMM and Pyodide versions, since the website updates between releases.
+- The website's example run uses the same PySWMM and EPA SWMM toolkit versions as the desktop release.
+
 ## [0.61.0] - 2026-12-02
 
 The Downtown Exton example, reviewed like an engineering model and checked against USGS.

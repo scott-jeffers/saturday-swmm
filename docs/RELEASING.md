@@ -51,6 +51,22 @@ powershell -ExecutionPolicy Bypass -File packaging\windows\build_portable.ps1
 - `frontend/package-lock.json` — exact npm set (`npm ci` in CI and the build).
 - The embeddable CPython version is pinned in `build_portable.ps1` (`-PythonVersion`).
 
+## Engines
+
+- **Engine watch** (`.github/workflows/engine-watch.yml`, Mondays, or run it from the Actions tab)
+  compares the shipped engines with upstream: OpenSWMM, PySWMM and swmm-toolkit pins in the lock vs
+  PyPI, the EPA SWMM tag of the viewer's WebAssembly build vs USEPA, and Pyodide vs npm. When one is
+  newer it opens or updates the issue "New engine releases" with the update command, and closes it
+  once everything is current. Run it locally with `python scripts/check_engines.py`.
+- To move an engine forward, bump only that pin (keeps everything else as it is):
+  `uv pip compile requirements.txt --python-platform x86_64-pc-windows-msvc --python-version 3.13 --generate-hashes --no-header --prerelease=if-necessary-or-explicit -o requirements-windows.lock --upgrade-package openswmm==<version>`
+  (run in `backend/`, with the lock's three header lines kept), then release.
+- **Tested engines channel.** The app's updater offers each engine at the version pinned in the
+  lock of the latest release (that release's CI and Windows smoke test ran it), so an engine
+  update reaches users when a Saturday-SWMM release ships it. Newer upstream versions are shown as
+  untested and are installed only if the user turns on **Offer untested engine releases** in
+  About → Updates.
+
 ## Branches
 
 - `main` is always releasable; CI (tests, type-check, build, version check) must pass.
