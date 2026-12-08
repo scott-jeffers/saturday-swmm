@@ -10,8 +10,10 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { ChevronRight, Crosshair, Download, Search, X } from 'lucide-react'
-import { Area, CartesianGrid, ComposedChart, Legend, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { ChartLine, ChevronRight, Crosshair, Download, ImageDown, Search, X } from 'lucide-react'
+import { Area, CartesianGrid, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Button } from '../ui'
+import { setPref, usePref } from '../../lib/prefs'
 import { fitY, flowVolumeUnit, rainDepthUnit, seriesStats, StatsToggle, useChartZoom, useShowStats, useWheelZoom, ZoomControls, type XRange } from './chartZoom'
 import { useElementMenu } from '../ElementMenu'
 import { useCompare } from '../../lib/compare'
@@ -31,10 +33,17 @@ const isMapKind = (k: string): k is GraphKind => k === 'node' || k === 'link' ||
 /** "node:J1", "link:C1", "subcatchment:S1", "ts:DESIGN" */
 export type GraphKey = string
 
-const MAX_PER_GRAPH = 12
+/** Series drawn on one graph. Past this the lines stop being readable. */
+const MAX_PER_GRAPH = 40
+/** Chips shown before "+N more". */
+const CHIPS_FOLDED = 16
+/** Rows in the hover tooltip before "+N more". */
+const TOOLTIP_ROWS = 10
 const ROWS_PER_GROUP = 200
 // Distinct in light and dark themes; the first is the app accent.
-const COLORS = ['#2F80C8', '#D9861A', '#2E9E6B', '#C0392B', '#8E5BD6', '#13A3B5', '#B8860B', '#D6457A', '#5D7A8C', '#7BAE3B', '#E0663A', '#4B5FD6']
+const BASE_COLORS = ['#2F80C8', '#D9861A', '#2E9E6B', '#C0392B', '#8E5BD6', '#13A3B5', '#B8860B', '#D6457A', '#5D7A8C', '#7BAE3B', '#E0663A', '#4B5FD6']
+/** The i-th series colour: the twelve above, then golden-angle hues so none repeat. */
+export const seriesColor = (i: number) => BASE_COLORS[i] ?? `hsl(${Math.round((i * 137.508 + 20) % 360)} 62% 52%)`
 
 type InputKind = 'ts' | 'dwf' | 'inflow' | 'pat'
 const INPUT_KINDS: InputKind[] = ['ts', 'dwf', 'inflow', 'pat']
@@ -69,6 +78,8 @@ const DEFAULT_VAR: Record<GraphKind, string> = { node: 'depth', link: 'flow', su
 const KIND_TITLE: Record<ChartKind, string> = { node: 'Nodes', link: 'Links', subcatchment: 'Subcatchments', system: 'System', lid: 'LID units' }
 
 const fmt = (v: number) => (Math.abs(v) >= 1000 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : Number(v.toPrecision(3)).toString())
+/** Axis ticks: no trailing zeros ("220", not "220.0"). */
+const tickFmt = (v: number) => (Math.abs(v) >= 1000 ? v.toFixed(0) : String(Number(v.toPrecision(3))))
 const hhmm = (h: number) => {
   const m = Math.round(h * 60)
   const d = Math.floor(m / 1440)
@@ -79,6 +90,46 @@ const shortTime = (iso: string) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(iso)
   return m ? `${Number(m[2])}/${Number(m[3])} ${m[4]}:${m[5]}` : iso
 }
+
+/** Result graphs read time as a date, or as hours since the run started (as EPA SWMM's "Elapsed time"). */
+type TimeAxis = 'date' | 'elapsed'
+function useTimeAxis() {
+  const v = usePref('graph-time', 'date') === 'elapsed' ? 'elapsed' : 'date'
+  return [v as TimeAxis, (next: TimeAxis) => setPref('graph-time', next)] as const
+}
+function TimeAxisToggle() {
+  const [axis, set] = useTimeAxis()
+  return (
+    <span className="inline-flex h-7 items-center rounded-md border border-border p-0.5 text-[11px]" role="group" aria-label="Time axis">
+      {(['date', 'elapsed'] as const).map((a) => (
+        <button
+          key={a}
+          type="button"
+          aria-pressed={axis === a}
+          onClick={() => set(a)}
+          title={a === 'date' ? 'Date and time' : 'Hours since the run started'}
+          className={cn('h-full rounded px-1.5', axis === a ? 'bg-fg/10 text-fg' : 'text-muted hover:text-fg')}
+        >
+          {a === 'date' ? 'Date' : 'Elapsed'}
+        </button>
+      ))}
+    </span>
+  )
+}
+
+async function downloadPng(el: HTMLElement | null, name: string) {
+  if (!el) return
+  const { toPng } = await import('html-to-image')
+  const bg = getComputedStyle(el).backgroundColor
+  // Leave the toolbar out of the picture.
+  const url = await toPng(el, { pixelRatio: 2, backgroundColor: bg, filter: (n) => !(n instanceof HTMLElement && n.dataset.noExport != null) })
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `${name}.png`
+  a.click()
+}
+
+const safeName = (s: string) => s.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '').toLowerCase()
 
 function downloadCsv(name: string, header: string[], rows: (string | number | null)[][]) {
   const text = [header, ...rows].map((r) => r.map((v) => (v == null ? '' : String(v))).join(',')).join('\n')
@@ -233,6 +284,10 @@ export function GraphsView({
     .map((s) => keyFor(s.object_type as GraphKind, s.id))
     .filter((k) => !isOn.has(k))
 
+  const outfallKeys = (groups.find((g) => g.id === 'outfall')?.ids ?? []).slice(0, MAX_PER_GRAPH).map((id) => keyFor('node', id))
+  const chipMenu = (kind: ChartKind) =>
+    isMapKind(kind) ? (e: React.MouseEvent, id: string) => elementMenu.open(e, { object_type: kind, id, label: id }) : undefined
+
   const q = filter.trim().toLowerCase()
   // System values sharing a unit go on one graph (runoff, outflow and flooding together).
   const sysGroups = useMemo(() => {
@@ -271,7 +326,7 @@ export function GraphsView({
           </label>
           <div className="mt-2 flex items-center gap-2 text-[11px]">
             <span className="text-muted">
-              {checked.length ? `${checked.length} ticked` : 'Tick items to graph them'}
+              {checked.length ? `${checked.length} ticked` : 'None ticked'}
             </span>
             <span className="flex-1" />
             {addable.length > 0 && (
@@ -355,10 +410,27 @@ export function GraphsView({
       {/* ---------- graphs ---------- */}
       <div className="min-w-0 flex-1 space-y-4 overflow-y-auto">
         {!checked.length && (
-          <div className="flex h-full items-center justify-center text-center text-sm text-muted">
-            <div>
-              <p className="m-0">Tick items on the left to graph them.</p>
-              <p className="m-0 mt-1 text-xs">Everything ticked of one kind is drawn on one graph, so you can compare them.</p>
+          <div className="flex h-full items-center justify-center p-4">
+            <div className="max-w-md rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center">
+              <ChartLine className="mx-auto mb-3 h-7 w-7 text-ic-water" aria-hidden />
+              <p className="m-0 text-[13px] text-fg-soft">Tick elements on the left to graph them.</p>
+              {(outfallKeys.length > 0 && hasResults) || addable.length > 0 ? (
+                <div className="mt-4 flex justify-center gap-2">
+                  {outfallKeys.length > 0 && hasResults && (
+                    <Button variant="primary" size="sm" onClick={() => {
+                      setVars((o) => ({ ...o, node: 'total_inflow' }))
+                      onCheckedChange(outfallKeys)
+                    }}>
+                      Graph outfall inflow
+                    </Button>
+                  )}
+                  {addable.length > 0 && (
+                    <Button variant="outline" size="sm" onClick={() => onCheckedChange(addable)}>
+                      Add map selection ({addable.length})
+                    </Button>
+                  )}
+                </div>
+              ) : null}
             </div>
           </div>
         )}
@@ -371,6 +443,7 @@ export function GraphsView({
               variable={vars[kind]}
               onVariable={(v) => setVars((o) => ({ ...o, [kind]: v }))}
               onRemove={(id) => toggle(keyFor(kind, id))}
+              onChipMenu={chipMenu(kind)}
               hasResults={hasResults}
               runStamp={runStamp}
               height={graphHeight}
@@ -423,51 +496,159 @@ function GraphCard({
   controls,
   tools,
   onExport,
+  imageName,
   children,
 }: {
   title: string
   controls?: React.ReactNode
-  /** Zoom and Values buttons, next to the export button. */
+  /** Zoom and Values buttons, next to the export buttons. */
   tools?: React.ReactNode
   onExport?: () => void
+  /** File name for "Save as PNG"; no button without it. */
+  imageName?: string
   children: React.ReactNode
 }) {
+  const ref = useRef<HTMLElement>(null)
   return (
-    <section className="rounded-lg border border-border bg-elevated p-3" aria-label={title}>
-      <div className="mb-2 flex items-center gap-2">
+    <section ref={ref} className="rounded-lg border border-border bg-elevated p-3" aria-label={title}>
+      <div className="mb-2 flex flex-wrap items-center gap-2">
         <h3 className="m-0 text-[13px] font-semibold text-fg">{title}</h3>
         {controls}
         <span className="flex-1" />
-        {tools}
-        {onExport && (
-          <button type="button" onClick={onExport} title="Download as CSV" className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted hover:bg-fg/5 hover:text-fg">
-            <Download className="h-3.5 w-3.5" /> CSV
-          </button>
-        )}
+        <span className="inline-flex items-center gap-1" data-no-export>
+          {tools}
+          {onExport && (
+            <button type="button" onClick={onExport} title="Download the values as CSV" className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[12px] text-muted hover:bg-fg/[0.06] hover:text-fg">
+              <Download className="h-3.5 w-3.5" /> CSV
+            </button>
+          )}
+          {onExport && imageName && (
+            <button
+              type="button"
+              onClick={() => void downloadPng(ref.current, imageName)}
+              title="Save the graph as a PNG image"
+              aria-label="Save as PNG"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-fg/[0.06] hover:text-fg"
+            >
+              <ImageDown className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </span>
       </div>
       {children}
     </section>
   )
 }
 
-function Chips({ ids, onRemove, labelOf }: { ids: string[]; onRemove: (id: string) => void; labelOf?: (id: string) => string }) {
+/**
+ * The graph's legend: one chip per element in its line colour. Hover a chip to
+ * pick its line out; right-click for the element menu. When comparing, a key
+ * says which run is solid and which is dashed.
+ */
+function Chips({
+  ids,
+  onRemove,
+  labelOf,
+  onHover,
+  onMenu,
+  runs,
+}: {
+  ids: string[]
+  onRemove: (id: string) => void
+  labelOf?: (id: string) => string
+  onHover?: (id: string | null) => void
+  onMenu?: (e: React.MouseEvent, id: string) => void
+  /** Comparing two runs: the solid one, then the dashed one. */
+  runs?: [string, string] | null
+}) {
+  const [all, setAll] = useState(false)
+  const folded = !all && ids.length > CHIPS_FOLDED + 2
+  const list = folded ? ids.slice(0, CHIPS_FOLDED) : ids
   return (
-    <div className="mb-2 flex flex-wrap gap-1">
-      {ids.map((id, i) => (
-        <span key={id} className={cn('inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] text-fg-soft', !labelOf && 'font-mono')}>
-          <span className="h-2 w-2 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />
+    <div className="mb-2 flex flex-wrap items-center gap-1">
+      {list.map((id, i) => (
+        <span
+          key={id}
+          onMouseEnter={() => onHover?.(id)}
+          onMouseLeave={() => onHover?.(null)}
+          onContextMenu={onMenu ? (e) => onMenu(e, id) : undefined}
+          className={cn('inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] text-fg-soft hover:border-border-strong hover:text-fg', !labelOf && 'font-mono')}
+        >
+          <span className="h-2 w-2 rounded-full" style={{ background: seriesColor(i) }} />
           {labelOf ? labelOf(id) : id}
           <button type="button" aria-label={`Remove ${id}`} onClick={() => onRemove(id)} className="text-muted hover:text-fg">
             <X className="h-3 w-3" />
           </button>
         </span>
       ))}
+      {folded && (
+        <button type="button" onClick={() => setAll(true)} className="rounded-full px-2 py-0.5 text-[11px] text-accent-soft hover:underline">
+          +{ids.length - CHIPS_FOLDED} more
+        </button>
+      )}
+      {all && ids.length > CHIPS_FOLDED + 2 && (
+        <button type="button" onClick={() => setAll(false)} className="rounded-full px-2 py-0.5 text-[11px] text-muted hover:text-fg">
+          Fewer
+        </button>
+      )}
+      {runs && (
+        <span className="ml-auto inline-flex items-center gap-3 pl-2 text-[11px] text-muted">
+          <span className="inline-flex items-center gap-1.5">
+            <svg width="18" height="4" aria-hidden><line x1="0" y1="2" x2="18" y2="2" stroke="currentColor" strokeWidth="2" /></svg>
+            {runs[0]}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <svg width="18" height="4" aria-hidden><line x1="0" y1="2" x2="18" y2="2" stroke="currentColor" strokeWidth="2" strokeDasharray="4 3" /></svg>
+            {runs[1]}
+          </span>
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** Hover readout: the values at that time, largest first, cut to the top few. */
+function SeriesTooltip({
+  active,
+  label,
+  payload,
+  title,
+}: {
+  active?: boolean
+  label?: number | string
+  payload?: { name?: unknown; dataKey?: unknown; value?: unknown; color?: string; stroke?: string; strokeDasharray?: string | number }[]
+  title: (x: number) => string
+}) {
+  if (!active || !payload?.length) return null
+  const rows = payload
+    .filter((p) => typeof p.value === 'number' && Number.isFinite(p.value))
+    .map((p) => ({ key: String(p.name ?? p.dataKey), v: p.value as number, color: p.stroke ?? p.color ?? 'currentColor', dashed: Boolean(p.strokeDasharray) }))
+    .sort((a, b) => b.v - a.v)
+  const top = rows.slice(0, TOOLTIP_ROWS)
+  return (
+    <div className="rounded-md border border-border bg-elevated px-2 py-1.5 text-[11px] shadow-lg">
+      <div className="mb-1 font-medium text-fg">{title(Number(label))}</div>
+      <table className="border-collapse tabular-nums">
+        <tbody>
+          {top.map((r) => (
+            <tr key={r.key}>
+              <td className="pr-2">
+                <svg width="14" height="4" aria-hidden className="mr-1 inline-block align-middle">
+                  <line x1="0" y1="2" x2="14" y2="2" stroke={r.color} strokeWidth="2" strokeDasharray={r.dashed ? '3 2' : undefined} />
+                </svg>
+                <span className="text-fg-soft">{r.key}</span>
+              </td>
+              <td className="text-right text-fg">{fmt(r.v)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length > top.length && <div className="mt-0.5 text-muted">+{rows.length - top.length} more</div>}
     </div>
   )
 }
 
 const axisTick = { fontSize: 10, fill: 'var(--color-muted)' }
-const tooltipStyle = { background: 'var(--color-elevated)', border: '1px solid var(--color-border)', fontSize: 11 }
 
 type SeriesLike = { data?: { values?: (number | null)[]; times?: string[] }; isError?: boolean }
 
@@ -483,6 +664,7 @@ function ResultGraph({
   systemUnit,
   labelOf,
   lid,
+  onChipMenu,
 }: {
   kind: ChartKind
   ids: string[]
@@ -497,8 +679,12 @@ function ResultGraph({
   labelOf?: (id: string) => string
   /** LID graphs: each unit's parsed report, and the compared run's. */
   lid?: { reports: LidReport[]; other: LidReport[] | null; stepSec: number; times: string[] }
+  /** Right-click on a chip: the element menu. */
+  onChipMenu?: (e: React.MouseEvent, id: string) => void
 }) {
   const shown = ids.slice(0, MAX_PER_GRAPH)
+  const [hover, setHover] = useState<string | null>(null)
+  const [timeAxis] = useTimeAxis()
   const mapKind = isMapKind(kind)
   const vars = useQuery({
     queryKey: ['out-variables', kind, runStamp],
@@ -583,11 +769,19 @@ function ResultGraph({
   const vu = kind === 'lid' ? null : rainVu ?? flowVolumeUnit(meta?.unit) ?? (/flow|inflow|runoff/i.test(v) ? flowVolumeUnit(project.data?.flow_units) : null)
   const stepSec = times.length > 1 ? (Date.parse(times[1]!) - Date.parse(times[0]!)) / 1000 : NaN
   const timeAt = (x: number) => times[Math.max(0, Math.min(times.length - 1, Math.round(x)))] ?? ''
+  // Hours since the run started: the first report is one step in.
+  const t0 = times.length ? Date.parse(times[0]!) - (Number.isFinite(stepSec) ? stepSec * 1000 : 0) : NaN
+  const elapsedH = (x: number) => (Date.parse(timeAt(x)) - t0) / 3_600_000
+  const xLabel = (x: number) => (timeAxis === 'elapsed' ? hhmm(elapsedH(x)) : shortTime(timeAt(x)))
+  const xTitle = (x: number) => (timeAxis === 'elapsed' ? `${hhmm(elapsedH(x))} · ${shortTime(timeAt(x))}` : shortTime(timeAt(x)))
+  /** A hovered chip picks its lines out; the rest fade. */
+  const fade = (id: string) => (hover && hover !== id ? 0.15 : 1)
 
   return (
     <GraphCard
       title={kind === 'system' ? `System${systemUnit ? ` · ${systemUnit}` : ''}` : KIND_TITLE[kind]}
-      tools={hasResults && full ? <><ZoomControls zoomed={zoom.zoomed} zoomBy={zoom.zoomBy} reset={zoom.reset} /><StatsToggle /></> : null}
+      tools={hasResults && full ? <><TimeAxisToggle /><ZoomControls zoomed={zoom.zoomed} zoomBy={zoom.zoomBy} reset={zoom.reset} /><StatsToggle /></> : null}
+      imageName={safeName(`${kind}_${v || systemUnit || 'system'}`)}
       controls={
         hasResults && varList.length > 0 ? (
           <select className="field h-7 w-auto min-w-[10rem] text-xs" value={v} onChange={(e) => onVariable(e.target.value)} aria-label={`${KIND_TITLE[kind]} variable`}>
@@ -605,14 +799,25 @@ function ResultGraph({
           ? () => {
               const cols = other ? shown.flatMap((id) => [id, cmpKey(id)]) : shown
               const head = (c: string) => (c.endsWith('\u0000cmp') ? nameB(c.slice(0, -4)) : nameA(c))
-              downloadCsv(`${kind}_${v}`, ['time', ...cols.map((c) => `${head(c)} ${meta?.label ?? v}${unit}`)], data.map((r) => [r.t as string, ...cols.map((c) => r[c] as number | null)]))
+              downloadCsv(
+                safeName(`${kind}_${v || 'system'}`),
+                ['time', 'elapsed_hours', ...cols.map((c) => `${head(c)} ${meta?.label ?? v}${unit}`)],
+                data.map((r) => [r.t as string, Number(elapsedH(r.i as number).toFixed(4)), ...cols.map((c) => r[c] as number | null)]),
+              )
             }
           : undefined
       }
     >
-      <Chips ids={shown} onRemove={onRemove} labelOf={labelOf} />
+      <Chips
+        ids={shown}
+        onRemove={onRemove}
+        labelOf={labelOf}
+        onHover={setHover}
+        onMenu={onChipMenu}
+        runs={other && hasResults ? [cmp.current?.label ?? 'Current', other.label] : null}
+      />
       {ids.length > MAX_PER_GRAPH && (
-        <p className="m-0 mb-2 text-[11px] text-muted">Showing the first {MAX_PER_GRAPH} of {ids.length} ticked; untick some to see the rest.</p>
+        <p className="m-0 mb-2 text-[11px] text-muted">Drawing {MAX_PER_GRAPH} of {ids.length} ticked. Untick some to see the rest.</p>
       )}
       {kind === 'lid' && cmpTarget && lid?.other && !lid.other.length && (
         <p className="m-0 mb-2 text-[11px] text-muted">{cmpTarget.label} has no LID units to compare.</p>
@@ -622,25 +827,24 @@ function ResultGraph({
       ) : (
         <>
           <div ref={plotRef} onDoubleClick={zoom.reset} className="graph-plot select-none">
-          <ResponsiveContainer width="100%" height={showStats ? Math.max(180, height - 40 - 26 * shown.length) : height}>
+          <ResponsiveContainer width="100%" height={showStats ? Math.max(220, height - 40 - 26 * shown.length * (other ? 2 : 1)) : height}>
             <ComposedChart data={data} margin={{ top: 6, right: 16, bottom: 4, left: 4 }} {...zoom.handlers}>
               <CartesianGrid stroke="var(--color-border)" strokeDasharray="2 4" vertical={false} />
-              <XAxis dataKey="i" type="number" domain={zoom.view ?? ['dataMin', 'dataMax']} allowDataOverflow tickFormatter={(x) => shortTime(timeAt(Number(x)))} tick={axisTick} minTickGap={48} />
+              <XAxis dataKey="i" type="number" domain={zoom.view ?? ['dataMin', 'dataMax']} allowDataOverflow tickFormatter={(x) => xLabel(Number(x))} tick={axisTick} minTickGap={48} />
               <YAxis
                 tick={axisTick}
                 width={56}
-                tickFormatter={fmt}
+                tickFormatter={tickFmt}
                 allowDataOverflow
                 domain={zoom.zoomed ? (fitY([...results, ...(other ? otherResults : [])].map((r) => ({ xs: (r.data?.values ?? []).map((_, k) => k), ys: r.data?.values ?? [] })), zoom.view) ?? ['auto', 'auto']) : ['auto', 'auto']}
                 label={{ value: `${meta?.label ?? v}${unit}`, angle: -90, position: 'insideLeft', offset: 8, fontSize: 10, fill: 'var(--color-muted)' }} />
-              <Tooltip contentStyle={tooltipStyle} labelFormatter={(x) => shortTime(timeAt(Number(x)))} formatter={(val) => fmt(Number(val))} />
-              {(shown.length > 1 || other) && <Legend wrapperStyle={{ fontSize: 11 }} />}
+              <Tooltip content={<SeriesTooltip title={xTitle} />} isAnimationActive={false} />
               {shown.map((id, i) =>
                 isRain ? (
                   // Each reported value is the rain over the step that ends at it.
-                  <Area key={id} name={nameA(id)} type="stepBefore" dataKey={id} stroke={COLORS[i % COLORS.length]} strokeWidth={1.2} fill={COLORS[i % COLORS.length]} fillOpacity={other ? 0.35 : 0.55} dot={false} isAnimationActive={false} connectNulls />
+                  <Area key={id} name={nameA(id)} type="stepBefore" dataKey={id} stroke={seriesColor(i)} strokeOpacity={fade(id)} strokeWidth={1.2} fill={seriesColor(i)} fillOpacity={(other ? 0.35 : 0.55) * fade(id)} dot={false} isAnimationActive={false} connectNulls />
                 ) : (
-                  <Line key={id} name={nameA(id)} type="monotone" dataKey={id} stroke={COLORS[i % COLORS.length]} strokeWidth={1.8} dot={false} isAnimationActive={false} connectNulls />
+                  <Line key={id} name={nameA(id)} type="monotone" dataKey={id} stroke={seriesColor(i)} strokeOpacity={fade(id)} strokeWidth={hover === id ? 2.4 : 1.8} dot={false} isAnimationActive={false} connectNulls />
                 ),
               )}
               {other &&
@@ -650,10 +854,10 @@ function ResultGraph({
                     name={nameB(id)}
                     type={isRain ? 'stepBefore' : 'monotone'}
                     dataKey={cmpKey(id)}
-                    stroke={COLORS[i % COLORS.length]}
-                    strokeWidth={1.6}
+                    stroke={seriesColor(i)}
+                    strokeWidth={hover === id ? 2.2 : 1.6}
                     strokeDasharray="5 4"
-                    strokeOpacity={0.85}
+                    strokeOpacity={0.85 * fade(id)}
                     dot={false}
                     isAnimationActive={false}
                     connectNulls
@@ -668,14 +872,17 @@ function ResultGraph({
               unit={meta?.unit ?? ''}
               volumeUnit={vu?.unit ?? null}
               volumeLabel={rainVu ? 'Depth' : undefined}
-              window={`${shortTime(timeAt(zoom.view[0]))} – ${shortTime(timeAt(zoom.view[1]))}`}
+              window={`${xLabel(zoom.view[0])} – ${xLabel(zoom.view[1])}`}
+              compareTo={other?.label}
               rows={shown.flatMap((id, j) => {
-                const row = (ys: (number | null)[], label: string) => {
+                const row = (ys: (number | null)[], label: string, dashed = false) => {
                   const st = seriesStats(ys.map((_, k) => k), ys, zoom.view![0], zoom.view![1], vu && Number.isFinite(stepSec) ? stepSec * vu.perSecond : null, rainVu ? 'before' : false)
-                  return { id: label, color: COLORS[j % COLORS.length], st, at: st ? shortTime(timeAt(st.peakX)) : '' }
+                  return { id: label, color: seriesColor(j), dashed, st, at: st ? xLabel(st.peakX) : '' }
                 }
                 const a = row(results[j]?.data?.values ?? [], nameA(id))
-                return other ? [a, row(otherResults[j]?.data?.values ?? [], nameB(id))] : [a]
+                if (!other) return [a]
+                const b = row(otherResults[j]?.data?.values ?? [], nameB(id), true)
+                return [{ ...a, vs: b.st }, b]
               })}
             />
           )}
@@ -706,6 +913,8 @@ function InputGraph({
   height: number
 }) {
   const shown = names.slice(0, MAX_PER_GRAPH)
+  const [hover, setHover] = useState<string | null>(null)
+  const fade = (n: string) => (hover && hover !== n ? 0.15 : 1)
   const picked = shown.map((n) => series.find((s) => s.name === n)).filter((s): s is NonNullable<typeof s> => Boolean(s))
   const files = picked.filter((s) => s.file)
   const drawn = picked.filter((s) => !s.file)
@@ -728,6 +937,7 @@ function InputGraph({
   return (
     <GraphCard
       title={title}
+      imageName={safeName(title)}
       tools={full ? <><ZoomControls zoomed={zoom.zoomed} zoomBy={zoom.zoomBy} reset={zoom.reset} /><StatsToggle /></> : null}
       onExport={
         drawn.length
@@ -740,16 +950,15 @@ function InputGraph({
           : undefined
       }
     >
-      <Chips ids={shown} onRemove={onRemove} />
+      <Chips ids={shown} onRemove={onRemove} onHover={setHover} />
       {drawn.length > 0 && (
         <div ref={plotRef} onDoubleClick={zoom.reset} className="graph-plot select-none">
         <ResponsiveContainer width="100%" height={showStats ? Math.max(180, height - 40 - 26 * drawn.length) : height}>
           <ComposedChart margin={{ top: 6, right: 16, bottom: 4, left: 4 }} {...zoom.handlers}>
             <CartesianGrid stroke="var(--color-border)" strokeDasharray="2 4" vertical={false} />
             <XAxis dataKey="x" type="number" domain={zoom.view ?? ['dataMin', 'dataMax']} allowDataOverflow tickFormatter={hhmm} tick={axisTick} allowDuplicatedCategory={false} />
-            <YAxis tick={axisTick} width={56} tickFormatter={fmt} allowDataOverflow domain={zoom.zoomed ? (fitY(drawn.map((sr) => ({ xs: sr.hours, ys: sr.values })), zoom.view) ?? ['auto', 'auto']) : ['auto', 'auto']} />
-            <Tooltip contentStyle={tooltipStyle} labelFormatter={(h) => hhmm(Number(h))} formatter={(val) => fmt(Number(val))} />
-            {drawn.length > 1 && <Legend wrapperStyle={{ fontSize: 11 }} />}
+            <YAxis tick={axisTick} width={56} tickFormatter={tickFmt} allowDataOverflow domain={zoom.zoomed ? (fitY(drawn.map((sr) => ({ xs: sr.hours, ys: sr.values })), zoom.view) ?? ['auto', 'auto']) : ['auto', 'auto']} />
+            <Tooltip content={<SeriesTooltip title={(h) => hhmm(h)} />} isAnimationActive={false} />
             {drawn.map((s) =>
               rainOf(s.name) ? (
                 <Area
@@ -758,9 +967,10 @@ function InputGraph({
                   data={s.hours.map((h, i) => ({ x: h, y: s.values[i] }))}
                   dataKey="y"
                   type="stepAfter"
-                  stroke={COLORS[shown.indexOf(s.name) % COLORS.length]}
-                  fill={COLORS[shown.indexOf(s.name) % COLORS.length]}
-                  fillOpacity={0.5}
+                  stroke={seriesColor(shown.indexOf(s.name))}
+                  fill={seriesColor(shown.indexOf(s.name))}
+                  strokeOpacity={fade(s.name)}
+                  fillOpacity={0.5 * fade(s.name)}
                   strokeWidth={1.2}
                   dot={false}
                   isAnimationActive={false}
@@ -772,8 +982,9 @@ function InputGraph({
                 data={s.hours.map((h, i) => ({ x: h, y: s.values[i] }))}
                 dataKey="y"
                 type="stepAfter"
-                stroke={COLORS[shown.indexOf(s.name) % COLORS.length]}
-                strokeWidth={1.8}
+                stroke={seriesColor(shown.indexOf(s.name))}
+                strokeOpacity={fade(s.name)}
+                strokeWidth={hover === s.name ? 2.4 : 1.8}
                 dot={false}
                 isAnimationActive={false}
               />
@@ -796,7 +1007,7 @@ function InputGraph({
             const st = seriesStats(sr.hours, sr.values, zoom.view![0], zoom.view![1], vu && (!allRain || fmtRain === 'INTENSITY') ? 3600 * vu.perSecond : null, true)
             if (st && allRain && fmtRain === 'VOLUME') st.volume = sr.values.filter((_, i) => sr.hours[i]! >= zoom.view![0] && sr.hours[i]! <= zoom.view![1]).reduce((a, b) => a + b, 0)
             if (st && allRain && fmtRain === 'CUMULATIVE') st.volume = null
-            return { id: sr.name, color: COLORS[shown.indexOf(sr.name) % COLORS.length], st, at: st ? hhmm(st.peakX) : '' }
+            return { id: sr.name, color: seriesColor(shown.indexOf(sr.name)), st, at: st ? hhmm(st.peakX) : '' }
           })}
         />
       )}
@@ -809,21 +1020,36 @@ function InputGraph({
   )
 }
 
+/** "+12%" / "−40%": the change from `b` to `a`, blank when it means nothing. */
+const pctChange = (a: number | null | undefined, b: number | null | undefined) => {
+  if (a == null || b == null || !Number.isFinite(a) || !Number.isFinite(b) || Math.abs(b) < 1e-9) return '—'
+  const d = ((a - b) / Math.abs(b)) * 100
+  if (Math.abs(d) < 0.5) return '0%'
+  return `${d > 0 ? '+' : '−'}${Math.abs(d) >= 10 ? Math.abs(d).toFixed(0) : Math.abs(d).toFixed(1)}%`
+}
+
+type StatsRow = { id: string; color: string; dashed?: boolean; st: ReturnType<typeof seriesStats>; at: string; vs?: ReturnType<typeof seriesStats> }
+
 function StatsTable({
   rows,
   unit,
   volumeUnit,
   volumeLabel = 'Volume',
   window,
+  compareTo,
 }: {
-  rows: { id: string; color: string; st: ReturnType<typeof seriesStats>; at: string }[]
+  rows: StatsRow[]
   unit: string
   volumeUnit: string | null
   /** "Depth" for rainfall (intensity × time). */
   volumeLabel?: string
   window: string
+  /** Comparing runs: rows carrying `vs` get the change from that run. */
+  compareTo?: string
 }) {
   const u = unit ? ` ${unit}` : ''
+  const cols = 4 + (volumeUnit ? 1 : 0) + (compareTo ? 1 + (volumeUnit ? 1 : 0) : 0)
+  const th = 'px-2 py-1.5 text-right font-medium'
   return (
     <div className="mt-2 overflow-x-auto rounded-md border border-border">
       <table className="w-full border-collapse text-[11.5px] tabular-nums">
@@ -832,19 +1058,23 @@ function StatsTable({
             <th className="px-2 py-1.5 font-medium">
               Shown <span className="font-normal">· {window}</span>
             </th>
-            <th className="px-2 py-1.5 text-right font-medium">Peak</th>
-            <th className="px-2 py-1.5 text-right font-medium">At</th>
-            <th className="px-2 py-1.5 text-right font-medium">Min</th>
-            <th className="px-2 py-1.5 text-right font-medium">Mean</th>
-            {volumeUnit && <th className="px-2 py-1.5 text-right font-medium" title={volumeLabel === 'Depth' ? 'Total rain that fell in the window shown: intensity × time' : undefined}>{volumeLabel === 'Depth' ? 'Total depth' : volumeLabel}</th>}
+            <th className={th}>Peak</th>
+            <th className={th}>At</th>
+            <th className={th}>Min</th>
+            <th className={th}>Mean</th>
+            {volumeUnit && <th className={th} title={volumeLabel === 'Depth' ? 'Total rain that fell in the window shown: intensity × time' : undefined}>{volumeLabel === 'Depth' ? 'Total depth' : volumeLabel}</th>}
+            {compareTo && <th className={th} title={`Change in peak from ${compareTo}`}>Peak change</th>}
+            {compareTo && volumeUnit && <th className={th} title={`Change in ${volumeLabel.toLowerCase()} from ${compareTo}`}>{volumeLabel} change</th>}
           </tr>
         </thead>
         <tbody>
-          {rows.map(({ id, color, st, at }) => (
+          {rows.map(({ id, color, dashed, st, at, vs }) => (
             <tr key={id} className="border-b border-border last:border-0">
               <td className="px-2 py-1">
                 <span className="inline-flex items-center gap-1.5 font-mono text-fg">
-                  <span className="h-2 w-2 rounded-full" style={{ background: color }} />
+                  <svg width="14" height="4" aria-hidden>
+                    <line x1="0" y1="2" x2="14" y2="2" stroke={color} strokeWidth="2.5" strokeDasharray={dashed ? '3 2' : undefined} />
+                  </svg>
                   {id}
                 </span>
               </td>
@@ -855,9 +1085,11 @@ function StatsTable({
                   <td className="px-2 py-1 text-right text-fg-soft">{fmt(st.min)}</td>
                   <td className="px-2 py-1 text-right text-fg-soft">{fmt(st.mean)}</td>
                   {volumeUnit && <td className="px-2 py-1 text-right text-fg">{st.volume == null ? '—' : `${fmt(st.volume)} ${volumeUnit}`}</td>}
+                  {compareTo && <td className="px-2 py-1 text-right text-fg">{vs ? pctChange(st.peak, vs.peak) : ''}</td>}
+                  {compareTo && volumeUnit && <td className="px-2 py-1 text-right text-fg">{vs ? pctChange(st.volume, vs.volume) : ''}</td>}
                 </>
               ) : (
-                <td colSpan={volumeUnit ? 5 : 4} className="px-2 py-1 text-right text-muted">
+                <td colSpan={cols} className="px-2 py-1 text-right text-muted">
                   No values in this window
                 </td>
               )}
