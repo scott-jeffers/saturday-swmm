@@ -4,6 +4,8 @@
  * comparing is on the map's Results row.
  */
 
+import { LegendShell } from './map/MapLegend'
+
 /** Legend for the map's "Change" view. */
 export function ChangeLegend({
   currentLabel,
@@ -33,18 +35,23 @@ export function ChangeLegend({
       </div>
     </div>
   )
+  const title = peaks ? 'Change in peaks' : 'Change'
+  // Folded by default, like the main legend, so it doesn't cover the map
+  // (especially on a phone) until asked for. Remembered on its own.
   return (
-    <div className="map-overlay absolute bottom-3 right-3 z-10 w-60 space-y-2.5 p-3 text-xs">
-      <p className="m-0 font-medium text-fg">
-        {peaks ? 'Change in peaks' : 'Change'}: {currentLabel} − {otherLabel}
-      </p>
-      {row(`Node depth (${units.len})`, depthMax)}
-      {row(`Link flow (${units.flow})`, flowMax)}
-      <p className="m-0 flex justify-between text-[11px] text-muted">
-        <span>lower</span>
-        <span>same</span>
-        <span>higher</span>
-      </p>
-    </div>
+    <LegendShell title={title} chip={title} prefKey="change-legend-folded" width="w-60">
+      <div className="space-y-2.5">
+        <p className="m-0 text-fg-soft">
+          {currentLabel} − {otherLabel}
+        </p>
+        {row(`Node depth (${units.len})`, depthMax)}
+        {row(`Link flow (${units.flow})`, flowMax)}
+        <p className="m-0 flex justify-between text-[11px] text-muted">
+          <span>lower</span>
+          <span>same</span>
+          <span>higher</span>
+        </p>
+      </div>
+    </LegendShell>
   )
 }
