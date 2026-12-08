@@ -11,7 +11,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { AlertDialog, Button, useToast } from '../components/ui'
-import { sideItemClass } from '../components/AppLifecycle'
+import { SectionNav } from '../components/layout/SectionNav'
 import { ManualLink } from '../components/ManualLink'
 import { ViewHeader } from '../components/storm/RainParts'
 import { cn } from '../lib/cn'
@@ -335,6 +335,8 @@ export function ControlsPage() {
     </>
   )
 
+  const counts: Partial<Record<ControlsView, number>> = { rules: doc.rules.length, elements: byTarget.size, variables: doc.variables.length }
+
   let body: ReactNode
   if (section.isLoading) body = <p className="m-0 text-[13px] text-muted">Loading…</p>
   else if (section.isError)
@@ -384,12 +386,12 @@ export function ControlsPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col md:flex-row">
-      <ControlsNav
-        view={view}
-        onChange={setView}
-        disabled={busy}
-        counts={section.isSuccess ? { rules: doc.rules.length, elements: byTarget.size, variables: doc.variables.length } : {}}
-        alerts={{ rules: withErrors > 0, variables: declErrors.length > 0 }}
+      <SectionNav
+        label="Control rules"
+        tone="text-ic-scen"
+        value={view}
+        onChange={(id) => setView(id as ControlsView)}
+        items={VIEWS.map((v) => ({ ...v, count: section.isSuccess ? counts[v.id] : null }))}
       />
       <div className="min-h-0 min-w-0 flex-1 overflow-auto">
         <div className="mx-auto max-w-6xl px-5 pb-10 pt-5 sm:px-6">{body}</div>
@@ -420,63 +422,14 @@ export function ControlsPage() {
 
 type ControlsView = 'rules' | 'elements' | 'variables' | 'text'
 
-const VIEWS: { id: ControlsView; label: string; icon: LucideIcon; group: 'rules' | 'definitions' }[] = [
-  { id: 'rules', label: 'Rules', icon: Workflow, group: 'rules' },
-  { id: 'elements', label: 'Controlled elements', icon: Cog, group: 'rules' },
-  { id: 'variables', label: 'Named variables', icon: Variable, group: 'definitions' },
-  { id: 'text', label: 'All as text', icon: FileText, group: 'definitions' },
+const VIEWS: { id: ControlsView; label: string; icon: LucideIcon; group: string }[] = [
+  { id: 'rules', label: 'Rules', icon: Workflow, group: 'Control rules' },
+  { id: 'elements', label: 'Controlled elements', icon: Cog, group: 'Control rules' },
+  { id: 'variables', label: 'Named variables', icon: Variable, group: 'Definitions' },
+  { id: 'text', label: 'All as text', icon: FileText, group: 'Definitions' },
 ]
 
 const viewOf = (tab: string | null): ControlsView => (VIEWS.some((v) => v.id === tab) ? (tab as ControlsView) : 'rules')
-
-/** The page's section list, styled like Water quality's: a column on wide screens, a row of tabs on narrow ones. */
-function ControlsNav({
-  view,
-  onChange,
-  disabled,
-  counts,
-  alerts,
-}: {
-  view: ControlsView
-  onChange: (v: ControlsView) => void
-  disabled?: boolean
-  counts: Partial<Record<ControlsView, number>>
-  alerts: Partial<Record<ControlsView, boolean>>
-}) {
-  const item = (v: (typeof VIEWS)[number], compact = false) => {
-    const Icon = v.icon
-    const on = v.id === view
-    return (
-      <button
-        key={v.id}
-        type="button"
-        aria-current={on ? 'page' : undefined}
-        disabled={disabled && !on}
-        onClick={() => onChange(v.id)}
-        className={cn(sideItemClass(true, on), compact && 'w-auto shrink-0', 'disabled:opacity-50')}
-      >
-        {on && !compact && <span className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r bg-accent" aria-hidden />}
-        <Icon className="h-4 w-4 shrink-0 text-ic-scen" strokeWidth={on ? 2.2 : 1.9} aria-hidden />
-        <span className="min-w-0 flex-1 truncate text-left">{v.label}</span>
-        {alerts[v.id] && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-label="Needs fixing" />}
-        {counts[v.id] != null && <span className="text-[11.5px] tabular-nums text-muted">{counts[v.id]}</span>}
-      </button>
-    )
-  }
-  return (
-    <>
-      <nav aria-label="Control rules" className="print-hidden hidden w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border bg-elevated px-2 py-3 md:flex">
-        <div className="px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Control rules</div>
-        {VIEWS.filter((v) => v.group === 'rules').map((v) => item(v))}
-        <div className="px-2.5 pb-1 pt-4 text-[11px] font-medium uppercase tracking-wide text-muted">Definitions</div>
-        {VIEWS.filter((v) => v.group === 'definitions').map((v) => item(v))}
-      </nav>
-      <nav aria-label="Control rules" className="print-hidden flex gap-1 overflow-x-auto border-b border-border bg-elevated px-3 py-1.5 md:hidden">
-        {VIEWS.map((v) => item(v, true))}
-      </nav>
-    </>
-  )
-}
 
 function EmptyRules({ onNew, onPaste }: { onNew: () => void; onPaste: () => void }) {
   return (
