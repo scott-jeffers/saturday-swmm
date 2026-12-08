@@ -118,6 +118,12 @@ function summaryOf(r: ResultSet): Record<string, unknown> {
   return s ? Object.fromEntries([...T.summary_keys, 'flood_volume_units'].map((k) => [k, (s as Record<string, unknown>)[k] ?? null])) : {}
 }
 
+/** A Runs-page cell's numbers: the headline summary plus how many warnings the report has. */
+function cellSummary(r: ResultSet): Record<string, unknown> {
+  const s = r.rptText ? parseReport(r.rptText) : null
+  return { ...summaryOf(r), warnings: s ? s.warnings.length : null }
+}
+
 // ------------------------------------------------- scenarios × storms (Runs page)
 const scenOf = (r: ResultSet) => r.scenarioId ?? 'base'
 const stormOf = (r: ResultSet) => r.stormId ?? 'model'
@@ -210,7 +216,7 @@ async function runMatrix() {
       const r = p.results.find((x) => !x.imported && scenOf(x) === sc.id && stormOf(x) === st.id && x.outBuf)
       cells.push({
         id: r?.id ?? `${sc.id}|${st.id}`, scenario: sc.id, storm: st.id, has_results: Boolean(r),
-        stale: Boolean(r && print && r.inpPrint && r.inpPrint !== print), finished: r?.added ?? null, summary: r ? summaryOf(r) : null,
+        stale: Boolean(r && print && r.inpPrint && r.inpPrint !== print), finished: r?.added ?? null, summary: r ? cellSummary(r) : null,
       })
     }
   }

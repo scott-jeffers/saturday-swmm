@@ -12,6 +12,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 - Scenarios page uses the Model setup section list. Each scenario is an item with its number of runs, under a "Compare" group with a side-by-side view. A picked scenario shows its runs and what differs from its parent. Online, run results still show if the editor can't load.
 
+**Runs**
+- The page uses the Model setup section list: **Scenarios × storms** (the grid), **Run log** (every run, newest first, with when it ran, flood volume, both continuity errors and warnings) and **Problems** (failed runs, continuity over 1%, warnings and out-of-date results).
+- Each run shows its continuity error when it is over 1% (red over 10%, where EPA SWMM's results can't be trusted) and how many warnings its status report has. Hover a run for when it ran and both continuity errors.
+- A run that fails says so in its cell, with EPA SWMM's reason, until it is run again, instead of only in a passing message.
+- Runs not made yet have their own **Run** button. Right-click a run, or use its ⋯ button, to view it on the map, open its status report, run it again or compare it with the results you're viewing.
+- Storm columns keep a steady width instead of stretching across the page, and an **Add scenario** row sits under the scenarios like **Add storm** beside the storms.
+
 **Rainfall**
 - Every group in the Rainfall section list is labelled (Storms, Make a storm, Model rain), Climate change shows how many adjustments the model has, and each view links to its part of the manual, as on Simulation options and Water quality.
 - The page now starts on **Storms**: the model's own rain first, then each storm, with which scenarios have run under each and whether those results are out of date. **Run scenarios × storms** is the one main button. Making a storm (design storm, rain record) comes next, and the rain gages and climate adjustments sit under "Model rain (advanced)".

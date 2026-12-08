@@ -226,6 +226,7 @@ class RunArchiveService:
         if key not in cache:
             data = rpt_service.summarize_file(rpt)
             cache[key] = {k: data.get(k) for k in (*SUMMARY_KEYS, "flood_volume_units")}
+            cache[key]["warnings"] = len(data.get("warnings") or [])
         return cache[key]
 
     def matrix(self, storm_service: Any) -> dict[str, Any]:
