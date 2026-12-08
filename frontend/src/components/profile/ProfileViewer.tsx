@@ -6,7 +6,7 @@
  * the table and CSV/PNG export give the numbers.
  */
 
-import { ArrowLeftRight, ChartLine, Download, Flag, FlagTriangleRight, Info, MapPin, Maximize2, Minimize2, MousePointerClick, Mountain, MousePointer2, RotateCcw, Table2, X, ZoomIn } from 'lucide-react'
+import { ArrowLeftRight, ChartLine, Rows3, Download, Flag, FlagTriangleRight, Info, MapPin, Maximize2, Minimize2, MousePointerClick, Mountain, MousePointer2, RotateCcw, Table2, X, ZoomIn } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import type { ProfileLink, ProfileNode, ProfileResponse } from '../../api/client'
 import { cn } from '../../lib/cn'
@@ -49,6 +49,13 @@ interface ProfileViewerProps {
 }
 
 const PAD = { top: 34, right: 18, bottom: 40, left: 62 }
+const BAND_ROW = 15
+/** Rows of the data band under the drawing; node rows first, then pipe rows. */
+const NODE_ROWS = ['Rim', 'Invert'] as const
+const PIPE_ROWS = ['Link', 'Size', 'Slope (%)', 'Length', 'Full (%)'] as const
+/** Rough text width at the band's font size, to skip values that don't fit. */
+const textW = (s: string) => s.length * 5.6 + 6
+const pct = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? '—' : `${Math.round(v * 100)}`)
 
 /** "2024-06-01T01:15:00" → "Jun 1, 01:15", the way the time bar shows it. */
 function prettyTime(t: string): string {
@@ -152,6 +159,8 @@ export function ProfileViewer({
   const [tall, setTall] = useState(false)
   const [showTable, setShowTable] = useState(false)
   const [show, setShow] = useState({ max: true, egl: false, compare: true })
+  const [band, setBand] = useState(fill)
+  const rowRefs = useRef(new Map<number, HTMLTableRowElement>())
   const [xDomain, setXDomain] = useState<[number, number] | null>(null)
   const [drag, setDrag] = useState<[number, number] | null>(null)
   const [cursor, setCursor] = useState<number | null>(null)
@@ -232,7 +241,10 @@ export function ProfileViewer({
     const yMin = lo - pad * 0.6
     const yMax = hi + pad
     const iw = Math.max(width - PAD.left - PAD.right, 60)
-    const ih = Math.max(height - PAD.top - PAD.bottom, 60)
+    const hasCap = links.some((l) => l.capacity != null)
+    const pipeRows = PIPE_ROWS.filter((r) => r !== 'Full (%)' || hasCap)
+    const bandH = band ? (NODE_ROWS.length + pipeRows.length) * BAND_ROW + 6 : 0
+    const ih = Math.max(height - PAD.top - PAD.bottom - bandH, 60)
     const sx = (d: number) => PAD.left + ((d - x0) / Math.max(x1 - x0, 1e-9)) * iw
     const sy = (e: number) => PAD.top + ((yMax - e) / (yMax - yMin || 1)) * ih
     const path = (pts: [number, number][]) => pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ')
@@ -249,8 +261,16 @@ export function ProfileViewer({
       const n0 = nodeById.get(l.from_node)
       const n1 = nodeById.get(l.to_node)
       const surcharged = n0?.hgl != null && n1?.hgl != null && (n0.hgl > cu + 1e-6 || n1.hgl > cd + 1e-6)
+      // Flow direction along the drawing: +1 runs left to right.
+      const dir = l.flow != null && Math.abs(l.flow) > 1e-4 ? Math.sign(l.flow) * (l.reversed ? -1 : 1) : 0
+      const mid = (a + b) / 2
+      const yMid = (sy((l.invert_us + l.invert_ds) / 2) + sy((cu + cd) / 2)) / 2
+      const pipeH = sy((l.invert_us + l.invert_ds) / 2) - sy((cu + cd) / 2)
+      const arrow = dir && b - a > 26 && pipeH >= 6
+        ? `M${mid - 3 * dir} ${yMid - Math.min(3.5, pipeH / 2 - 1)} L${mid + 3 * dir} ${yMid} L${mid - 3 * dir} ${yMid + Math.min(3.5, pipeH / 2 - 1)}`
+        : null
       return {
-        l, a, b, surcharged,
+        l, a, b, surcharged, arrow,
         shell: `M${a} ${sy(l.invert_us)} L${b} ${sy(l.invert_ds)} L${b} ${sy(cd)} L${a} ${sy(cu)} Z`,
       }
     })
@@ -306,10 +326,14 @@ export function ProfileViewer({
       xTicks: ticks(x0, x1, xStep),
       yTicks: ticks(yMin, yMax, yStep),
       hasResults: withHgl.length > 0,
+      bandTop: PAD.top + ih + 40,
+      bandH,
+      pipeRows,
+      nodeRoom: manholes.map((m, i) => Math.min(i > 0 ? m.cx - manholes[i - 1].cx : 2 * (m.cx - PAD.left) + 40, i + 1 < manholes.length ? manholes[i + 1].cx - m.cx : 2 * (PAD.left + iw - m.cx) + 40)),
       anySurcharge: pipes.some((p) => p.surcharged),
       anyFlood: manholes.some((m) => m.flooded),
     }
-  }, [profile, width, height, x0, x1, unit, compare, comparing, show.max, show.egl, g])
+  }, [profile, width, height, x0, x1, unit, compare, comparing, show.max, show.egl, g, band])
 
   const distAt = useCallback(
     (clientX: number) => {
@@ -362,16 +386,28 @@ export function ProfileViewer({
     return { l, invert, crown, ground, hgl, maxHgl, egl, cmpHgl, cmpMax, near }
   }, [cursor, profile, compare, plot])
 
+  // Keep the hovered pipe's row in view in the table.
+  const hoverIdx = readout?.l && profile ? profile.links.indexOf(readout.l) : -1
+  useEffect(() => {
+    const row = showTable && hoverIdx >= 0 ? rowRefs.current.get(hoverIdx) : undefined
+    const box = row?.closest<HTMLElement>('[data-profile-table]')
+    if (!row || !box) return
+    // Scroll only the table, never the page around it.
+    const head = 26
+    if (row.offsetTop - head < box.scrollTop) box.scrollTop = row.offsetTop - head
+    else if (row.offsetTop + row.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = row.offsetTop + row.offsetHeight - box.clientHeight
+  }, [hoverIdx, showTable])
+
   const exportCsv = () => {
     if (!profile) return
     const rows = [
-      ...profile.nodes.map((n) => ['node', n.id, n.node_kind ?? '', n.distance, n.elevation, n.ground, n.hgl, n.max_hgl, n.max_hgl != null && n.ground != null ? n.ground - n.max_hgl : null, '', '', '', '', '', '']),
-      ...profile.links.map((l) => ['link', l.id, l.link_kind ?? '', l.start_distance, l.invert_us, '', '', '', '', l.length, l.diameter, slopePct(l) ?? '', l.flow ?? '', l.velocity ?? '', l.max_flow ?? '']),
+      ...profile.nodes.map((n) => ['node', n.id, n.node_kind ?? '', n.distance, n.elevation, n.ground, n.hgl, n.max_hgl, n.max_hgl != null && n.ground != null ? n.ground - n.max_hgl : null, '', '', '', '', '', '', '', '']),
+      ...profile.links.map((l) => ['link', l.id, l.link_kind ?? '', l.start_distance, l.invert_us, '', '', '', '', l.length, l.diameter, slopePct(l) ?? '', l.flow ?? '', l.velocity ?? '', l.max_flow ?? '', l.capacity != null ? l.capacity * 100 : '', l.max_capacity != null ? l.max_capacity * 100 : '']),
     ]
     downloadText(
       `profile_${safeName(profile.start)}_${safeName(profile.end)}.csv`,
       toCsv(
-        ['Type', 'ID', 'Kind', `Distance (${unit})`, `Invert (${unit})`, `Rim (${unit})`, `HGL (${unit})`, `Max HGL (${unit})`, `Freeboard at max (${unit})`, `Length (${unit})`, `Diameter (${unit})`, 'Slope (%)', `Flow (${flowUnit})`, `Velocity (${velUnit})`, `Peak flow (${flowUnit})`],
+        ['Type', 'ID', 'Kind', `Distance (${unit})`, `Invert (${unit})`, `Rim (${unit})`, `HGL (${unit})`, `Max HGL (${unit})`, `Freeboard at max (${unit})`, `Length (${unit})`, `Diameter (${unit})`, 'Slope (%)', `Flow (${flowUnit})`, `Velocity (${velUnit})`, `Peak flow (${flowUnit})`, 'Full (%)', 'Max full (%)'],
         rows,
       ),
     )
@@ -537,6 +573,11 @@ export function ProfileViewer({
             </Button>
           </Tooltip>
         )}
+        <Tooltip content={band ? 'Hide the data band under the drawing' : 'Show pipe and manhole data under the drawing'}>
+          <Button size="sm" variant="ghost" className={cn(band && 'bg-fg/[0.08] text-fg')} disabled={!profile} onClick={() => setBand((b) => !b)} aria-label="Data band" aria-pressed={band}>
+            <Rows3 className="h-3.5 w-3.5" />
+          </Button>
+        </Tooltip>
         <Tooltip content={showTable ? 'Hide the table' : 'Show the values in a table'}>
           <Button size="sm" variant="ghost" active={showTable} className={cn(showTable && 'bg-fg/[0.08] text-fg')} disabled={!profile} onClick={() => setShowTable((s) => !s)} aria-label="Table" aria-pressed={showTable}>
             <Table2 className="h-3.5 w-3.5" />
@@ -689,7 +730,7 @@ export function ProfileViewer({
           <text x={14} y={PAD.top + plot.ih / 2} transform={`rotate(-90 14 ${PAD.top + plot.ih / 2})`} textAnchor="middle" fill={C.muted} fontSize="10.5">
             Elevation ({unit})
           </text>
-          <text x={PAD.left + plot.iw / 2} y={height - 6} textAnchor="middle" fill={C.muted} fontSize="10.5">
+          <text x={PAD.left + plot.iw / 2} y={PAD.top + plot.ih + 32} textAnchor="middle" fill={C.muted} fontSize="10.5">
             Distance ({unit})
           </text>
 
@@ -727,6 +768,8 @@ export function ProfileViewer({
                 <title>{p.l.id}{p.surcharged ? ' (surcharged)' : ''}</title>
               </g>
             ))}
+            {/* flow direction at the shown time */}
+            {plot.pipes.map((p) => p.arrow && <path key={`fd${p.l.id}`} d={p.arrow} stroke={C.ground} strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" opacity="0.85" pointerEvents="none" />)}
             <path d={plot.ground} stroke={C.ground} strokeWidth="2.5" fill="none" strokeLinejoin="round" />
             {plot.manholes.map((m) => (
               <g
@@ -764,6 +807,92 @@ export function ProfileViewer({
             {cursor != null && !drag && <line x1={plot.sx(cursor)} x2={plot.sx(cursor)} y1={PAD.top} y2={PAD.top + plot.ih} stroke={C.hover} strokeWidth="1" strokeDasharray="3 3" pointerEvents="none" />}
           </g>
           <path d={`M${PAD.left} ${PAD.top} V${PAD.top + plot.ih} H${PAD.left + plot.iw}`} fill="none" stroke={C.axis} />
+          {band && plot.bandH > 0 && (() => {
+            const top = plot.bandTop
+            const rows = [...NODE_ROWS, ...plot.pipeRows]
+            const yOf = (r: number) => top + r * BAND_ROW
+            const cur = readout?.l ? profile.links.indexOf(readout.l) : -1
+            const pipeTop = yOf(NODE_ROWS.length)
+            return (
+              <g fontSize="9.5" pointerEvents="none">
+                <clipPath id={`${uid}-band`}>
+                  <rect x={PAD.left} y={top} width={plot.iw} height={plot.bandH} />
+                </clipPath>
+                {rows.map((r, i) => (
+                  <g key={r}>
+                    <line x1={PAD.left} x2={PAD.left + plot.iw} y1={yOf(i)} y2={yOf(i)} stroke={C.grid} />
+                    <text x={PAD.left - 7} y={yOf(i) + BAND_ROW / 2} textAnchor="end" dominantBaseline="middle" fill={C.muted}>
+                      {r}
+                    </text>
+                  </g>
+                ))}
+                <line x1={PAD.left} x2={PAD.left + plot.iw} y1={yOf(rows.length)} y2={yOf(rows.length)} stroke={C.grid} />
+                <g clipPath={`url(#${uid}-band)`}>
+                  {cur >= 0 && (
+                    <rect x={plot.pipes[cur].a} y={pipeTop} width={plot.pipes[cur].b - plot.pipes[cur].a} height={plot.pipeRows.length * BAND_ROW} fill={C.hover} opacity="0.1" />
+                  )}
+                  {plot.manholes.map((m, i) => {
+                    if (m.cx < PAD.left - 40 || m.cx > PAD.left + plot.iw + 40) return null
+                    const room = plot.nodeRoom[i]
+                    const vals = [f(m.n.ground), f(m.n.elevation)]
+                    return (
+                      <g key={`bn${m.n.id}`}>
+                        <line x1={m.cx} x2={m.cx} y1={pipeTop} y2={yOf(rows.length)} stroke={C.grid} />
+                        {vals.map((v, r) =>
+                          textW(v) < room ? (
+                            <text
+                              key={r}
+                              x={m.cx - textW(v) / 2 < PAD.left ? PAD.left + 2 : m.cx + textW(v) / 2 > PAD.left + plot.iw ? PAD.left + plot.iw - 2 : m.cx}
+                              y={yOf(r) + BAND_ROW / 2}
+                              textAnchor={m.cx - textW(v) / 2 < PAD.left ? 'start' : m.cx + textW(v) / 2 > PAD.left + plot.iw ? 'end' : 'middle'}
+                              dominantBaseline="middle"
+                              fill={C.text}
+                            >
+                              {v}
+                            </text>
+                          ) : null,
+                        )}
+                      </g>
+                    )
+                  })}
+                  {plot.pipes.map((p) => {
+                    const w = p.b - p.a
+                    if (p.b < PAD.left || p.a > PAD.left + plot.iw) return null
+                    const l = p.l
+                    const s0 = slopePct(l)
+                    const cells: Record<string, string> = {
+                      Link: l.id,
+                      Size: diaText(l.diameter),
+                      'Slope (%)': s0 == null ? '—' : s0.toFixed(2),
+                      Length: l.length.toFixed(unit === 'ft' ? 0 : 1),
+                      'Full (%)': pct(l.capacity),
+                    }
+                    const cap = l.capacity
+                    const heat = cap == null ? null : cap >= 0.999 ? [C.surcharge, 0.4] : cap >= 0.8 ? [C.flood, 0.35] : cap >= 0.5 ? [C.flood, 0.15] : null
+                    const mx = (Math.max(p.a, PAD.left) + Math.min(p.b, PAD.left + plot.iw)) / 2
+                    return (
+                      <g key={`bp${l.id}`}>
+                        {plot.pipeRows.map((r, k) => {
+                          const y = yOf(NODE_ROWS.length + k)
+                          const txt = cells[r]
+                          return (
+                            <g key={r}>
+                              {r === 'Full (%)' && heat && <rect x={p.a + 0.5} y={y + 1} width={Math.max(w - 1, 0)} height={BAND_ROW - 2} fill={heat[0] as string} opacity={heat[1] as number} />}
+                              {textW(txt) < Math.min(w, p.b - PAD.left, PAD.left + plot.iw - p.a) && (
+                                <text x={mx} y={y + BAND_ROW / 2} textAnchor="middle" dominantBaseline="middle" fill={r === 'Link' ? C.text : C.muted} fontFamily={r === 'Link' ? 'ui-monospace, monospace' : undefined}>
+                                  {txt}
+                                </text>
+                              )}
+                            </g>
+                          )
+                        })}
+                      </g>
+                    )
+                  })}
+                </g>
+              </g>
+            )
+          })()}
           {/* node labels: on leader lines above each rim when there is room, else along the top */}
           {plot.manholes.map((m, i) => {
             if (!(i % plot.labelEvery === 0 || i === plot.manholes.length - 1)) return null
@@ -826,6 +955,7 @@ export function ProfileViewer({
             {readout.l?.flow != null && row('Flow', `${f(readout.l.flow, 2)} ${flowUnit}`)}
             {readout.l?.velocity != null && row('Velocity', `${f(readout.l.velocity, 2)} ${velUnit}`)}
             {readout.l?.max_flow != null && row('Peak flow', `${f(readout.l.max_flow, 2)} ${flowUnit}`)}
+            {readout.l?.capacity != null && row('Full', `${pct(readout.l.capacity)} %${readout.l.max_capacity != null ? ` · max ${pct(readout.l.max_capacity)} %` : ''}`)}
           </dl>
         </div>
       )}
@@ -851,12 +981,13 @@ export function ProfileViewer({
     </div>
   )
 
+  const hoverRow = readout?.l && profile ? profile.links.indexOf(readout.l) : -1
   const table = showTable && profile && (
-    <div className={cn('mt-2 overflow-auto rounded-lg border border-border', fill ? 'max-h-[38%] shrink-0' : 'max-h-64')}>
+    <div data-profile-table className={cn('relative mt-2 overflow-auto rounded-lg border border-border', fill ? 'max-h-[32%] shrink-0' : 'max-h-64')}>
       <table className="w-full text-[11px] tabular-nums">
         <thead className="sticky top-0 bg-elevated text-left text-muted">
           <tr>
-            {['Node', `Distance (${unit})`, `Invert (${unit})`, `Rim (${unit})`, `HGL (${unit})`, `Max HGL (${unit})`, `Freeboard at max (${unit})`, 'Next link', 'Size', 'Slope (%)', `Flow (${flowUnit})`, `Peak flow (${flowUnit})`].map((h) => (
+            {['Node', `Distance (${unit})`, `Invert (${unit})`, `Rim (${unit})`, `HGL (${unit})`, `Max HGL (${unit})`, `Freeboard at max (${unit})`, 'Next link', 'Size', 'Slope (%)', `Flow (${flowUnit})`, `Peak flow (${flowUnit})`, 'Full (%)', 'Max full (%)'].map((h) => (
               <th key={h} className="whitespace-nowrap px-2 py-1 font-medium">
                 {h}
               </th>
@@ -868,7 +999,21 @@ export function ProfileViewer({
             const l = profile.links[i]
             const fb = n.max_hgl != null && n.ground != null ? n.ground - n.max_hgl : null
             return (
-              <tr key={n.id} className="border-t border-border/50">
+              <tr
+                key={n.id}
+                ref={(el) => {
+                  if (el) rowRefs.current.set(i, el)
+                  else rowRefs.current.delete(i)
+                }}
+                className={cn('cursor-pointer border-t border-border/50 hover:bg-fg/[0.04]', hoverRow === i && 'bg-accent/10')}
+                onMouseEnter={() => l && setCursor((l.start_distance + l.end_distance) / 2)}
+                onMouseLeave={() => setCursor(null)}
+                onClick={(e) => {
+                  if ((e.target as Element).closest('button')) return
+                  if (l) zoomTo(l.start_distance, l.end_distance)
+                }}
+                title={l ? `Click to zoom to ${l.id}` : undefined}
+              >
                 <td className="px-2 py-1 font-mono">
                   <button type="button" className="text-accent-soft hover:underline" onClick={() => onSelect?.({ object_type: 'node', id: n.id })}>
                     {n.id}
@@ -891,6 +1036,8 @@ export function ProfileViewer({
                 <td className="px-2 py-1">{l && slopePct(l) != null ? slopePct(l)!.toFixed(2) : ''}</td>
                 <td className="px-2 py-1">{l?.flow != null ? f(l.flow, 2) : ''}</td>
                 <td className="px-2 py-1">{l?.max_flow != null ? f(l.max_flow, 2) : ''}</td>
+                <td className={cn('px-2 py-1', l?.capacity != null && l.capacity >= 0.999 && 'text-danger')}>{l?.capacity != null ? pct(l.capacity) : ''}</td>
+                <td className={cn('px-2 py-1', l?.max_capacity != null && l.max_capacity >= 0.999 && 'text-danger')}>{l?.max_capacity != null ? pct(l.max_capacity) : ''}</td>
               </tr>
             )
           })}
