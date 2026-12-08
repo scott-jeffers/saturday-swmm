@@ -42,7 +42,8 @@ export function rainViewOf(tab: string | null): RainView {
 }
 
 /** The page's section list, styled like Model setup's: a column on wide screens, a row of tabs on narrow ones. */
-export function RainNav({ view, onChange, counts }: { view: RainView; onChange: (v: RainView) => void; counts: Partial<Record<RainView, number>> }) {
+export function RainNav({ view, onChange, counts, hidden = [] }: { view: RainView; onChange: (v: RainView) => void; counts: Partial<Record<RainView, number>>; hidden?: RainView[] }) {
+  const shown = VIEWS.filter((v) => !hidden.includes(v.id) || v.id === view)
   const item = (v: (typeof VIEWS)[number], compact = false) => {
     const Icon = v.icon
     const on = v.id === view
@@ -67,12 +68,12 @@ export function RainNav({ view, onChange, counts }: { view: RainView; onChange: 
         {GROUPS.map((g, i) => (
           <div key={g.id} className="flex flex-col gap-0.5">
             {g.label && <div className={cn('px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted', i && 'pt-4')}>{g.label}</div>}
-            {VIEWS.filter((v) => v.group === g.id).map((v) => item(v))}
+            {shown.filter((v) => v.group === g.id).map((v) => item(v))}
           </div>
         ))}
       </nav>
       <nav aria-label="Rainfall" className="print-hidden flex gap-1 overflow-x-auto border-b border-border bg-elevated px-3 py-1.5 md:hidden">
-        {VIEWS.map((v) => item(v, true))}
+        {shown.map((v) => item(v, true))}
       </nav>
     </>
   )
@@ -389,10 +390,10 @@ export function StormsView({ onMake, select }: { onMake: (v: RainView) => void; 
             )}
             {isModel ? (
               <div className="text-[12.5px] text-fg-soft">
-                <p className="m-0">Runs under this use the rain gages as the .inp sets them: {current?.note ?? 'none set'}.</p>
+                <p className="m-0">Runs under this use the rain the .inp already has: {current?.note ?? 'none set'}. Any other storm replaces it for every subcatchment, so there’s nothing to assign.</p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" onClick={() => onMake('gages')}>
-                    <Gauge className="h-3.5 w-3.5" /> See the rain gages
+                    <Gauge className="h-3.5 w-3.5" /> Rain gages (several gages, radar)
                   </Button>
                   {active !== 'model' && (
                     <Button size="sm" variant="ghost" onClick={() => open.mutate('model')}>
