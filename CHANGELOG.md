@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Workspace tabs instead of the sidebar (desktop)**
+- Six tabs across the top: Overview, Map, Model setup, Rainfall, Scenarios, Results. The flooded-node count sits on Results.
+- Model setup lists Simulation options, Elements, LID controls, Water quality, Control rules, Series & curves and INP text down the left; Scenarios lists Scenarios and Runs.
+- History and the Python console are icons on the right of the top bar; keyboard shortcuts, the SWMM manual and About are under one Help menu.
+- Every page keeps its address, so bookmarks and links still work. Phones keep the slide-in menu.
+
 **Accessibility**
 - Filled buttons (Run, Open project, Add this storm…) use a darker blue so white labels meet 4.5:1 contrast.
 - Links inside sentences are underlined, not told apart by colour alone.
