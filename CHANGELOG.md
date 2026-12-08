@@ -19,6 +19,19 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - ⤢ fills the window with the panel. This replaces the full-page views and the beside-the-map option.
 - The Table, Profile and Graphs buttons leave the map bar. Pop out moves to the panel's header, and the time bar's ✕ is gone.
 
+**Elements table: every SWMM input, and mass editing**
+- Every tab shows all of its SWMM inputs, in column groups (for example Subcatchment, Subareas and Infiltration). New columns include subarea n and depression storage, % routed, infiltration parameters (named for the model's method), snow pack, conduit initial and max flow, Geom1 to Geom4 and barrels, storage curve coefficients, orifice open/close time and weir end contractions.
+- The Columns menu is grouped: show or hide a whole group at once, or "Show all".
+- Keyword fields (flap gate, shapes, outfall type, route to…) are dropdowns.
+- Tick rows to select them. Shift-click selects a range, and the header box selects every row shown.
+- Edit tools:
+  - Select by expression, such as `area > 0.5 and pct_imperv < 50`, to start, add to, remove from or narrow the selection.
+  - Select the rows that are selected on the map, or send the selection to the map. "Sync with map" keeps both in step.
+  - Set a column of the selected rows (or all rows shown) to a value or a formula, such as `=round(width * 1.1, 1)`, with a preview.
+  - Fill down copies the first row's value to the rest. Ctrl+D in a cell does the same for a selection.
+  - Paste from Excel or Google Sheets. With a header row and an ID column, rows are matched by ID.
+  - Each change is one undo step.
+
 **A tidier Rainfall tab**
 - Rainfall has a section list on the left, like Model setup: Rain gages and Storms (what the model has), then Design storm, Rain record and Climate change (ways to make rain). Each opens on its own instead of one long page.
 - Rain gages opens first and shows the hyetograph of the first gage's rain, with the running total.
