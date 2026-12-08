@@ -1070,7 +1070,13 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       const p = peak.get(n.id)
       levels.set(n.id, { hgl: d != null ? n.elevation + d : null, max: p != null ? n.elevation + p : null })
     }
-    return { label: cmp.target.label, currentLabel: cmp.current?.label, levels }
+    // Runs of different storms (or imported runs) aren't like for like: say so.
+    const storm = (l?: string | null) => (l ?? '').split(' · ').slice(1).join(' · ')
+    const note =
+      cmp.current?.storm_id && cmp.target.storm_id && cmp.current.storm_id !== cmp.target.storm_id
+        ? `Different rainfall: ${storm(cmp.current.label) || cmp.current.storm_id} vs ${storm(cmp.target.label) || cmp.target.storm_id}`
+        : null
+    return { label: cmp.target.label, currentLabel: cmp.current?.label, note, levels }
   }, [comparing, profile.data, cmp.target, cmp.current, cmpSnap.data, cmpPeaks.data, showAllPeaks])
 
   const invalidateNetwork = () => {
