@@ -1246,6 +1246,9 @@ export const api = {
       body: JSON.stringify({ path, name: name || null, ...opts }),
     }),
   currentProject: () => request<ProjectInfo>('/api/projects/current'),
+  /** Saved graphs (Graphs tab), kept in the project folder as graphs.json. */
+  getGraphs: () => request<{ graphs: unknown[] }>('/api/projects/graphs'),
+  putGraphs: (graphs: unknown[]) => request<{ graphs: unknown[] }>('/api/projects/graphs', { method: 'PUT', body: JSON.stringify({ graphs }) }),
   setProjectCrs: (crs: string) =>
     request<ProjectInfo>('/api/projects/crs', {
       method: 'PUT',

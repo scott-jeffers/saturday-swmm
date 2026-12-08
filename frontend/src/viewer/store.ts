@@ -443,6 +443,17 @@ export function baseInpText(p: ViewerProject | null = project): string | null {
   return null
 }
 
+/** Write (or, with null, remove) one file of the project folder, such as graphs.json. */
+export async function setProjectFile(path: string, data: Uint8Array | null) {
+  if (!project) return
+  const files = { ...(project.projectFiles ?? {}) }
+  if (data) files[path] = data
+  else delete files[path]
+  project.projectFiles = files
+  await save()
+  notify()
+}
+
 /** The rest of a project folder opened from a .zip (scenarios, storms, versions…). */
 export async function setProjectFiles(files: Record<string, Uint8Array>) {
   if (!project) return

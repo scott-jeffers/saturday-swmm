@@ -10,7 +10,7 @@ import { fingerprint } from '../lib/fingerprint'
 import { buildProfile, getObject, networkPayload, NotFound, simulationWindow } from './inp'
 import { OutError } from './out'
 import { parseReport, summarize } from './rpt'
-import { addGisVectorLayer, addGisWebLayer, getProject, makeCurrent, outOf, patchGisLayer, removeGisLayer, removeResult, setCrs, updateResult, type ResultSet } from './store'
+import { addGisVectorLayer, addGisWebLayer, getProject, makeCurrent, outOf, patchGisLayer, removeGisLayer, removeResult, setCrs, setProjectFile, updateResult, type ResultSet } from './store'
 import type { FeatureCollection } from 'geojson'
 import type { GisWebSource } from '../api/client'
 import T from './tables.json'
@@ -364,6 +364,20 @@ function compare(a: string, b: string, limit = 300) {
   return { a, b, summary, flood_volume_units: rb.flood_volume_units || ra.flood_volume_units, tables }
 }
 
+// --------------------------------------------------------------- saved graphs
+/** Saved graphs live in the project folder, as in the desktop app, so the .zip carries them. */
+const GRAPHS_FILE = 'graphs.json'
+function readGraphs(): unknown[] {
+  const f = getProject()?.projectFiles?.[GRAPHS_FILE]
+  if (!f) return []
+  try {
+    const j = JSON.parse(new TextDecoder().decode(f)) as { graphs?: unknown }
+    return Array.isArray(j.graphs) ? j.graphs.filter((g) => g && typeof g === 'object') : []
+  } catch {
+    return []
+  }
+}
+
 // --------------------------------------------------------------- router
 /** Requests the desktop app's Python code answers here, in the browser
  *  (py/backend.ts): editing, undo/redo, model tools, restore points. */
@@ -407,6 +421,8 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
       switch (path) {
         case '/api/projects/current':
           return ok(projectInfo())
+        case '/api/projects/graphs':
+          return ok({ graphs: readGraphs() })
         case '/api/projects/files':
           return ok({ files: projectInfo()!.files.map((name) => ({ name, size: 0 })) })
         case '/api/model/network':
@@ -607,6 +623,13 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
     if (method === 'POST' && path === '/api/projects/open') {
       if (!p) return err(404, 'Your files from last time are no longer in this browser. Open them again.')
       return ok(projectInfo())
+    }
+    if (p && method === 'PUT' && path === '/api/projects/graphs') {
+      const graphs = (body as { graphs?: unknown })?.graphs
+      if (!Array.isArray(graphs)) return err(400, 'graphs must be a list')
+      const keep = graphs.filter((g) => g && typeof g === 'object')
+      if (keep.length || p.projectFiles?.[GRAPHS_FILE]) await setProjectFile(GRAPHS_FILE, new TextEncoder().encode(JSON.stringify({ version: 1, graphs: keep }, null, 1) + '\n'))
+      return ok({ graphs: keep })
     }
     if (method === 'PUT' && path === '/api/projects/crs') {
       const code = String((body as { crs?: string })?.crs ?? '').trim()

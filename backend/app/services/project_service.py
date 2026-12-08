@@ -13,6 +13,8 @@ from app.services.fs_utils import atomic_write_text
 
 DEFAULT_PROJECT_CRS = "EPSG:25832"
 SETTINGS_NAME = ".saturday-swmm.json"
+# Saved graphs (Graphs tab): kept in the project folder so they travel with it.
+GRAPHS_NAME = "graphs.json"
 # "auto": EPA SWMM 5.2 (the reference engine) for 1D models; OpenSWMM 6 only
 # when the model needs its 2D surface. OpenSWMM 6 is still pre-release.
 DEFAULT_SIMULATION_ENGINE = "auto"
@@ -126,6 +128,26 @@ class ProjectService:
     def _write_settings(self, data: dict[str, Any]) -> None:
         path = self._settings_path()
         atomic_write_text(path, json.dumps(data, indent=2) + "\n")
+
+    def get_graphs(self) -> list[Any]:
+        """The project's saved graphs (a list of graph definitions; the frontend owns their shape)."""
+        path = self.require_root() / GRAPHS_NAME
+        if not path.is_file():
+            return []
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return []
+        graphs = data.get("graphs") if isinstance(data, dict) else None
+        return [g for g in graphs if isinstance(g, dict)] if isinstance(graphs, list) else []
+
+    def set_graphs(self, graphs: list[Any]) -> list[Any]:
+        path = self.require_root() / GRAPHS_NAME
+        keep = [g for g in graphs if isinstance(g, dict)]
+        if not keep and not path.is_file():
+            return []
+        atomic_write_text(path, json.dumps({"version": 1, "graphs": keep}, indent=1) + "\n")
+        return keep
 
     def get_crs(self) -> str:
         """Active project CRS, falling back to GIS manifest then default."""

@@ -84,6 +84,7 @@ my-project/
   model.rpt / model.out     Results of the last run of the active model
   .saturday-swmm.json       App settings: CRS, engine, active scenario
   scenarios.json            Scenario tree (id, name, parent, created)
+  graphs.json               Saved graphs (Graphs tab): series, runs, colours, text size
   scenarios/<slug>/model.inp         A scenario: a full, standalone SWMM file
   scenarios/<slug>/model.parent.inp  Parent as it was when last synced (merge base)
   runs/<id>/                Saved runs: .out, .rpt and run.json (engine, scenario, summary)
