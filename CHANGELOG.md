@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-08
+
+A cleaner workspace (one top bar, workspace tabs, one Layers tree and one dock under the map), accessibility fixes, and engine updates that ship only tested versions by default.
+
 **Engine updates you can trust**
 - OpenSWMM 6.0.0a4.dev3 (from 6.0.0a4.dev1).
 - About → Updates now offers each engine at the version the latest Saturday-SWMM release was tested with. Newer engine releases are shown as untested; turn on **Offer untested engine releases** to get them as soon as they're out.
