@@ -742,6 +742,9 @@ export interface ProfileLink {
   max_flow?: number | null
   /** Velocity at the shown time, for the energy grade line. */
   velocity?: number | null
+  /** Fraction full (depth / full depth) at the shown time, and its highest value over the run. */
+  capacity?: number | null
+  max_capacity?: number | null
   /** The path runs against the link's from→to direction. */
   reversed?: boolean
 }

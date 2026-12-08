@@ -104,6 +104,7 @@ export class SwmmOut {
   private idx = { node: new Map<string, number>(), link: new Map<string, number>(), subcatchment: new Map<string, number>() }
   private envelopeCache: ReturnType<SwmmOut['computeEnvelope']> | null = null
   private peaksCache: ReturnType<SwmmOut['computePeaks']> | null = null
+  private maxCapCache: number[] | null = null
 
   constructor(buf: ArrayBuffer) {
     if (buf.byteLength < 52) throw new OutError(422, 'This file is too small to be a SWMM results (.out) file.')
@@ -341,12 +342,14 @@ export class SwmmOut {
     const flood = new Map<string, number>()
     const flow = new Map<string, number>()
     const velocity = new Map<string, number>()
+    const capacity = new Map<string, number>()
     if (period !== null && period >= 0 && period < this.periods) {
       const d = this.result('node', period, 0)
       const h = this.result('node', period, 1)
       const o = this.result('node', period, 5)
       const f = this.result('link', period, 0)
       const v = this.result('link', period, 2)
+      const c = this.result('link', period, 4)
       this.nodeIds.forEach((id, i) => {
         depths.set(id, d[i])
         heads.set(id, h[i])
@@ -355,11 +358,19 @@ export class SwmmOut {
       this.linkIds.forEach((id, i) => {
         flow.set(id, f[i])
         velocity.set(id, v[i])
+        capacity.set(id, c[i])
       })
     }
     const env = this.periods > 0 ? this.envelope() : null
     const maxDepth = new Map(env ? env.node_ids.map((id, i) => [id, env.node_depths[i]] as const) : [])
     const maxFlow = new Map(env ? env.link_ids.map((id, i) => [id, env.link_flows[i]] as const) : [])
-    return { depths, heads, flood, flow, velocity, maxDepth, maxFlow }
+    if (this.periods > 0 && !this.maxCapCache) {
+      const best = new Array<number>(this.nLink).fill(0)
+      for (let p = 0; p < this.periods; p++) this.result('link', p, 4).forEach((x, i) => x > best[i] && (best[i] = x))
+      this.maxCapCache = best
+    }
+    const maxCap = this.maxCapCache
+    const maxCapacity = new Map(maxCap ? this.linkIds.map((id, i) => [id, maxCap[i]] as const) : [])
+    return { depths, heads, flood, flow, velocity, capacity, maxDepth, maxFlow, maxCapacity }
   }
 }
