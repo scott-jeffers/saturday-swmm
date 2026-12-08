@@ -708,7 +708,7 @@ export function AppShell({
                     </PageErrorBoundary>
                   </>
                 ) : (
-                  IS_VIEWER && <span className="text-[13px] text-muted">Browser viewer</span>
+                  IS_VIEWER && <span className="text-[13px] text-muted">Saturday-SWMM Online</span>
                 )}
               </div>
               <div className="flex shrink-0 items-center gap-1">
@@ -773,7 +773,7 @@ export function AppShell({
                   )}
                 </>
               ) : (
-                <span className="text-[13px] text-muted">{IS_VIEWER ? 'Browser viewer' : t('No project open')}</span>
+                <span className="text-[13px] text-muted">{IS_VIEWER ? 'Saturday-SWMM Online' : t('No project open')}</span>
               )}
             </div>
             {audioOpen && !projectPath && (

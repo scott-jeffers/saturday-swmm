@@ -21,7 +21,7 @@ import { checkModel, getOptions, getSection, listSections } from './tools'
 declare const __APP_VERSION__: string
 const VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'
 export const DOWNLOAD_URL = 'https://saturday-swmm.com/#start'
-export const DESKTOP_ONLY = 'This needs the desktop app, which runs SWMM on your computer.'
+export const DESKTOP_ONLY = 'This needs Saturday-SWMM Desktop, which runs SWMM on your computer.'
 
 export type Reply = { status: number; json: unknown; binary?: { body: ArrayBuffer; headers: Record<string, string> }; text?: string }
 const ok = (json: unknown): Reply => ({ status: 200, json })
@@ -646,7 +646,7 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
     if (e instanceof WebDataError) return err(e.status, e.message)
     if (e instanceof OutError) return err(e.status, e.message)
     const st = (e as { status?: number }).status
-    return err(typeof st === 'number' ? st : 500, (e as Error).message || 'Something went wrong in the viewer')
+    return err(typeof st === 'number' ? st : 500, (e as Error).message || 'Something went wrong in Saturday-SWMM Online')
   }
 }
 

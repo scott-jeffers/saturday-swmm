@@ -96,7 +96,7 @@ export function OverviewPage() {
                 type="button"
                 onClick={downloadReviewPackage}
                 className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-[13px] text-fg-soft hover:bg-fg/[0.06] hover:text-fg"
-                title="One .zip with the model and its results. Anyone can open it at saturday-swmm.com/viewer, nothing to install."
+                title="One .zip with the model and its results. Anyone can open it at Saturday-SWMM Online (saturday-swmm.com/app), nothing to install."
               >
                 <Share2 className="h-3.5 w-3.5" /> Share for review
               </button>
@@ -105,7 +105,7 @@ export function OverviewPage() {
                 href="/api/projects/package"
                 download
                 className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-[13px] text-fg-soft hover:bg-fg/[0.06] hover:text-fg"
-                title="One .zip with the model and its results. Anyone can open it at saturday-swmm.com/viewer, nothing to install."
+                title="One .zip with the model and its results. Anyone can open it at Saturday-SWMM Online (saturday-swmm.com/app), nothing to install."
               >
                 <Share2 className="h-3.5 w-3.5" /> Share for review
               </a>
