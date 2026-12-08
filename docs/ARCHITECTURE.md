@@ -101,10 +101,11 @@ updates run `pip install` into the app's own Python, import-check the result and
 failure; the previous version is recorded so the user can undo. App updates download the next
 portable zip beside the current folder, verify its SHA-256 and restart into it.
 
-## Browser viewer
+## Saturday-SWMM Online (browser build)
 
-`npm run build:viewer` builds the same frontend with `VITE_VIEWER=1` and base `/viewer/`; the
-Website workflow publishes it at saturday-swmm.com/viewer. In that build `src/viewer/router.ts`
+`npm run build:viewer` builds the same frontend with `VITE_VIEWER=1` and base `/app/`; the
+Website workflow publishes it at saturday-swmm.com/app as Saturday-SWMM Online (old `/viewer/`
+links forward there). In that build `src/viewer/router.ts`
 answers `/api/*` inside the browser instead of the network, from files kept in IndexedDB
 (`src/viewer/store.ts`). It ports the read-only backend logic: `.inp` parsing, network, objects,
 profiles and Check model (`inp.ts`, `tools.ts`), the report parser (`rpt.ts`) and a SWMM binary

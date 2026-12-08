@@ -13,15 +13,15 @@ Engines:
 
 Choose the engine per project in **Settings → Simulation engine**.
 
-## Just looking? Use the browser viewer
+## Just looking? Use Saturday-SWMM Online
 
-[saturday-swmm.com/viewer](https://saturday-swmm.com/viewer/) opens a SWMM `.inp`, `.rpt` and
+[Saturday-SWMM Online](https://saturday-swmm.com/app/) opens a SWMM `.inp`, `.rpt` and
 `.out` in your browser with nothing to install: map, results, tables, charts, profiles and
 run comparison. You can edit the model (map, tables, options, LID, controls, text, with undo)
-and run it with EPA SWMM 5.2 there too. Files never leave your computer. Scenarios, design
-storms and 2D flooding need the app below.
+and run it with EPA SWMM 5.2 there too. Files never leave your computer. 2D flooding, site
+data and Git need Saturday-SWMM Desktop below.
 
-## Get started (Windows, no install)
+## Get started with Saturday-SWMM Desktop (Windows, no install)
 
 1. Download `Saturday-SWMM-<version>-win64.zip` from
    [Releases](https://github.com/scott-jeffers/saturday-swmm/releases).

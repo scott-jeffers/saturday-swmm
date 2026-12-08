@@ -174,7 +174,7 @@
 <header class="wrap top">
   <a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28">Saturday-SWMM</a>
   <nav aria-label="Main">
-    <a href="/viewer/">Viewer</a>
+    <a href="/app/">Online</a>
     <a href="/manual/">Manual</a>
 <a href="#tour">Tour</a>
     <a href="#engines">Engines</a>
@@ -193,21 +193,21 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>
         Download for Windows
       </a>
-      <a class="btn btn-quiet" href="/viewer/">Open a model in your browser</a>
-      <p class="release-note" id="release-note">Portable zip for Windows 10 and 11 (64-bit). Mac and Linux users can <a href="https://github.com/scott-jeffers/saturday-swmm#run-from-source">run it from source</a>.</p>
+      <a class="btn btn-quiet" href="/app/">Open Saturday-SWMM Online</a>
+      <p class="release-note" id="release-note">Saturday-SWMM Desktop, a portable zip for Windows 10 and 11 (64-bit). Mac and Linux users can <a href="https://github.com/scott-jeffers/saturday-swmm#run-from-source">run it from source</a>.</p>
     </div>
   </section>
 
   <section class="wrap hero-screen" aria-label="Recording of the app">
     <figure style="margin:0">
       <div class="screen">
-        <video id="hero-video" muted loop playsinline preload="auto" poster="/media/hero.jpg" aria-label="The Drexel University campus model in the browser viewer: 3D buildings, pipes coloured by flow and moving flow particles as a storm passes">
+        <video id="hero-video" muted loop playsinline preload="auto" poster="/media/hero.jpg" aria-label="The Drexel University campus model in Saturday-SWMM Online: 3D buildings, pipes coloured by flow and moving flow particles as a storm passes">
           <source src="/media/hero.mp4" type="video/mp4">
         </video>
         <button class="play" type="button" hidden aria-label="Play the recording"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></span></button>
       </div>
       <figcaption>
-        <p><strong>The Drexel University campus in Philadelphia,</strong> with green roofs and bioretention, during a 6-hour design storm. Pipes colour by flow and particles move with it. This is the browser viewer, no installation, recorded as is.</p>
+        <p><strong>The Drexel University campus in Philadelphia,</strong> with green roofs and bioretention, during a 6-hour design storm. Pipes colour by flow and particles move with it. This is Saturday-SWMM Online in the browser, no installation, recorded as is.</p>
         <button class="quiet-btn" type="button" id="hero-toggle">Pause</button>
       </figcaption>
     </figure>
@@ -222,22 +222,22 @@
         <button class="chapter" role="tab" id="ch-edit" aria-controls="tour-screen" aria-selected="true" data-src="/media/edit.mp4" data-poster="/media/edit.jpg">
           <h3>Edit, then run</h3>
           <p>Change a pipe in the inspector, press Run, and EPA SWMM 5.2 solves the model inside the page. The map recolours with the new peaks.</p>
-          <span class="where">In the browser, on the Drexel campus model</span>
+          <span class="where">In Saturday-SWMM Online, on the Drexel campus model</span>
         </button>
         <button class="chapter" role="tab" id="ch-profile" aria-controls="tour-screen" aria-selected="false" data-src="/media/profile.mp4" data-poster="/media/profile.jpg">
           <h3>Follow the water down the line</h3>
           <p>Open a profile beside the map and play the storm through it. Water fills the pipes and drains away, next to the run you compare against.</p>
-          <span class="where">In the browser, on the LID sample</span>
+          <span class="where">In Saturday-SWMM Online, on the LID sample</span>
         </button>
         <button class="chapter" role="tab" id="ch-compare" aria-controls="tour-screen" aria-selected="false" data-src="/media/compare.mp4" data-poster="/media/compare.jpg">
           <h3>Compare two runs</h3>
           <p>Peak flows with green roofs and bioretention, then one click to the change from the campus as it is today. Blue is where the peak drops.</p>
-          <span class="where">In the browser, on the Drexel campus model</span>
+          <span class="where">In Saturday-SWMM Online, on the Drexel campus model</span>
         </button>
         <button class="chapter" role="tab" id="ch-scen" aria-controls="tour-screen" aria-selected="false" data-src="/media/scenarios.mp4" data-poster="/media/scenarios.jpg">
           <h3>Scenarios that inherit</h3>
           <p>Each what-if is a complete <code>.inp</code> that follows its parent. The manager lists what changed; the map marks it in amber.</p>
-          <span class="where">In the desktop app, on the Drexel campus model</span>
+          <span class="where">In Saturday-SWMM Desktop, on the Drexel campus model</span>
         </button>
       </div>
       <div class="screen" id="tour-screen" role="tabpanel" aria-labelledby="ch-edit">
@@ -257,7 +257,7 @@
       <tbody>
         <tr>
           <th scope="row">EPA SWMM 5.2<span class="default">Default for 1D models</span></th>
-          <td>The reference EPA SWMM engine, run through PySWMM on your computer, or compiled for the browser in the online viewer.</td>
+          <td>The reference EPA SWMM engine, run through PySWMM on your computer, or compiled for the browser in Saturday-SWMM Online.</td>
           <td>Design and permit work: it is the engine most standards are written around.</td>
         </tr>
         <tr>
@@ -271,7 +271,7 @@
 
   <section class="wrap" id="viewer" aria-labelledby="viewer-title">
 <h2 id="viewer-title">Or look at a model without installing anything</h2>
-<p class="intro">The <a href="/viewer/">browser viewer</a> opens an <code>.inp</code> with its <code>.rpt</code> and <code>.out</code> from any SWMM 5 or OpenSWMM run: the network on a map, properties, report tables, peak colours, charts, profiles and run comparisons. You can edit the model and run it there too, with EPA SWMM 5.2 compiled to WebAssembly, including scenarios, design storms and the run grid. The files stay in your browser and are never uploaded. 2D flooding, site data downloads and Git need the download.</p>
+<p class="intro"><a href="/app/">Saturday-SWMM Online</a> opens an <code>.inp</code> with its <code>.rpt</code> and <code>.out</code> from any SWMM 5 or OpenSWMM run: the network on a map, properties, report tables, peak colours, charts, profiles and run comparisons. You can edit the model and run it there too, with EPA SWMM 5.2 compiled to WebAssembly, including scenarios, design storms and the run grid. The files stay in your browser and are never uploaded. 2D flooding, site data downloads and Git need Saturday-SWMM Desktop.</p>
 </section>
 <section class="wrap" id="start" aria-labelledby="start-title">
     <h2 id="start-title">Running in a minute</h2>
@@ -322,7 +322,7 @@
     <p class="intro">The download comes with a small sample model and the Bellinge network from Odense, Denmark, in 1D and 2D. Open either from the Projects page with one click.</p>
     <div class="actions">
       <a class="btn btn-primary" data-download href="https://github.com/scott-jeffers/saturday-swmm/releases/latest">Download for Windows</a>
-      <a class="btn btn-quiet" href="/viewer/">Open Bellinge in the browser</a>
+      <a class="btn btn-quiet" href="/app/">Open Bellinge in Saturday-SWMM Online</a>
     </div>
   </section>
 </main>

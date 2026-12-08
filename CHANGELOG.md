@@ -5,6 +5,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+- The browser viewer is now **Saturday-SWMM Online**, at [saturday-swmm.com/app](https://saturday-swmm.com/app/). Old /viewer links, including deep links, forward there. The download is called Saturday-SWMM Desktop where the two are compared.
 - Online: the open scenario keeps its own name (for example "With LID") in the Results subtitle and the printed report, instead of "Base".
 **Move and reshape on the map (Edit mode)**
 - Right-click a node or subcatchment and choose **Move**: it follows the pointer and a click places it. A moved node takes its links' ends with it.

@@ -41,11 +41,15 @@ function buildInfo() {
 }
 
 export default defineConfig(({ mode }) => ({
-  // The browser viewer is published at saturday-swmm.com/viewer/
-  base: mode === 'viewer' ? '/viewer/' : '/',
+  // Saturday-SWMM Online (the 'viewer' build) is published at saturday-swmm.com/app/
+  base: mode === 'viewer' ? '/app/' : '/',
   plugins: [
     react(),
     tailwindcss(),
+    mode === 'viewer' && {
+      name: 'online-title',
+      transformIndexHtml: (html: string) => html.replace('<title>Saturday-SWMM</title>', '<title>Saturday-SWMM Online</title>'),
+    },
     // The viewer's example data (public/examples) and its in-browser Python
     // backend (public/pyodide) are only for the website.
     mode !== 'viewer' && {

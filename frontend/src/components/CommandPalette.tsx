@@ -102,7 +102,7 @@ export function CommandPalette({ enabled }: { enabled: boolean }) {
                     }),
                 },
                 // A review package is a folder of the desktop's files; online the model is already in the browser.
-                ...(IS_VIEWER ? [] : [{ id: 'a-share', label: 'Download a review package (.zip) for the browser viewer', group: 'Actions', run: () => window.open('/api/projects/package', '_self') }]),
+                ...(IS_VIEWER ? [] : [{ id: 'a-share', label: 'Download a review package (.zip) for Saturday-SWMM Online', group: 'Actions', run: () => window.open('/api/projects/package', '_self') }]),
               ],
           { id: 'm-results', label: 'Map: show results', group: 'Actions', run: mode('results') },
           { id: 'm-review', label: 'Map: design checks and cost', group: 'Actions', run: mode('review') },

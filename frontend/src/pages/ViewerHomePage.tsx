@@ -393,7 +393,7 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
 
         <section className="mt-10 grid gap-6 text-sm sm:grid-cols-2">
           <div>
-            <h2 className="m-0 mb-1 text-sm font-semibold text-fg">In the viewer</h2>
+            <h2 className="m-0 mb-1 text-sm font-semibold text-fg">In Saturday-SWMM Online</h2>
             <p className="m-0 text-fg-soft">
               Edit the model on the map, in tables or as text, with undo; scenarios that inherit, design storms and the
               scenario × storm run grid; run with EPA&nbsp;SWMM&nbsp;5.2; then peak results and playback, report tables,
@@ -401,7 +401,7 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
             </p>
           </div>
           <div>
-            <h2 className="m-0 mb-1 text-sm font-semibold text-fg">In the desktop app</h2>
+            <h2 className="m-0 mb-1 text-sm font-semibold text-fg">In Saturday-SWMM Desktop</h2>
             <p className="m-0 text-fg-soft">
               2D flooding with OpenSWMM&nbsp;6, DEM and land-cover site data, Git, and models kept as files on your computer.
               Everything else works here too; what needs the desktop is shown greyed out. Free for Windows, or run it from source.{' '}

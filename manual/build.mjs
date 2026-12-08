@@ -280,7 +280,7 @@ function page({ title, description, canonical, body, cur }) {
     <div class="hits" id="hits" role="listbox" aria-label="Search results" hidden></div>
   </div>
   <nav class="top-nav" aria-label="Main">
-    <a href="/viewer/">Viewer</a>
+    <a href="/app/">Online</a>
     <a href="https://github.com/scott-jeffers/saturday-swmm">GitHub</a>
   </nav>
 </header>
@@ -296,7 +296,7 @@ ${body}
     <p>Content from the U.S. EPA SWMM 5 documentation (public domain), converted for the web. For citations use the <a href="${EPA}">official PDFs at epa.gov</a>.</p>
     <nav aria-label="Footer">
       <a href="/">Saturday-SWMM</a>
-      <a href="/viewer/">Viewer</a>
+      <a href="/app/">Saturday-SWMM Online</a>
       <a href="https://github.com/scott-jeffers/saturday-swmm/issues">Report a problem</a>
     </nav>
   </div>

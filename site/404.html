@@ -3,6 +3,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Page not found — Saturday-SWMM</title>
+<script>
+  // Saturday-SWMM Online moved from /viewer/ to /app/: forward any old link,
+  // with its path, query string and hash.
+  (function () {
+    var m = location.pathname.match(/^\/viewer(\/.*)?$/)
+    if (m) location.replace('/app' + (m[1] || '/') + location.search + location.hash)
+  })()
+</script>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #E7ECEE; color: #18252D;
