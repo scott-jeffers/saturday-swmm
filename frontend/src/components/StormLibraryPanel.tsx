@@ -122,8 +122,7 @@ export function StormLibraryPanel({ result, noaa, returnPeriod, totalDepth, dura
   return (
     <Panel title={<span className="inline-flex items-center gap-2"><CloudRain className="h-4 w-4 text-ic-rain" />Add to storms</span>}>
       <p className="mb-3 mt-0 text-[12px] leading-relaxed text-muted">
-        Storms are kept with the project, apart from the model. Each scenario can be run under each storm and keeps those results separately; running under a storm points the
-        rain gages at it and fits the simulation window, without editing the model.
+        Keeps the storm with the project, so any scenario can run under it without editing the model.
       </p>
       <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
         <label className="block text-[12px] font-medium text-fg-soft">

@@ -5,6 +5,14 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Rainfall**
+- Rain gages: set a gage's snow catch factor and, for a rain file holding several stations, which station it reads (the fields EPA SWMM's gage editor has). Right-click a gage or a rain file for its actions.
+- Fixed: saving a gage that reads a rain file in a subfolder dropped the folder from its path. Removing or renaming a gage now also removes or renames its map symbol and tag.
+- The rain preview reads intervals written in decimal hours, cumulative rain files and dry gaps in a file correctly, and shows the station the gage reads.
+- Storms: right-click a storm to run under it, rename it or delete it, and set how long runs keep going after it.
+- Climate change shows the adjustments already in the model and can remove them.
+- Design storm starts on SCS Type II, and NOAA depths show in mm when the storm is in mm. Shorter helper text throughout the page.
+
 **Scenarios**
 - Online, the example models open with their alternative as a real scenario (for example drexel's "No LID (campus today)"), with its run attached, instead of only as a second set of results. The Scenarios and Runs pages now list it.
 - The Scenarios page lists the scenario tree with each one's run results. Pick one to see its runs under every storm and what differs from its parent or any other scenario. The page no longer says "0 differences" when the comparison fails.

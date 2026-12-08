@@ -170,13 +170,13 @@ function GageDetails({ g, onClose, onSave }: { g: GageInfo | null; onClose: () =
             <label className="block text-[12px] font-medium text-fg-soft">
               Snow catch factor
               <input type="number" step="0.01" min={0.01} className={cn('field mt-1 block h-8 w-full py-0 text-[12.5px]', !scfOk && 'border-danger')} value={scf} onChange={(e) => setScf(e.target.value)} />
-              <span className="mt-1 block text-[11.5px] font-normal text-muted">Corrects the gage’s snowfall readings for under-catch. 1 means no correction; it has no effect on rain.</span>
+              <span className="mt-1 block text-[11.5px] font-normal text-muted">Multiplies snowfall readings to correct gage under-catch. 1 is none.</span>
             </label>
             {isFile && (
               <label className="block text-[12px] font-medium text-fg-soft">
                 Station ID
                 <input className={cn('field mt-1 block h-8 w-full py-0 text-[12.5px]', !stationOk && 'border-danger')} value={station} onChange={(e) => setStation(e.target.value.replace(/\s/g, ''))} />
-                <span className="mt-1 block text-[11.5px] font-normal text-muted">The station in {baseName(g.filename)} whose readings this gage uses, for a file that holds several.</span>
+                <span className="mt-1 block text-[11.5px] font-normal text-muted">Which station in {baseName(g.filename)} this gage reads.</span>
               </label>
             )}
             <div className="mt-1 flex justify-end gap-2">
@@ -231,6 +231,7 @@ export function RainGageList({
   onDeleteFile,
   preview,
   bare,
+  onMake,
 }: {
   gages: GageInfo[]
   files: RainFile[]
@@ -248,6 +249,8 @@ export function RainGageList({
   preview?: ReactNode
   /** The page shows the title and description itself. */
   bare?: boolean
+  /** Go to a view that makes rain (the empty state's next step). */
+  onMake?: (view: 'design' | 'record') => void
 }) {
   const [removing, setRemoving] = useState<GageInfo | null>(null)
   const [deletingFile, setDeletingFile] = useState<string | null>(null)
@@ -310,11 +313,17 @@ export function RainGageList({
       </div>
 
       {loading ? (
-        <p className="m-0 mt-4 text-[12px] text-muted">Loading…</p>
+        <p className="m-0 mt-4 text-[13px] text-muted">Loading…</p>
       ) : !gages.length ? (
-        <div className="mt-4 flex items-center gap-3 rounded-lg border border-dashed border-border px-4 py-5 text-[12.5px] text-muted">
-          <CloudRain className="h-5 w-5 shrink-0 text-accent-soft" aria-hidden />
-          <span>No rain gages yet. Save a design storm or a rain record to the model and one is made for you{canAdd ? ', or add one here' : ''}.</span>
+        <div className="mt-4 rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center">
+          <CloudRain className="mx-auto h-6 w-6 text-ic-rain" aria-hidden />
+          <p className="m-0 mt-2 text-[13px] text-fg">No rain gages yet, so no subcatchment gets rain.</p>
+          {onMake && (
+            <div className="mt-3 flex justify-center gap-2">
+              <Button size="sm" variant="primary" onClick={() => onMake('design')}>Make a design storm</Button>
+              <Button size="sm" variant="outline" onClick={() => onMake('record')}>Download a rain record</Button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="mt-4" role="table" aria-label="Rain gages in the model">

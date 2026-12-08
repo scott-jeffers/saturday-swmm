@@ -880,7 +880,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
             </Button>
           }
         >
-          Each subcatchment takes its rain from a gage. Choose what each gage reads and how; changes save to the model as you make them.
+          What each rain gage reads, and how. Changes save to the model as you make them.
         </ViewHeader>
         <RainGageList
           bare
@@ -896,6 +896,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
           onRemove={(n) => deleteGageMutation.mutate(n)}
           onView={(w) => ('file' in w ? void viewDat(w.file) : viewTimeseries(w.timeseries, w.gage))}
           onDeleteFile={(f) => deleteDatMutation.mutate(f)}
+          onMake={setView}
           preview={
             previewName ? (
               <div className="mt-4 border-t border-border pt-4">
@@ -935,7 +936,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
     design: (
       <>
         <ViewHeader title="Design storm">
-          A synthetic storm from NOAA Atlas 14 depths at the model’s location. Add it to the project’s storms to run every scenario under it, or save it into the model.
+          A synthetic storm from NOAA Atlas 14 depths at the model’s location.
         </ViewHeader>
         <TwoPane
           form={
@@ -1124,7 +1125,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
     record: (
       <>
         <ViewHeader title="Rain record">
-          Hourly rain and temperature at the pin from Open-Meteo (ERA5-Land), for a past year, a date range or the coming week.
+          Hourly rain and temperature at the pin, from Open-Meteo (ERA5-Land).
         </ViewHeader>
         <TwoPane
           form={
@@ -1296,7 +1297,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
     climate: (
       <>
         <ViewHeader title="Climate change">
-          Monthly changes to temperature, evaporation and rainfall for a future climate, from EPA’s SWMM-CAT projections at the pin.
+          Monthly rain, temperature and evaporation changes from EPA’s SWMM-CAT projections at the pin.
         </ViewHeader>
         <ClimatePanel
           lat={lat}

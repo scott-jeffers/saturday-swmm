@@ -265,7 +265,7 @@ export function ClimatePanel({
             />
           </div>
           <p className="mt-2 text-[12px] leading-relaxed text-muted">
-            Three CMIP5 model groups under a high-emissions path (RCP 8.5): hot/dry has the most warming and least rain, warm/wet the least warming and most rain, central is nearest the median.
+            CMIP5 model groups under RCP 8.5. Central is nearest the median.
           </p>
         </FormSection>
 
@@ -316,7 +316,7 @@ export function ClimatePanel({
             </table>
           </div>
           <p className="mt-2 text-[12px] leading-relaxed text-muted">
-            Rainfall is a multiplier; temperature and evaporation are added. Temperature only matters with a [TEMPERATURE] climate file, evaporation with [EVAPORATION] data.
+            Rainfall is a multiplier; temperature and evaporation are added.
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button size="sm" onClick={() => void apply()} disabled={!rows.length || busy || loading}>
@@ -433,16 +433,16 @@ export function ClimatePanel({
             </tbody>
           </table>
           <p className="mt-2 text-[12px] leading-relaxed text-muted">
-            Annual maximum 24-hour rainfall. Stormy and less stormy futures bracket how much heavier extreme rain gets per degree of warming.
+            Annual maximum 24-hour rain. Stormy and less stormy bracket the likely change.
           </p>
         </Panel>
 
         <p className="px-1 text-[11px] leading-relaxed text-muted">
-          Data from EPA's SWMM-CAT 1.1 (CREAT 3.1, CMIP5), as in{' '}
+          Source: EPA SWMM-CAT 1.1 (CMIP5), via{' '}
           <a className="underline hover:text-fg" href="https://github.com/scott-jeffers/swmm-cat-online" target="_blank" rel="noreferrer">
             SWMM-CAT Online
           </a>
-          . Newer guidance, such as NOAA Atlas 15, may supersede these projections; check what your reviewing agency expects.
+          .
         </p>
       </div>
     </div>

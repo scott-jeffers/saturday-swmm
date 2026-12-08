@@ -260,7 +260,7 @@ export function StormsView({ onMake }: { onMake: (v: RainView) => void }) {
           </Button>
         }
       >
-        Storms are kept with the project, apart from the model. Each scenario can run under each storm and keeps those results; running under one points the rain gages at it without editing the model.
+        Storms kept with the project. Any scenario can run under any storm without editing the model.
       </ViewHeader>
       {storms.isLoading ? (
         <p className="text-[13px] text-muted">Loading…</p>
@@ -343,7 +343,7 @@ export function StormsView({ onMake }: { onMake: (v: RainView) => void }) {
             ) : pts.length ? (
               <Hyetograph data={pts} rateUnit={`${depthU}/hr`} depthUnit={depthU} />
             ) : (
-              <p className="m-0 text-[12.5px] text-muted">{text.isLoading ? 'Loading…' : 'No rain values to plot.'}</p>
+              <p className="m-0 text-[13px] text-muted">{text.isLoading ? 'Loading…' : 'No rain values to plot.'}</p>
             )}
             {current && (
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-3 text-[12px] text-muted">
