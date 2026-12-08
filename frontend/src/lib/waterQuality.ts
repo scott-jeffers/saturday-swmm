@@ -140,3 +140,54 @@ export function renameEverywhere(
     coverage: cov,
   }
 }
+
+// ------------------------------------------------- initial buildup, treatment
+/** Subcatchment → pollutant → buildup at the start of the run (mass per area). */
+export type Loadings = Record<string, Record<string, string>>
+/** [LOADINGS] lines hold pollutant / buildup pairs, like [COVERAGES]. */
+export const parseLoadings = (rows: Row[]): Loadings => parseCoverages(rows)
+export const serializeLoadings = (l: Loadings, subOrder: string[]): Row[] => serializeCoverages(l, subOrder)
+
+export type Treatment = { node: string; pollutant: string; expr: string }
+/** `Node Pollutant R = 0.6 * R_TSS`: the expression is everything after the pollutant. */
+export const parseTreatment = (rows: Row[]): Treatment[] =>
+  rows
+    .filter((r) => v(r, 0) && v(r, 1))
+    .map((r) => ({ node: v(r, 0), pollutant: v(r, 1), expr: r.values.slice(2).map((x) => x.trim()).filter(Boolean).join(' ') }))
+/** Written as separate tokens so no part of the expression gets quoted. */
+export const serializeTreatment = (ts: Treatment[]): Row[] =>
+  ts
+    .filter((t) => t.node.trim() && t.pollutant.trim() && t.expr.trim())
+    .map((t) => ({ values: [t.node.trim(), t.pollutant.trim(), ...t.expr.trim().split(/\s+/)], comment: '' }))
+
+const MATH_FNS = ['COS', 'SIN', 'TAN', 'COT', 'ABS', 'SGN', 'SQRT', 'LOG', 'EXP', 'ASIN', 'ACOS', 'ATAN', 'ACOT', 'SINH', 'COSH', 'TANH', 'COTH', 'LOG10', 'STEP']
+const PROCESS_VARS = ['FLOW', 'DEPTH', 'AREA', 'DT', 'HRT']
+
+/** What's wrong with a treatment expression, or null. SWMM wants `R = …` or `C = …`
+ *  using FLOW, DEPTH, AREA, DT, HRT, math functions, a pollutant's name (its
+ *  concentration) and R_ plus a pollutant's name (its removal). */
+export function treatmentProblem(expr: string, pollutants?: string[]): string | null {
+  const e = expr.trim()
+  if (!e) return 'Enter an expression, such as R = 0.5'
+  if (!/^[RC]\s*=/i.test(e)) return 'Start with R = (fraction removed) or C = (concentration out)'
+  const rhs = e.replace(/^[RC]\s*=/i, '').trim()
+  if (!rhs) return 'Add the expression after the equals sign'
+  if (pollutants) {
+    const ok = new Set([...MATH_FNS, ...PROCESS_VARS, ...pollutants.flatMap((p) => [p, `R_${p}`]).map((x) => x.toUpperCase())])
+    const bad = (rhs.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []).find((id) => !ok.has(id.toUpperCase()))
+    if (bad) return `Unknown name ${bad}. Use FLOW, DEPTH, HRT, DT, AREA, a pollutant name or R_ and a pollutant name`
+  }
+  return null
+}
+
+/** Rename a pollutant, and R_ plus its name, inside a treatment expression. */
+export const renameInExpr = (expr: string, from: string, to: string) =>
+  expr.replace(/[A-Za-z_][A-Za-z0-9_]*/g, (id) => (id.toUpperCase() === from.toUpperCase() ? to : id.toUpperCase() === `R_${from}`.toUpperCase() ? `R_${to}` : id))
+
+/** Why a new name can't be used, or null. */
+export function nameProblem(name: string, others: string[]): string | null {
+  if (!name.trim()) return 'Enter a name'
+  if (/\s/.test(name)) return 'Names can’t contain spaces'
+  if (others.some((o) => o.toUpperCase() === name.toUpperCase())) return 'That name is already used'
+  return null
+}

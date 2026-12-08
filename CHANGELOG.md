@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Water quality page**
+- Laid out like Rainfall: a section list on the left (Pollutants, Treatment, Land uses, Coverage, Initial buildup) with one section at a time, and a list-and-details view for pollutants and land uses.
+- New: **Treatment** edits node treatment expressions ([TREATMENT]), checking each one and the names it uses before saving. **Initial buildup** edits the pollutant already on each subcatchment at the start ([LOADINGS]).
+- Fixed: the pollutant table's dropdowns were too narrow to read. Renaming a pollutant or land use now happens when you finish typing, so a half-typed or duplicate name no longer breaks its buildup, washoff, coverage or treatment links; renaming a pollutant also updates treatment expressions.
+- Right-click (or ⋯) a pollutant or land use to duplicate or delete it, a Coverage column to make every shown subcatchment that land use, or a row to clear it. Buildup from a time series picks from the model's time series.
+
 **Graphs**
 - The legend under each graph is gone: the chips above it are the legend, and when comparing runs a small key says which is solid and which is dashed. Hover a chip to pick its line out; right-click it for the element menu.
 - A graph draws up to 40 elements (was 12), each in its own colour. Past 16 the chips fold into "+N more".
