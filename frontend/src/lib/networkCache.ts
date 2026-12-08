@@ -116,3 +116,40 @@ export function featuresByType(fc: FeatureCollection) {
   }
   return { nodes, links, subs }
 }
+
+/** Show a move / reshape at once, before the saved model comes back: nodes
+ *  (and the ends of their links), link bends and subcatchment outlines. */
+export function applyGeometryEdit(
+  network: ModelNetwork,
+  edit: {
+    nodes?: Record<string, [number, number]>
+    vertices?: Record<string, [number, number][]>
+    polygons?: Record<string, [number, number][]>
+  },
+): ModelNetwork {
+  const nodes = edit.nodes ?? {}
+  const vertices = edit.vertices ?? {}
+  const polygons = edit.polygons ?? {}
+  const features = network.geojson.features.map((f): Feature => {
+    const p = f.properties ?? {}
+    const id = String(p.id)
+    if (p.object_type === 'node' && nodes[id]) {
+      const [x, y] = nodes[id]
+      return { ...f, geometry: { type: 'Point', coordinates: [x, y] }, properties: { ...p, x, y } }
+    }
+    if (p.object_type === 'link' && f.geometry?.type === 'LineString') {
+      const from = nodes[String(p.from_node)]
+      const to = nodes[String(p.to_node)]
+      if (!from && !to && !vertices[id]) return f
+      const old = f.geometry.coordinates
+      const mid = vertices[id] ?? old.slice(1, -1)
+      return { ...f, geometry: { type: 'LineString', coordinates: [from ?? old[0], ...mid, to ?? old[old.length - 1]] } }
+    }
+    if (p.object_type === 'subcatchment' && polygons[id]) {
+      const ring = polygons[id].map(([x, y]) => [x, y])
+      return { ...f, geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]]] } }
+    }
+    return f
+  })
+  return { ...network, geojson: { type: 'FeatureCollection', features } }
+}
