@@ -5,6 +5,15 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**No more map modes**
+- Edit / Results / Review is replaced by two toggles on the map bar:
+  - **Edit** turns the drawing tools on and off.
+  - **Results** shows depths, flows and the time bar. It's on by default when the scenario has results, and it comes on by itself after a run.
+- Review's jobs moved:
+  - Colouring the map is now graduated colours in Layers.
+  - Find by property is **Select by…** in the ⋯ menu.
+  - Design checks and the cost estimate are **Design checks and cost** in the ⋯ menu.
+
 **One bottom panel for Table, Profile and Graphs**
 - Table, Profile and Graphs share one panel under the map, with one set of tabs. When it's collapsed, the tabs stay as a thin strip; click a tab to open it, and click it again to collapse.
 - ⤢ fills the window with the panel. This replaces the full-page views and the beside-the-map option.

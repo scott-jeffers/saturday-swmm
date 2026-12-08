@@ -100,7 +100,7 @@ export function ReportDocument({ embedded = false }: { embedded?: boolean }) {
       <div className="print-hidden mx-auto mb-4 flex max-w-[52rem] items-center gap-3">
         <div className="flex-1">
           {!embedded && <h1 className="m-0 text-[19px] font-semibold text-fg">Report</h1>}
-          <p className="m-0 mt-1 text-[13px] text-muted">A summary of the model and its last run, ready to print or save as PDF. Design checks use the rules from Review mode on the map.</p>
+          <p className="m-0 mt-1 text-[13px] text-muted">A summary of the model and its last run, ready to print or save as PDF. Design checks use the rules from Design checks on the map (⋯ menu).</p>
         </div>
         <Button variant="primary" onClick={() => window.print()}>
           <Printer className="h-3.5 w-3.5" /> Print or save as PDF

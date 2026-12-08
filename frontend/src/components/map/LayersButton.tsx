@@ -137,7 +137,7 @@ export type LayersButtonProps = {
   attributes?: Record<'node' | 'link' | 'subcatchment', AttrOption[]>
   /** The classes of each layer coloured by an attribute, for the tree. */
   graduatedLegend?: Partial<Record<StyleKey, LegendRow[]>>
-  /** Results mode colours by results, so graduated colours wait for Edit and Review. */
+  /** Results colour the map, so graduated colours wait until Results is off. */
   graduatedOff?: boolean
   /** Flow lines animated along the pipes. */
   flow?: { on: boolean; onToggle: (v: boolean) => void }
@@ -272,7 +272,7 @@ function LayersBody(p: LayersButtonProps) {
               ))}
             </div>
           )}
-          {st?.graduated && p.graduatedOff && <p className="m-0 text-[11px] text-muted">Results mode colours by results. These colours show in Edit and Review.</p>}
+          {st?.graduated && p.graduatedOff && <p className="m-0 text-[11px] text-muted">While results show, the map is coloured by results. Turn Results off to see these colours.</p>}
         </div>
         {opts && (
           <label className="flex items-center gap-2 text-[11px] text-muted">

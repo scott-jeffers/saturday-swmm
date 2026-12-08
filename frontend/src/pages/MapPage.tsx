@@ -383,10 +383,14 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   } | null>(null)
   /** Types = icons / link-kind colors; Results = depth/flow/runoff symbology */
   const [resultsSymbology, setResultsSymbology] = useState(false)
-  type MapMode = 'edit' | 'results' | 'review'
+  // No modes to pick: results show whenever there are results, and Edit is a
+  // toggle. 'view' is the model without results or edit tools.
+  type MapMode = 'edit' | 'results' | 'view'
   const [mapMode, setMapModeState] = useState<MapMode>(() =>
-    takeEditNext() ? 'edit' : IS_VIEWER ? 'results' : ((['edit', 'results', 'review'].includes(getPref('map-mode')) ? getPref('map-mode') : 'edit') as MapMode),
+    takeEditNext() ? 'edit' : IS_VIEWER ? 'results' : getPref('map-mode') === 'edit' ? 'edit' : 'results',
   )
+  // Design checks and cost (Review until 0.30), opened from the ⋯ menu.
+  const [checksOpen, setChecksOpen] = useState(() => !IS_VIEWER && getPref('map-mode') === 'review')
   const canShowResultsRef = useRef(false)
   const [thematic, setThematic] = useState<(ThematicStyle & { legend: { label: string; color: string }[]; title: string }) | null>(null)
   const [selection, setSelection] = useState<Selection>(null)
@@ -489,13 +493,25 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     setMultiSel((m) => (!selection ? (m.length > 1 ? m : []) : m.some((x) => sameSel(x, selection)) ? m : [selection]))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selection])
-  const setMapMode = (m: MapMode) => {
+  const setMapMode = (m: MapMode | 'review') => {
+    // 'review' (older links and commands) opens the checks panel.
+    if (m === 'review') {
+      setChecksOpen(true)
+      return
+    }
     setMapModeState(m)
     if (!IS_VIEWER) setPref('map-mode', m)
     if (m !== 'edit') setDrawMode('select')
-    if (m !== 'review') setThematic(null)
     setResultsSymbology(m === 'results' && canShowResultsRef.current)
+    wantResultsColoursRef.current = false
     if (m === 'results') setBottomCollapsed(false)
+  }
+  /** The Edit toggle: off goes back to results when there are any. */
+  const toggleEdit = () => setMapMode(mapMode === 'edit' ? (canShowResultsRef.current ? 'results' : 'view') : 'edit')
+  const closeChecks = () => {
+    setChecksOpen(false)
+    setThematic(null)
+    if (getPref('map-mode') === 'review') setPref('map-mode', 'view')
   }
   const recordingRef = useRef<MapRecording | null>(null)
   const recordingWhatRef = useRef<'results' | 'profile'>('results')
@@ -537,7 +553,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   useEffect(() => {
     const on = (e: Event) => {
       takeEditNext()
-      setMapModeRef.current((e as CustomEvent).detail as MapMode)
+      setMapModeRef.current((e as CustomEvent).detail as MapMode | 'review')
     }
     window.addEventListener('saturday-swmm-map-mode', on)
     return () => window.removeEventListener('saturday-swmm-map-mode', on)
@@ -1327,6 +1343,13 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       if (mapMode === 'results') wantResultsColoursRef.current = true
     }
   }, [canShowResults, resultsSymbology, mapMode])
+  // No results to show: the plain model, until a run brings some.
+  useEffect(() => {
+    if (mapMode === 'results' && project.data && !project.data.has_out && !liveActive) {
+      setMapModeState('view')
+      wantResultsColoursRef.current = true
+    }
+  }, [mapMode, project.data, liveActive])
 
   // Auto-enable Results colors while live rendering is painting.
   useEffect(() => {
@@ -2081,27 +2104,30 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                   <span className="mx-0.5 h-5 w-px shrink-0 bg-border" aria-hidden />
                 </>
               )}
-              <div role="tablist" aria-label="Map mode" className="ml-1 flex shrink-0 items-center gap-0.5 rounded-md bg-fg/[0.05] p-0.5">
-                {(['edit', 'results', 'review'] as const).map((m) => (
+              <div role="group" aria-label="Map" className="ml-1 flex shrink-0 items-center gap-0.5">
+                <Tooltip content={mapMode === 'edit' ? 'Stop editing' : 'Draw and edit the network'}>
                   <button
-                    key={m}
                     type="button"
-                    role="tab"
-                    aria-selected={mapMode === m}
-                    onClick={() => setMapMode(m)}
-                    title={{ edit: 'Draw and edit the network', results: 'Play the run: depths, flows and charts', review: 'Design checks, find by property, colour the map, cost' }[m]}
-                    className={cn(
-                      'inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-[12.5px] transition-colors',
-                      mapMode === m ? 'bg-elevated font-medium text-fg shadow-sm' : 'text-muted hover:text-fg',
-                    )}
+                    aria-pressed={mapMode === 'edit'}
+                    onClick={toggleEdit}
+                    className={cn('inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] transition-colors', mapMode === 'edit' ? 'bg-accent/15 font-medium text-accent-soft' : 'text-fg-soft hover:bg-fg/[0.06] hover:text-fg')}
                   >
-                    {(() => {
-                      const Icon = { edit: Pencil, results: Play, review: ListChecks }[m]
-                      return <Icon className={cn('h-3.5 w-3.5', mapMode === m && { edit: 'text-ic-tools', results: 'text-ic-results', review: 'text-ic-scen' }[m])} aria-hidden />
-                    })()}
-                    {t(m.charAt(0).toUpperCase() + m.slice(1))}
+                    <Pencil className={cn('h-3.5 w-3.5', mapMode === 'edit' && 'text-ic-tools')} aria-hidden />
+                    {t('Edit')}
                   </button>
-                ))}
+                </Tooltip>
+                <Tooltip content={!project.data?.has_out ? 'Run the model to see results' : mapMode === 'results' ? 'Hide results: show the model' : 'Show results: depths, flows and the time bar'}>
+                  <button
+                    type="button"
+                    aria-pressed={mapMode === 'results'}
+                    disabled={!project.data?.has_out && !liveActive}
+                    onClick={() => setMapMode(mapMode === 'results' ? 'view' : 'results')}
+                    className={cn('inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] transition-colors disabled:opacity-50', mapMode === 'results' ? 'bg-accent/15 font-medium text-accent-soft' : 'text-fg-soft hover:bg-fg/[0.06] hover:text-fg')}
+                  >
+                    <Play className={cn('h-3.5 w-3.5', mapMode === 'results' && 'text-ic-results')} aria-hidden />
+                    {t('Results')}
+                  </button>
+                </Tooltip>
               </div>
               <span className="h-5 w-px shrink-0 bg-border" aria-hidden />
               <ToolbarFit.Provider value={Math.max(0, toolFit - 1)}>
@@ -2191,14 +2217,13 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
               />
               {phone && <LayersButton toolbar compact={mapMode === 'edit'} {...layerProps} />}
               <MapMoreMenu
-                active={showNetwork3D || selectByOpen}
+                active={showNetwork3D || selectByOpen || checksOpen}
                 items={[
                   { kind: 'toggle', label: '3D pipes', icon: <Box className="h-3.5 w-3.5" />, title: 'Pipes at their depth below the map', checked: showNetwork3D, onChange: setShowNetwork3D },
                   { kind: 'toggle', label: 'Animate flow', icon: <Waves className="h-3.5 w-3.5" />, title: 'Animate flow along the pipes', checked: showFlowAnim, onChange: setShowFlowAnim },
                   { kind: 'sep' },
-                  ...(mapMode !== 'review'
-                    ? [{ kind: 'toggle' as const, label: 'Select by…', icon: <ListFilter className="h-3.5 w-3.5" />, title: 'Select elements by property or result, e.g. diameter < 12 in and slope < 0.5 %', checked: selectByOpen, onChange: setSelectByOpen }]
-                    : []),
+                  { kind: 'toggle', label: 'Select by…', icon: <ListFilter className="h-3.5 w-3.5" />, title: 'Select elements by property or result, e.g. diameter < 12 in and slope < 0.5 %', checked: selectByOpen, onChange: setSelectByOpen },
+                  { kind: 'toggle', label: 'Design checks and cost', icon: <ListChecks className="h-3.5 w-3.5" />, title: 'Check the design against your rules, and estimate construction cost', checked: checksOpen, onChange: (v) => (v ? setChecksOpen(true) : closeChecks()) },
                   { kind: 'action', label: 'Print or export…', icon: <Printer className="h-3.5 w-3.5" />, title: 'Print the map or save it as a PDF or PNG, with a title, legend and scale bar', onSelect: () => setPrintOpen(true) },
                   { kind: 'sep' },
                   {
@@ -2218,14 +2243,14 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             </ToolbarFit.Provider>
           )}
           <div className="relative flex min-h-[18%] flex-1 overflow-hidden">
-            {!phone && mapMode !== 'review' && (
+            {!phone && !checksOpen && (
               layersDocked ? (
                 <LayersDock {...layerProps} onOpenTable={(key) => setAttrTable(TABLE_KIND[key])} onClose={() => setPref('layers-dock', '0')} />
               ) : (
                 <LayersRail onOpen={() => setPref('layers-dock', '1')} />
               )
             )}
-            {network.data && mapMode === 'review' && (
+            {network.data && checksOpen && (
               <ReviewPanel
                 network={network.data}
                 onSelectMany={(items) => {
@@ -2234,7 +2259,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                   setZoomNonce((n) => n + 1)
                 }}
                 onThematic={setThematic}
-                onClose={() => setMapMode('edit')}
+                onClose={closeChecks}
               />
             )}
           <div
@@ -2285,7 +2310,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 ) : null}
               </section>
             )}
-            {network.data && selectByOpen && mapMode !== 'review' && (
+            {network.data && selectByOpen && (
               <SelectByAttribute
                 network={network.data}
                 onSelectMany={(items) => {
@@ -2676,7 +2701,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 flow: String(project.data?.flow_units ?? 'CFS').toLowerCase().replace('cms', 'm³/s').replace('lps', 'L/s').replace('mld', 'ML/d'),
               }}
               counts={network.data?.counts}
-              hideElementTypes={!phone && layersDocked && mapMode !== 'review'}
+              hideElementTypes={!phone && layersDocked && !checksOpen}
               depthMax={symbology.depthMax}
               flowMax={symbology.flowMax}
               runoffMax={symbology.runoffMax}
