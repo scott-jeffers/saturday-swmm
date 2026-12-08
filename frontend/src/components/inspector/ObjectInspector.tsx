@@ -623,7 +623,7 @@ export function ObjectInspector({
         <p className="text-sm text-danger">{(detail.error as Error).message}</p>
       )}
       {/* Never show the last element's values under this element's name while it loads. */}
-      <div className="mb-3 max-h-[min(60vh,28rem)] space-y-2 overflow-y-auto pr-1" hidden={detail.data?.id !== selection?.id}>
+      <div className="mb-3 space-y-2" hidden={detail.data?.id !== selection?.id}>
         {fields.map(({ key, label, readOnly, kind, options, unit }) => (
           <label
             key={key}

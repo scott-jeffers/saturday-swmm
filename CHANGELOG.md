@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Simpler layer colours, and a taller inspector**
+- A layer's colour is either **Single** or **Graduated**. Graduated can use any value: the results as they play with the time bar (depth, flow or runoff, the default), result summaries such as maximum flow or velocity, and inputs such as length, diameter or slope.
+- The inspector shows every property down the full height of the right side, without a small scrolling box.
+
 **No more map modes**
 - Edit / Results / Review is replaced by two toggles on the map bar:
   - **Edit** turns the drawing tools on and off.
@@ -13,7 +17,6 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
   - Colouring the map is now graduated colours in Layers.
   - Find by property is **Select by…** in the ⋯ menu.
   - Design checks and the cost estimate are **Design checks and cost** in the ⋯ menu.
-- Each layer has one colour choice, whatever is showing: **Results** (the default: depths, flows and runoff when there are results, and the colour you pick otherwise), **Single** (always that colour, even over results), or **Graduated** (by a value, even over results).
 
 **One bottom panel for Table, Profile and Graphs**
 - Table, Profile and Graphs share one panel under the map, with one set of tabs. When it's collapsed, the tabs stay as a thin strip; click a tab to open it, and click it again to collapse.
