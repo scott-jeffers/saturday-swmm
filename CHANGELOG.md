@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Engine updates you can trust**
+- OpenSWMM 6.0.0a4.dev3 (from 6.0.0a4.dev1).
+- About → Updates now offers each engine at the version the latest Saturday-SWMM release was tested with. Newer engine releases are shown as untested; turn on **Offer untested engine releases** to get them as soon as they're out.
+- A weekly check flags new OpenSWMM, PySWMM, EPA SWMM and Pyodide releases in a GitHub issue.
+- The browser viewer's About page shows the commit it was built from and its EPA SWMM and Pyodide versions, since the website updates between releases.
+- The website's example run uses the same PySWMM and EPA SWMM toolkit versions as the desktop release.
+
 **One dock under the map**
 - Attribute table, Profile and Graphs now share one dock with tabs, and only one is open at a time. It opens from the three icons at the left of the map toolbar.
 - The dock sits under the map by default. One click moves it beside the map. The map/split switches are gone.

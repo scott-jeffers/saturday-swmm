@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.services import updates_service as us
@@ -22,6 +23,36 @@ def fake_json(url: str, timeout: float = 10.0):
     return {"info": {"version": "99.0"}, "releases": {"1.0": [{}], "99.0": [{}], "100.0a1": [{}], "0.5": []}}
 
 
+LOCK_AT_RELEASE = """# header
+openswmm==50.0 \\
+    --hash=sha256:00
+pyswmm==99.0 \\
+    --hash=sha256:00
+    # via -r requirements.txt
+swmm-toolkit==99.0 \\
+    --hash=sha256:00
+"""
+
+
+def fake_text(url: str, timeout: float = 10.0):
+    assert url.endswith("/v99.0.0/backend/requirements-windows.lock"), url
+    return LOCK_AT_RELEASE
+
+
+@pytest.fixture(autouse=True)
+def _isolated(monkeypatch, tmp_path):
+    """No network, and update state in a temp file (not the checkout)."""
+    monkeypatch.setattr(us, "STATE_PATH", tmp_path / "state.json")
+    monkeypatch.setattr(us, "_get_text", fake_text)
+    us._cache.update(at=0.0, latest={})
+
+
+def test_parse_lock():
+    pins = us.parse_lock(LOCK_AT_RELEASE + "Swmm_Toolkit==1.0 ; sys_platform == 'win32'\n")
+    assert pins["openswmm"] == "50.0" and pins["pyswmm"] == "99.0"
+    assert pins["swmm-toolkit"] == "1.0"
+
+
 def test_status_reports_updates(monkeypatch):
     monkeypatch.setattr(us, "_get_json", fake_json)
     st = us.status(force=True)
@@ -32,6 +63,49 @@ def test_status_reports_updates(monkeypatch):
     assert by["openswmm"]["latest"] == "100.0a1"
     assert by["pyswmm"]["latest"] == "99.0"
     assert st["updates_available"] >= 3
+
+
+def test_engines_offer_the_tested_version_by_default(monkeypatch):
+    monkeypatch.setattr(us, "_get_json", fake_json)
+    st = us.status(force=True)
+    assert st["include_untested"] is False
+    o = {c["id"]: c for c in st["components"]}["openswmm"]
+    # Newest upstream is 100.0a1, but release v99.0.0 shipped (tested) 50.0
+    assert o["tested"] == "50.0" and o["offered"] == "50.0"
+    assert o["untested_available"]
+
+    installed: list[tuple[str, str]] = []
+    monkeypatch.setattr(us, "_pip", lambda spec: installed.append(spec))
+    monkeypatch.setattr(us, "_verify", lambda pkg: (True, "50.0", ""))
+    us.install_package("openswmm")
+    assert installed == ["openswmm==50.0"]
+
+
+def test_untested_engines_are_opt_in(monkeypatch):
+    monkeypatch.setattr(us, "_get_json", fake_json)
+    us.status(force=True)
+    st = us.set_settings(True)
+    assert st["include_untested"] is True
+    o = {c["id"]: c for c in st["components"]}["openswmm"]
+    assert o["offered"] == "100.0a1"
+    installed: list[str] = []
+    monkeypatch.setattr(us, "_pip", lambda spec: installed.append(spec))
+    monkeypatch.setattr(us, "_verify", lambda pkg: (True, "100.0a1", ""))
+    us.install_package("openswmm")
+    assert installed == ["openswmm==100.0a1"]
+    assert us.set_settings(False)["include_untested"] is False
+
+
+def test_no_engine_update_when_tested_versions_are_unknown(monkeypatch):
+    monkeypatch.setattr(us, "_get_json", fake_json)
+
+    def boom(*a, **k):
+        raise OSError("blocked")
+
+    monkeypatch.setattr(us, "_get_text", boom)
+    by = {c["id"]: c for c in us.status(force=True)["components"]}
+    for pid in ("openswmm", "pyswmm", "swmm-toolkit"):
+        assert not by[pid]["update_available"] and "tested engine versions" in by[pid]["error"]
 
 
 def test_offline_is_reported_not_raised(monkeypatch):
@@ -53,6 +127,8 @@ def test_api_and_guard(monkeypatch):
     assert c.post("/api/updates/pyswmm/install").status_code == 403  # needs the app header
     r = c.post("/api/updates/saturday-swmm/install", headers={"X-Saturday-SWMM": "1"})
     assert r.status_code == 400  # source checkout: not a portable install
+    r = c.post("/api/updates/settings", json={"include_untested": True}, headers={"X-Saturday-SWMM": "1"})
+    assert r.status_code == 200 and r.json()["include_untested"] is True
 
 
 def test_update_all_orders_engines_and_keeps_going_after_a_failure(monkeypatch):

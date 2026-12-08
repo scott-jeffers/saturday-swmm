@@ -11,6 +11,12 @@ Components:
 * ``pyswmm`` and ``swmm-toolkit`` – PySWMM and the EPA SWMM 5 engine it
   wraps (PyPI).
 
+Engines follow the *tested* channel by default: the versions pinned in
+``backend/requirements-windows.lock`` of the latest Saturday-SWMM release,
+which that release's CI and Windows smoke test ran. Newer upstream releases
+are reported but only offered once the user turns on "untested engine
+releases" (``set_settings``).
+
 Engine updates run ``pip`` in the interpreter that runs the app, verify the
 new version imports in a fresh process, and roll back automatically if not.
 The running server keeps the old modules loaded until it restarts, so a
@@ -171,12 +177,51 @@ def _pypi_latest(pkg: Package) -> dict[str, Any]:
     }
 
 
+def _get_text(url: str, timeout: float = 10.0) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": f"Saturday-SWMM/{APP_VERSION}"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode("utf-8")
+
+
+LOCK_PATH = "backend/requirements-windows.lock"
+_PIN_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s\\;]+)", re.M)
+
+
+def parse_lock(text: str) -> dict[str, str]:
+    """``name==version`` pins of a requirements lock, names normalised (PEP 503)."""
+    return {re.sub(r"[-_.]+", "-", n).lower(): v for n, v in _PIN_RE.findall(text)}
+
+
+def _tested_versions(tag: str) -> dict[str, str]:
+    """Engine versions shipped (and smoke-tested) with release ``tag``."""
+    text = _get_text(f"https://raw.githubusercontent.com/{RELEASES_REPO}/{tag}/{LOCK_PATH}")
+    pins = parse_lock(text)
+    return {p.id: pins[p.dist] for p in PACKAGES.values() if p.dist in pins}
+
+
+def get_settings() -> dict[str, Any]:
+    return {"include_untested": bool(_state().get("settings", {}).get("include_untested", False))}
+
+
+def set_settings(include_untested: bool) -> dict[str, Any]:
+    data = _state()
+    data.setdefault("settings", {})["include_untested"] = bool(include_untested)
+    _save_state(data)
+    return status()
+
+
+def _offered(info: dict[str, Any], include_untested: bool) -> Optional[str]:
+    """The engine version the updater offers: tested by default, newest if opted in."""
+    return info.get("latest") if include_untested else info.get("tested")
+
+
 def _github_latest() -> dict[str, Any]:
     rel = _get_json(f"https://api.github.com/repos/{RELEASES_REPO}/releases/latest")
     assets = {a["name"]: a for a in rel.get("assets") or []}
     zip_asset = next((a for n, a in assets.items() if n.endswith("-win64.zip")), None)
     sha_asset = assets.get(f"{zip_asset['name']}.sha256") if zip_asset else None
     return {
+        "tag": rel.get("tag_name"),
         "latest": str(rel.get("tag_name") or "").lstrip("vV") or None,
         "notes_url": rel.get("html_url"),
         "notes": (rel.get("body") or "")[:4000],
@@ -194,11 +239,24 @@ def _latest(force: bool) -> dict[str, dict[str, Any]]:
             out["saturday-swmm"] = _github_latest()
         except Exception as exc:
             out["saturday-swmm"] = {"error": f"Couldn't reach GitHub: {exc}"}
+        tested: dict[str, str] = {}
+        tested_error: Optional[str] = None
+        tag = out["saturday-swmm"].get("tag")
+        if tag:
+            try:
+                tested = _tested_versions(tag)
+            except Exception as exc:
+                tested_error = f"Couldn't read the tested engine versions: {exc}"
+        else:
+            tested_error = "Couldn't read the tested engine versions (no release found)."
         for pkg in PACKAGES.values():
             try:
                 out[pkg.id] = _pypi_latest(pkg)
             except Exception as exc:
                 out[pkg.id] = {"error": f"Couldn't reach PyPI: {exc}"}
+            out[pkg.id]["tested"] = tested.get(pkg.id)
+            if tested_error and pkg.id not in tested:
+                out[pkg.id]["tested_error"] = tested_error
         _cache.update(at=now, latest=out)
     return _cache["latest"]
 
@@ -233,12 +291,14 @@ def status(force: bool = False) -> dict[str, Any]:
         }
     )
     restart = False
+    untested = get_settings()["include_untested"]
     for pkg in PACKAGES.values():
         info = latest.get(pkg.id, {})
         inst = _installed(pkg.dist)
         loaded = _loaded(pkg)
         if inst and loaded and inst != loaded:
             restart = True
+        offer = _offered(info, untested)
         comps.append(
             {
                 "id": pkg.id,
@@ -247,12 +307,17 @@ def status(force: bool = False) -> dict[str, Any]:
                 "installed": inst,
                 "loaded": loaded,
                 "latest": info.get("latest"),
+                "tested": info.get("tested"),
+                "offered": offer,
                 "versions": info.get("versions", []),
-                "update_available": _newer(info.get("latest"), inst),
+                "update_available": _newer(offer, inst),
+                # A newer upstream release that hasn't shipped in a Saturday-SWMM release yet
+                "untested_available": _newer(info.get("latest"), info.get("tested") or inst)
+                and _newer(info.get("latest"), inst),
                 "can_update": inst is not None,
                 "notes_url": info.get("notes_url"),
                 "previous": st.get("previous", {}).get(pkg.id),
-                "error": info.get("error"),
+                "error": info.get("error") or (None if untested else info.get("tested_error")),
             }
         )
     return {
@@ -260,6 +325,7 @@ def status(force: bool = False) -> dict[str, Any]:
         if _cache["at"]
         else _now(),
         "distribution": DISTRIBUTION,
+        "include_untested": untested,
         "restart_required": restart,
         "can_restart": _can_restart(),
         "updates_available": sum(1 for c in comps if c["update_available"]),
@@ -309,7 +375,7 @@ def install_package(pkg_id: str, version: Optional[str] = None) -> dict[str, Any
     _refuse_while_running()
     before = _installed(pkg.dist)
     if version is None:
-        version = _latest(False).get(pkg.id, {}).get("latest")
+        version = _offered(_latest(False).get(pkg.id, {}), get_settings()["include_untested"])
     if not version or not VERSION_RE.match(version):
         raise HTTPException(status_code=400, detail="No version to install")
     if version == before:

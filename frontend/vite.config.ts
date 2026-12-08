@@ -1,11 +1,44 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { execSync } from 'node:child_process'
 import { readFileSync, rmSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 // Single source of truth for the app version: the repo-level VERSION file.
 const APP_VERSION = readFileSync(fileURLToPath(new URL('../VERSION', import.meta.url)), 'utf8').trim()
+
+// The website viewer deploys from every push to main, between releases, so it
+// also shows the commit it was built from and the engine versions it runs.
+function buildInfo() {
+  const read = (rel: string) => {
+    try {
+      return readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')
+    } catch {
+      return ''
+    }
+  }
+  let commit = process.env.GITHUB_SHA ?? ''
+  if (!commit) {
+    try {
+      commit = execSync('git rev-parse HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+    } catch {
+      commit = ''
+    }
+  }
+  let pyodide: string | null = null
+  try {
+    pyodide = (JSON.parse(read('./public/pyodide/manifest.json')) as { pyodide?: string }).pyodide ?? null
+  } catch {
+    pyodide = null
+  }
+  return {
+    commit: commit.slice(0, 7) || null,
+    date: new Date().toISOString().slice(0, 10),
+    epaSwmm: read('../tools/wasm/build-swmm-wasm.sh').match(/--branch v([0-9.]+)/)?.[1] ?? null,
+    pyodide,
+  }
+}
 
 export default defineConfig(({ mode }) => ({
   // The browser viewer is published at saturday-swmm.com/viewer/
@@ -26,6 +59,7 @@ export default defineConfig(({ mode }) => ({
   ],
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
+    __BUILD_INFO__: JSON.stringify(buildInfo()),
   },
   worker: { format: 'es' as const },
   build: {

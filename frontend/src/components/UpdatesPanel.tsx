@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, CircleAlert, Download, RefreshCw, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
 import { api, type UpdateComponent } from '../api/client'
-import { Badge, Button, useToast } from './ui'
+import { Badge, Button, Switch, useToast } from './ui'
 
 export function useUpdates() {
   return useQuery({
@@ -62,6 +62,8 @@ function Row({
   onRollback: () => void
 }) {
   const pending = c.loaded && c.installed && c.loaded !== c.installed
+  const target = c.offered ?? c.latest
+  const isEngine = c.id !== 'saturday-swmm'
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border py-3 first:border-t-0">
       <div className="min-w-[12rem] flex-1">
@@ -81,7 +83,14 @@ function Row({
       </div>
       <div className="w-44 text-xs tabular-nums text-fg-soft">
         <div>Installed {c.installed ?? '—'}{pending ? ` (restart to use)` : ''}</div>
-        <div className="text-muted">Latest {c.latest ?? '—'}</div>
+        {isEngine && c.tested !== undefined ? (
+          <>
+            <div className="text-muted">Tested {c.tested ?? '—'}</div>
+            {c.latest && c.latest !== c.tested && <div className="text-muted">Newest {c.latest}</div>}
+          </>
+        ) : (
+          <div className="text-muted">Latest {c.latest ?? '—'}</div>
+        )}
       </div>
       <div className="flex w-56 justify-end gap-2">
         {c.previous && !c.update_available && (
@@ -92,7 +101,7 @@ function Row({
         {c.update_available && c.can_update && (
           <Button size="sm" variant="primary" disabled={busy} onClick={onUpdate}>
             <Download className="h-3.5 w-3.5" />
-            {c.id === 'saturday-swmm' ? `Install ${c.latest}` : `Update to ${c.latest}`}
+            {c.id === 'saturday-swmm' ? `Install ${c.latest}` : `Update to ${target}`}
           </Button>
         )}
         {c.update_available && !c.can_update && c.notes_url && (
@@ -114,6 +123,12 @@ function Row({
               </a>
             </>
           )}
+        </p>
+      )}
+      {isEngine && c.untested_available && !c.update_available && (
+        <p className="m-0 w-full text-[11px] text-muted">
+          {c.name} {c.latest} is out but hasn’t been tested with Saturday-SWMM yet. It will be offered once a
+          Saturday-SWMM release includes it, or turn on untested engine releases below.
         </p>
       )}
       {c.error && <p className="m-0 w-full text-[11px] text-muted">{c.error}</p>}
@@ -180,8 +195,14 @@ export function UpdatesPanel() {
     onError: (e: Error) => toast({ title: 'Update failed', description: e.message, tone: 'danger' }),
   })
 
-  const d = check.data ?? updates.data
-  const busy = install.isPending || rollback.isPending || check.isPending || all.isPending
+  const settings = useMutation({
+    mutationFn: (include_untested: boolean) => api.setUpdateSettings({ include_untested }),
+    onSuccess: (d) => qc.setQueryData(['updates'], d),
+    onError: (e: Error) => toast({ title: 'Couldn’t save the setting', description: e.message, tone: 'danger' }),
+  })
+
+  const d = updates.data ?? check.data
+  const busy = install.isPending || rollback.isPending || check.isPending || all.isPending || settings.isPending
 
   return (
     <div className="space-y-3">
@@ -228,6 +249,23 @@ export function UpdatesPanel() {
             />
           ))}
         </ul>
+      )}
+      {d && (
+        <div className="flex items-start gap-2.5 text-xs text-fg-soft">
+          <Switch
+            id="updates-untested"
+            checked={!!d.include_untested}
+            disabled={busy}
+            onCheckedChange={(v) => settings.mutate(v)}
+          />
+          <label htmlFor="updates-untested">
+            Offer untested engine releases
+            <span className="block text-[11px] text-muted">
+              Off: engines update to the versions the latest Saturday-SWMM release was tested with. On: the newest
+              OpenSWMM, PySWMM and EPA SWMM toolkit releases as soon as they’re out (Undo takes you back).
+            </span>
+          </label>
+        </div>
       )}
       {d && <p className="m-0 text-[11px] text-muted">Last checked {new Date(d.checked_at).toLocaleString()}.</p>}
     </div>

@@ -37,7 +37,9 @@ jobs:
           python-version: "3.13"
       - name: Run the Bellinge example for the viewer
         run: |
-          python -m pip install --quiet "pyswmm>=1.5.0"
+          # Same PySWMM / EPA SWMM toolkit as the desktop release (pins from its lock)
+          pins=$(grep -E '^(pyswmm|swmm-toolkit)==' backend/requirements-windows.lock | sed 's/ .*//')
+          python -m pip install --quiet $pins
           python scripts/build_viewer_example.py frontend/public/examples
       - name: Build the browser viewer
         working-directory: frontend

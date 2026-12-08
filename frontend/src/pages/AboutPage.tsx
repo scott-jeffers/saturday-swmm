@@ -44,6 +44,40 @@ function CiteRow({
   )
 }
 
+/** Website viewer: it deploys from main between releases, so say exactly what's running. */
+function ViewerBuild() {
+  const b = __BUILD_INFO__
+  const repo = 'https://github.com/scott-jeffers/saturday-swmm'
+  return (
+    <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+      <dt className="text-muted">Version</dt>
+      <dd className="m-0 tabular-nums">
+        {displayVersion(__APP_VERSION__)}
+        {b.commit && (
+          <>
+            {' · '}
+            <ExtLink href={`${repo}/commit/${b.commit}`}>{b.commit}</ExtLink>
+          </>
+        )}
+        {' · built '}
+        {b.date}
+      </dd>
+      {b.epaSwmm && (
+        <>
+          <dt className="text-muted">Engine</dt>
+          <dd className="m-0 tabular-nums">EPA SWMM {b.epaSwmm} (WebAssembly)</dd>
+        </>
+      )}
+      {b.pyodide && (
+        <>
+          <dt className="text-muted">Python</dt>
+          <dd className="m-0 tabular-nums">Pyodide {b.pyodide}</dd>
+        </>
+      )}
+    </dl>
+  )
+}
+
 export function AboutPage() {
   return (
     <div className="h-full overflow-auto px-6 py-5">
@@ -75,6 +109,7 @@ export function AboutPage() {
                 </a>
                 .
               </p>
+              <ViewerBuild />
               <p className="m-0 text-xs text-muted">License: GPL-3.0-or-later — Copyright (C) 2026 Scott Jeffers.</p>
             </div>
           </Panel>
