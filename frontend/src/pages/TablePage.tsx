@@ -307,7 +307,7 @@ function filterLinks(features: Feature[], kind: string) {
  * panel. It starts on `kind`, ignores the page's URL and shows a Close button instead of the
  * page description.
  */
-export function TablePage({ embedded = false, kind, onClose }: { embedded?: boolean; kind?: TabKind; onClose?: () => void } = {}) {
+export function TablePage({ embedded = false, docked = false, kind, onClose }: { embedded?: boolean; /** Under the map's dock tabs: no title of its own. */ docked?: boolean; kind?: TabKind; onClose?: () => void } = {}) {
   const queryClient = useQueryClient()
   const { toast } = useToast()
   // ?tab=conduits&ids=C1,C2: open on that tab showing just those rows (from a map selection).
@@ -702,8 +702,8 @@ export function TablePage({ embedded = false, kind, onClose }: { embedded?: bool
   return (
     <div className={cn('flex h-full min-h-0 flex-col', embedded ? 'gap-2 px-3 pb-2 pt-2' : 'gap-3 p-4')}>
       <PageHeader
-        className="pb-1"
-        title={embedded ? 'Attribute table' : 'Elements'}
+        className={docked ? 'pb-0' : 'pb-1'}
+        title={docked ? <span className="sr-only">Attribute table</span> : embedded ? 'Attribute table' : 'Elements'}
         description={
           embedded
             ? undefined
@@ -824,7 +824,7 @@ export function TablePage({ embedded = false, kind, onClose }: { embedded?: bool
         }}
       >
         <TabsList className="flex h-auto flex-wrap gap-1">
-          {tabMeta.map(({ value, label, count, icon: Icon, mapColor }) => (
+          {tabMeta.filter((m) => !embedded || m.count > 0 || m.value === tab).map(({ value, label, count, icon: Icon, mapColor }) => (
             <TabsTrigger key={value} value={value} className={cn('gap-1.5', count === 0 && 'text-muted')}>
               <Icon className="h-3.5 w-3.5" style={{ color: mapColor }} strokeWidth={2.2} />
               {label}
