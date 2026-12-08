@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Design pass on Model setup, Table, Profile, Graphs and Results**
+- Simulation options shows one section at a time under tabs (Run, All options, Climate, Appearance) instead of one long scroll; online, the greyed desktop-only engine and 2D cards are gone.
+- Shorter helper text on Simulation options, Runs, Table and Graphs; duplicate titles removed inside Simulation options and Profile.
+
 **Fixes and a tidy pass**
 - Layer style panel: it has a ✕ and a Done button, and Esc closes it.
 - Table: the grid fills the page, so its scrollbars stay on screen and you can scroll sideways to every column. The ID column stays pinned.

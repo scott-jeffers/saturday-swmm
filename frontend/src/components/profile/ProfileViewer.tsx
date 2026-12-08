@@ -808,7 +808,6 @@ export function ProfileViewer({
     <div className="rounded-xl border border-border bg-surface/40 p-2.5">
       <div className="mb-2 flex flex-col gap-1.5">
         <div className="flex items-center gap-2">
-          <strong className="text-sm text-fg">Profile</strong>
           {summary}
         </div>
         {controls}

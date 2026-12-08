@@ -151,7 +151,7 @@ export function RunsPage() {
       <div className="mx-auto max-w-6xl">
         <PageHeader
           title="Runs"
-          description="Every scenario under every storm. Each cell is its own simulation: click one to look at it on the map, tick cells to run them, or compare any two."
+          description="Every scenario under every storm. Click a cell to view it, tick cells to run them."
           actions={
             busy ? (
               <Button variant="outline" onClick={() => stop.mutate()}>
@@ -332,13 +332,6 @@ export function RunsPage() {
         </div>
 
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[12px] text-muted">
-          <span>
-            Scenarios are versions of the model: add one from the scenario menu in the header. Storms come from the{' '}
-            <Link to="/storm" className="text-accent-soft underline underline-offset-2">
-              Rainfall
-            </Link>{' '}
-            page; running under a storm never edits the model.
-          </span>
           <Link to="/scenarios" className="text-accent-soft hover:underline">
             What differs between scenarios
           </Link>

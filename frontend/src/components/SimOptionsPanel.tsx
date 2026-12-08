@@ -30,10 +30,7 @@ export function SimOptionsPanel() {
   const g = groups[group]
   const dirty = Object.keys(edits).length > 0
   return (
-    <Panel title="All simulation options">
-      <p className="mb-3 text-[11px] text-muted">
-        Every [OPTIONS] setting, grouped like EPA SWMM. Leave a field blank to use the SWMM default.
-      </p>
+    <Panel>
       <div className="mb-3 flex flex-wrap gap-1" role="tablist">
         {groups.map((x, i) => (
           <button
