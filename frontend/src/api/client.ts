@@ -878,8 +878,10 @@ export type CompareTarget = {
   finished?: string
   engine?: string
   has_results: boolean
+  /** Online: results loaded from .rpt/.out files, not run here. */
+  imported?: boolean
 }
-export type CompareTargets = { current: { id: string; label: string; scenario_id?: string | null; storm_id?: string | null }; targets: CompareTarget[] }
+export type CompareTargets = { current: { id: string; label: string; scenario_id?: string | null; storm_id?: string | null; imported?: boolean }; targets: CompareTarget[] }
 
 /** A rainfall event in the project's storm library ("model" = the model's own rain gages). */
 export type Storm = {

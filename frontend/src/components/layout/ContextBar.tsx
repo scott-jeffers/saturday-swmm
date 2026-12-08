@@ -265,9 +265,9 @@ function ContextMenu({ project }: { project: ProjectInfo }) {
   const navigate = useNavigate()
   const { toast } = useToast()
   const cmp = useCompare()
-  const scen = useQuery({ queryKey: ['scenarios'], queryFn: api.listScenarios, retry: false, enabled: !IS_VIEWER })
-  const storms = useQuery({ queryKey: ['storms'], queryFn: api.listStorms, retry: false, enabled: !IS_VIEWER })
-  const matrix = useQuery({ queryKey: ['run-matrix'], queryFn: api.runMatrix, retry: false, enabled: !IS_VIEWER })
+  const scen = useQuery({ queryKey: ['scenarios'], queryFn: api.listScenarios, retry: false })
+  const storms = useQuery({ queryKey: ['storms'], queryFn: api.listStorms, retry: false })
+  const matrix = useQuery({ queryKey: ['run-matrix'], queryFn: api.runMatrix, retry: false })
   const [manage, setManage] = useState(false)
   const [naming, setNaming] = useState<string | null>(null)
   const sid = project.scenario_id ?? 'base'
@@ -303,7 +303,7 @@ function ContextMenu({ project }: { project: ProjectInfo }) {
     const path = scenarioPath(scen.data?.scenarios ?? [], scen.data?.active ?? '')
     return path.length ? path[path.length - 1]!.name : project.scenario_name ?? 'Base'
   })()
-  const parts = IS_VIEWER ? [cmp.current?.label].filter(Boolean) : [scenName, project.storm_name ?? 'Model rainfall']
+  const parts = [scenName, project.storm_name ?? 'Model rainfall']
   const stormList = storms.data?.storms ?? []
   const ready = cmp.targets.filter((t) => t.has_results)
   const pick = (id: string | null) => {
@@ -311,9 +311,10 @@ function ContextMenu({ project }: { project: ProjectInfo }) {
     if (id) window.dispatchEvent(new Event('saturday-swmm-compare-started'))
   }
   const store = () => import('../../viewer/store')
+  // Online: results loaded from .rpt/.out files, kept apart from the scenario × storm runs.
   const viewerSets = [
-    ...(cmp.current ? [{ id: cmp.current.id, label: cmp.current.label, current: true }] : []),
-    ...cmp.targets.filter((t) => t.kind === 'run').map((t) => ({ id: t.id, label: t.label, current: false })),
+    ...(cmp.current?.imported ? [{ id: cmp.current.id, label: cmp.current.label, current: true }] : []),
+    ...cmp.targets.filter((t) => t.imported).map((t) => ({ id: t.id, label: t.label, current: false })),
   ]
 
   return (
@@ -363,8 +364,7 @@ function ContextMenu({ project }: { project: ProjectInfo }) {
               Project overview
             </Item>
 
-            {!IS_VIEWER && (
-              <>
+            <>
                 <Sep />
                 <Heading>Scenario</Heading>
                 {scenarioTree(scen.data?.scenarios ?? []).map(({ s: sc, depth }) => {
@@ -406,13 +406,12 @@ function ContextMenu({ project }: { project: ProjectInfo }) {
                 <Item icon={<CloudRain className="h-3.5 w-3.5" />} onSelect={() => navigate('/storm?tab=design')}>
                   New design storm or rain record…
                 </Item>
-              </>
-            )}
+            </>
 
-            {IS_VIEWER && viewerSets.length > 0 && (
+            {IS_VIEWER && (
               <>
                 <Sep />
-                <Heading>Results</Heading>
+                <Heading>Imported results</Heading>
                 {viewerSets.map((r) => (
                   <ResultRow
                     key={r.id}
@@ -445,7 +444,7 @@ function ContextMenu({ project }: { project: ProjectInfo }) {
                   None
                 </Item>
                 {cmp.targets.slice(0, 14).map((tg) => (
-                  <Item key={tg.id} checked={tg.id === cmp.target?.id} onSelect={() => tg.has_results && pick(tg.id)} hint={tg.has_results ? (tg.id === cmp.target?.id ? <Dashed /> : undefined) : 'not run yet'}>
+                  <Item key={tg.id} checked={tg.id === cmp.target?.id} onSelect={() => tg.has_results && pick(tg.id)} hint={tg.has_results ? (tg.id === cmp.target?.id ? <Dashed /> : tg.imported ? 'from a file' : undefined) : 'not run yet'}>
                     {tg.label}
                   </Item>
                 ))}
@@ -463,8 +462,8 @@ function ContextMenu({ project }: { project: ProjectInfo }) {
                 Manage scenarios…
               </Item>
             )}
-            <Item icon={<LayoutGrid className="h-3.5 w-3.5" />} onSelect={() => navigate(IS_VIEWER ? '/results' : '/runs')}>
-              {IS_VIEWER ? 'Compare runs' : 'All runs'}
+            <Item icon={<LayoutGrid className="h-3.5 w-3.5" />} onSelect={() => navigate('/runs')}>
+              All runs (scenario × storm)
             </Item>
           </DM.Content>
         </DM.Portal>
