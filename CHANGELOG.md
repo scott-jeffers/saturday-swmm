@@ -30,6 +30,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Compare a scenario with its parent side by side, with changes highlighted and unchanged stretches folded away.
 - Ctrl+S saves the text (it used to open the browser's save dialog), and saving or discarding keeps your place.
 - The section list follows the cursor, shows problem counts, works again when you pick the section you're already in, and lists sections it didn't know about under "Other". The page follows the Rainfall layout: one header with Save and a ⋯ menu in place of the Find, Replace and Go to line buttons.
+- The section list now matches Simulation options and Water quality: an icon, name and row count on every section under uppercase group labels, and the Sections / Text / Report switch sits in the header.
 - Unsaved text typed in one scenario is flagged if you switch to another, so it isn't saved into the wrong one by accident.
 
 **Results**
