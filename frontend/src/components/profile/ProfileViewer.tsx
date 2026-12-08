@@ -284,7 +284,16 @@ export function ProfileViewer({
     const hasCap = links.some((l) => l.capacity != null)
     const pipeRows = PIPE_ROWS.filter((r) => r !== 'Full (%)' || hasCap)
     const bandH = band ? (NODE_ROWS.length + pipeRows.length) * BAND_ROW + 6 : 0
-    const ih = Math.max(height - PAD.top - PAD.bottom - bandH, 60)
+    // Difference strip: this run's HGL minus the compared run's, per node.
+    const deltas = comparing && compare
+      ? nodes.map((n) => {
+          const c = compare.levels.get(n.id)
+          return { d: n.hgl != null && c?.hgl != null ? n.hgl - c.hgl : null, dm: n.max_hgl != null && c?.max != null ? n.max_hgl - c.max : null }
+        })
+      : null
+    const hasDelta = Boolean(deltas?.some((x) => x.d != null || x.dm != null))
+    const stripH = hasDelta ? 64 : 0
+    const ih = Math.max(height - PAD.top - PAD.bottom - bandH - (stripH ? stripH + 10 : 0), 60)
     const sx = (d: number) => PAD.left + ((d - x0) / Math.max(x1 - x0, 1e-9)) * iw
     const sy = (e: number) => PAD.top + ((yMax - e) / (yMax - yMin || 1)) * ih
     const path = (pts: [number, number][]) => pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ')
@@ -368,7 +377,30 @@ export function ProfileViewer({
       hasResults: withHgl.length > 0,
       // Horizontal units per pixel over vertical units per pixel.
       ve: ((x1 - x0) / iw) / ((yMax - yMin) / ih),
-      bandTop: PAD.top + ih + 40,
+      bandTop: PAD.top + ih + 40 + (stripH ? stripH + 10 : 0),
+      strip: (() => {
+        if (!hasDelta || !deltas) return null
+        const top = PAD.top + ih + 44
+        let r = 0
+        nodes.forEach((n, i) => {
+          if (n.distance < x0 - 1e-6 || n.distance > x1 + 1e-6) return
+          const { d, dm } = deltas[i]
+          if (d != null) r = Math.max(r, Math.abs(d))
+          if (show.max && dm != null) r = Math.max(r, Math.abs(dm))
+        })
+        r = r > 0 ? niceStep(r, 1) : unit === 'ft' ? 0.5 : 0.1
+        const y0 = top + stripH / 2
+        const yd = (v: number) => y0 - (v / r) * (stripH / 2 - 3)
+        const line = (pick: (k: { d: number | null; dm: number | null }) => number | null) => {
+          const pts = nodes.map((n, i) => [n, pick(deltas[i])] as const).filter((p): p is readonly [ProfileNode, number] => p[1] != null)
+          return pts.length > 1 ? pts.map(([n, v], i) => `${i ? 'L' : 'M'}${sx(n.distance).toFixed(1)} ${yd(v).toFixed(1)}`).join(' ') : null
+        }
+        const now = line((k) => k.d)
+        const pts = nodes.map((n, i) => [n, deltas[i].d] as const).filter((p): p is readonly [ProfileNode, number] => p[1] != null)
+        const area = now && pts.length > 1 ? `${now} L${sx(pts[pts.length - 1][0].distance).toFixed(1)} ${y0} L${sx(pts[0][0].distance).toFixed(1)} ${y0} Z` : null
+        return { top, h: stripH, y0, r, now, area, max: line((k) => k.dm) }
+      })(),
+      deltas,
       bandH,
       pipeRows,
       nodeRoom: manholes.map((m, i) => Math.min(i > 0 ? m.cx - manholes[i - 1].cx : 2 * (m.cx - PAD.left) + 40, i + 1 < manholes.length ? manholes[i + 1].cx - m.cx : 2 * (PAD.left + iw - m.cx) + 40)),
@@ -376,6 +408,7 @@ export function ProfileViewer({
       anyFlood: manholes.some((m) => m.flooded),
     }
   }, [profile, drawW, height, x0, x1, unit, compare, comparing, show.max, show.egl, g, band])
+  const LOWER = '#16a34a'
 
   const distAt = useCallback(
     (clientX: number) => {
@@ -425,7 +458,9 @@ export function ProfileViewer({
     const cmpHgl = compare ? interpNodes(nodes, cursor, (n) => compare.levels.get(n.id)?.hgl ?? null) : null
     const cmpMax = compare ? interpNodes(nodes, cursor, (n) => compare.levels.get(n.id)?.max ?? null) : null
     const near = nodes.reduce((b, n) => (Math.abs(n.distance - cursor) < Math.abs(b.distance - cursor) ? n : b), nodes[0])
-    return { l, invert, crown, ground, hgl, maxHgl, egl, cmpHgl, cmpMax, near }
+    const dHgl = hgl != null && cmpHgl != null ? hgl - cmpHgl : null
+    const dMax = maxHgl != null && cmpMax != null ? maxHgl - cmpMax : null
+    return { l, invert, crown, ground, hgl, maxHgl, egl, cmpHgl, cmpMax, dHgl, dMax, near }
   }, [cursor, profile, compare, plot])
 
   // Keep the hovered pipe's row in view in the table.
@@ -958,6 +993,37 @@ export function ProfileViewer({
             {cursor != null && !drag && <line x1={plot.sx(cursor)} x2={plot.sx(cursor)} y1={PAD.top} y2={PAD.top + plot.ih} stroke={C.hover} strokeWidth="1" strokeDasharray="3 3" pointerEvents="none" />}
           </g>
           <path d={`M${PAD.left} ${PAD.top} V${PAD.top + plot.ih} H${PAD.left + plot.iw}`} fill="none" stroke={C.axis} />
+          {plot.strip && (() => {
+            const st = plot.strip
+            return (
+              <g pointerEvents="none">
+                <clipPath id={`${uid}-strip`}>
+                  <rect x={PAD.left} y={st.top} width={plot.iw} height={st.h} />
+                </clipPath>
+                <clipPath id={`${uid}-up`}>
+                  <rect x={PAD.left} y={st.top} width={plot.iw} height={st.y0 - st.top} />
+                </clipPath>
+                <clipPath id={`${uid}-down`}>
+                  <rect x={PAD.left} y={st.y0} width={plot.iw} height={st.top + st.h - st.y0} />
+                </clipPath>
+                <rect x={PAD.left} y={st.top} width={plot.iw} height={st.h} fill="none" stroke={C.grid} />
+                <line x1={PAD.left} x2={PAD.left + plot.iw} y1={st.y0} y2={st.y0} stroke={C.axis} />
+                <text x={PAD.left - 7} y={st.top + 6} textAnchor="end" dominantBaseline="middle" fill={C.muted} fontSize="9.5">+{st.r}</text>
+                <text x={PAD.left - 7} y={st.y0} textAnchor="end" dominantBaseline="middle" fill={C.muted} fontSize="9.5">Δ HGL</text>
+                <text x={PAD.left - 7} y={st.top + st.h - 6} textAnchor="end" dominantBaseline="middle" fill={C.muted} fontSize="9.5">−{st.r}</text>
+                <g clipPath={`url(#${uid}-strip)`}>
+                  {st.area && <path d={st.area} fill={C.surcharge} opacity="0.35" clipPath={`url(#${uid}-up)`} />}
+                  {st.area && <path d={st.area} fill={LOWER} opacity="0.35" clipPath={`url(#${uid}-down)`} />}
+                  {st.now && <path d={st.now} stroke={C.text} strokeWidth="1.3" fill="none" />}
+                  {show.max && st.max && <path d={st.max} stroke={C.maxHgl} strokeWidth="1.3" strokeDasharray="2 3" fill="none" />}
+                  {cursor != null && <line x1={plot.sx(cursor)} x2={plot.sx(cursor)} y1={st.top} y2={st.top + st.h} stroke={C.hover} strokeDasharray="3 3" />}
+                </g>
+                <text x={PAD.left + 6} y={st.top + 11} fill={C.muted} fontSize="9.5">
+                  Δ = {compare?.currentLabel ?? 'this run'} − {compare?.label} ({unit}). Green is lower.
+                </text>
+              </g>
+            )
+          })()}
           {band && plot.bandH > 0 && (() => {
             const top = plot.bandTop
             const rows = [...NODE_ROWS, ...plot.pipeRows]
@@ -1127,6 +1193,8 @@ export function ProfileViewer({
             {show.max && readout.maxHgl != null && row(<span style={{ color: C.maxHgl }}>Max HGL</span>, f(readout.maxHgl))}
             {comparing && readout.cmpHgl != null && row(<span style={{ color: C.compare }} title={shortCmp}>HGL · {shortCmp}</span>, f(readout.cmpHgl))}
             {comparing && show.max && readout.cmpMax != null && row(<span style={{ color: C.compare }} title={shortCmp}>Max · {shortCmp}</span>, f(readout.cmpMax))}
+            {comparing && readout.dHgl != null && row('Δ HGL', <span style={{ color: readout.dHgl < -0.005 ? LOWER : readout.dHgl > 0.005 ? C.surcharge : undefined }}>{readout.dHgl > 0 ? '+' : ''}{f(readout.dHgl)}</span>)}
+            {comparing && show.max && readout.dMax != null && row('Δ max HGL', <span style={{ color: readout.dMax < -0.005 ? LOWER : readout.dMax > 0.005 ? C.surcharge : undefined }}>{readout.dMax > 0 ? '+' : ''}{f(readout.dMax)}</span>)}
             {readout.l?.flow != null && row('Flow', `${f(readout.l.flow, 2)} ${flowUnit}`)}
             {readout.l?.velocity != null && row('Velocity', `${f(readout.l.velocity, 2)} ${velUnit}`)}
             {readout.l?.max_flow != null && row('Peak flow', `${f(readout.l.max_flow, 2)} ${flowUnit}`)}
@@ -1163,7 +1231,7 @@ export function ProfileViewer({
       <table className="w-full text-[11px] tabular-nums">
         <thead className="sticky top-0 bg-elevated text-left text-muted">
           <tr>
-            {['Node', `Distance (${unit})`, `Invert (${unit})`, `Rim (${unit})`, `HGL (${unit})`, `Max HGL (${unit})`, `Freeboard at max (${unit})`, 'Next link', 'Size', 'Slope (%)', `Flow (${flowUnit})`, `Peak flow (${flowUnit})`, 'Full (%)', 'Max full (%)'].map((h) => (
+            {['Node', `Distance (${unit})`, `Invert (${unit})`, `Rim (${unit})`, `HGL (${unit})`, `Max HGL (${unit})`, `Freeboard at max (${unit})`, 'Next link', 'Size', 'Slope (%)', `Flow (${flowUnit})`, `Peak flow (${flowUnit})`, 'Full (%)', 'Max full (%)', ...(comparing ? [`Δ HGL (${unit})`, `Δ max HGL (${unit})`] : [])].map((h) => (
               <th key={h} className="whitespace-nowrap px-2 py-1 font-medium">
                 {h}
               </th>
@@ -1214,6 +1282,12 @@ export function ProfileViewer({
                 <td className="px-2 py-1">{l?.max_flow != null ? f(l.max_flow, 2) : ''}</td>
                 <td className={cn('px-2 py-1', l?.capacity != null && l.capacity >= 0.999 && 'text-danger')}>{l?.capacity != null ? pct(l.capacity) : ''}</td>
                 <td className={cn('px-2 py-1', l?.max_capacity != null && l.max_capacity >= 0.999 && 'text-danger')}>{l?.max_capacity != null ? pct(l.max_capacity) : ''}</td>
+                {comparing && plot?.deltas && (
+                  <>
+                    <td className="px-2 py-1">{plot.deltas[i]?.d != null ? `${plot.deltas[i].d! > 0 ? '+' : ''}${f(plot.deltas[i].d)}` : ''}</td>
+                    <td className="px-2 py-1">{plot.deltas[i]?.dm != null ? `${plot.deltas[i].dm! > 0 ? '+' : ''}${f(plot.deltas[i].dm)}` : ''}</td>
+                  </>
+                )}
               </tr>
             )
           })}
