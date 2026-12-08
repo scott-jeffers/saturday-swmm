@@ -10,7 +10,7 @@
  */
 import * as DM from '@radix-ui/react-dropdown-menu'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, BarChart3, Check, ChevronDown, CloudRain, FolderOpen, GitBranch, GitCompareArrows, LayoutGrid, Pencil, Plus, Settings2, X } from 'lucide-react'
+import { ArrowLeftRight, BarChart3, Check, ChevronDown, CloudRain, FolderOpen, GitBranch, GitCompareArrows, LayoutDashboard, LayoutGrid, Pencil, Plus, Settings2, X } from 'lucide-react'
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, type ProjectInfo } from '../../api/client'
@@ -120,6 +120,10 @@ function ProjectMenu({ project }: { project: ProjectInfo }) {
     <DM.Root>
       <Trigger strong label={IS_VIEWER ? name : project.path.split(/[/\\]/).pop() || name} title={project.path} />
       <Menu label="Project">
+        <Item icon={<LayoutDashboard className="h-3.5 w-3.5" />} onSelect={() => navigate('/overview')}>
+          Project overview
+        </Item>
+        <Sep />
         {IS_VIEWER ? (
           <>
             <Item icon={<Plus className="h-3.5 w-3.5" />} onSelect={openNewModel}>

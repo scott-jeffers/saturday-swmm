@@ -66,9 +66,15 @@ export function UpdateNavButton({ expanded = false }: { expanded?: boolean }) {
   )
 }
 
-export function QuitNavButton({ expanded = false }: { expanded?: boolean }) {
+/** Quit, with its confirmation. `menu`: no button of its own; the app menu opens it with the saturday-swmm-quit event. */
+export function QuitNavButton({ expanded = false, menu = false }: { expanded?: boolean; menu?: boolean }) {
   const info = useAppInfo()
   const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const on = () => setOpen(true)
+    window.addEventListener('saturday-swmm-quit', on)
+    return () => window.removeEventListener('saturday-swmm-quit', on)
+  }, [])
   const [stopped, setStopped] = useState(false)
   const quit = useMutation({
     mutationFn: async () => {
@@ -93,12 +99,14 @@ export function QuitNavButton({ expanded = false }: { expanded?: boolean }) {
   }
   return (
     <>
+      {!menu && (
       <Tooltip content="Quit Saturday-SWMM" side="right">
         <button type="button" aria-label="Quit Saturday-SWMM" onClick={() => setOpen(true)} className={`${sideItemClass(expanded)} hover:!text-danger`}>
           <Power className="h-4 w-4 shrink-0" />
           {expanded && <span>Quit</span>}
         </button>
       </Tooltip>
+      )}
       <AlertDialog
         open={open}
         onOpenChange={setOpen}
