@@ -9,7 +9,8 @@
 
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronUp, Compass, Globe, Maximize2, Mountain, Plus, Trash2, Upload } from 'lucide-react'
+import { ChevronDown, ChevronUp, Compass, Eye, EyeOff, Globe, Maximize2, Mountain, Paintbrush, Plus, Trash2, Upload } from 'lucide-react'
+import { MapContextMenu, type MenuItem } from './MapContextMenu'
 import { ApiError, api, type GisLayer, type GisLayerStyle, type GisWebSource } from '../../api/client'
 import { CrsPicker } from '../CrsPicker'
 import { Button, Dialog, DialogContent, Switch, useToast } from '../ui'
@@ -84,6 +85,7 @@ export function BackgroundLayersPanel({
   const [webOpen, setWebOpen] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
 
   const layers = useQuery({ queryKey: ['gis-layers', projectPath], queryFn: api.listGisLayers, enabled: Boolean(projectPath) })
@@ -268,7 +270,28 @@ export function BackgroundLayersPanel({
           const color = layerColor(layer)
           const open = editing === layer.id
           return (
-            <li key={layer.id} className={cn(tree ? 'group rounded-md' : 'rounded-lg border px-2 py-1.5', tree ? (open ? 'bg-fg/[0.04] pb-1' : 'hover:bg-fg/[0.05]') : open ? 'border-border-strong bg-fg/[0.03]' : 'border-transparent hover:border-border')}>
+            <li
+              key={layer.id}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                setMenu({
+                  x: e.clientX,
+                  y: e.clientY,
+                  items: [
+                    { kind: 'header', label: layer.name },
+                    { label: layer.visible ? 'Hide' : 'Show', icon: layer.visible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />, onSelect: () => patch.mutate({ id: layer.id, visible: !layer.visible }) },
+                    { label: 'Style and options…', icon: <Paintbrush className="h-3.5 w-3.5" />, onSelect: () => setEditing(layer.id) },
+                    ...(layer.bounds && onZoomToLayer ? [{ label: 'Zoom to layer', icon: <Maximize2 className="h-3.5 w-3.5" />, onSelect: () => onZoomToLayer(layer) }] : []),
+                    { kind: 'separator' },
+                    { label: 'Move up', icon: <ChevronUp className="h-3.5 w-3.5" />, disabled: i === 0, onSelect: () => move(layer, 1) },
+                    { label: 'Move down', icon: <ChevronDown className="h-3.5 w-3.5" />, disabled: i === list.length - 1, onSelect: () => move(layer, -1) },
+                    { kind: 'separator' },
+                    { label: 'Remove', icon: <Trash2 className="h-3.5 w-3.5" />, danger: true, onSelect: () => remove.mutate(layer.id) },
+                  ],
+                })
+              }}
+              className={cn(tree ? 'group rounded-md' : 'rounded-lg border px-2 py-1.5', tree ? (open ? 'bg-fg/[0.04] pb-1' : 'hover:bg-fg/[0.05]') : open ? 'border-border-strong bg-fg/[0.03]' : 'border-transparent hover:border-border')}>
               <div className={cn('flex items-center gap-2', tree && 'h-7 pr-1')}>
                 {tree ? (
                   <input
@@ -378,6 +401,7 @@ export function BackgroundLayersPanel({
           )
         })}
       </ul>
+      {menu && <MapContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
 
       <WebLayerDialog
         open={webOpen}

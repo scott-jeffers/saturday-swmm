@@ -5,6 +5,17 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Layers panel and map polish**
+- Each SWMM layer has an arrow that lists its elements, with a search box for long lists. Click one to select it and zoom to it.
+- Right-click any layer for its actions:
+  - SWMM layers: show/hide, style and labels, list elements, select all and zoom, attribute table.
+  - GIS layers: show/hide, style, zoom to, move up/down, remove.
+  - Elements in a list: select or open in the table.
+- Flow lines are back as a row in the Layers panel.
+- The legend starts folded.
+- The browser's own right-click menu is off. Text boxes and the code editor still have it for copy and paste.
+- The getting-started checklist is gone.
+
 ## [0.62.0] - 2026-12-08
 
 A cleaner workspace (one top bar, workspace tabs, one Layers tree and one dock under the map), accessibility fixes, and engine updates that ship only tested versions by default.

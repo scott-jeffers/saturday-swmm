@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ListTree, Minus } from 'lucide-react'
 import { setPref, usePref } from '../../lib/prefs'
 import { ELEMENT_COLOR } from '../../lib/elementColors'
-import { isPhoneNow } from '../../lib/useMedia'
 import {
   linkFlowCssGradient,
   meshDepthCssGradient,
@@ -126,13 +125,13 @@ function Swatch({ shape, color }: { shape: Shape; color: string }) {
  * to a small "Legend" pill in the same corner. Remembered between sessions.
  */
 function LegendShell({ title, width, children }: { title: string; width: string; children: ReactNode }) {
-  // Folded by default on phones, where it would cover most of the map.
-  const collapsed = usePref('legend-collapsed', isPhoneNow() ? '1' : '0') === '1'
+  // Folded until asked for, so it doesn't cover the map.
+  const collapsed = usePref('legend-folded', '1') === '1'
   if (collapsed) {
     return (
       <button
         type="button"
-        onClick={() => setPref('legend-collapsed', '0')}
+        onClick={() => setPref('legend-folded', '0')}
         className="map-overlay absolute bottom-[var(--map-dock-h,0.75rem)] right-3 z-10 inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-fg-soft hover:text-fg"
         aria-label={`Show ${title.toLowerCase()}`}
         title={`Show ${title.toLowerCase()}`}
@@ -147,7 +146,7 @@ function LegendShell({ title, width, children }: { title: string; width: string;
         <span className="min-w-0 flex-1 truncate font-medium text-fg-soft">{title}</span>
         <button
           type="button"
-          onClick={() => setPref('legend-collapsed', '1')}
+          onClick={() => setPref('legend-folded', '1')}
           className="-m-1 rounded p-1 text-muted hover:bg-fg/5 hover:text-fg"
           aria-label="Minimise legend"
           title="Minimise legend"

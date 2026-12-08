@@ -519,6 +519,18 @@ export function AppShell({
     }
   }, [theme, expanded])
 
+  // Only the app's own right-click menus: the browser's menu stays off, except in text
+  // fields and the code editor, where copy and paste need it.
+  useEffect(() => {
+    const block = (e: MouseEvent) => {
+      const t = e.target as Element | null
+      if (t?.closest?.('input, textarea, select, [contenteditable="true"], .monaco-editor')) return
+      e.preventDefault()
+    }
+    document.addEventListener('contextmenu', block)
+    return () => document.removeEventListener('contextmenu', block)
+  }, [])
+
   // Radio stays reachable from the command palette even when it's not in the sidebar.
   useEffect(() => {
     const on = () => toggleAudio()
