@@ -28,7 +28,7 @@ import { Check, History, FlaskConical,
   Sprout,
   ChartSpline,
   BookOpen,
-  Workflow, Menu, X as XIcon, FolderOpen, LayoutGrid, Power } from 'lucide-react'
+  Workflow, Menu, X as XIcon, FolderOpen, LayoutGrid, Power, GitBranch } from 'lucide-react'
 import { KeyboardShortcuts } from '../KeyboardShortcuts'
 import { ModelCheckDialog } from '../ModelCheckDialog'
 import { UndoRedoControls } from '../UndoRedo'
@@ -52,6 +52,7 @@ import { CommandPalette } from '../CommandPalette'
 import { useT } from '../../lib/i18n'
 import { useEditorDirty } from '../../lib/editorDirty'
 import { QuitNavButton, sideItemClass, UpdateNavButton, useVersionMismatchNotice } from '../AppLifecycle'
+import * as DM from '@radix-ui/react-dropdown-menu'
 import { BroadcastControls } from '../BroadcastControls'
 import { ProjectCrsControls } from '../ProjectCrsControls'
 import { useBroadcastAudio } from '../../hooks/useBroadcastAudio'
@@ -80,6 +81,7 @@ const NAV_GROUPS: { label: string; items: NavDef[] }[] = [
   {
     label: 'Analysis',
     items: [
+      { to: '/scenarios', label: 'Scenarios', icon: GitBranch, tone: 'text-ic-scen' },
       { to: '/runs', label: 'Runs', icon: LayoutGrid, tone: 'text-ic-scen' },
       { to: '/results', label: 'Results', icon: ChartColumnIncreasing, tone: 'text-ic-results' },
       { to: '/console', label: 'Python console', icon: SquareTerminal, tone: 'text-ic-code' },
@@ -87,7 +89,126 @@ const NAV_GROUPS: { label: string; items: NavDef[] }[] = [
   },
 ]
 
-function NavItem({ to, label: raw, icon: Icon, tone, end, expanded, badge, badgeTitle, tipSide = 'right' }: NavDef & { end?: boolean; expanded: boolean; tipSide?: 'right' | 'top' }) {
+/**
+ * Desktop navigation: a few workspace tabs across the top instead of a long sidebar.
+ * Model setup and Scenarios each hold several existing pages, listed in a sub-nav
+ * on the left of the page. Every page keeps its URL.
+ */
+type Section = { label: string; items: NavDef[] }
+const SETUP: Section = {
+  label: 'Model setup',
+  items: [
+    { to: '/settings', label: 'Simulation options', icon: Settings2, tone: 'text-ic-tools' },
+    { to: '/table', label: 'Elements', icon: Table2, tone: 'text-ic-data' },
+    { to: '/lid', label: 'LID controls', icon: Sprout, tone: 'text-ic-land' },
+    { to: '/quality', label: 'Water quality', icon: FlaskConical, tone: 'text-ic-water' },
+    { to: '/controls', label: 'Control rules', icon: Workflow, tone: 'text-ic-scen' },
+    { to: '/series', label: 'Series & curves', icon: ChartSpline, tone: 'text-ic-data' },
+    { to: '/data', label: 'INP text', icon: Code2, tone: 'text-ic-code' },
+  ],
+}
+const SCENARIOS: Section = {
+  label: 'Scenarios',
+  items: [
+    { to: '/scenarios', label: 'Scenarios', icon: GitBranch, tone: 'text-ic-scen' },
+    { to: '/runs', label: 'Runs', icon: LayoutGrid, tone: 'text-ic-scen' },
+  ],
+}
+type TabDef = { to: string; label: string; icon: typeof MapIcon; tone: string; section?: Section; match?: string[] }
+const TABS: TabDef[] = [
+  { to: '/overview', label: 'Overview', icon: LayoutDashboard, tone: 'text-ic-water' },
+  { to: '/map', label: 'Map', icon: MapIcon, tone: 'text-ic-land' },
+  { to: '/settings', label: 'Model setup', icon: Settings2, tone: 'text-ic-tools', section: SETUP },
+  { to: '/storm', label: 'Rainfall', icon: CloudRain, tone: 'text-ic-rain' },
+  { to: '/scenarios', label: 'Scenarios', icon: GitBranch, tone: 'text-ic-scen', section: SCENARIOS },
+  { to: '/results', label: 'Results', icon: ChartColumnIncreasing, tone: 'text-ic-results' },
+]
+const tabPaths = (tab: TabDef) => tab.section ? tab.section.items.map((i) => i.to) : [tab.to]
+const onPath = (pathname: string, to: string) => pathname === to || pathname.startsWith(`${to}/`)
+export function sectionFor(pathname: string): Section | null {
+  return TABS.find((tab) => tab.section && tabPaths(tab).some((p) => onPath(pathname, p)))?.section ?? null
+}
+
+function TopTab({ tab, active, badge, badgeTitle }: { tab: TabDef; active: boolean; badge?: number; badgeTitle?: string }) {
+  const t = useT()
+  const Icon = tab.icon
+  return (
+    <Link
+      to={tab.to}
+      aria-current={active ? 'page' : undefined}
+      title={badge ? `${t(tab.label)}: ${badgeTitle}` : undefined}
+      className={cn(
+        'relative inline-flex h-full shrink-0 items-center gap-2 border-b-2 px-3 text-[13px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/50',
+        active ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg',
+      )}
+    >
+      <Icon aria-hidden className={cn('h-4 w-4 shrink-0', tab.tone)} strokeWidth={active ? 2.2 : 1.9} />
+      {t(tab.label)}
+      {badge ? (
+        <span className="rounded-full bg-warning/20 px-1.5 text-[11px] font-semibold tabular-nums text-warning" aria-label={badgeTitle}>
+          {badge}
+        </span>
+      ) : null}
+    </Link>
+  )
+}
+
+/** The pages under one tab, as a short list down the left of the page. */
+function SectionNav({ section, pathname }: { section: Section; pathname: string }) {
+  const t = useT()
+  return (
+    <nav aria-label={t(section.label)} className="print-hidden flex w-48 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border bg-elevated px-2 py-3">
+      <div className="px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted">{t(section.label)}</div>
+      {section.items.map((item) => {
+        const Icon = item.icon
+        const active = onPath(pathname, item.to)
+        return (
+          <Link key={item.to} to={item.to} aria-current={active ? 'page' : undefined} className={sideItemClass(true, active)}>
+            {active && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent" aria-hidden />}
+            <Icon aria-hidden className={cn('h-4 w-4 shrink-0', item.tone)} strokeWidth={active ? 2.2 : 1.9} />
+            <span className="truncate">{t(item.label)}</span>
+          </Link>
+        )
+      })}
+    </nav>
+  )
+}
+
+const helpItem = 'flex min-h-8 cursor-default items-center gap-2 rounded-md px-2 text-[13px] text-fg-soft outline-none data-[highlighted]:bg-fg/[0.06] data-[highlighted]:text-fg'
+
+/** Help, shortcuts, the SWMM manual and About, in one menu so the top bar stays short. */
+function HelpMenu() {
+  const t = useT()
+  const navigate = useNavigate()
+  return (
+    <DM.Root>
+      <Tooltip content={t('Help')} side="bottom">
+        <DM.Trigger aria-label={t('Help')} className={sideItemClass(false)}>
+          <CircleHelp className="h-4 w-4 shrink-0" />
+        </DM.Trigger>
+      </Tooltip>
+      <DM.Portal>
+        <DM.Content align="end" sideOffset={6} className="z-50 w-56 rounded-lg border border-border bg-elevated p-1 shadow-[var(--shadow-panel)]">
+          <DM.Item className={helpItem} onSelect={() => window.dispatchEvent(new Event('saturday-swmm-shortcuts'))}>
+            <Keyboard className="h-4 w-4 shrink-0" aria-hidden />
+            {t('Keyboard shortcuts')}
+            <kbd className="ml-auto rounded border border-border px-1 text-[11px] text-muted">?</kbd>
+          </DM.Item>
+          <DM.Item className={helpItem} onSelect={() => window.open(MANUAL.home, '_blank', 'noopener')}>
+            <BookOpen className="h-4 w-4 shrink-0" aria-hidden />
+            {t('SWMM manual')}
+          </DM.Item>
+          <DM.Item className={helpItem} onSelect={() => navigate('/about')}>
+            <CircleHelp className="h-4 w-4 shrink-0" aria-hidden />
+            {t('About and updates')}
+          </DM.Item>
+        </DM.Content>
+      </DM.Portal>
+    </DM.Root>
+  )
+}
+
+function NavItem({ to, label: raw, icon: Icon, tone, end, expanded, badge, badgeTitle, tipSide = 'right' }: NavDef & { end?: boolean; expanded: boolean; tipSide?: 'right' | 'top' | 'bottom' }) {
   const t = useT()
   const label = t(raw)
   // A plain className string: the tooltip wrapper cannot merge NavLink's function form.
@@ -114,7 +235,7 @@ function NavItem({ to, label: raw, icon: Icon, tone, end, expanded, badge, badge
   )
 }
 
-function SideButton({ label: raw, onClick, icon, expanded, active, kbd, tipSide = 'right' }: { label: string; onClick: () => void; icon: ReactNode; expanded: boolean; active?: boolean; kbd?: string; tipSide?: 'right' | 'top' }) {
+function SideButton({ label: raw, onClick, icon, expanded, active, kbd, tipSide = 'right' }: { label: string; onClick: () => void; icon: ReactNode; expanded: boolean; active?: boolean; kbd?: string; tipSide?: 'right' | 'top' | 'bottom' }) {
   const label = useT()(raw)
   return (
     <Tooltip content={label} side={tipSide} disabled={expanded}>
@@ -342,6 +463,7 @@ export function AppShell({
             expanded ? 'w-52 px-2.5' : 'w-14 items-center px-2',
             phone && 'fixed inset-y-0 left-0 z-50 w-64 shadow-2xl',
             phone && !menuOpen && 'hidden',
+            !phone && 'hidden',
           )}
           aria-label={phone ? 'Menu' : undefined}
         >
@@ -452,6 +574,53 @@ export function AppShell({
         )}
 
         <div className="flex min-w-0 flex-1 flex-col">
+          {!phone && (
+            <div className="print-hidden flex h-11 shrink-0 items-stretch gap-1 border-b border-border bg-elevated pl-3 pr-2">
+              <Link to="/" className="mr-2 flex shrink-0 items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent/50" aria-label="Saturday-SWMM: projects">
+                <Logo size={24} className="shrink-0" />
+                <span className="text-[14px] font-semibold tracking-[-0.01em] max-xl:hidden">Saturday-SWMM</span>
+              </Link>
+              <nav aria-label="Main" className="flex min-w-0 flex-1 items-stretch overflow-x-auto scrollbar-none">
+                {projectPath ? (
+                  TABS.map((tab) => (
+                    <TopTab
+                      key={tab.to}
+                      tab={tab}
+                      active={tabPaths(tab).some((p) => onPath(location.pathname, p))}
+                      badge={tab.to === '/results' && flooded ? flooded : undefined}
+                      badgeTitle={`${flooded} flooded node${flooded === 1 ? '' : 's'} in the last run`}
+                    />
+                  ))
+                ) : (
+                  <TopTab tab={{ to: '/', label: 'Projects', icon: FolderOpen, tone: 'text-fg-soft' }} active={location.pathname === '/'} />
+                )}
+              </nav>
+              <div className="flex shrink-0 items-center gap-0.5">
+                {!IS_VIEWER && <UpdateNavButton />}
+                {projectPath && (
+                  <>
+                    <NavItem to="/history" label="History" icon={History} expanded={false} tipSide="bottom" />
+                    <NavItem to="/console" label="Python console" icon={SquareTerminal} expanded={false} tipSide="bottom" />
+                    <span className="mx-1 h-4 w-px bg-border" aria-hidden />
+                  </>
+                )}
+                <SideButton label="Search" kbd="Ctrl K" onClick={() => window.dispatchEvent(new Event('saturday-swmm-palette'))} expanded={false} tipSide="bottom" icon={<Search className="h-4 w-4 shrink-0" />} />
+                <SideButton label={theme === 'light' ? 'Dark theme' : 'Light theme'} onClick={() => setPref('theme', theme === 'light' ? 'dark' : 'light')} expanded={false} tipSide="bottom" icon={theme === 'light' ? <Moon className="h-4 w-4 shrink-0" /> : <Sun className="h-4 w-4 shrink-0" />} />
+                {(showRadio || audioOpen) && (
+                  <SideButton label="Radio" onClick={toggleAudio} active={audioOpen} expanded={false} tipSide="bottom" icon={<Radio className="h-4 w-4 shrink-0" />} />
+                )}
+                <HelpMenu />
+                {projectPath && <NavItem to="/" label="Projects" icon={FolderOpen} end expanded={false} tipSide="bottom" />}
+                {IS_VIEWER ? (
+                  <DesktopOnly what="Quit">
+                    <SideButton label="Quit" onClick={() => undefined} expanded={false} tipSide="bottom" icon={<Power className="h-4 w-4 shrink-0" />} />
+                  </DesktopOnly>
+                ) : (
+                  <QuitNavButton expanded={false} />
+                )}
+              </div>
+            </div>
+          )}
           <HeaderFit.Provider value={headerFit}>
           <header className="print-hidden relative flex h-12 shrink-0 items-center gap-3 border-b border-border bg-elevated px-4 max-md:gap-1.5 max-md:px-2">
             {phone && (
@@ -521,7 +690,16 @@ export function AppShell({
             )}
           </header>
           </HeaderFit.Provider>
-          <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-hidden outline-none">{children}</main>
+          <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-hidden outline-none">
+            {!phone && projectPath && sectionFor(location.pathname) ? (
+              <div className="flex h-full min-h-0">
+                <SectionNav section={sectionFor(location.pathname)!} pathname={location.pathname} />
+                <div className="h-full min-h-0 min-w-0 flex-1 overflow-hidden">{children}</div>
+              </div>
+            ) : (
+              children
+            )}
+          </main>
         </div>
       </div>
     </TooltipProvider>
