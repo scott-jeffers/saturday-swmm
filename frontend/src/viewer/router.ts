@@ -213,7 +213,7 @@ async function runMatrix() {
     const text = scenarioText(sc, activeScenario)
     const print = text ? fingerprint(text) : null
     for (const st of storms) {
-      const r = p.results.find((x) => scenOf(x) === sc.id && stormOf(x) === st.id && x.outBuf)
+      const r = p.results.find((x) => !x.imported && scenOf(x) === sc.id && stormOf(x) === st.id && x.outBuf)
       cells.push({
         id: r?.id ?? `${sc.id}|${st.id}`, scenario: sc.id, storm: st.id, has_results: Boolean(r),
         stale: Boolean(r && print && r.inpPrint && r.inpPrint !== print), finished: r?.added ?? null, summary: r ? cellSummary(r) : null,
@@ -229,7 +229,7 @@ function withResults(j: { active: string; scenarios: (ScenRow & { has_results?: 
   const p = getProject()
   if (!p) return j
   for (const s of j.scenarios) {
-    const r = p.results.find((x) => scenOf(x) === s.id && x.outBuf)
+    const r = p.results.find((x) => !x.imported && scenOf(x) === s.id && x.outBuf)
     s.has_results = Boolean(r)
     const text = r ? scenarioText(s, j.active) : null
     s.results_stale = Boolean(r && text && r.inpPrint && r.inpPrint !== fingerprint(text))
@@ -240,7 +240,7 @@ function withResults(j: { active: string; scenarios: (ScenRow & { has_results?: 
 /** After switching scenario or storm, show that pair's newest results, if there are any. */
 async function showResultsFor(scenario: string, storm: string) {
   const p = getProject()
-  const r = p?.results.find((x) => scenOf(x) === scenario && stormOf(x) === storm && x.outBuf)
+  const r = p?.results.find((x) => !x.imported && scenOf(x) === scenario && stormOf(x) === storm && x.outBuf)
   if (r && p && p.results[0] !== r) await makeCurrent(r.id)
 }
 
@@ -296,7 +296,10 @@ function archived() {
   return (p?.results ?? []).map((r) => {
     const s = r.rptText ? parseReport(r.rptText) : null
     return {
-      id: r.id, label: r.label, pinned: true, engine: engineOf(s?.engine), scenario_id: r.scenarioId ?? 'base',
+      id: r.id,
+      // Runs are named for their scenario and storm; imported files keep their own name.
+      label: r.imported ? r.label || `Imported · ${r.outName ?? r.rptName ?? 'results'}` : `${r.scenarioName ?? 'Base'} · ${r.stormName ?? 'Model rainfall'}`,
+      pinned: true, engine: engineOf(s?.engine), scenario_id: r.scenarioId ?? 'base',
       scenario_name: r.scenarioName ?? r.rptName ?? r.outName ?? 'Results', inp_name: p!.inpName, started: r.added, finished: r.added,
       size_bytes: (r.outBuf?.byteLength ?? 0) + (r.rptText?.length ?? 0),
       summary: s
@@ -449,11 +452,27 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         case '/api/runs/archive':
           return ok({ runs: archived(), keep_unpinned: 0 })
         case '/api/runs/targets': {
-          const name = (r: ResultSet) => r.label || (r.rptName ?? r.outName ?? 'Results').replace(/\.[^.]+$/, '')
+          // Runs are named for their scenario and storm; files loaded from elsewhere say so.
+          const { scenarios, storms } = await scenariosAndStorms()
+          const scName = (id: string, fallback?: string) => scenarios.find((x) => x.id === id)?.name ?? fallback ?? id
+          const stName = (id: string, fallback?: string) => storms.find((x) => x.id === id)?.name ?? fallback ?? id
+          const name = (r: ResultSet) =>
+            r.imported
+              ? r.label || `Imported · ${r.outName ?? r.rptName ?? 'results'}`
+              : `${scName(scenOf(r), r.scenarioName)} · ${stName(stormOf(r), r.stormName)}`
           const [cur, ...rest] = p.results
           return ok({
-            current: { id: cur?.id ?? 'current', label: cur ? name(cur) : 'Results', scenario_id: cur?.scenarioId ?? 'base' },
-            targets: rest.map((r) => ({ id: r.id, kind: 'run', label: name(r), scenario_id: r.scenarioId ?? null, finished: r.added, has_results: Boolean(r.outBuf) })),
+            current: { id: cur?.id ?? 'current', label: cur ? name(cur) : 'Results', scenario_id: cur && !cur.imported ? scenOf(cur) : null, storm_id: cur && !cur.imported ? stormOf(cur) : null, imported: Boolean(cur?.imported) },
+            targets: rest.map((r) => ({
+              id: r.id,
+              kind: 'run',
+              label: name(r),
+              scenario_id: r.imported ? null : scenOf(r),
+              storm_id: r.imported ? null : stormOf(r),
+              imported: Boolean(r.imported),
+              finished: r.added,
+              has_results: Boolean(r.outBuf),
+            })),
           })
         }
         case '/api/runs/compare':

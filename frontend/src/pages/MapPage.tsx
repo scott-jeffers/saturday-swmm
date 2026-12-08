@@ -1917,6 +1917,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       loading={profile.isFetching && !profile.data}
       error={profile.isError ? (profile.error as Error).message : null}
       compare={profileCompare}
+      scenarioLabel={cmp.current?.label ?? null}
       timeLabel={periods.data && periods.data.period_count > 0 ? timeLabel : null}
       onSelect={setSelection}
       onShowOnMap={(t) => {
@@ -2629,6 +2630,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                     timeLabel={periods.data && periods.data.period_count > 0 ? timeLabel : null}
                     onSelect={setSelection}
                     compare={profileCompare}
+      scenarioLabel={cmp.current?.label ?? null}
                     onWindowChange={setProfileZoom}
                   />
                 ) : w.target ? (

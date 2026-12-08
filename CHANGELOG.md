@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Scenarios, storms and runs**
+- A run is one scenario under one storm, and it's named for both ("No LID · 100-yr 24-hr"). Running the same pair again replaces that run, so there are no more "Run at 05:31 AM" duplicates.
+- Online, the top-bar menu has the same Scenario, Storm and Compare with groups as the desktop app. Results loaded from .rpt/.out files sit under "Imported results" and are marked "from a file" in Compare with.
+- The menu's last item, All runs (scenario × storm), opens the run grid.
+
 - Scenarios page uses the Model setup section list. Each scenario is an item with its number of runs, under a "Compare" group with a side-by-side view. A picked scenario shows its runs and what differs from its parent. Online, run results still show if the editor can't load.
 
 **Runs**
