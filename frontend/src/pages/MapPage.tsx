@@ -82,6 +82,7 @@ import { IS_VIEWER } from '../lib/mode'
 import { useInheritance } from '../hooks/useInheritance'
 import { GettingStarted } from '../components/map/GettingStarted'
 import { LayersButton, LayersDock, type LayersButtonProps } from '../components/map/LayersButton'
+import { TablePage, type TabKind } from './TablePage'
 import { ToolbarFit } from '../components/ui/fit'
 import { useFitLevel } from '../hooks/useFitLevel'
 import { subscribeGraphRequests } from '../lib/graphRequest'
@@ -233,6 +234,19 @@ function gisConduitLength(
   if (!from || !to) return undefined
   const len = Math.hypot(to[0] - from[0], to[1] - from[1])
   return Number.isFinite(len) && len > 0 ? len : undefined
+}
+
+/** Layers panel row → its attribute table tab. */
+const TABLE_KIND: Record<StyleKey, TabKind> = {
+  junction: 'junctions',
+  outfall: 'outfalls',
+  storage: 'storage',
+  conduit: 'conduits',
+  pump: 'pumps',
+  orifice: 'orifices',
+  weir: 'weirs',
+  outlet: 'outlets',
+  subcatchment: 'subcatchments',
 }
 
 export function MapPage({ projectPath, visible = true }: MapPageProps) {
@@ -1900,8 +1914,10 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     </div>
   ) : null
 
+  // A layer's attribute table, docked under the map (desktop).
+  const [attrTable, setAttrTable] = useState<TabKind | null>(null)
   // One set of props for the toolbar button and the docked panel.
-  const layerProps: Omit<LayersButtonProps, 'toolbar' | 'compact' | 'dock'> = {
+  const layerProps: Omit<LayersButtonProps, 'toolbar' | 'compact' | 'dock' | 'onOpenTable'> = {
     basemap,
     onBasemap: setBasemap,
     customTiles: customTilesUrl,
@@ -2130,7 +2146,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
           )}
           <div className="relative flex min-h-[18%] flex-1 overflow-hidden">
             {!phone && layersDocked && mapMode !== 'review' && (
-              <LayersDock {...layerProps} onClose={() => setPref('layers-dock', '0')} />
+              <LayersDock {...layerProps} onOpenTable={(key) => setAttrTable(TABLE_KIND[key])} onClose={() => setPref('layers-dock', '0')} />
             )}
             {network.data && mapMode === 'review' && (
               <ReviewPanel
@@ -2148,6 +2164,14 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             className="relative min-w-0 flex-1 overflow-hidden"
             style={mapMode === 'edit' && network.data ? ({ '--map-dock-h': '5.25rem' } as React.CSSProperties) : undefined}
           >
+            {!phone && attrTable && (
+              <section
+                aria-label="Attribute table"
+                className="absolute inset-x-0 bottom-0 z-40 h-[42%] min-h-[220px] border-t border-border-strong bg-surface shadow-[0_-8px_24px_-12px_rgba(0,0,0,0.5)]"
+              >
+                <TablePage embedded kind={attrTable} onClose={() => setAttrTable(null)} />
+              </section>
+            )}
             {(delin || delinBusy) && (
               <section aria-label="Delineated area" className="absolute left-3 top-14 z-30 w-[300px] rounded-xl border border-border bg-elevated p-3 text-[12px] shadow-[var(--shadow-panel)]">
                 {delinBusy && !delin ? (
