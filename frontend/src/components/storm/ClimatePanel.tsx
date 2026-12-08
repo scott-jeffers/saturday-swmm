@@ -151,7 +151,7 @@ export function ClimatePanel({
   }
 
   return (
-    <div className="grid min-h-0 gap-3 lg:grid-cols-2">
+    <div className="grid min-h-0 items-start gap-4 lg:grid-cols-[minmax(19rem,23rem)_minmax(0,1fr)]">
       <div className="flex flex-col gap-3">
         <Panel title="Location">
           {location}

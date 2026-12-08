@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ChartSpline, ChevronRight, CloudRain } from 'lucide-react'
 import {
   Area,
   CartesianGrid,
   ComposedChart,
   Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -18,7 +18,9 @@ import { StormLibraryPanel } from '../components/StormLibraryPanel'
 import { invalidateProjectQueries } from '../lib/projectQueries'
 import { ClimatePanel, type AdjustmentRow } from '../components/storm/ClimatePanel'
 import { LocationPicker } from '../components/storm/LocationPicker'
-import { Button, PageHeader, Panel, Switch, Tabs, TabsContent, TabsList, TabsTrigger, useToast } from '../components/ui'
+import { Button, Panel, Switch, useToast } from '../components/ui'
+import { FormSection, Hyetograph, RainNav, rainSummary, rainViewOf, StormsView, TwoPane, ViewHeader, type RainPoint, type RainView } from '../components/storm/RainParts'
+import { cn } from '../lib/cn'
 import { RainGageList, type GageInfo, type GageSave } from '../components/storm/RainGageList'
 import { SaveToModel } from '../components/storm/SaveToModel'
 import {
@@ -51,16 +53,17 @@ export function StormPage({ projectPath }: { projectPath: string }) {
   const { toast } = useToast()
   const queryClient = useQueryClient()
 
-  // ?tab=continuous|climate opens that tab (links from Simulation options → Climate).
-  const [searchParams] = useSearchParams()
+  // ?tab=storms|design|record|climate opens that view (links from Simulation options → Climate); no tab is Rain gages.
+  const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
   const tabParam = searchParams.get('tab')
-  const [stormMode, setStormMode] = useState<'design' | 'continuous' | 'climate'>(() =>
-    tabParam === 'continuous' || tabParam === 'climate' ? tabParam : 'design',
-  )
-  useEffect(() => {
-    if (tabParam === 'continuous' || tabParam === 'climate' || tabParam === 'design') setStormMode(tabParam)
-  }, [tabParam])
+  const view = rainViewOf(tabParam)
+  const setView = (v: RainView) => {
+    const next = new URLSearchParams(searchParams)
+    if (v === 'gages') next.delete('tab')
+    else next.set('tab', v)
+    setSearchParams(next, { replace: true })
+  }
 
   const [lat, setLat] = useState(39.0)
   const [lon, setLon] = useState(-77.0)
@@ -335,11 +338,11 @@ export function StormPage({ projectPath }: { projectPath: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lat, lon])
 
-  const chartData = useMemo(
+  const chartData = useMemo<RainPoint[]>(
     () =>
       result?.detailedData.map((s, i, all) => ({
         timeHr: Number((s.timeStart / 60).toFixed(3)),
-        intensity: Number(s.intensity.toFixed(4)),
+        value: Number(s.intensity.toFixed(4)),
         // Rain fallen by the start of this step.
         cumulative: Number((i ? all[i - 1]!.cumulativeDepth : 0).toFixed(4)),
       })) ?? [],
@@ -801,6 +804,33 @@ export function StormPage({ projectPath }: { projectPath: string }) {
     setPreviewStats(chart.length ? { records: chart.length, peak: Math.max(...chart.map((c) => c.value)), station: null, unit: ['CFS', 'GPM', 'MGD'].includes(String(flowUnits).toUpperCase()) ? 'in/hr' : 'mm/hr' } : null)
   }
 
+  const storms = useQuery({ queryKey: ['storms'], queryFn: api.listStorms, retry: false })
+
+  /** The previewed rain as a rate, with the running total. */
+  const previewPoints = useMemo<RainPoint[]>(() => {
+    let total = 0
+    return previewChart.map((p, i, all) => {
+      const dt = i + 1 < all.length ? all[i + 1].timeHr - p.timeHr : i ? p.timeHr - all[i - 1].timeHr : 0
+      const before = total
+      total += p.value * dt
+      return { timeHr: p.timeHr, value: p.value, cumulative: Number(before.toFixed(4)), label: p.label }
+    })
+  }, [previewChart])
+
+  // Rain gages opens with the first gage's rain on show.
+  const autoPreviewed = useRef(false)
+  useEffect(() => {
+    if (autoPreviewed.current || view !== 'gages' || previewName) return
+    const g = raingages.data?.[0]
+    if (!g || (g.source === 'FILE' ? !datFiles.data : !timeseriesSection.data)) return
+    autoPreviewed.current = true
+    if (g.source === 'FILE') {
+      const f = (g.filename ?? '').replace(/^.*[\\/]/, '')
+      if ((datFiles.data ?? []).some((d) => d.filename === f)) void viewDat(f)
+    } else if (g.timeseries && timeseriesNames.includes(g.timeseries)) viewTimeseries(g.timeseries, g)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, raingages.data, timeseriesSection.data, datFiles.data])
+
   const durationOptions = category === 'SCS' ? [6, 12, 24] : [24]
   const yearOptions = useMemo(() => {
     const y = new Date().getFullYear() - 1
@@ -810,6 +840,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
   const locationBlock = (
     <>
       <LocationPicker
+        className="h-40"
         lat={lat}
         lon={lon}
         onChange={(la, lo) => {
@@ -818,13 +849,13 @@ export function StormPage({ projectPath }: { projectPath: string }) {
           setLon(Number(lo.toFixed(5)))
         }}
       />
-      <div className="mt-3 flex flex-wrap items-end gap-2">
-        <label className="block text-[12px] font-medium text-fg-soft">
-          Lat
+      <div className="mt-2.5 grid grid-cols-2 gap-2">
+        <label className={labelCls}>
+          Latitude
           <input
             type="number"
             step="0.0001"
-            className="field mt-1.5 block w-28"
+            className={fieldCls}
             value={lat}
             onChange={(e) => {
               pinMoved.current = true
@@ -832,12 +863,12 @@ export function StormPage({ projectPath }: { projectPath: string }) {
             }}
           />
         </label>
-        <label className="block text-[12px] font-medium text-fg-soft">
-          Lon
+        <label className={labelCls}>
+          Longitude
           <input
             type="number"
             step="0.0001"
-            className="field mt-1.5 block w-28"
+            className={fieldCls}
             value={lon}
             onChange={(e) => {
               pinMoved.current = true
@@ -846,568 +877,31 @@ export function StormPage({ projectPath }: { projectPath: string }) {
           />
         </label>
       </div>
+      {project.data && !project.data.crs_confirmed && !pinMoved.current ? (
+        <p className="m-0 mt-2 text-[12px] text-warning">This model has no coordinate system, so the pin isn’t at the model. Click its location on the map.</p>
+      ) : null}
     </>
   )
 
-  return (
-    <div className="h-full overflow-auto">
-      <Tabs
-        value={stormMode}
-        onValueChange={(v) => setStormMode(v as 'design' | 'continuous' | 'climate')}
-        className="flex flex-col gap-0"
-      >
-        <div className="px-6 pt-5">
-          <PageHeader
-            className="pb-2"
-            title="Rainfall"
-            description={
-              'Build design storms from NOAA Atlas 14 or download rain records, and add them to the project’s storms to run every scenario under each. Or adjust the model for a future climate with SWMM-CAT.'
-            }
-          />
-          <TabsList>
-            <TabsTrigger value="design">Design storm</TabsTrigger>
-            <TabsTrigger value="continuous">Continuous record</TabsTrigger>
-            <TabsTrigger value="climate">Climate change</TabsTrigger>
-          </TabsList>
-        </div>
+  const gageRate = ['CFS', 'GPM', 'MGD'].includes(String(flowUnits).toUpperCase()) ? 'in/hr' : 'mm/hr'
+  const previewUnit = previewStats?.unit ?? gageRate
+  const previewDepthUnit = previewUnit.replace('/hr', '')
 
-        <TabsContent value="design" className="px-6 py-4">
-          <div className="grid min-h-0 gap-3 lg:grid-cols-2">
-            <div className="flex flex-col gap-3">
-              <Panel title="Location (NOAA Atlas 14)">
-                {locationBlock}
-                <label className="mt-3 flex items-center gap-2 text-[12px] font-medium text-fg-soft">
-                  NOAA Atlas 14 series
-                  <select
-                    className="field h-7 w-56 text-[12px]"
-                    value={noaaSeries}
-                    onChange={(e) => {
-                      setNoaaSeries(e.target.value as 'pds' | 'ams')
-                      setNoaaData(null)
-                    }}
-                  >
-                    <option value="pds">Partial duration (most design work)</option>
-                    <option value="ams">Annual maximum</option>
-                  </select>
-                </label>
-                <div className="mt-3 flex items-center gap-2 text-[12px] text-muted">
-                  {noaaLoading ? (
-                    'Loading NOAA Atlas 14 depths…'
-                  ) : noaaData ? (
-                    'NOAA depths loaded for this point.'
-                  ) : (
-                    <>
-                      Move the pin to load NOAA depths, or
-                      <Button size="sm" variant="outline" onClick={() => void fetchNoaa()}>
-                        Load for this point
-                      </Button>
-                    </>
-                  )}
-                </div>
-                {noaaError && <p className="mt-2 text-xs text-danger">{noaaError}</p>}
-                {noaaData && selectedRp && (
-                  <div className="mt-3">
-                    <label className="block text-[12px] font-medium text-fg-soft">
-                      Return period (yr)
-                      <select
-                        className="field mt-1.5 block w-full"
-                        value={returnPeriod}
-                        onChange={(e) => setReturnPeriod(Number(e.target.value))}
-                      >
-                        {noaaData.map((p) => (
-                          <option key={p.returnPeriod} value={p.returnPeriod}>
-                            {p.returnPeriod}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <div className="mt-2 max-h-40 overflow-auto rounded-lg border border-border">
-                      <table className="w-full text-left text-xs">
-                        <thead className="sticky top-0 bg-elevated text-muted">
-                          <tr>
-                            <th className="px-2 py-1">Duration</th>
-                            <th className="px-2 py-1">Depth (in)</th>
-                            <th className="px-2 py-1" />
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {selectedRp.dataPoints
-                            .filter((d) =>
-                              ['6-hr', '12-hr', '24-hr', '60-min'].includes(d.durationLabel),
-                            )
-                            .map((d) => (
-                              <tr key={d.durationLabel} className="border-t border-border/60">
-                                <td className="px-2 py-1">{d.durationLabel}</td>
-                                <td className="px-2 py-1">{d.depth.toFixed(3)}</td>
-                                <td className="px-2 py-1">
-                                  <button
-                                    type="button"
-                                    className="text-accent-soft hover:underline"
-                                    onClick={() => applyNoaaDepth(d.durationLabel)}
-                                  >
-                                    Use
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-              </Panel>
-
-              <Panel title="Storm parameters">
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="block text-[12px] font-medium text-fg-soft">
-                    Category
-                    <select
-                      className="field mt-1.5 block w-full"
-                      value={category}
-                      onChange={(e) => setCategory(e.target.value as StormCategory)}
-                    >
-                      <option value="SCS">SCS</option>
-                      <option value="NRCS">NRCS</option>
-                      <option value="Huff">Huff</option>
-                    </select>
-                  </label>
-                  <label className="block text-[12px] font-medium text-fg-soft">
-                    Subtype
-                    <select
-                      className="field mt-1.5 block w-full"
-                      value={subType}
-                      onChange={(e) => setSubType(e.target.value)}
-                    >
-                      {subTypes.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="block text-[12px] font-medium text-fg-soft">
-                    Duration (hr)
-                    <select
-                      className="field mt-1.5 block w-full"
-                      value={durationHr}
-                      onChange={(e) => setDurationHr(Number(e.target.value))}
-                    >
-                      {durationOptions.map((d) => (
-                        <option key={d} value={d}>
-                          {d}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="block text-[12px] font-medium text-fg-soft">
-                    Time step (min)
-                    <input
-                      type="number"
-                      min={1}
-                      className="field mt-1.5 block w-full"
-                      value={timeStepMin}
-                      onChange={(e) => setTimeStepMin(Number(e.target.value))}
-                    />
-                  </label>
-                  <label className="block text-[12px] font-medium text-fg-soft">
-                    Total depth
-                    <input
-                      type="number"
-                      step="0.01"
-                      min={0}
-                      className="field mt-1.5 block w-full"
-                      value={totalDepth}
-                      onChange={(e) => setTotalDepth(Number(e.target.value))}
-                    />
-                  </label>
-                  <label className="block text-[12px] font-medium text-fg-soft" title="Increase rainfall depth for future climate, e.g. 20 % (applies to the saved storm and to storm sets)">
-                    Climate uplift (%)
-                    <input
-                      type="number"
-                      step="1"
-                      min={0}
-                      max={200}
-                      className="field mt-1.5 block w-full"
-                      value={uplift}
-                      onChange={(e) => setUplift(Number(e.target.value))}
-                    />
-                  </label>
-                  <label className="block text-[12px] font-medium text-fg-soft">
-                    Units
-                    <select
-                      className="field mt-1.5 block w-full"
-                      value={depthUnits}
-                      onChange={(e) => setDepthUnits(e.target.value as 'us' | 'metric')}
-                    >
-                      <option value="us">US (in)</option>
-                      <option value="metric">Metric (mm)</option>
-                    </select>
-                  </label>
-                  <label className="col-span-2 block text-[12px] font-medium text-fg-soft">
-                    Storm start (FILE timestamps)
-                    <input
-                      type="datetime-local"
-                      className="field mt-1.5 block w-full"
-                      value={startLocal}
-                      onChange={(e) => {
-                        startTouched.current = true
-                        setStartLocal(e.target.value)
-                      }}
-                    />
-                  </label>
-                </div>
-              </Panel>
-            </div>
-
-            <div className="flex flex-col gap-3">
-              <Panel title="Hyetograph">
-                {!result ? (
-                  <p className="text-[13px] text-muted">Check the storm depth, duration and type: no storm can be built from these values.</p>
-                ) : (
-                  <>
-                    <p className="mb-2 text-xs text-muted">
-                      Peak {result.peakIntensity.toFixed(3)} {result.intensityUnit} · Total{' '}
-                      {result.totalDepthActual.toFixed(3)} {result.depthUnit} ·{' '}
-                      {result.detailedData.length} steps
-                    </p>
-                    <ResponsiveContainer width="100%" height={280}>
-                      <ComposedChart data={chartData} margin={{ top: 6, right: 8, bottom: 14, left: 4 }}>
-                        <CartesianGrid strokeDasharray="2 4" stroke="var(--color-border)" vertical={false} />
-                        <XAxis
-                          dataKey="timeHr"
-                          type="number"
-                          domain={['dataMin', 'dataMax']}
-                          tick={{ fontSize: 10.5, fill: 'var(--color-muted)' }}
-                          tickFormatter={(v) => `${Number(v.toFixed(1))}`}
-                          label={{ value: 'Time (hr)', position: 'insideBottom', offset: -10, fontSize: 11, fill: 'var(--color-muted)' }}
-                        />
-                        <YAxis
-                          yAxisId="i"
-                          tick={{ fontSize: 10.5, fill: 'var(--color-muted)' }}
-                          width={48}
-                          label={{ value: `Intensity (${result.intensityUnit})`, angle: -90, position: 'insideLeft', fontSize: 11, fill: 'var(--color-muted)', style: { textAnchor: 'middle' } }}
-                        />
-                        <YAxis
-                          yAxisId="d"
-                          orientation="right"
-                          tick={{ fontSize: 10.5, fill: 'var(--color-muted)' }}
-                          width={44}
-                          label={{ value: `Rain so far (${result.depthUnit})`, angle: 90, position: 'insideRight', fontSize: 11, fill: 'var(--color-muted)', style: { textAnchor: 'middle' } }}
-                        />
-                        <Tooltip
-                          contentStyle={{ background: 'var(--color-elevated)', border: '1px solid var(--color-border)', borderRadius: 8, fontSize: 11 }}
-                          labelFormatter={(h) => `${Number(h).toFixed(2)} h`}
-                          formatter={(v, n) => [Number(v).toFixed(3), n === 'cumulative' ? `Rain so far (${result.depthUnit})` : `Intensity (${result.intensityUnit})`]}
-                        />
-                        {/* A hyetograph: each step's intensity as a bar, and the running total. */}
-                        <Area yAxisId="i" type="stepAfter" dataKey="intensity" name="intensity" stroke="var(--color-ic-rain)" strokeWidth={1.2} fill="var(--color-ic-rain)" fillOpacity={0.55} dot={false} isAnimationActive={false} />
-                        <Line yAxisId="d" type="monotone" dataKey="cumulative" name="cumulative" stroke="var(--color-fg-soft)" strokeWidth={1.4} strokeDasharray="4 3" dot={false} isAnimationActive={false} />
-                      </ComposedChart>
-                    </ResponsiveContainer>
-                  </>
-                )}
-              </Panel>
-
-              {<StormLibraryPanel
-                result={result}
-                noaa={noaaData}
-                returnPeriod={returnPeriod}
-                totalDepth={totalDepth}
-                durationHr={durationHr}
-                category={category}
-                subType={subType}
-                timeStepMin={timeStepMin}
-                depthUnits={depthUnits}
-                startLocal={startLocal}
-                uplift={uplift}
-              />}
-              <details className="rounded-xl border border-border bg-elevated/40 px-4 py-3">
-                <summary className="cursor-pointer text-[13px] font-semibold text-fg">Save to the model instead</summary>
-                <p className="mb-3 mt-1.5 text-[12px] text-muted">
-                  The model then carries this storm on its own, for example to hand the .inp to someone.
-                </p>
-                <SaveToModel
-                  gages={gageNames}
-                  gage={gageName}
-                  onGageChange={setGageName}
-                  filename={filename}
-                  onFilenameChange={setFilename}
-                  applyAll={applyAll}
-                  onApplyAllChange={setApplyAll}
-                  syncTimes={syncTimes}
-                  onSyncTimesChange={setSyncTimes}
-                  note={`The file holds the depth for each ${timeStepMin}-minute step.`}
-                  onSave={() => saveMutation.mutate()}
-                  saving={saveMutation.isPending}
-                  disabled={!result}
-                  disabledReason="Build a storm first"
-                />
-              </details>
-            </div>
-          </div>
-        </TabsContent>
-
-        <TabsContent value="continuous" className="px-6 py-4">
-          <div className="grid min-h-0 gap-3 lg:grid-cols-2">
-            <div className="flex flex-col gap-3">
-              <Panel title="Location (Open-Meteo)">
-                {locationBlock}
-                <p className="mt-2 text-[11px] text-muted">
-                  ERA5-Land hourly precip + temperature via Open-Meteo archive API.
-                </p>
-              </Panel>
-
-              <Panel title="Period">
-                <div className="mb-3 flex gap-2">
-                  <Button
-                    size="sm"
-                    variant={periodMode === 'year' ? 'primary' : 'outline'}
-                    onClick={() => setPeriodMode('year')}
-                  >
-                    Full year
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant={periodMode === 'custom' ? 'primary' : 'outline'}
-                    onClick={() => setPeriodMode('custom')}
-                  >
-                    Custom range
-                  </Button>
-                  <Button size="sm" variant={periodMode === 'forecast' ? 'primary' : 'outline'} onClick={() => setPeriodMode('forecast')}>
-                    Forecast (7 days)
-                  </Button>
-                </div>
-                {periodMode === 'forecast' ? (
-                  <p className="m-0 text-[12px] text-muted">
-                    Hourly rain forecast from Open-Meteo for the last day and the next 7 days at the pin. Load it, save it as a rain file, then run the model on the coming week’s weather.
-                  </p>
-                ) : periodMode === 'year' ? (
-                  <label className="block text-[12px] font-medium text-fg-soft">
-                    Year
-                    <select
-                      className="field mt-1.5 block w-full"
-                      value={climateYear}
-                      onChange={(e) => setClimateYear(Number(e.target.value))}
-                    >
-                      {yearOptions.map((y) => (
-                        <option key={y} value={y}>
-                          {y}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : (
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="block text-[12px] font-medium text-fg-soft">
-                      Start
-                      <input
-                        type="date"
-                        className="field mt-1.5 block w-full"
-                        value={customStart}
-                        onChange={(e) => setCustomStart(e.target.value)}
-                      />
-                    </label>
-                    <label className="block text-[12px] font-medium text-fg-soft">
-                      End
-                      <input
-                        type="date"
-                        className="field mt-1.5 block w-full"
-                        value={customEnd}
-                        onChange={(e) => setCustomEnd(e.target.value)}
-                      />
-                    </label>
-                    <p className="col-span-2 text-[11px] text-muted">
-                      Max 366 days (v1). Default year is previous calendar year for ERA5 lag.
-                    </p>
-                  </div>
-                )}
-                <div className="mt-3 flex flex-wrap items-end gap-2">
-                  <Button onClick={() => void loadClimate()} disabled={climateLoading}>
-                    {climateLoading ? 'Loading…' : 'Load climate'}
-                  </Button>
-                  <label className="block text-[12px] font-medium text-fg-soft">
-                    Units
-                    <select
-                      className="field mt-1.5 block w-40"
-                      value={contUnits}
-                      onChange={(e) => setContUnits(e.target.value as 'us' | 'metric')}
-                    >
-                      <option value="metric">Metric (mm / °C)</option>
-                      <option value="us">US (in / °F)</option>
-                    </select>
-                  </label>
-                </div>
-                {climateError && <p className="mt-2 text-xs text-danger">{climateError}</p>}
-              </Panel>
-            </div>
-
-            <div className="flex flex-col gap-3">
-              <Panel title="Climate preview">
-                {!climate ? (
-                  <p className="text-sm text-muted">
-                    Load climate to preview hourly precipitation and temperature.
-                  </p>
-                ) : (
-                  <>
-                    <p className="mb-2 text-xs text-muted">
-                      {climate.times.length.toLocaleString()} hours · total precip{' '}
-                      {contUnits === 'us'
-                        ? `${(climate.totalPrecipMm / 25.4).toFixed(2)} in`
-                        : `${climate.totalPrecipMm.toFixed(1)} mm`}
-                      {climate.temperatureStats.meanC != null && (
-                        <>
-                          {' '}
-                          · temp mean{' '}
-                          {contUnits === 'us'
-                            ? `${(((climate.temperatureStats.meanC * 9) / 5) + 32).toFixed(1)} °F`
-                            : `${climate.temperatureStats.meanC.toFixed(1)} °C`}
-                        </>
-                      )}
-                    </p>
-                    <ResponsiveContainer width="100%" height={200}>
-                      <LineChart data={climateChartData}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-                        <XAxis dataKey="timeHr" stroke="#94a3b8" tick={{ fontSize: 10 }} />
-                        <YAxis
-                          yAxisId="precip"
-                          stroke="#38bdf8"
-                          tick={{ fontSize: 10 }}
-                          label={{
-                            value: contUnits === 'us' ? 'in' : 'mm',
-                            angle: -90,
-                            position: 'insideLeft',
-                            fill: '#38bdf8',
-                          }}
-                        />
-                        <YAxis
-                          yAxisId="temp"
-                          orientation="right"
-                          stroke="#f59e0b"
-                          tick={{ fontSize: 10 }}
-                          label={{
-                            value: contUnits === 'us' ? '°F' : '°C',
-                            angle: 90,
-                            position: 'insideRight',
-                            fill: '#f59e0b',
-                          }}
-                        />
-                        <Tooltip
-                          contentStyle={{
-                            background: '#0f172a',
-                            border: '1px solid #334155',
-                            borderRadius: 8,
-                          }}
-                          labelFormatter={(_l, payload) => {
-                            const row = payload?.[0]?.payload as { label?: string } | undefined
-                            return row?.label ?? String(_l)
-                          }}
-                        />
-                        <Line
-                          yAxisId="precip"
-                          type="monotone"
-                          dataKey="precip"
-                          name="Precip"
-                          stroke="#38bdf8"
-                          dot={false}
-                          strokeWidth={1.5}
-                        />
-                        <Line
-                          yAxisId="temp"
-                          type="monotone"
-                          dataKey="temp"
-                          name="Temp"
-                          stroke="#f59e0b"
-                          dot={false}
-                          strokeWidth={1.5}
-                        />
-                      </LineChart>
-                    </ResponsiveContainer>
-                  </>
-                )}
-              </Panel>
-
-              <Panel title="Temperature for evaporation">
-                <p className="m-0 text-[12px] leading-relaxed text-muted">
-                  Use this record’s daily highs and lows for evaporation (Hargreaves) and snowmelt. They go to climate.dat, and
-                  Simulation options → Climate is set to read them, at this location’s latitude.
-                </p>
-                <label className="mt-3 flex cursor-pointer items-center gap-2.5 text-[12.5px] text-fg-soft">
-                  <Switch checked={contDryOnly} onCheckedChange={setContDryOnly} />
-                  Evaporate only in dry periods (recommended)
-                </label>
-                <Button className="mt-3" variant="outline" onClick={() => applyTempMutation.mutate()} disabled={!climate || applyTempMutation.isPending}>
-                  {applyTempMutation.isPending ? 'Setting…' : 'Use for evaporation'}
-                </Button>
-                {!climate && <p className="m-0 mt-2 text-[11.5px] text-muted">Load a record first.</p>}
-              </Panel>
-              {(
-                <Panel title="Add to storms">
-                  <p className="m-0 text-[12px] text-muted">
-                    Keeps the record with the project, apart from the model, so any scenario can run under it.
-                  </p>
-                  <Button
-                    className="mt-3"
-                    variant="primary"
-                    onClick={() => addRecordStorm.mutate()}
-                    disabled={!climate || addRecordStorm.isPending}
-                  >
-                    {addRecordStorm.isPending ? 'Adding…' : 'Add this record'}
-                  </Button>
-                </Panel>
-              )}
-              <Panel title="Save to the model instead">
-                <SaveToModel
-                  gages={gageNames}
-                  gage={contGageName}
-                  onGageChange={setContGageName}
-                  filename={contFilename}
-                  onFilenameChange={setContFilename}
-                  applyAll={contApplyAll}
-                  onApplyAllChange={setContApplyAll}
-                  note="The simulation dates are set to the record."
-                  extra={
-                    <label className="flex cursor-pointer items-center gap-2.5 text-fg-soft">
-                      <Switch checked={contUseTemp} onCheckedChange={setContUseTemp} />
-                      Also use its temperatures for evaporation and snowmelt
-                    </label>
-                  }
-                  onSave={() => saveContinuousMutation.mutate()}
-                  saving={saveContinuousMutation.isPending}
-                  disabled={!climate}
-                  disabledReason="Load a record first"
-                />
-              </Panel>
-            </div>
-          </div>
-        </TabsContent>
-
-        <TabsContent value="climate" className="px-6 py-4">
-          <ClimatePanel
-            lat={lat}
-            lon={lon}
-            flowUnits={flowUnits}
-            location={
-              <>
-                {locationBlock}
-                {project.data && !project.data.crs_confirmed && !pinMoved.current ? (
-                  <p className="mt-2 text-[12px] text-warning">This model has no coordinate system, so the pin isn't at the model. Click its location on the map.</p>
-                ) : null}
-              </>
-            }
-            applyLabel="Write to [ADJUSTMENTS]"
-            onApply={applyAdjustments}
-            onUseUplift={(pct, rp) => {
-              setUplift(pct)
-              if (noaaData?.some((d) => d.returnPeriod === rp)) setReturnPeriod(rp)
-              setStormMode('design')
-              toast({ title: `Climate uplift set to ${pct} %`, description: `From the ${rp}-year 24-hour storm change. Build the storm on the Design storm tab.` })
-            }}
-          />
-        </TabsContent>
-      </Tabs>
-
-      <div className="px-6 pb-10">
+  const views: Record<RainView, ReactNode> = {
+    gages: (
+      <>
+        <ViewHeader
+          title="Rain gages"
+          actions={
+            <Button size="sm" variant="ghost" onClick={() => navigate('/series')}>
+              <ChartSpline className="h-3.5 w-3.5" /> Edit time series
+            </Button>
+          }
+        >
+          Each subcatchment takes its rain from a gage. Choose what each gage reads and how; changes save to the model as you make them.
+        </ViewHeader>
         <RainGageList
+          bare
           gages={raingages.data ?? []}
           files={datFiles.data ?? []}
           timeseries={timeseriesNames}
@@ -1422,32 +916,21 @@ export function StormPage({ projectPath }: { projectPath: string }) {
           onDeleteFile={(f) => deleteDatMutation.mutate(f)}
           preview={
             previewName ? (
-              <div className="mt-5 border-t border-border pt-4">
-                <div className="mb-2 flex items-baseline gap-3">
+              <div className="mt-4 border-t border-border pt-4">
+                <div className="mb-2 flex flex-wrap items-baseline gap-x-3">
                   <h3 className="m-0 min-w-0 flex-1 truncate text-[12.5px] font-semibold text-fg-soft">{previewName}</h3>
                   {previewStats && (
                     <span className="shrink-0 text-[11.5px] tabular-nums text-muted">
-                      {previewStats.records.toLocaleString()} values · peak {previewStats.peak.toFixed(3)} {previewStats.unit ?? 'per hr'}{previewStats.station ? ` · station ${previewStats.station}` : ''}
+                      {rainSummary(previewPoints, previewUnit, previewDepthUnit) || `${previewStats.records.toLocaleString()} values`}
+                      {previewStats.station ? ` · station ${previewStats.station}` : ''}
                     </span>
                   )}
                   <button type="button" className="shrink-0 text-[12px] text-muted hover:text-fg" onClick={clearPreview}>
                     Close
                   </button>
                 </div>
-                {previewChart.length > 0 ? (
-                  <ResponsiveContainer width="100%" height={180}>
-                    <ComposedChart data={previewChart} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-                      <CartesianGrid stroke="var(--color-border)" strokeDasharray="2 4" vertical={false} />
-                      <XAxis dataKey="timeHr" type="number" domain={['dataMin', 'dataMax']} tickCount={8} tickFormatter={(v) => `${Number(Number(v).toFixed(1))} h`} tick={{ fontSize: 11, fill: 'var(--color-muted)' }} stroke="var(--color-border)" />
-                      <YAxis width={44} tick={{ fontSize: 11, fill: 'var(--color-muted)' }} stroke="var(--color-border)" />
-                      <Tooltip
-                        labelFormatter={(_, p) => (p?.[0]?.payload as { label?: string } | undefined)?.label ?? ''}
-                        formatter={(v) => [`${Number(v).toFixed(3)} ${previewStats?.unit ?? ''}`, 'Rain rate']}
-                        contentStyle={{ background: 'var(--color-elevated)', border: '1px solid var(--color-border)', borderRadius: 8, fontSize: 11 }}
-                      />
-                      <Area type="stepAfter" dataKey="value" name="Rain rate" stroke="var(--color-ic-rain)" fill="var(--color-ic-rain)" fillOpacity={0.5} dot={false} strokeWidth={1.2} isAnimationActive={false} />
-                    </ComposedChart>
-                  </ResponsiveContainer>
+                {previewPoints.length > 0 ? (
+                  <Hyetograph data={previewPoints} rateUnit={previewUnit} depthUnit={previewDepthUnit} height={240} />
                 ) : (
                   <p className="m-0 text-[12px] text-muted">No rain values found to plot.</p>
                 )}
@@ -1461,7 +944,422 @@ export function StormPage({ projectPath }: { projectPath: string }) {
             ) : null
           }
         />
+      </>
+    ),
+
+    storms: <StormsView onMake={setView} />,
+
+    design: (
+      <>
+        <ViewHeader title="Design storm">
+          A synthetic storm from NOAA Atlas 14 depths at the model’s location. Add it to the project’s storms to run every scenario under it, or save it into the model.
+        </ViewHeader>
+        <TwoPane
+          form={
+            <>
+              <FormSection title="Location">{locationBlock}</FormSection>
+              <FormSection
+                title="NOAA Atlas 14"
+                aside={
+                  <select
+                    aria-label="NOAA Atlas 14 series"
+                    className="field h-7 py-0 text-[12px]"
+                    value={noaaSeries}
+                    onChange={(e) => {
+                      setNoaaSeries(e.target.value as 'pds' | 'ams')
+                      setNoaaData(null)
+                    }}
+                  >
+                    <option value="pds">Partial duration</option>
+                    <option value="ams">Annual maximum</option>
+                  </select>
+                }
+              >
+                {noaaLoading ? (
+                  <p className="m-0 text-[12px] text-muted">Loading depths for this point…</p>
+                ) : !noaaData ? (
+                  <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
+                    <Button size="sm" variant="outline" onClick={() => void fetchNoaa()}>
+                      Load depths for this point
+                    </Button>
+                    <span>or move the pin.</span>
+                  </div>
+                ) : null}
+                {noaaError && <p className="m-0 mt-2 text-[12px] text-danger">{noaaError}</p>}
+                {noaaData && selectedRp && (
+                  <>
+                    <label className={labelCls}>
+                      Return period
+                      <select className={fieldCls} value={returnPeriod} onChange={(e) => setReturnPeriod(Number(e.target.value))}>
+                        {noaaData.map((p) => (
+                          <option key={p.returnPeriod} value={p.returnPeriod}>
+                            {p.returnPeriod}-year
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Use a NOAA depth">
+                      {selectedRp.dataPoints
+                        .filter((d) => ['60-min', '6-hr', '12-hr', '24-hr'].includes(d.durationLabel))
+                        .map((d) => (
+                          <button
+                            key={d.durationLabel}
+                            type="button"
+                            title={`Use the ${returnPeriod}-year ${d.durationLabel} depth`}
+                            onClick={() => applyNoaaDepth(d.durationLabel)}
+                            className="flex flex-col items-start rounded-md border border-border px-2 py-1 text-left hover:border-accent hover:bg-accent/10"
+                          >
+                            <span className="text-[10.5px] text-muted">{d.durationLabel}</span>
+                            <span className="text-[12.5px] font-medium tabular-nums text-fg">{d.depth.toFixed(2)} in</span>
+                          </button>
+                        ))}
+                    </div>
+                  </>
+                )}
+              </FormSection>
+              <FormSection title="Storm">
+                <div className="grid grid-cols-2 gap-x-2 gap-y-2.5">
+                  <label className={labelCls}>
+                    Distribution
+                    <select className={fieldCls} value={category} onChange={(e) => setCategory(e.target.value as StormCategory)}>
+                      <option value="SCS">SCS</option>
+                      <option value="NRCS">NRCS</option>
+                      <option value="Huff">Huff</option>
+                    </select>
+                  </label>
+                  <label className={labelCls}>
+                    Type
+                    <select className={fieldCls} value={subType} onChange={(e) => setSubType(e.target.value)}>
+                      {subTypes.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className={labelCls}>
+                    Total depth
+                    <span className="relative mt-1 block">
+                      <input type="number" step="0.01" min={0} className={cn(fieldCls, 'mt-0 pr-10')} value={totalDepth} onChange={(e) => setTotalDepth(Number(e.target.value))} />
+                      <select
+                        aria-label="Units"
+                        className="absolute inset-y-0 right-0 rounded-r-md border-0 bg-transparent pl-1 pr-1 text-[12px] text-muted"
+                        value={depthUnits}
+                        onChange={(e) => setDepthUnits(e.target.value as 'us' | 'metric')}
+                      >
+                        <option value="us">in</option>
+                        <option value="metric">mm</option>
+                      </select>
+                    </span>
+                  </label>
+                  <label className={labelCls}>
+                    Duration
+                    <select className={fieldCls} value={durationHr} onChange={(e) => setDurationHr(Number(e.target.value))}>
+                      {durationOptions.map((d) => (
+                        <option key={d} value={d}>
+                          {d} hr
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className={labelCls}>
+                    Time step (min)
+                    <input type="number" min={1} className={fieldCls} value={timeStepMin} onChange={(e) => setTimeStepMin(Number(e.target.value))} />
+                  </label>
+                  <label className={labelCls} title="Increase the rainfall depth for a future climate, e.g. 20 %. Applies to the saved storm and to storm sets.">
+                    Climate uplift (%)
+                    <input type="number" step="1" min={0} max={200} className={fieldCls} value={uplift} onChange={(e) => setUplift(Number(e.target.value))} />
+                  </label>
+                  <label className={cn(labelCls, 'col-span-2')}>
+                    Starts
+                    <input
+                      type="datetime-local"
+                      className={fieldCls}
+                      value={startLocal}
+                      onChange={(e) => {
+                        startTouched.current = true
+                        setStartLocal(e.target.value)
+                      }}
+                    />
+                  </label>
+                </div>
+              </FormSection>
+            </>
+          }
+        >
+          <Panel
+            title="Hyetograph"
+            actions={
+              result ? (
+                <span className="text-[11.5px] tabular-nums text-muted">
+                  Peak {result.peakIntensity.toFixed(2)} {result.intensityUnit} · {result.totalDepthActual.toFixed(2)} {result.depthUnit} · {result.detailedData.length} steps
+                </span>
+              ) : null
+            }
+          >
+            {!result ? (
+              <p className="m-0 text-[13px] text-muted">No storm can be built from these values. Check the depth, duration and type.</p>
+            ) : (
+              <Hyetograph data={chartData} rateUnit={result.intensityUnit} depthUnit={result.depthUnit} />
+            )}
+          </Panel>
+          <StormLibraryPanel
+            result={result}
+            noaa={noaaData}
+            returnPeriod={returnPeriod}
+            totalDepth={totalDepth}
+            durationHr={durationHr}
+            category={category}
+            subType={subType}
+            timeStepMin={timeStepMin}
+            depthUnits={depthUnits}
+            startLocal={startLocal}
+            uplift={uplift}
+          />
+          <Disclosure title="Save into the model instead" hint="The model then carries this storm on its own, for example to hand the .inp to someone.">
+            <SaveToModel
+              gages={gageNames}
+              gage={gageName}
+              onGageChange={setGageName}
+              filename={filename}
+              onFilenameChange={setFilename}
+              applyAll={applyAll}
+              onApplyAllChange={setApplyAll}
+              syncTimes={syncTimes}
+              onSyncTimesChange={setSyncTimes}
+              note={`The file holds the depth for each ${timeStepMin}-minute step.`}
+              onSave={() => saveMutation.mutate()}
+              saving={saveMutation.isPending}
+              disabled={!result}
+              disabledReason="Build a storm first"
+            />
+          </Disclosure>
+        </TwoPane>
+      </>
+    ),
+
+    record: (
+      <>
+        <ViewHeader title="Rain record">
+          Hourly rain and temperature at the pin from Open-Meteo (ERA5-Land), for a past year, a date range or the coming week.
+        </ViewHeader>
+        <TwoPane
+          form={
+            <>
+              <FormSection title="Location">{locationBlock}</FormSection>
+              <FormSection title="Period">
+                <div className="flex gap-0.5 rounded-lg border border-border p-0.5" role="radiogroup" aria-label="Period">
+                  {(
+                    [
+                      ['year', 'Year'],
+                      ['custom', 'Dates'],
+                      ['forecast', 'Next 7 days'],
+                    ] as const
+                  ).map(([v, l]) => (
+                    <button
+                      key={v}
+                      type="button"
+                      role="radio"
+                      aria-checked={periodMode === v}
+                      onClick={() => setPeriodMode(v)}
+                      className={cn(
+                        'h-7 flex-1 rounded-md text-[12px] transition-colors',
+                        periodMode === v ? 'bg-fg/[0.08] font-medium text-fg' : 'text-muted hover:text-fg',
+                      )}
+                    >
+                      {l}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-2.5">
+                  {periodMode === 'forecast' ? (
+                    <p className="m-0 text-[12px] text-muted">The forecast for the last day and the next 7 days, to run the model on the coming week’s weather.</p>
+                  ) : periodMode === 'year' ? (
+                    <label className={labelCls}>
+                      Year
+                      <select className={fieldCls} value={climateYear} onChange={(e) => setClimateYear(Number(e.target.value))}>
+                        {yearOptions.map((y) => (
+                          <option key={y} value={y}>
+                            {y}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className={labelCls}>
+                          From
+                          <input type="date" className={fieldCls} value={customStart} onChange={(e) => setCustomStart(e.target.value)} />
+                        </label>
+                        <label className={labelCls}>
+                          To
+                          <input type="date" className={fieldCls} value={customEnd} onChange={(e) => setCustomEnd(e.target.value)} />
+                        </label>
+                      </div>
+                      <p className="m-0 mt-1.5 text-[11.5px] text-muted">Up to 366 days. The archive runs a few days behind today.</p>
+                    </>
+                  )}
+                </div>
+                <label className={cn(labelCls, 'mt-2.5')}>
+                  Units
+                  <select className={fieldCls} value={contUnits} onChange={(e) => setContUnits(e.target.value as 'us' | 'metric')}>
+                    <option value="metric">Metric (mm, °C)</option>
+                    <option value="us">US (in, °F)</option>
+                  </select>
+                </label>
+                <Button className="mt-3 w-full" variant="primary" onClick={() => void loadClimate()} disabled={climateLoading}>
+                  {climateLoading ? 'Loading…' : climate ? 'Load again' : 'Load the record'}
+                </Button>
+                {climateError && <p className="m-0 mt-2 text-[12px] text-danger">{climateError}</p>}
+              </FormSection>
+            </>
+          }
+        >
+          <Panel
+            title="Rain and temperature"
+            actions={
+              climate ? (
+                <span className="text-[11.5px] tabular-nums text-muted">
+                  {climate.times.length.toLocaleString()} hours · {contUnits === 'us' ? `${(climate.totalPrecipMm / 25.4).toFixed(2)} in` : `${climate.totalPrecipMm.toFixed(1)} mm`}
+                  {climate.temperatureStats.meanC != null &&
+                    ` · mean ${contUnits === 'us' ? `${((climate.temperatureStats.meanC * 9) / 5 + 32).toFixed(1)} °F` : `${climate.temperatureStats.meanC.toFixed(1)} °C`}`}
+                </span>
+              ) : null
+            }
+          >
+            {!climate ? (
+              <p className="m-0 text-[13px] text-muted">Pick a place and a period, then load the record to see it here.</p>
+            ) : (
+              <ResponsiveContainer width="100%" height={300}>
+                <ComposedChart data={climateChartData} margin={{ top: 6, right: 4, bottom: 14, left: 4 }}>
+                  <CartesianGrid strokeDasharray="2 4" stroke="var(--color-border)" vertical={false} />
+                  <XAxis
+                    dataKey="timeHr"
+                    type="number"
+                    domain={['dataMin', 'dataMax']}
+                    tick={{ fontSize: 10.5, fill: 'var(--color-muted)' }}
+                    stroke="var(--color-border)"
+                    tickFormatter={(v) => `${Math.round(Number(v) / 24)}`}
+                    label={{ value: 'Day', position: 'insideBottom', offset: -10, fontSize: 11, fill: 'var(--color-muted)' }}
+                  />
+                  <YAxis
+                    yAxisId="precip"
+                    width={48}
+                    tick={{ fontSize: 10.5, fill: 'var(--color-muted)' }}
+                    stroke="var(--color-border)"
+                    label={{ value: `Rain (${contUnits === 'us' ? 'in' : 'mm'}/hr)`, angle: -90, position: 'insideLeft', fontSize: 11, fill: 'var(--color-muted)', style: { textAnchor: 'middle' } }}
+                  />
+                  <YAxis
+                    yAxisId="temp"
+                    orientation="right"
+                    width={44}
+                    tick={{ fontSize: 10.5, fill: 'var(--color-muted)' }}
+                    stroke="var(--color-border)"
+                    label={{ value: contUnits === 'us' ? '°F' : '°C', angle: 90, position: 'insideRight', fontSize: 11, fill: 'var(--color-muted)' }}
+                  />
+                  <Tooltip
+                    contentStyle={{ background: 'var(--color-elevated)', border: '1px solid var(--color-border)', borderRadius: 8, fontSize: 11 }}
+                    labelFormatter={(_l, payload) => (payload?.[0]?.payload as { label?: string } | undefined)?.label ?? String(_l)}
+                  />
+                  <Line yAxisId="temp" type="monotone" dataKey="temp" name="Temperature" stroke="var(--color-warning)" strokeOpacity={0.6} dot={false} strokeWidth={1} isAnimationActive={false} />
+                  <Area yAxisId="precip" type="stepAfter" dataKey="precip" name="Rain" stroke="var(--color-ic-rain)" fill="var(--color-ic-rain)" fillOpacity={0.55} dot={false} strokeWidth={1.2} isAnimationActive={false} />
+                </ComposedChart>
+              </ResponsiveContainer>
+            )}
+          </Panel>
+          <Panel title={<span className="inline-flex items-center gap-2"><CloudRain className="h-4 w-4 text-ic-rain" />Add to storms</span>}>
+            <p className="m-0 text-[12px] text-muted">Keeps the record with the project, apart from the model, so any scenario can run under it.</p>
+            <Button className="mt-3" variant="primary" onClick={() => addRecordStorm.mutate()} disabled={!climate || addRecordStorm.isPending}>
+              {addRecordStorm.isPending ? 'Adding…' : 'Add this record'}
+            </Button>
+          </Panel>
+          <Disclosure title="Use its temperatures for evaporation" hint="The record’s daily highs and lows go to climate.dat, and Simulation options → Climate reads them (Hargreaves evaporation and snowmelt) at this latitude.">
+            <label className="flex cursor-pointer items-center gap-2.5 text-[12.5px] text-fg-soft">
+              <Switch checked={contDryOnly} onCheckedChange={setContDryOnly} />
+              Evaporate only in dry periods (recommended)
+            </label>
+            <Button className="mt-3" variant="outline" onClick={() => applyTempMutation.mutate()} disabled={!climate || applyTempMutation.isPending}>
+              {applyTempMutation.isPending ? 'Setting…' : 'Use for evaporation'}
+            </Button>
+            {!climate && <p className="m-0 mt-2 text-[11.5px] text-muted">Load a record first.</p>}
+          </Disclosure>
+          <Disclosure title="Save into the model instead" hint="A rain gage in the model reads the record, and the simulation dates are set to it.">
+            <SaveToModel
+              gages={gageNames}
+              gage={contGageName}
+              onGageChange={setContGageName}
+              filename={contFilename}
+              onFilenameChange={setContFilename}
+              applyAll={contApplyAll}
+              onApplyAllChange={setContApplyAll}
+              note="The simulation dates are set to the record."
+              extra={
+                <label className="flex cursor-pointer items-center gap-2.5 text-fg-soft">
+                  <Switch checked={contUseTemp} onCheckedChange={setContUseTemp} />
+                  Also use its temperatures for evaporation and snowmelt
+                </label>
+              }
+              onSave={() => saveContinuousMutation.mutate()}
+              saving={saveContinuousMutation.isPending}
+              disabled={!climate}
+              disabledReason="Load a record first"
+            />
+          </Disclosure>
+        </TwoPane>
+      </>
+    ),
+
+    climate: (
+      <>
+        <ViewHeader title="Climate change">
+          Monthly changes to temperature, evaporation and rainfall for a future climate, from EPA’s SWMM-CAT projections at the pin.
+        </ViewHeader>
+        <ClimatePanel
+          lat={lat}
+          lon={lon}
+          flowUnits={flowUnits}
+          location={locationBlock}
+          applyLabel="Write to [ADJUSTMENTS]"
+          onApply={applyAdjustments}
+          onUseUplift={(pct, rp) => {
+            setUplift(pct)
+            if (noaaData?.some((d) => d.returnPeriod === rp)) setReturnPeriod(rp)
+            setView('design')
+            toast({ title: `Climate uplift set to ${pct} %`, description: `From the ${rp}-year 24-hour storm change. Build the storm on Design storm.` })
+          }}
+        />
+      </>
+    ),
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col md:flex-row">
+      <RainNav
+        view={view}
+        onChange={setView}
+        counts={{ gages: raingages.data?.length, storms: storms.data ? storms.data.storms.filter((x) => x.kind !== 'model').length : undefined }}
+      />
+      <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+        <div className="mx-auto max-w-[1440px] px-5 pb-10 pt-5 sm:px-6">{views[view]}</div>
       </div>
     </div>
+  )
+}
+
+const labelCls = 'block text-[12px] font-medium text-fg-soft'
+const fieldCls = 'field mt-1 block h-8 w-full py-0 text-[12.5px]'
+
+/** A closed-by-default panel for the less common way to do something. */
+function Disclosure({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <details className="group rounded-[var(--radius-panel)] border border-border bg-elevated px-4 py-3">
+      <summary className="flex cursor-pointer list-none items-center gap-2 text-[13px] font-semibold text-fg [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="h-3.5 w-3.5 text-muted transition-transform group-open:rotate-90" aria-hidden />
+        {title}
+      </summary>
+      {hint && <p className="m-0 mb-3 mt-1.5 text-[12px] text-muted">{hint}</p>}
+      <div className={hint ? '' : 'mt-3'}>{children}</div>
+    </details>
   )
 }

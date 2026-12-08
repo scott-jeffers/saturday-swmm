@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**A tidier Rainfall tab**
+- Rainfall has a section list on the left, like Model setup: Rain gages and Storms (what the model has), then Design storm, Rain record and Climate change (ways to make rain). Each opens on its own instead of one long page.
+- Rain gages opens first and shows the hyetograph of the first gage's rain, with the running total.
+- New Storms view lists the project's storms with their depth, duration and step. Pick one to see its hyetograph, or delete it.
+- Design storm and Rain record share one layout: a single form column (location, depths, storm or period) and a large preview beside it. The location map is smaller and recentres on the model. NOAA depths are buttons that fill in the depth and duration.
+- Less common steps (save into the model, use temperatures for evaporation) are folded away until opened.
+
 **Graduated colours by attribute**
 - Any SWMM layer (conduits, junctions, subcatchments and more) and any GIS reference layer can be coloured by a value, the way QGIS does it. In Layers, open a layer's style and set Colour to Graduated.
 - Pick the value, a colour ramp (with Flip), and either Classes (3 to 9, with natural breaks, equal interval or quantile) or a smooth Gradient.

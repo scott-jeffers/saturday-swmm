@@ -200,7 +200,7 @@ export function ClimatologyPanel({ id, className }: { id?: string; className?: s
                   <Note tone="warn">
                     This needs daily temperatures. Set them on the{' '}
                     <button type="button" className="font-medium underline-offset-2 hover:underline" onClick={() => setTab('Temperature')}>Temperature tab</button>, or download a record with temperatures on{' '}
-                    <Link to="/storm?tab=continuous" className="font-medium underline-offset-2 hover:underline">Rainfall → Continuous record</Link>.
+                    <Link to="/storm?tab=record" className="font-medium underline-offset-2 hover:underline">Rainfall → Rain record</Link>.
                   </Note>
                 ) : (
                   <Note>Uses the daily temperatures set on the Temperature tab ({c.temp.source === 'FILE' ? c.temp.file : c.temp.timeseries}), and the latitude on the Snowmelt tab.</Note>
@@ -261,7 +261,7 @@ export function ClimatologyPanel({ id, className }: { id?: string; className?: s
               )}
               <div className="rounded-lg border border-border bg-fg/[0.02] px-3 py-2.5">
                 <Note>
-                  No temperature data? <Link to="/storm?tab=continuous" className="font-medium text-accent-soft underline-offset-2 hover:underline">Rainfall → Continuous record</Link> downloads hourly rain and daily temperatures for the model’s location and can set them here, with evaporation from temperature.
+                  No temperature data? <Link to="/storm?tab=record" className="font-medium text-accent-soft underline-offset-2 hover:underline">Rainfall → Rain record</Link> downloads hourly rain and daily temperatures for the model’s location and can set them here, with evaporation from temperature.
                 </Note>
               </div>
             </>
