@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**One Layers tree for SWMM and GIS layers**
+- The Layers panel is a tree in the style of desktop GIS, with three groups. SWMM model has a checkbox, symbol and count for each element type, plus Labels. Reference layers holds 3D buildings, the floodplain and your GIS files and web layers. Basemap is a single dropdown.
+- Click a layer to set its style and what its label shows. The table icon appears on hover.
+- The separate GIS panel and the Layers and GIS toolbar buttons are gone. "Add a layer…" holds files, web layers, DEMs and Site data (US).
+- Fold the panel to a thin strip with its button. The strip's Layers icon brings it back.
+
 **One top bar and a status bar (desktop)**
 - The tabs, project, scenario, storm and comparison, undo and redo, Run, Search and a single menu now share one bar. The second header row is gone.
 - Overview leaves the tabs. Open it from the project menu.

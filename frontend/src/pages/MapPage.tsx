@@ -81,7 +81,7 @@ import { buildGraph, routeToOutfall, topOfBranch, trace } from '../lib/networkTr
 import { IS_VIEWER } from '../lib/mode'
 import { useInheritance } from '../hooks/useInheritance'
 import { GettingStarted } from '../components/map/GettingStarted'
-import { LayersButton, LayersDock, type LayersButtonProps } from '../components/map/LayersButton'
+import { LayersButton, LayersDock, LayersRail, type LayersButtonProps } from '../components/map/LayersButton'
 import { TablePage, type TabKind } from './TablePage'
 import { ToolbarFit } from '../components/ui/fit'
 import { useFitLevel } from '../hooks/useFitLevel'
@@ -91,6 +91,7 @@ import type { MeasureMode, MeasureResult } from '../components/map/MeasureTool'
 import { useMapStyle, type StyleKey } from '../lib/mapStyle'
 import { ProjectCrsControls } from '../components/ProjectCrsControls'
 import { GisPanel } from '../components/map/GisPanel'
+import { BackgroundLayersPanel } from '../components/map/BackgroundLayersPanel'
 import { ObjectInspector } from '../components/inspector/ObjectInspector'
 import { BoundaryInspector } from '../components/inspector/BoundaryInspector'
 import { TriangleInspector } from '../components/inspector/TriangleInspector'
@@ -1958,6 +1959,25 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
           available: Boolean(flowAccum.data?.available),
           note: flowAccum.data?.polygon_count ? `${flowAccum.data.polygon_count.toLocaleString()} polygons` : undefined,
         },
+    gis: projectPath ? (
+      <BackgroundLayersPanel
+        {...gisLayerPanelProps}
+        tree
+        extra={
+          <button
+            type="button"
+            onClick={() => setPref('gis-panel', '1')}
+            className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-fg/[0.06]"
+          >
+            <Globe className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" />
+            <span>
+              <span className="block text-[12px] text-fg">Site data (US)…</span>
+              <span className="block text-[11px] text-muted">Elevation, impervious cover and soils</span>
+            </span>
+          </button>
+        }
+      />
+    ) : undefined,
   }
   const layersDocked = usePref('layers-dock', '1') === '1'
 
@@ -2118,19 +2138,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                   setMeasureMode((m) => (m ? null : 'distance'))
                 }}
               />
-              <LayersButton
-                toolbar
-                compact={mapMode === 'edit'}
-                dock={phone ? undefined : { open: layersDocked, onToggle: () => setPref('layers-dock', layersDocked ? '0' : '1') }}
-                {...layerProps}
-              />
-              <TabTool
-                active={gisOpen}
-                icon={<Globe className="h-3.5 w-3.5" />}
-                label="GIS" compact={mapMode === 'edit'}
-                title="Background layers, and elevation, impervious cover and soils data"
-                onClick={() => setPref('gis-panel', gisOpen ? '0' : '1')}
-              />
+              {phone && <LayersButton toolbar compact={mapMode === 'edit'} {...layerProps} />}
               <TabTool
                 active={inspectorPinned}
                 icon={inspectorPinned ? <PinIcon className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
@@ -2145,8 +2153,12 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             </ToolbarFit.Provider>
           )}
           <div className="relative flex min-h-[18%] flex-1 overflow-hidden">
-            {!phone && layersDocked && mapMode !== 'review' && (
-              <LayersDock {...layerProps} onOpenTable={(key) => setAttrTable(TABLE_KIND[key])} onClose={() => setPref('layers-dock', '0')} />
+            {!phone && mapMode !== 'review' && (
+              layersDocked ? (
+                <LayersDock {...layerProps} onOpenTable={(key) => setAttrTable(TABLE_KIND[key])} onClose={() => setPref('layers-dock', '0')} />
+              ) : (
+                <LayersRail onOpen={() => setPref('layers-dock', '1')} />
+              )
             )}
             {network.data && mapMode === 'review' && (
               <ReviewPanel
@@ -2789,7 +2801,6 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             )}
           >
             <GisPanel
-              layers={gisLayerPanelProps}
               onClose={() => setPref('gis-panel', '0')}
               onSelectSubcatchment={(id) => {
                 selectItems([{ object_type: 'subcatchment', id }])
