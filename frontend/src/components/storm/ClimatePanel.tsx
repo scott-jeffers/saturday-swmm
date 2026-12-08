@@ -119,6 +119,9 @@ export function ClimatePanel({
   footer,
   inModel,
   onClear,
+  onCreateScenario,
+  scenarioName,
+  onAddStorms,
 }: {
   lat: number | null
   lon: number | null
@@ -133,6 +136,12 @@ export function ClimatePanel({
   /** The model's [ADJUSTMENTS] now, and how to clear them. */
   inModel?: ModelAdjustment[]
   onClear?: () => Promise<void> | void
+  /** Make a child of the scenario being edited with these adjustments (app only). */
+  onCreateScenario?: (rows: AdjustmentRow[], summary: string, name: string) => Promise<void> | void
+  /** The scenario being edited, for "Apply to …". */
+  scenarioName?: string
+  /** Add projected 24-hour depths (mm) as storms (app only). */
+  onAddStorms?: (storms: { rp: number; mm: number; name: string; note: string }[]) => Promise<void> | void
 }) {
   const us = isUsUnits(flowUnits)
   const [year, setYear] = useState<CatYear>(2060)
@@ -189,14 +198,25 @@ export function ClimatePanel({
   const tick = { fontSize: 10, fill: 'var(--color-muted)' }
   const dp = shown === 'EVAPORATION' ? (us ? 3 : 2) : shown === 'TEMPERATURE' ? 1 : 0
 
-  const apply = async () => {
+  const summary = `${SCENARIO_LABEL[scenario]} ${year}, station ${data?.station.id}`
+  const scenarioTitle = `Climate ${year} · ${SCENARIO_LABEL[scenario]}`
+  const run = async (f: () => Promise<void> | void) => {
     setBusy(true)
     try {
-      await onApply(rows, `${SCENARIO_LABEL[scenario]} ${year}, station ${data?.station.id}`)
+      await f()
     } finally {
       setBusy(false)
     }
   }
+  const apply = () => run(() => onApply(rows, summary))
+  const create = () => run(() => onCreateScenario?.(rows, summary, scenarioTitle))
+  const stormName = (rp: number) => `${rp}-year 24-hour · ${year} ${future === 'stormy' ? 'stormy' : 'less stormy'}`
+  const stormItem = (r: { rp: number; stormyMm: number; lessStormyMm: number }) => ({
+    rp: r.rp,
+    mm: future === 'stormy' ? r.stormyMm : r.lessStormyMm,
+    name: stormName(r.rp),
+    note: `SWMM-CAT ${year} ${future === 'stormy' ? 'stormy' : 'less stormy'} 24-hour depth, station ${data?.station.id}`,
+  })
 
   return (
     <div className="grid min-h-0 items-start gap-4 lg:grid-cols-[minmax(19rem,23rem)_minmax(0,1fr)]">
@@ -319,11 +339,27 @@ export function ClimatePanel({
             Rainfall is a multiplier; temperature and evaporation are added.
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={() => void apply()} disabled={!rows.length || busy || loading}>
-              {applyLabel}
-            </Button>
+            {onCreateScenario ? (
+              <>
+                <Button size="sm" variant="primary" onClick={() => void create()} disabled={!rows.length || busy || loading}>
+                  Create climate scenario
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => void apply()} disabled={!rows.length || busy || loading}>
+                  {scenarioName ? `Apply to ${scenarioName}` : applyLabel}
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" onClick={() => void apply()} disabled={!rows.length || busy || loading}>
+                {applyLabel}
+              </Button>
+            )}
             {footer}
           </div>
+          {onCreateScenario && rows.length > 0 && (
+            <p className="m-0 mt-2 text-[11.5px] text-muted">
+              Makes “{scenarioTitle}” under {scenarioName ?? 'this scenario'}, so it runs next to it in Runs.
+            </p>
+          )}
         </FormSection>
 
       </div>
@@ -401,7 +437,7 @@ export function ClimatePanel({
                 <th className="py-1 text-right font-medium">Historical</th>
                 <th className="py-1 text-right font-medium">{year} {future === 'stormy' ? 'stormy' : 'less stormy'}</th>
                 <th className="py-1 text-right font-medium">Change</th>
-                {onUseUplift ? <th /> : null}
+                {onAddStorms || onUseUplift ? <th /> : null}
               </tr>
             </thead>
             <tbody>
@@ -414,7 +450,19 @@ export function ClimatePanel({
                     <td className="py-1 text-right">{depth(r.historicalMm)} {dUnit}</td>
                     <td className="py-1 text-right">{depth(f)} {dUnit}</td>
                     <td className="py-1 text-right font-medium">{signed(pct, 1)} %</td>
-                    {onUseUplift ? (
+                    {onAddStorms ? (
+                      <td className="py-1 pl-2 text-right">
+                        <button
+                          type="button"
+                          className="rounded px-1.5 py-0.5 text-[11px] text-accent hover:bg-accent/10 disabled:text-muted"
+                          disabled={busy}
+                          title={`Add ${stormName(r.rp)} as a storm`}
+                          onClick={() => void run(() => onAddStorms([stormItem(r)]))}
+                        >
+                          Add storm
+                        </button>
+                      </td>
+                    ) : onUseUplift ? (
                       <td className="py-1 pl-2 text-right">
                         <button
                           type="button"
@@ -432,9 +480,16 @@ export function ClimatePanel({
               })}
             </tbody>
           </table>
-          <p className="mt-2 text-[12px] leading-relaxed text-muted">
-            Annual maximum 24-hour rain. Stormy and less stormy bracket the likely change.
-          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <p className="m-0 min-w-0 flex-1 text-[12px] leading-relaxed text-muted">
+              Annual maximum 24-hour rain. Stormy and less stormy bracket the likely change.
+            </p>
+            {onAddStorms && storm.length > 0 && (
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => onAddStorms(storm.map(stormItem)))}>
+                Add all as storms
+              </Button>
+            )}
+          </div>
         </Panel>
 
         <p className="px-1 text-[11px] leading-relaxed text-muted">

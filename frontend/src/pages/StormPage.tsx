@@ -205,6 +205,44 @@ export function StormPage({ projectPath }: { projectPath: string }) {
 
   // SWMM-CAT: replace the TEMPERATURE / EVAPORATION / RAINFALL rows of
   // [ADJUSTMENTS], keeping any others (conductivity, pattern rows).
+  const writeAdjustments = async (rows: AdjustmentRow[], summary: string) => {
+    const sec = await api.getSection('ADJUSTMENTS').catch(() => null)
+    const kinds = new Set(rows.map((r) => r.kind))
+    const kept = (sec?.rows ?? []).filter((r) => !kinds.has((r.values[0] ?? '').toUpperCase() as AdjustmentRow['kind']))
+    await api.putSection('ADJUSTMENTS', {
+      rows: [...kept, ...rows.map((r, i) => ({ values: [r.kind, ...r.values.map(String)], comment: i === 0 ? `SWMM-CAT ${summary}` : '' }))],
+    })
+  }
+
+  /** A child of the scenario being edited, with the adjustments in it; the edited scenario stays active. */
+  const createClimateScenario = async (rows: AdjustmentRow[], summary: string, name: string) => {
+    try {
+      await ensureProjectOpen()
+      const before = await api.listScenarios()
+      const taken = new Set(before.scenarios.map((x) => x.name.toLowerCase()))
+      let unique = name
+      for (let n = 2; taken.has(unique.toLowerCase()); n++) unique = `${name} (${n})`
+      const parent = before.scenarios.find((x) => x.id === before.active)
+      await api.createScenario(unique, before.active, `Climate adjustments from SWMM-CAT: ${summary}`)
+      try {
+        await writeAdjustments(rows, summary)
+      } finally {
+        await api.setActiveScenario(before.active)
+      }
+      invalidateProjectQueries(queryClient)
+      for (const k of ['scenarios', 'run-matrix', 'section', 'inp', 'project']) void queryClient.invalidateQueries({ queryKey: [k] })
+      toast({ tone: 'success', title: `Created ${unique}`, description: `Under ${parent?.name ?? 'the current scenario'}. Run it under any storm in Runs.` })
+    } catch (e) {
+      toast({ title: 'Could not create the climate scenario', description: e instanceof Error ? e.message : String(e), tone: 'danger' })
+    }
+  }
+
+  /** Projected 24-hour depths as storms, shaped like the page's design storms. */
+  const addClimateStorms = async (items: { rp: number; mm: number; name: string; note: string }[]) => {
+    const metric = depthUnits === 'metric'
+    await climateStorms.add({ depths: items.map((x) => ({ depth: metric ? x.mm : x.mm / 25.4, name: x.name, rp: x.rp })) }, false)
+  }
+
   const applyAdjustments = async (rows: AdjustmentRow[], summary: string) => {
     try {
       await ensureProjectOpen()
@@ -319,6 +357,9 @@ export function StormPage({ projectPath }: { projectPath: string }) {
 
   const design: DesignSettings = { noaa: noaaData, durationHr, category, subType, timeStepMin, depthUnits, startLocal, uplift, afterHours }
   const adding = useAddDesignStorms(design, showStorm)
+  const climateStorms = useAddDesignStorms({ ...design, durationHr: 24, uplift: 0 })
+  const scenarios = useQuery({ queryKey: ['scenarios'], queryFn: api.listScenarios, enabled: Boolean(projectPath), retry: false })
+  const activeScenarioName = scenarios.data?.scenarios.find((x) => x.id === scenarios.data?.active)?.name
   // The storm on show: the return period last picked, or the typed depth.
   const previewDepth = (focusRp != null ? noaaDepth(design, focusRp) : null) ?? totalDepth
   const previewTitle = focusRp != null && noaaData ? `${focusRp}-year ${durationHr}-hour storm` : `${Number(totalDepth.toFixed(2))} ${depthUnits === 'metric' ? 'mm' : 'in'} ${durationHr}-hour storm`
@@ -1334,15 +1375,11 @@ export function StormPage({ projectPath }: { projectPath: string }) {
           location={locationBlock}
           applyLabel="Write to the model"
           onApply={applyAdjustments}
+          onCreateScenario={createClimateScenario}
+          scenarioName={activeScenarioName}
+          onAddStorms={addClimateStorms}
           inModel={adjustments.data === undefined ? undefined : modelAdjustments}
           onClear={clearAdjustments}
-          onUseUplift={(pct, rp) => {
-            setUplift(pct)
-            setChosen((c) => (c.includes(rp) ? c : [...c, rp].sort((x, y) => x - y)))
-            setFocusRp(rp)
-            setView('design')
-            toast({ title: `Climate uplift set to ${pct} %`, description: `From the ${rp}-year 24-hour storm change. Add the storms on Design storm.` })
-          }}
         />
       </>
     ),
