@@ -2,7 +2,7 @@
  *  the one hyetograph chart every view uses, and the project's storm list. */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CloudRain, CloudSun, Droplets, Gauge, LayoutGrid, Library, MoreHorizontal, Pencil, Play, Plus, Thermometer, Trash2 } from 'lucide-react'
+import { CloudRain, CloudSun, Droplets, Gauge, LayoutGrid, Library, MoreHorizontal, Pencil, Play, Thermometer, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -14,6 +14,8 @@ import { parseSwmmDatFile, type SwmmDatRecord } from '../../lib/storm'
 import { AlertDialog, Button, useToast } from '../ui'
 import { intervalLabel } from './RainGageList'
 import { RowMenu, type RowAction } from './RowMenu'
+import { ManualLink } from '../ManualLink'
+import { MANUAL } from '../../lib/manual'
 
 export type RainView = 'gages' | 'storms' | 'design' | 'record' | 'climate'
 
@@ -25,8 +27,8 @@ const VIEWS: { id: RainView; label: string; icon: typeof CloudRain; group: Group
   { id: 'gages', label: 'Rain gages', icon: Gauge, group: 'advanced' },
   { id: 'climate', label: 'Climate change', icon: Thermometer, group: 'advanced' },
 ]
-const GROUPS: { id: Group; label: string | null }[] = [
-  { id: 'storms', label: null },
+const GROUPS: { id: Group; label: string }[] = [
+  { id: 'storms', label: 'Storms' },
   { id: 'make', label: 'Make a storm' },
   { id: 'advanced', label: 'Model rain (advanced)' },
 ]
@@ -288,10 +290,8 @@ export function StormsView({ onMake, select }: { onMake: (v: RainView) => void; 
         title="Storms"
         actions={
           <>
-            <Button variant="outline" onClick={() => onMake('design')}>
-              <Plus className="h-3.5 w-3.5" /> New design storm
-            </Button>
-            <Button variant="primary" onClick={() => navigate('/runs')}>
+            <ManualLink href={MANUAL.rainfall}>In the manual</ManualLink>
+            <Button size="sm" variant="primary" onClick={() => navigate('/runs')}>
               <LayoutGrid className="h-3.5 w-3.5" /> Run scenarios × storms
             </Button>
           </>

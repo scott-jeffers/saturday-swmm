@@ -6,6 +6,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 ## [Unreleased]
 
 **Rainfall**
+- Every group in the Rainfall section list is labelled (Storms, Make a storm, Model rain), Climate change shows how many adjustments the model has, and each view links to its part of the manual, as on Simulation options and Water quality.
 - The page now starts on **Storms**: the model's own rain first, then each storm, with which scenarios have run under each and whether those results are out of date. **Run scenarios × storms** is the one main button. Making a storm (design storm, rain record) comes next, and the rain gages and climate adjustments sit under "Model rain (advanced)".
 - Design storm is laid out as steps: where, how much rain, shape, add. NOAA Atlas 14 depths load by themselves into a table; click a depth to use it. **Add storm** takes you to the new storm. Writing a storm into the .inp is still there, as "Write it into the .inp instead".
 - Rain gages: set a gage's snow catch factor and, for a rain file holding several stations, which station it reads (the fields EPA SWMM's gage editor has). Right-click a gage or a rain file for its actions.

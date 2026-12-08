@@ -21,6 +21,8 @@ import { LocationPicker } from '../components/storm/LocationPicker'
 import { Button, Panel, Switch, useToast } from '../components/ui'
 import { DEFAULT_RAIN_VIEW, FormSection, guessInterval, Hyetograph, RainNav, rainSummary, rainViewOf, StormsView, toRainPoints, TwoPane, ViewHeader, type RainPoint, type RainView } from '../components/storm/RainParts'
 import { cn } from '../lib/cn'
+import { ManualLink } from '../components/ManualLink'
+import { MANUAL } from '../lib/manual'
 import { RainGageList, type GageInfo, type GageSave } from '../components/storm/RainGageList'
 import { SaveToModel } from '../components/storm/SaveToModel'
 import {
@@ -889,9 +891,12 @@ export function StormPage({ projectPath }: { projectPath: string }) {
         <ViewHeader
           title="Rain gages"
           actions={
-            <Button size="sm" variant="ghost" onClick={() => navigate('/series')}>
-              <ChartSpline className="h-3.5 w-3.5" /> Edit time series
-            </Button>
+            <>
+              <ManualLink href={MANUAL.rainGages}>In the manual</ManualLink>
+              <Button size="sm" variant="ghost" onClick={() => navigate('/series')}>
+                <ChartSpline className="h-3.5 w-3.5" /> Edit time series
+              </Button>
+            </>
           }
         >
           Where the .inp reads rain. Running under a storm points every gage at it for you.
@@ -949,7 +954,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
 
     design: (
       <>
-        <ViewHeader title="Design storm">
+        <ViewHeader title="Design storm" actions={<ManualLink href={MANUAL.rainfall}>In the manual</ManualLink>}>
           A synthetic storm from NOAA Atlas 14 depths at the model’s location. Add it, then run under it.
         </ViewHeader>
         <TwoPane
@@ -1183,7 +1188,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
 
     record: (
       <>
-        <ViewHeader title="Rain record">
+        <ViewHeader title="Rain record" actions={<ManualLink href={MANUAL.rainfall}>In the manual</ManualLink>}>
           Hourly rain and temperature at the pin, from Open-Meteo (ERA5-Land).
         </ViewHeader>
         <TwoPane
@@ -1354,7 +1359,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
 
     climate: (
       <>
-        <ViewHeader title="Climate change">
+        <ViewHeader title="Climate change" actions={<ManualLink href={MANUAL.climatology}>In the manual</ManualLink>}>
           Monthly rain, temperature and evaporation changes from EPA’s SWMM-CAT projections at the pin.
         </ViewHeader>
         <ClimatePanel
@@ -1382,7 +1387,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
       <RainNav
         view={view}
         onChange={setView}
-        counts={{ gages: raingages.data?.length, storms: storms.data ? storms.data.storms.filter((x) => x.kind !== 'model').length : undefined }}
+        counts={{ gages: raingages.data?.length, storms: storms.data ? storms.data.storms.filter((x) => x.kind !== 'model').length : undefined, climate: adjustments.data === undefined ? undefined : modelAdjustments.length }}
       />
       <div className="min-h-0 min-w-0 flex-1 overflow-auto">
         <div className="mx-auto max-w-[1440px] px-5 pb-10 pt-5 sm:px-6">{views[view]}</div>
