@@ -5,6 +5,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+- Online: the open scenario keeps its own name (for example "With LID") in the Results subtitle and the printed report, instead of "Base".
 **Move and reshape on the map (Edit mode)**
 - Right-click a node or subcatchment and choose **Move**: it follows the pointer and a click places it. A moved node takes its links' ends with it.
 - Right-click a link or subcatchment and choose **Edit vertices**: drag a bend, drag a segment to add one, right-click a bend or press Del to remove it. Bends snap to nodes and to neighbouring subcatchment corners (hold Alt to place freely). Enter, **Done** or a click on empty map finishes; Esc cancels.
