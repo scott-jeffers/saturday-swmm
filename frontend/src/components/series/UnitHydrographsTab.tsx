@@ -10,7 +10,7 @@ import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, X
 import { cn } from '../../lib/cn'
 import { MONTHS, RESPONSES, emptyRtk, freeName, rtkCurve, usedBy, type Month, type RdiiRow, type Response, type Rtk, type Sections, type UnitHydrograph } from '../../lib/seriesData'
 import { Button } from '../ui'
-import { EmptyEditor, ItemHeader, ItemList, Stat, axisTick, fmt, tooltipStyle } from './shared'
+import { EmptyEditor, ItemHeader, ItemList, Stat, axisTick, fmt, focusName, itemMenu, tooltipStyle, useConfirmDelete } from './shared'
 
 const RESP_LABEL: Record<Response, string> = { SHORT: 'Short term (fast inflow)', MEDIUM: 'Medium term', LONG: 'Long term (slow infiltration)' }
 const RESP_COLOR: Record<Response, string> = { SHORT: 'var(--color-ic-rain)', MEDIUM: 'var(--color-ic-scen)', LONG: 'var(--color-ic-land)' }
@@ -52,6 +52,7 @@ export function UnitHydrographsTab({
   us: boolean
 }) {
   const current = list.find((u) => u.name === pick) ?? list[0] ?? null
+  const [confirmDelete, deleteDialog] = useConfirmDelete('unit hydrograph', 'Deleting it also takes their RDII away.')
   const names = list.map((u) => u.name)
   const items = list.map((u) => {
     const r = rtkCurve(u.months.ALL ?? Object.values(u.months)[0]).totalR
@@ -63,10 +64,23 @@ export function UnitHydrographsTab({
     setPick(name)
   }
   const update = (u: UnitHydrograph) => current && setList(list.map((x) => (x.name === current.name ? u : x)))
+  const duplicate = (name: string) => {
+    const src = list.find((u) => u.name === name)
+    if (!src) return
+    const n = freeName(`${name}_copy`, names)
+    setList([...list, { ...structuredClone(src), name: n }])
+    setPick(n)
+  }
+  const remove = (name: string) =>
+    confirmDelete(name, usedBy('hydrograph', name, secs), () => {
+      setList(list.filter((u) => u.name !== name))
+      setRdii(rdii.filter((r) => r.uh.toUpperCase() !== name.toUpperCase()))
+      setPick(null)
+    })
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 max-md:flex-col">
-      <ItemList noun="unit hydrographs" items={items} current={current?.name ?? null} onPick={setPick} onAdd={() => add()} addLabel="New unit hydrograph" missing={missing} onCreateMissing={(n) => add(n)} />
+      <ItemList noun="unit hydrographs" items={items} current={current?.name ?? null} onPick={setPick} onAdd={() => add()} addLabel="New unit hydrograph" missing={missing} onCreateMissing={(n) => add(n)} menu={(n) => itemMenu({ onRename: focusName, onDuplicate: () => duplicate(n), onDelete: () => remove(n) })} />
       {current ? (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
           <ItemHeader
@@ -77,16 +91,8 @@ export function UnitHydrographsTab({
               onRename(current.name, to)
               setPick(to)
             }}
-            onDuplicate={() => {
-              const n = freeName(`${current.name}_copy`, names)
-              setList([...list, { ...structuredClone(current), name: n }])
-              setPick(n)
-            }}
-            onDelete={() => {
-              setList(list.filter((u) => u.name !== current.name))
-              setRdii(rdii.filter((r) => r.uh.toUpperCase() !== current.name.toUpperCase()))
-              setPick(null)
-            }}
+            onDuplicate={() => duplicate(current.name)}
+            onDelete={() => remove(current.name)}
           >
             <label className="inline-flex items-center gap-1.5 text-[12px] text-muted">
               Rain gage
@@ -107,15 +113,15 @@ export function UnitHydrographsTab({
       ) : (
         <EmptyEditor
           icon={<Waves className="h-5 w-5 text-ic-water" />}
-          title="No unit hydrographs yet"
-          body="Unit hydrographs add rainfall-derived infiltration and inflow (RDII) to sanitary sewers: rain on a sewershed reaches the pipes through leaks and connections, quickly and then slowly. Each one is up to three triangles (the RTK method) fitted to flow monitoring."
+          body={gages.length ? 'No unit hydrographs yet. They add rainfall-derived infiltration and inflow (RDII) to sewers.' : 'No unit hydrographs yet. They need a rain gage, so add one on the Rainfall page first.'}
           actions={
-            <Button variant="primary" onClick={() => add()} disabled={!gages.length}>
+            <Button variant="primary" size="sm" onClick={() => add()} disabled={!gages.length}>
               New unit hydrograph
             </Button>
           }
         />
       )}
+      {deleteDialog}
     </div>
   )
 }
@@ -220,7 +226,7 @@ function UhEditor({ u, update, us }: { u: UnitHydrograph; update: (u: UnitHydrog
           <input type="checkbox" checked={ia} onChange={(e) => setIa(e.target.checked)} /> Initial abstraction (Dmax, Drecov, Dinit)
         </label>
       </div>
-      <div className="h-60 rounded-lg border border-border bg-elevated px-1 pt-2">
+      <div className="h-60 rounded-lg border border-border bg-elevated px-1 pt-2" title="Each triangle peaks at T hours and falls back over K × T hours; its area is R.">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={curve.pts} margin={{ top: 6, right: 16, bottom: 22, left: 6 }}>
             <CartesianGrid stroke="var(--color-border)" strokeDasharray="2 4" />
@@ -235,9 +241,6 @@ function UhEditor({ u, update, us }: { u: UnitHydrograph; update: (u: UnitHydrog
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <p className="m-0 max-w-3xl text-[12px] leading-relaxed text-muted">
-        Each triangle rises to its peak at T hours and falls back over K × T hours; the area under it is R. RDII at a node is this response to the rain gage’s rainfall, times the sewershed area.
-      </p>
     </div>
   )
 }

@@ -10,6 +10,9 @@ import {
   parseHydrographs,
   parsePatternList,
   parseTimeSeries,
+  rainDepth,
+  readSectionNotes,
+  sectionText,
   perCapitaToFlow,
   readPairs,
   readSeriesText,
@@ -156,5 +159,56 @@ describe('reading files', () => {
   })
   it('makes free names', () => {
     expect(freeName('Pump curve', ['Pump_curve', 'pump_curve2'])).toBe('Pump_curve3')
+  })
+})
+
+describe('descriptions and section text', () => {
+  const inp = [
+    '[TIMESERIES]',
+    ';;Name  Date  Time  Value',
+    '; NOAA Atlas 14 2-yr',
+    '; 5-min intensities',
+    'TS1  0:00  0.5',
+    'TS1  0:05  1.5',
+    'EXT  FILE  "C:\\data\\rain 1.dat"',
+    '',
+    '[CURVES]',
+    'C1  STORAGE  0  10',
+  ].join('\n')
+
+  it('reads the comment lines above an item as its description', () => {
+    const { header, descs } = readSectionNotes(inp, 'TIMESERIES')
+    expect(header).toEqual([';;Name  Date  Time  Value'])
+    expect(descs.get('TS1')).toBe('NOAA Atlas 14 2-yr\n5-min intensities')
+    expect(descs.has('EXT')).toBe(false)
+    expect(readSectionNotes(inp, 'CURVES').descs.size).toBe(0)
+  })
+
+  it('writes descriptions back above each item and keeps file paths quoted', () => {
+    const rows = [
+      { values: ['TS1', '0:00', '0.5'] },
+      { values: ['TS1', '0:05', '1.5'] },
+      { values: ['EXT', 'FILE', '"C:\\data\\rain 1.dat"'] },
+    ]
+    const text = sectionText('TIMESERIES', rows, [{ name: 'TS1', desc: 'NOAA Atlas 14 2-yr\n5-min intensities' }, { name: 'EXT' }], [';;Name  Date  Time  Value'])
+    const back = readSectionNotes(`[TIMESERIES]\n${text}`, 'TIMESERIES')
+    expect(back.descs.get('TS1')).toBe('NOAA Atlas 14 2-yr\n5-min intensities')
+    expect(text.split('\n').filter((l) => l.startsWith(';NOAA'))).toHaveLength(1)
+    expect(text).toContain('"C:\\data\\rain 1.dat"')
+    const series = parseTimeSeries(text.split('\n').filter((l) => !l.startsWith(';')).map((l) => ({ values: l.match(/"[^"]*"|\S+/g)! })))
+    expect(series.find((s) => s.name === 'EXT')?.file).toBe('C:\\data\\rain 1.dat')
+    expect(series.find((s) => s.name === 'TS1')?.points).toHaveLength(2)
+  })
+})
+
+describe('rainDepth', () => {
+  const s = { name: 'R', points: [{ date: '', time: '0:00', value: '1.2' }, { date: '', time: '0:05', value: '2.4' }, { date: '', time: '0:10', value: '0' }] }
+  it('turns intensities into a depth with the gage interval', () => {
+    expect(rainDepth(s, ['G', 'INTENSITY', '0:05', '1.0', 'TIMESERIES', 'R'])).toBeCloseTo(0.3)
+  })
+  it('adds up volumes and reads a cumulative total', () => {
+    expect(rainDepth(s, ['G', 'VOLUME', '0:05', '1.0', 'TIMESERIES', 'R'])).toBeCloseTo(3.6)
+    const c = { name: 'R', points: [{ date: '', time: '0:00', value: '0' }, { date: '', time: '1:00', value: '0.4' }, { date: '', time: '2:00', value: '1.1' }] }
+    expect(rainDepth(c, ['G', 'CUMULATIVE', '1:00', '1.0', 'TIMESERIES', 'R'])).toBeCloseTo(1.1)
   })
 })
