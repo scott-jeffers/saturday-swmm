@@ -69,9 +69,64 @@ def draw(inp, name, flood=False):
     (OUT / f"{name}.svg").write_text("".join(o))
     print(name, len(links), "links", len(polys), "subs")
 
+def draw_flood(ss2d, inp, name):
+    """Peak flood depths from a viewer 2D package, over the network, cropped to the mesh."""
+    import gzip, json, struct
+    import numpy as np
+    b = gzip.open(ss2d).read()
+    n = struct.unpack("<I", b[8:12])[0]
+    h = json.loads(b[12:12 + n]); off = 12 + n; off += (-off) % 8
+    nv, nt = h["vertex_count"], h["triangle_count"]
+    v = np.frombuffer(b, "<f8", nv * 2, off).reshape(-1, 2); off += nv * 16
+    t = np.frombuffer(b, "<u4", nt * 3, off).reshape(-1, 3); off += nt * 12
+    env = np.frombuffer(b, "<f4", nt, off)
+    c = v[t].mean(axis=1)
+    x0, y0 = v.min(axis=0); x1, y1 = v.max(axis=0)
+    sc = min((W - 2 * PAD) / (x1 - x0), (H - 2 * PAD) / (y1 - y0))
+    ox = (W - (x1 - x0) * sc) / 2; oy = (H - (y1 - y0) * sc) / 2
+    T = lambda p: (round(ox + (p[0] - x0) * sc, 1), round(H - (oy + (p[1] - y0) * sc), 1))
+    o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}">', f'<rect width="{W}" height="{H}" fill="#eef2f5"/>']
+    # The mesh outline, then depth on a 2 px grid in four shades.
+    G = 2.0
+    ix = ((ox + (c[:, 0] - x0) * sc) / G).astype(int); iy = ((H - (oy + (c[:, 1] - y0) * sc)) / G).astype(int)
+    nx, ny = int(W / G) + 1, int(H / G) + 1
+    mesh = np.zeros((ny, nx), bool); mesh[iy, ix] = True
+    dep = np.zeros((ny, nx)); np.maximum.at(dep, (iy, ix), env)
+    def runs(mask, fill):
+        d = []
+        for r in range(ny):
+            row = mask[r]; k = 0
+            while k < nx:
+                if row[k]:
+                    e = k
+                    while e < nx and row[e]: e += 1
+                    d.append(f"M{k*G:g} {r*G:g}h{(e-k)*G:g}v{G:g}h{-(e-k)*G:g}z"); k = e
+                else: k += 1
+        if d: o.append(f'<path d="{"".join(d)}" fill="{fill}"/>')
+    runs(mesh, "#dbe4ea")
+    for lo, hi, col in ((0.05, 0.3, "#93c5fd"), (0.3, 0.6, "#60a5fa"), (0.6, 1.0, "#2563eb"), (1.0, 99, "#1e3a8a")):
+        runs((dep >= lo) & (dep < hi), col)
+    sec = sections(inp.read_text(errors="replace"))
+    xy = {r[0]: (float(r[1]), float(r[2])) for r in sec.get("COORDINATES", []) if len(r) >= 3}
+    bends = {}
+    for r in sec.get("VERTICES", []):
+        if len(r) >= 3: bends.setdefault(r[0], []).append((float(r[1]), float(r[2])))
+    segs = []
+    for s in ("CONDUITS", "WEIRS", "ORIFICES"):
+        for r in sec.get(s, []):
+            if len(r) >= 3 and r[1] in xy and r[2] in xy:
+                pts = [T(p) for p in [xy[r[1]], *bends.get(r[0], []), xy[r[2]]]]
+                if all(0 <= a <= W and 0 <= b <= H for a, b in pts):
+                    segs.append("M" + "L".join(f"{a:g} {b:g}" for a, b in pts))
+    o.append(f'<path d="{"".join(segs)}" stroke="#334155" stroke-opacity="0.55" stroke-width="0.7" fill="none"/>')
+    o.append("</svg>")
+    (OUT / f"{name}.svg").write_text("".join(o))
+    print(name, int((env >= 0.05).sum()), "flooded cells")
+
 draw(EX / "bellinge.inp", "bellinge")
 draw(EX / "bellinge-2d/bellinge-2d.inp", "bellinge-2d", flood=True)
 draw(EX / "lid-sample/lid-sample.inp", "lid")
 draw(EX / "drexel/drexel.inp", "drexel")
 draw(EX / "philly-sanitary/philly-sanitary.inp", "philly-sanitary")
 draw(EX / "exton/exton.inp", "exton")
+draw_flood(EX / "exton-2d/exton-2d.ss2d.gz", EX / "exton-2d/exton-2d.inp", "exton-2d")

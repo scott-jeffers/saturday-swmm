@@ -25,7 +25,19 @@ const EXAMPLES = {
   drexel: ['drexel/drexel.inp', 'drexel/drexel-nolid.rpt', 'drexel/drexel-nolid.out', 'drexel/drexel.rpt', 'drexel/drexel.out'],
   phl: ['philly-sanitary/philly-sanitary.inp', 'philly-sanitary/philly-sanitary-rehab.rpt', 'philly-sanitary/philly-sanitary-rehab.out', 'philly-sanitary/philly-sanitary.rpt', 'philly-sanitary/philly-sanitary.out'],
   ext: ['exton/exton.inp', 'exton/exton-culverts.rpt', 'exton/exton-culverts.out', 'exton/exton.rpt', 'exton/exton.out'],
+  ext2d: ['exton-2d/exton-2d.inp', 'exton-2d/exton-2d.rpt', 'exton-2d/exton-2d.out', 'exton-2d/exton-2d.ss2d.gz'],
 } as const
+
+/** Each example's coordinate system: Bellinge is ETRS89 / UTM 32N, the Pennsylvania ones Pennsylvania South (ft). */
+const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
+  lid: 'EPSG:2272',
+  '1d': 'EPSG:25832',
+  '2d': 'EPSG:25832',
+  drexel: 'EPSG:2272',
+  phl: 'EPSG:2272',
+  ext: 'EPSG:2272',
+  ext2d: 'EPSG:2272',
+}
 
 /** Background GIS layers some examples open with (GeoJSON in lon/lat, under examples/). */
 type ExampleLayer =
@@ -54,6 +66,13 @@ const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>> = {
     { web: { kind: 'wms', url: 'https://www.mrlc.gov/geoserver/mrlc_display/wms', wms_layers: 'mrlc_display:NLCD_2021_Impervious_L48' }, name: 'Impervious surface (NLCD 2021)', visible: false, opacity: 0.6 },
     { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
     { web: { kind: 'arcgis', url: 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:11' }, name: 'Parcels (Chester County, PASDA)', visible: false, opacity: 0.8 },
+    { web: { kind: 'arcgis', url: 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:14' }, name: 'Buildings (Chester County, PASDA)', visible: false, opacity: 0.8 },
+  ],
+  ext2d: [
+    { file: 'exton/gis/streams.geojson', name: 'Streams (USGS NHD)', visible: false, style: { color: '#38bdf8', line_width: 2.5, label_field: 'name' } },
+    { file: 'exton/gis/detention_basins.geojson', name: 'Detention basins (county inventory)', visible: true, style: { color: '#16a34a', fill_opacity: 0.25, line_width: 1 } },
+    { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: true, opacity: 0.5 },
+    { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
     { web: { kind: 'arcgis', url: 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:14' }, name: 'Buildings (Chester County, PASDA)', visible: false, opacity: 0.8 },
   ],
 }
@@ -87,6 +106,11 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     key: 'ext', thumb: 'exton', title: 'Downtown Exton stormwater', place: 'Exton, Pennsylvania, United States', size: 'About 30 MB',
     about: 'The 8.4-square-mile Valley Creek watershed above downtown, built from public GIS: the township’s real storm sewers, lidar-traced catchments, creek sections and swales, culverts that overtop the roads, 47 detention basins, NLCD and SSURGO. Peaks checked against USGS StreamStats.',
     tags: ['1,800+ links', 'Built from public GIS', 'Checked against USGS', 'Live GIS layers', '2 runs to compare'],
+  },
+  {
+    key: 'ext2d', thumb: 'exton-2d', title: 'Downtown Exton 2D flood', place: 'Exton, Pennsylvania, United States', size: 'About 16 MB',
+    about: 'The Exton model with a 90,000-cell street and floodplain surface on 2024 USGS lidar. In a 100-year cloudburst Valley Creek leaves its banks through downtown and Lionville Run ponds behind Lincoln Highway. Play it to watch the water spread and drain.',
+    tags: ['2D surface mesh', 'Creek floodplain flooding', 'Lidar terrain', 'OpenSWMM 6'],
   },
   {
     key: '1d', thumb: 'bellinge', title: 'Bellinge', place: 'Odense, Denmark', size: 'About 22 MB',
@@ -134,9 +158,8 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
           return new File([await r.blob()], name)
         }),
       )
-      // Bellinge, Odense (Denmark): ETRS89 / UTM 32N; the Philadelphia examples are in Pennsylvania South (ft)
       const pair = PAIRS[kind]
-      const opened = await take(files, pair ? 'EPSG:2272' : 'EPSG:25832')
+      const opened = await take(files, EXAMPLE_CRS[kind])
       // An example's results are runs of its model (the base, under its own rain), not imported files.
       if (opened && !pair) for (const r of getProject()?.results ?? []) if (r.imported) await updateResult(r.id, { scenarioId: 'base', scenarioName: 'Base' })
       // The two runs, named, and ready to compare.
@@ -175,6 +198,8 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
         } catch {
           /* the example still opens, as two runs */
         }
+      }
+      if (opened) {
         for (const g of EXAMPLE_GIS[kind] ?? []) {
           try {
             if ('web' in g) {
