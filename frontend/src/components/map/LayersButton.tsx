@@ -1,5 +1,5 @@
 import { ToolbarFit } from '../ui/fit'
-import { ChevronRight, Eye, EyeOff, Layers, RotateCcw } from 'lucide-react'
+import { ChevronRight, Eye, EyeOff, Layers, PanelLeftClose, RotateCcw } from 'lucide-react'
 import { Fragment, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useResolvedTheme } from '../../lib/theme'
 import { cn } from '../../lib/cn'
@@ -88,6 +88,8 @@ function Glyph({ shape, color, opacity }: { shape: Row['shape']; color: string; 
 }
 
 export type LayersButtonProps = {
+  /** Desktop: the button shows and hides the docked panel instead of opening a popover. */
+  dock?: { open: boolean; onToggle: () => void }
   basemap: BasemapMode
   onBasemap: (b: BasemapMode) => void
   customTiles: string
@@ -135,110 +137,15 @@ const BLANK_LIGHT_SWATCH: CSSProperties = {
     'linear-gradient(#0b122014 1px, transparent 1px) 0 0 / 10px 10px, linear-gradient(90deg, #0b122014 1px, transparent 1px) 0 0 / 10px 10px, #eef1f5',
 }
 
-export function LayersButton(p: LayersButtonProps) {
-  const squeezed = useContext(ToolbarFit) >= 1
+/** The list itself: SWMM layers first, then what else is drawn, then the background map. */
+function LayersBody(p: LayersButtonProps) {
   const labelChoice = useLabelChoices()
   const theme = useResolvedTheme()
-  const [open, setOpen] = useState(false)
   const [expanded, setExpanded] = useState<StyleKey | null>(null)
-  const root = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const down = (e: MouseEvent) => {
-      const t = e.target as Element
-      // A dialog opened from inside (e.g. a GIS layer's CRS question) is not "outside".
-      if (t.closest?.('[role="dialog"],[role="alertdialog"],[data-radix-popper-content-wrapper]') && !root.current?.contains(t)) return
-      if (root.current && !root.current.contains(t)) setOpen(false)
-    }
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    document.addEventListener('mousedown', down)
-    window.addEventListener('keydown', key)
-    return () => {
-      document.removeEventListener('mousedown', down)
-      window.removeEventListener('keydown', key)
-    }
-  }, [open])
-
   const rows = ROWS.filter((r) => (p.counts[r.key] ?? 0) > 0)
-
   return (
-    <div ref={root} className="pointer-events-auto relative">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-label="Layers"
-        title="Layers: background, visibility and style"
-        onClick={() => setOpen((v) => !v)}
-        className={
-          p.toolbar
-            ? cn(
-                'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors',
-                open ? 'bg-accent/15 font-medium text-accent-soft' : 'text-fg-soft hover:bg-fg/[0.06] hover:text-fg',
-              )
-            : cn(
-                'inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium shadow-[var(--shadow-panel)] backdrop-blur transition-colors',
-                open ? 'border-accent/60 bg-elevated text-fg' : 'border-border bg-elevated/95 text-fg-soft hover:text-fg',
-              )
-        }
-      >
-        <Layers className={p.toolbar ? 'h-3.5 w-3.5' : 'h-4 w-4 text-ic-land'} />
-        {p.toolbar ? !squeezed && <span className={p.compact ? 'hidden 2xl:inline' : 'hidden lg:inline'}>Layers</span> : 'Layers'}
-      </button>
-
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Layers"
-          className={cn(
-            'absolute right-0 z-40 flex max-h-[min(680px,calc(100vh-10rem))] w-[300px] flex-col overflow-hidden rounded-xl border border-border bg-elevated shadow-[var(--shadow-panel)]',
-            p.toolbar ? 'top-9' : 'top-11',
-            // Phones: the tab bar scrolls, so the panel floats over the map instead.
-            'max-md:fixed max-md:inset-x-2 max-md:top-[7.5rem] max-md:w-auto max-md:max-h-[calc(100vh-9rem)]',
-          )}
-        >
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            <h3 className="m-0 mb-2 text-[12px] font-semibold text-fg">Background</h3>
-            <div className="grid grid-cols-3 gap-2">
-              {BACKGROUNDS.map((b) => {
-                const disabled = !p.hasCrs && b.mode !== 'projected' && b.mode !== 'custom'
-                const on = p.basemap === b.mode
-                return (
-                  <button
-                    key={b.mode}
-                    type="button"
-                    disabled={disabled}
-                    title={disabled ? 'Set the coordinate system first' : b.label}
-                    onClick={() => p.onBasemap(b.mode)}
-                    className="group flex flex-col items-center gap-1 disabled:opacity-40"
-                  >
-                    <span
-                      className={cn(
-                        'block h-11 w-full rounded-md ring-1 ring-border transition',
-                        on ? 'ring-2 ring-accent' : 'group-hover:ring-border-strong',
-                        b.mode === 'custom' && 'border border-dashed border-border-strong bg-fg/[0.03] ring-0',
-                      )}
-                      style={b.mode === 'projected' && theme === 'light' ? BLANK_LIGHT_SWATCH : b.swatch}
-                    >
-                      {b.mode === 'custom' && <span className="flex h-full items-center justify-center text-[15px] text-muted">+</span>}
-                    </span>
-                    <span className={cn('text-[11px]', on ? 'font-medium text-fg' : 'text-muted')}>{b.label}</span>
-                  </button>
-                )
-              })}
-            </div>
-            {p.basemap === 'custom' && (
-              <input
-                className="field mt-2 h-7 w-full font-mono text-[11px]"
-                aria-label="Custom tile URL"
-                defaultValue={p.customTiles}
-                placeholder="https://tile.example.com/{z}/{x}/{y}.png"
-                onBlur={(e) => p.onCustomTiles(e.target.value.trim())}
-                onKeyDown={(e) => e.key === 'Enter' && p.onCustomTiles((e.target as HTMLInputElement).value.trim())}
-              />
-            )}
-
-            <h3 className="m-0 mb-1 mt-4 text-[12px] font-semibold text-fg">Elements</h3>
+            <h3 className="m-0 mb-1 text-[12px] font-semibold text-fg">SWMM model</h3>
             <ul className="m-0 list-none p-0">
               {rows.map((r) => {
                 const vis = p.visible[r.key]
@@ -438,8 +345,125 @@ export function LayersButton(p: LayersButtonProps) {
                 <Switch checked={p.floodplain.on && p.floodplain.available} disabled={!p.floodplain.available} onCheckedChange={p.floodplain.onToggle} />
               </label>
             )}
+            <h3 className="m-0 mb-2 mt-4 text-[12px] font-semibold text-fg">Background map</h3>
+            <div className="grid grid-cols-3 gap-2">
+              {BACKGROUNDS.map((b) => {
+                const disabled = !p.hasCrs && b.mode !== 'projected' && b.mode !== 'custom'
+                const on = p.basemap === b.mode
+                return (
+                  <button
+                    key={b.mode}
+                    type="button"
+                    disabled={disabled}
+                    title={disabled ? 'Set the coordinate system first' : b.label}
+                    onClick={() => p.onBasemap(b.mode)}
+                    className="group flex flex-col items-center gap-1 disabled:opacity-40"
+                  >
+                    <span
+                      className={cn(
+                        'block h-11 w-full rounded-md ring-1 ring-border transition',
+                        on ? 'ring-2 ring-accent' : 'group-hover:ring-border-strong',
+                        b.mode === 'custom' && 'border border-dashed border-border-strong bg-fg/[0.03] ring-0',
+                      )}
+                      style={b.mode === 'projected' && theme === 'light' ? BLANK_LIGHT_SWATCH : b.swatch}
+                    >
+                      {b.mode === 'custom' && <span className="flex h-full items-center justify-center text-[15px] text-muted">+</span>}
+                    </span>
+                    <span className={cn('text-[11px]', on ? 'font-medium text-fg' : 'text-muted')}>{b.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+            {p.basemap === 'custom' && (
+              <input
+                className="field mt-2 h-7 w-full font-mono text-[11px]"
+                aria-label="Custom tile URL"
+                defaultValue={p.customTiles}
+                placeholder="https://tile.example.com/{z}/{x}/{y}.png"
+                onBlur={(e) => p.onCustomTiles(e.target.value.trim())}
+                onKeyDown={(e) => e.key === 'Enter' && p.onCustomTiles((e.target as HTMLInputElement).value.trim())}
+              />
+            )}
+
             {p.gis && <div className="mt-3">{p.gis}</div>}
           </div>
+  )
+}
+
+/** Layers as a panel docked on the left of the map, the way GIS tools show them. */
+export function LayersDock(p: LayersButtonProps & { onClose: () => void }) {
+  return (
+    <aside aria-label="Layers" className="print-hidden flex h-full w-[280px] shrink-0 flex-col border-r border-border bg-elevated max-md:hidden">
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3">
+        <Layers aria-hidden className="h-4 w-4 text-ic-land" />
+        <h2 className="m-0 flex-1 text-[13px] font-semibold">Layers</h2>
+        <button type="button" onClick={p.onClose} aria-label="Hide the layers panel" className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-fg/[0.06] hover:text-fg">
+          <PanelLeftClose className="h-4 w-4" />
+        </button>
+      </div>
+      <LayersBody {...p} />
+    </aside>
+  )
+}
+
+export function LayersButton(p: LayersButtonProps) {
+  const squeezed = useContext(ToolbarFit) >= 1
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const down = (e: MouseEvent) => {
+      const t = e.target as Element
+      // A dialog opened from inside (e.g. a GIS layer's CRS question) is not "outside".
+      if (t.closest?.('[role="dialog"],[role="alertdialog"],[data-radix-popper-content-wrapper]') && !root.current?.contains(t)) return
+      if (root.current && !root.current.contains(t)) setOpen(false)
+    }
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', down)
+    window.addEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('mousedown', down)
+      window.removeEventListener('keydown', key)
+    }
+  }, [open])
+
+  return (
+    <div ref={root} className="pointer-events-auto relative">
+      <button
+        type="button"
+        aria-expanded={p.dock ? p.dock.open : open}
+        aria-label="Layers"
+        title={p.dock ? (p.dock.open ? 'Hide the layers panel' : 'Show the layers panel') : 'Layers: background, visibility and style'}
+        onClick={() => (p.dock ? p.dock.onToggle() : setOpen((v) => !v))}
+        className={
+          p.toolbar
+            ? cn(
+                'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors',
+                (p.dock ? p.dock.open : open) ? 'bg-accent/15 font-medium text-accent-soft' : 'text-fg-soft hover:bg-fg/[0.06] hover:text-fg',
+              )
+            : cn(
+                'inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium shadow-[var(--shadow-panel)] backdrop-blur transition-colors',
+                open ? 'border-accent/60 bg-elevated text-fg' : 'border-border bg-elevated/95 text-fg-soft hover:text-fg',
+              )
+        }
+      >
+        <Layers className={p.toolbar ? 'h-3.5 w-3.5' : 'h-4 w-4 text-ic-land'} />
+        {p.toolbar ? !squeezed && <span className={p.compact ? 'hidden 2xl:inline' : 'hidden lg:inline'}>Layers</span> : 'Layers'}
+      </button>
+
+      {open && !p.dock && (
+        <div
+          role="dialog"
+          aria-label="Layers"
+          className={cn(
+            'absolute right-0 z-40 flex max-h-[min(680px,calc(100vh-10rem))] w-[300px] flex-col overflow-hidden rounded-xl border border-border bg-elevated shadow-[var(--shadow-panel)]',
+            p.toolbar ? 'top-9' : 'top-11',
+            // Phones: the tab bar scrolls, so the panel floats over the map instead.
+            'max-md:fixed max-md:inset-x-2 max-md:top-[7.5rem] max-md:w-auto max-md:max-h-[calc(100vh-9rem)]',
+          )}
+        >
+          <LayersBody {...p} />
         </div>
       )}
     </div>

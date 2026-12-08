@@ -11,6 +11,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - History and the Python console are icons on the right of the top bar; keyboard shortcuts, the SWMM manual and About are under one Help menu.
 - Every page keeps its address, so bookmarks and links still work. Phones keep the slide-in menu.
 
+**Layers panel on the Map (desktop)**
+- Layers sit in a panel docked on the left of the map, like a GIS: SWMM layers first (show, hide, size, opacity, colour), then labels, 3D buildings and floodplain, then the background map.
+- The Layers button in the map toolbar shows and hides the panel; it stays as you left it. While it is open, the map legend leaves out the element types the panel already lists.
+
 **Accessibility**
 - Filled buttons (Run, Open project, Add this storm…) use a darker blue so white labels meet 4.5:1 contrast.
 - Links inside sentences are underlined, not told apart by colour alone.
