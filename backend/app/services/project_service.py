@@ -127,6 +127,33 @@ class ProjectService:
         path = self._settings_path()
         atomic_write_text(path, json.dumps(data, indent=2) + "\n")
 
+    # ---------------------------------------------------------- saved views
+    #: Saved graphs and profiles live in the project's settings file, so they travel
+    #: with the folder (and its .zip) instead of staying in one browser.
+    VIEW_KEYS = {"graphs": "saved_graphs", "profiles": "saved_profiles"}
+
+    def get_views(self) -> dict[str, Any]:
+        """The project's saved graphs and profiles; null where it has never saved any."""
+        settings = self._read_settings()
+        out: dict[str, Any] = {}
+        for name, key in self.VIEW_KEYS.items():
+            v = settings.get(key)
+            out[name] = v if isinstance(v, list) else None
+        return out
+
+    def set_views(self, views: dict[str, Any]) -> dict[str, Any]:
+        """Store the lists given (``graphs``, ``profiles``); the others stay as they are."""
+        settings = self._read_settings()
+        changed = False
+        for name, key in self.VIEW_KEYS.items():
+            v = views.get(name)
+            if isinstance(v, list) and settings.get(key) != v:
+                settings[key] = v
+                changed = True
+        if changed:
+            self._write_settings(settings)
+        return self.get_views()
+
     def get_crs(self) -> str:
         """Active project CRS, falling back to GIS manifest then default."""
         if self._root is None:

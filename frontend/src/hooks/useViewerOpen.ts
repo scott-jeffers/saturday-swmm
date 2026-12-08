@@ -9,7 +9,8 @@ import { invalidateProjectQueries } from '../lib/projectQueries'
 import { unzip } from '../lib/unzip'
 import { lookupCrs } from '../viewer/router'
 import { setPref } from '../lib/prefs'
-import { MAP_STYLE_PREF, markProjectSaved } from '../viewer/projectZip'
+import { BROWSER_PROJECT, MAP_STYLE_PREF, markProjectSaved } from '../viewer/projectZip'
+import { clearViews, takeViewSettings } from '../lib/projectViews'
 import { addFiles, getProject, RAIN_FILE, setCrs, setGisLayersFromFolder, setProjectFiles, ViewerFileError } from '../viewer/store'
 
 export function useViewerOpen(onOpen: (path: string | null) => void) {
@@ -65,6 +66,8 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
       return false
     }
     const hadModel = Boolean(getProject())
+    const before = getProject()?.inpName
+    let viewsTaken = false
     try {
       const { added, ignored } = await addFiles(files)
       if (Object.keys(folder).length && added.some((n) => /\.inp$/i.test(n))) {
@@ -76,6 +79,9 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
             // The project's CRS and map style travel in its settings file.
             if (typeof j.crs === 'string' && j.crs && !crs) crs = j.crs
             setPref(MAP_STYLE_PREF, j.map_style && typeof j.map_style === 'object' ? JSON.stringify(j.map_style) : '{}')
+            // Its saved graphs and profiles too (none saved: none).
+            takeViewSettings(BROWSER_PROJECT, j)
+            viewsTaken = true
             j.active_scenario = 'base'
             folder['.saturday-swmm.json'] = new TextEncoder().encode(JSON.stringify(j, null, 1))
           } catch {
@@ -97,6 +103,9 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
       }
       if (ignored.length) toast({ title: 'Skipped files', description: `${ignored.join(', ')}: Saturday-SWMM Online reads .inp, .rpt and .out files and rain files (.dat).`, tone: 'danger' })
       if (!added.length) return false
+      // Another model: the saved graphs and profiles of the one before don't apply to it.
+      const opened = getProject()?.inpName
+      if (!viewsTaken && opened && before && opened !== before && added.includes(opened)) clearViews(BROWSER_PROJECT)
       if (crs) {
         const row = await lookupCrs(crs).catch(() => null)
         if (row) await setCrs(`EPSG:${row[0]}`, row[3])

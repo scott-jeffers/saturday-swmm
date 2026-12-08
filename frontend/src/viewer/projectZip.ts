@@ -6,6 +6,7 @@
 import { crc32, makeZip } from '../lib/zip'
 import type { GisLayer } from '../api/client'
 import { getPref } from '../lib/prefs'
+import { VIEW_SETTING, viewSettings } from '../lib/projectViews'
 import { baseInpText, getProject, type ViewerProject } from './store'
 
 function save(name: string, blob: Blob) {
@@ -21,6 +22,8 @@ const dec = new TextDecoder()
 export const SETTINGS = '.saturday-swmm.json'
 /** This browser's map style (colours, sizes) for the open model. */
 export const MAP_STYLE_PREF = 'map-style:browser'
+/** The open project's name in the online app (its path, as /api/projects/current gives it). */
+export const BROWSER_PROJECT = 'This browser'
 /** Whether the project .zip carries the background GIS layers ('1', the default) or not ('0'). */
 export const ZIP_GIS_PREF = 'zip-gis'
 
@@ -48,6 +51,9 @@ function settingsFile(p: ViewerProject): string {
   } catch {
     /* a damaged style is left out */
   }
+  // Saved graphs and profiles, as the desktop keeps them in this file.
+  for (const k of Object.values(VIEW_SETTING)) delete j[k]
+  Object.assign(j, viewSettings(BROWSER_PROJECT))
   return JSON.stringify(j, null, 1)
 }
 
