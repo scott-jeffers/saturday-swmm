@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Simulation options, laid out like EPA SWMM**
+- A section list on the left like Rainfall: General, Dates, Time steps, Dynamic wave, Reporting and files, Climate (and Engine and 2D in the desktop app). The duplicate Run tab is gone; every option has one home and one Save bar.
+- Plain names instead of raw keywords (Dynamic wave, Hazen-Williams, Dampen), SWMM's default shown in each empty field, process models as switches, and an Apply defaults button for Dynamic wave.
+- New: report file options ([REPORT]: input summary, control actions, averages, which elements) and hotstart and interface files ([FILES]).
+- Fixed: saving the run window always reset the report start to the start; now it only follows the start when it was the same.
+
 **Water quality page**
 - Laid out like Rainfall: a section list on the left (Pollutants, Treatment, Land uses, Coverage, Initial buildup) with one section at a time, and a list-and-details view for pollutants and land uses.
 - New: **Treatment** edits node treatment expressions ([TREATMENT]), checking each one and the names it uses before saving. **Initial buildup** edits the pollutant already on each subcatchment at the start ([LOADINGS]).
