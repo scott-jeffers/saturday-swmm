@@ -237,8 +237,12 @@ class StormService:
             raise HTTPException(status_code=404, detail=f"Storm not found: {sid}")
         if name is not None and name.strip():
             s["name"] = name.strip()
-        if after_hours is not None:
+        if after_hours is not None and max(0.0, float(after_hours)) != float(s.get("after_hours") or 0):
             s["after_hours"] = max(0.0, float(after_hours))
+            # Results run under the storm no longer match it (cell_stale reads the file's time).
+            f = self._dir() / str(s.get("file") or "")
+            if f.is_file():
+                f.touch()
         self._save(storms)
         return self._public(s)
 

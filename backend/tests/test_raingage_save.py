@@ -107,3 +107,28 @@ def test_climate_temperature_keeps_other_lines(tmp_path: Path) -> None:
     assert "SNOWMELT         34 0.5 0.6 100 39.9500 0" in temp
     evap = text.split("[EVAPORATION]")[1].split("[")[0]
     assert "TEMPERATURE" in evap and "RECOVERY P1" in evap and "DRY_ONLY         YES" in evap and "CONSTANT" not in evap
+
+
+def test_file_in_subfolder_station_and_snow_catch(client: TestClient, tmp_path: Path) -> None:
+    """The model's path to a rain file is kept, and the station and snow catch factor save."""
+    (tmp_path / "rain").mkdir()
+    (tmp_path / "rain" / "two.dat").write_text("A 2024 6 1 0 0 0.1\nB 2024 6 1 0 0 0.2\n", encoding="utf-8")
+    r = client.put("/api/model/raingages/RG1", json={"format": "VOLUME", "source": "FILE", "filename": "rain/two.dat", "units": "IN"})
+    assert r.status_code == 200, r.text
+    assert gages(client)["RG1"]["station"] == "A"
+    r = client.put("/api/model/raingages/RG1", json={"format": "VOLUME", "scf": 1.15, "source": "FILE", "filename": "rain/two.dat", "station": "B", "units": "IN"})
+    g = gages(client)["RG1"]
+    assert (g["filename"], g["station"], g["scf"]) == ("rain/two.dat", "B", 1.15)
+    assert client.put("/api/model/raingages/RG1", json={"source": "FILE", "filename": "rain/two.dat", "station": "B C"}).status_code == 400
+
+
+def test_rename_and_remove_carry_symbol_and_tag(client: TestClient, tmp_path: Path) -> None:
+    inp = tmp_path / "m.inp"
+    inp.write_text(inp.read_text() + "\n[TAGS]\nGage RG1 Roof\nNode J1 Low\n", encoding="utf-8")
+    assert client.put("/api/model/raingages/RG1", json={"new_name": "North", "timeseries": "TS1"}).status_code == 200
+    tags = inp.read_text().split("[TAGS]")[1]
+    assert "North" in tags and "RG1" not in tags
+    assert client.delete("/api/model/raingages/North").status_code == 200
+    text = inp.read_text()
+    after = text.split("[RAINGAGES]")[1].split("[SUBCATCHMENTS]")[0] + text.split("[SYMBOLS]")[1]
+    assert "North" not in after and "Node J1 Low" in text

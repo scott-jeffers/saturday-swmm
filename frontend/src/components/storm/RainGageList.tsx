@@ -1,11 +1,11 @@
 /** Rain gages in the model and the rain files in the project, in one place:
  *  what each gage reads, how and how often, which subcatchments use it. */
 
-import * as DM from '@radix-ui/react-dropdown-menu'
-import { AlertTriangle, CloudRain, Eye, FileText, MoreHorizontal, Pencil, Plus, Table2, Trash2 } from 'lucide-react'
+import { AlertTriangle, CalendarRange, CloudRain, Eye, FileText, Grid3x3, MoreHorizontal, Pencil, Plus, SlidersHorizontal, Table2, Trash2, Users } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { cn } from '../../lib/cn'
-import { AlertDialog, Button, Tooltip } from '../ui'
+import { AlertDialog, Button, Dialog, DialogContent, Tooltip } from '../ui'
+import { RowMenu, type RowAction } from './RowMenu'
 
 export type GageInfo = {
   name: string
@@ -97,8 +97,7 @@ function Field({ label, children, className }: { label: string; children: ReactN
   )
 }
 
-function GageName({ name, onRename, disabled }: { name: string; onRename: (n: string) => void; disabled?: boolean }) {
-  const [editing, setEditing] = useState(false)
+function GageName({ name, onRename, disabled, editing, setEditing }: { name: string; onRename: (n: string) => void; disabled?: boolean; editing: boolean; setEditing: (on: boolean) => void }) {
   const [value, setValue] = useState(name)
   useEffect(() => setValue(name), [name])
   const commit = () => {
@@ -139,6 +138,55 @@ function GageName({ name, onRename, disabled }: { name: string; onRename: (n: st
         <Pencil className="h-3 w-3 shrink-0 text-muted opacity-0 transition-opacity group-hover/name:opacity-100 group-focus-visible/name:opacity-100" aria-hidden />
       </button>
     </Tooltip>
+  )
+}
+
+/** The gage fields EPA SWMM's editor has that the row leaves out: snow catch factor and, for a file, its station. */
+function GageDetails({ g, onClose, onSave }: { g: GageInfo | null; onClose: () => void; onSave: (g: GageInfo, patch: Partial<GageSave>) => void }) {
+  const [scf, setScf] = useState('1')
+  const [station, setStation] = useState('')
+  useEffect(() => {
+    if (!g) return
+    setScf(String(g.scf ?? 1))
+    setStation(g.station ?? '')
+  }, [g])
+  const isFile = g?.source === 'FILE'
+  const scfNum = Number(scf)
+  const scfOk = Number.isFinite(scfNum) && scfNum > 0
+  const stationOk = !isFile || (station.trim() !== '' && !/\s/.test(station.trim()))
+  return (
+    <Dialog open={!!g} onOpenChange={(o) => !o && onClose()}>
+      {g && (
+        <DialogContent title={`${g.name} details`} description="These change how SWMM reads the gage. Changes save to the model.">
+          <form
+            className="grid gap-3"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!scfOk || !stationOk) return
+              onSave(g, { scf: scfNum, ...(isFile ? { station: station.trim() } : {}) })
+              onClose()
+            }}
+          >
+            <label className="block text-[12px] font-medium text-fg-soft">
+              Snow catch factor
+              <input type="number" step="0.01" min={0.01} className={cn('field mt-1 block h-8 w-full py-0 text-[12.5px]', !scfOk && 'border-danger')} value={scf} onChange={(e) => setScf(e.target.value)} />
+              <span className="mt-1 block text-[11.5px] font-normal text-muted">Multiplies snowfall readings to correct gage under-catch. 1 is none.</span>
+            </label>
+            {isFile && (
+              <label className="block text-[12px] font-medium text-fg-soft">
+                Station ID
+                <input className={cn('field mt-1 block h-8 w-full py-0 text-[12.5px]', !stationOk && 'border-danger')} value={station} onChange={(e) => setStation(e.target.value.replace(/\s/g, ''))} />
+                <span className="mt-1 block text-[11.5px] font-normal text-muted">Which station in {baseName(g.filename)} this gage reads.</span>
+              </label>
+            )}
+            <div className="mt-1 flex justify-end gap-2">
+              <Button type="button" size="sm" variant="ghost" onClick={onClose}>Cancel</Button>
+              <Button type="submit" size="sm" variant="primary" disabled={!scfOk || !stationOk}>Save</Button>
+            </div>
+          </form>
+        </DialogContent>
+      )}
+    </Dialog>
   )
 }
 
@@ -183,6 +231,7 @@ export function RainGageList({
   onDeleteFile,
   preview,
   bare,
+  onMake,
 }: {
   gages: GageInfo[]
   files: RainFile[]
@@ -200,9 +249,31 @@ export function RainGageList({
   preview?: ReactNode
   /** The page shows the title and description itself. */
   bare?: boolean
+  /** Go to a view that makes rain (the empty state's next step). */
+  onMake?: (view: 'design' | 'record') => void
 }) {
   const [removing, setRemoving] = useState<GageInfo | null>(null)
   const [deletingFile, setDeletingFile] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [details, setDetails] = useState<GageInfo | null>(null)
+  const [menu, setMenu] = useState<{ g: GageInfo; x: number; y: number } | null>(null)
+  const [fileMenu, setFileMenu] = useState<{ f: string; x: number; y: number } | null>(null)
+
+  const gageActions = (g: GageInfo): RowAction[] => {
+    const isFile = g.source === 'FILE'
+    const fileName = baseName(g.filename)
+    const missing = isFile ? !files.some((f) => f.filename === fileName) : !timeseries.includes(g.timeseries ?? '')
+    const all = (g.subcatchments ?? 0) === (g.subcatchments_total ?? 0)
+    return [
+      { label: 'Show its rain', icon: <Eye className="h-3.5 w-3.5" />, on: () => onView(isFile ? { file: fileName } : { timeseries: g.timeseries ?? '', gage: g }), disabled: missing },
+      { label: 'Rename', icon: <Pencil className="h-3.5 w-3.5" />, on: () => setRenaming(g.name), disabled: busy },
+      { label: 'Snow catch and station…', icon: <SlidersHorizontal className="h-3.5 w-3.5" />, on: () => setDetails(g), disabled: busy },
+      { label: 'Use for all subcatchments', icon: <Users className="h-3.5 w-3.5" />, on: () => onApplyAll(g.name), hide: all || !g.subcatchments_total, disabled: busy, separator: true },
+      { label: 'Set simulation dates to its file', icon: <CalendarRange className="h-3.5 w-3.5" />, on: () => onSyncTimes(fileName), hide: !isFile || !fileName || missing, separator: all || !g.subcatchments_total },
+      { label: 'Move to the 2D mesh centre', icon: <Grid3x3 className="h-3.5 w-3.5" />, on: () => onSnap(g.name) },
+      { label: 'Remove gage…', icon: <Trash2 className="h-3.5 w-3.5" />, on: () => setRemoving(g), danger: true, separator: true },
+    ]
+  }
 
   const readers = (file: string) => gages.filter((g) => g.source === 'FILE' && baseName(g.filename) === file)
   const canAdd = timeseries.length > 0 || files.length > 0
@@ -242,11 +313,17 @@ export function RainGageList({
       </div>
 
       {loading ? (
-        <p className="m-0 mt-4 text-[12px] text-muted">Loading…</p>
+        <p className="m-0 mt-4 text-[13px] text-muted">Loading…</p>
       ) : !gages.length ? (
-        <div className="mt-4 flex items-center gap-3 rounded-lg border border-dashed border-border px-4 py-5 text-[12.5px] text-muted">
-          <CloudRain className="h-5 w-5 shrink-0 text-accent-soft" aria-hidden />
-          <span>No rain gages yet. Save a design storm or a rain record to the model and one is made for you{canAdd ? ', or add one here' : ''}.</span>
+        <div className="mt-4 rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center">
+          <CloudRain className="mx-auto h-6 w-6 text-ic-rain" aria-hidden />
+          <p className="m-0 mt-2 text-[13px] text-fg">No rain gages yet, so no subcatchment gets rain.</p>
+          {onMake && (
+            <div className="mt-3 flex justify-center gap-2">
+              <Button size="sm" variant="primary" onClick={() => onMake('design')}>Make a design storm</Button>
+              <Button size="sm" variant="outline" onClick={() => onMake('record')}>Download a rain record</Button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="mt-4" role="table" aria-label="Rain gages in the model">
@@ -273,13 +350,25 @@ export function RainGageList({
                 <div
                   key={g.name}
                   role="row"
+                  onContextMenu={(e) => {
+                    if ((e.target as HTMLElement).closest('input, select')) return
+                    e.preventDefault()
+                    setMenu({ g, x: e.clientX, y: e.clientY })
+                  }}
                   className={cn('grid grid-cols-2 items-end gap-x-3 gap-y-2.5 border-b border-border/70 px-2 py-3 last:border-b-0 sm:grid-cols-4 lg:items-center lg:py-2', COLS)}
                 >
                   <div role="cell" className="flex min-w-0 items-center gap-2 self-center sm:col-span-3 lg:col-span-1">
                     <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent-soft" aria-hidden>
                       <CloudRain className="h-3.5 w-3.5" />
                     </span>
-                    <GageName name={g.name} disabled={busy} onRename={(n) => save({ new_name: n })} />
+                    <div className="min-w-0">
+                      <GageName name={g.name} disabled={busy} onRename={(n) => save({ new_name: n })} editing={renaming === g.name} setEditing={(on) => setRenaming(on ? g.name : null)} />
+                      {(isFile && g.station) || (g.scf ?? 1) !== 1 ? (
+                        <button type="button" title="Snow catch factor and station" onClick={() => setDetails(g)} className="-mt-1 block max-w-full truncate text-left text-[11px] text-muted hover:text-fg">
+                          {[isFile && g.station ? `station ${g.station}` : null, (g.scf ?? 1) !== 1 ? `SCF ${g.scf}` : null].filter(Boolean).join(' · ')}
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                   <div role="cell" className="flex items-center justify-end gap-0.5 self-center lg:order-last">
                     <Tooltip content={missing ? 'Nothing to show: choose what it reads' : `Show the rain ${g.name} reads`}>
@@ -295,31 +384,18 @@ export function RainGageList({
                         </button>
                       </span>
                     </Tooltip>
-                    <DM.Root>
-                      <DM.Trigger asChild>
-                        <button type="button" aria-label={`More for ${g.name}`} className={iconBtn}>
-                          <MoreHorizontal className="h-4 w-4" />
-                        </button>
-                      </DM.Trigger>
-                      <DM.Portal>
-                        <DM.Content align="end" sideOffset={4} className="z-50 min-w-[15rem] rounded-lg border border-border bg-elevated p-1 text-[13px] shadow-[var(--shadow-panel)]">
-                          {[
-                            { label: 'Set simulation dates to its file', on: () => onSyncTimes(fileName), show: isFile && !!fileName },
-                            { label: 'Move to the 2D mesh centre', on: () => onSnap(g.name), show: true },
-                          ]
-                            .filter((i) => i.show)
-                            .map((i) => (
-                              <DM.Item key={i.label} onSelect={i.on} className="flex min-h-8 cursor-default items-center rounded-md px-2 outline-none data-[highlighted]:bg-fg/[0.06]">
-                                {i.label}
-                              </DM.Item>
-                            ))}
-                          <DM.Separator className="my-1 h-px bg-border" />
-                          <DM.Item onSelect={() => setRemoving(g)} className="flex min-h-8 cursor-default items-center rounded-md px-2 text-danger outline-none data-[highlighted]:bg-danger/10">
-                            Remove gage…
-                          </DM.Item>
-                        </DM.Content>
-                      </DM.Portal>
-                    </DM.Root>
+                    <button
+                      type="button"
+                      aria-label={`More for ${g.name}`}
+                      aria-haspopup="menu"
+                      className={iconBtn}
+                      onClick={(e) => {
+                        const r = e.currentTarget.getBoundingClientRect()
+                        setMenu({ g, x: r.right - 224, y: r.bottom + 4 })
+                      }}
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </button>
                   </div>
                   <Field label="Reads" className="col-span-2 lg:col-span-1">
                     <div className="relative">
@@ -394,7 +470,14 @@ export function RainGageList({
             {files.map((f) => {
               const by = readers(f.filename)
               return (
-                <li key={f.filename} className="flex min-w-0 items-center gap-2 rounded-lg border border-border py-1.5 pl-3 pr-1.5">
+                <li
+                  key={f.filename}
+                  className="flex min-w-0 items-center gap-2 rounded-lg border border-border py-1.5 pl-3 pr-1.5"
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    setFileMenu({ f: f.filename, x: e.clientX, y: e.clientY })
+                  }}
+                >
                   <FileText className="h-4 w-4 shrink-0 text-muted" aria-hidden />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[12.5px] font-medium text-fg" title={f.filename}>{f.filename}</span>
@@ -427,6 +510,23 @@ export function RainGageList({
         </div>
       )}
 
+      <RowMenu at={menu} label={menu ? `Rain gage ${menu.g.name}` : ''} actions={menu ? gageActions(menu.g) : []} onClose={() => setMenu(null)} />
+      <RowMenu
+        at={fileMenu}
+        label={fileMenu ? `Rain file ${fileMenu.f}` : ''}
+        onClose={() => setFileMenu(null)}
+        actions={
+          fileMenu
+            ? [
+                { label: 'Show its rain', icon: <Eye className="h-3.5 w-3.5" />, on: () => onView({ file: fileMenu.f }) },
+                { label: 'Add a gage for it', icon: <Plus className="h-3.5 w-3.5" />, on: () => addGage(fileMenu.f), disabled: busy },
+                { label: 'Set simulation dates to it', icon: <CalendarRange className="h-3.5 w-3.5" />, on: () => onSyncTimes(fileMenu.f) },
+                { label: 'Delete file…', icon: <Trash2 className="h-3.5 w-3.5" />, on: () => setDeletingFile(fileMenu.f), danger: true, separator: true },
+              ]
+            : []
+        }
+      />
+      <GageDetails g={details} onClose={() => setDetails(null)} onSave={(g, patch) => onSave(g.name, body(g, patch))} />
 
       <AlertDialog
         open={!!removing}

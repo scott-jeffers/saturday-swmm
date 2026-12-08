@@ -4,7 +4,7 @@
  * every scenario can then be run under each of them (Runs page).
  */
 import { useQueryClient } from '@tanstack/react-query'
-import { CloudRain, LayoutGrid, Play } from 'lucide-react'
+import { CloudRain, Play } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
@@ -28,14 +28,16 @@ type Props = {
   startLocal: string
   /** Climate uplift on depth, percent. */
   uplift: number
+  /** The depth is the NOAA one for this return period (not typed). */
+  fromNoaa?: boolean
+  onAdded?: (id: string) => void
 }
 
-export function StormLibraryPanel({ result, noaa, returnPeriod, totalDepth, durationHr, category, subType, timeStepMin, depthUnits, startLocal, uplift }: Props) {
+export function StormLibraryPanel({ result, noaa, returnPeriod, totalDepth, durationHr, category, subType, timeStepMin, depthUnits, startLocal, uplift, fromNoaa = false, onAdded }: Props) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const { toast } = useToast()
   const periods = noaa?.map((p) => p.returnPeriod) ?? []
-  const fromNoaa = Boolean(noaa?.some((p) => p.returnPeriod === returnPeriod))
   const dur = `${durationHr}-hour`
   const tag = `${uplift ? ` +${uplift}%` : ''}`
   const defaultName = fromNoaa ? `${returnPeriod}-year ${dur}${tag}` : `${totalDepth} ${depthUnits === 'metric' ? 'mm' : 'in'} ${dur}${tag}`
@@ -74,7 +76,9 @@ export function StormLibraryPanel({ result, noaa, returnPeriod, totalDepth, dura
     try {
       const s = await save(fromNoaa ? returnPeriod : null, result.detailedData, totalDepth * (1 + uplift / 100), name.trim() || defaultName)
       invalidateProjectQueries(qc)
-      toast({ title: `Added “${s.name}” to the storms`, description: 'Pick it in the storm menu, or run every scenario under it on the Runs page.', tone: 'success' })
+      toast({ title: `Added “${s.name}”`, description: 'Run every scenario under it with Run scenarios × storms.', tone: 'success' })
+      setName('')
+      onAdded?.(s.id)
     } catch (e) {
       toast({ title: 'Couldn’t add the storm', description: (e as Error).message, tone: 'danger' })
     } finally {
@@ -110,7 +114,8 @@ export function StormLibraryPanel({ result, noaa, returnPeriod, totalDepth, dura
         void qc.invalidateQueries({ queryKey: ['run-batch'] })
         navigate('/runs')
       } else {
-        toast({ title: `Added ${made.length} storms`, description: 'Run every scenario under them on the Runs page.', tone: 'success' })
+        toast({ title: `Added ${made.length} storms`, description: 'Run every scenario under them with Run scenarios × storms.', tone: 'success' })
+        if (made.length) onAdded?.(made[made.length - 1])
       }
     } catch (e) {
       toast({ title: 'Couldn’t add the storms', description: (e as Error).message, tone: 'danger' })
@@ -120,11 +125,7 @@ export function StormLibraryPanel({ result, noaa, returnPeriod, totalDepth, dura
   }
 
   return (
-    <Panel title={<span className="inline-flex items-center gap-2"><CloudRain className="h-4 w-4 text-ic-rain" />Add to storms</span>}>
-      <p className="mb-3 mt-0 text-[12px] leading-relaxed text-muted">
-        Storms are kept with the project, apart from the model. Each scenario can be run under each storm and keeps those results separately; running under a storm points the
-        rain gages at it and fits the simulation window, without editing the model.
-      </p>
+    <Panel title={<span className="inline-flex items-center gap-2"><CloudRain className="h-4 w-4 text-ic-rain" />4 · Add the storm</span>}>
       <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
         <label className="block text-[12px] font-medium text-fg-soft">
           Name
@@ -140,17 +141,14 @@ export function StormLibraryPanel({ result, noaa, returnPeriod, totalDepth, dura
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button variant="primary" disabled={!result || Boolean(busy)} onClick={() => void addOne()} title={result ? undefined : 'Build a storm first'}>
-          {busy === 'one' ? 'Adding…' : 'Add this storm'}
-        </Button>
-        <Button variant="ghost" onClick={() => navigate('/runs')}>
-          <LayoutGrid className="h-3.5 w-3.5" /> Runs
+          {busy === 'one' ? 'Adding…' : 'Add storm'}
         </Button>
       </div>
 
       {periods.length ? (
         <div className="mt-4 border-t border-border pt-3">
           <div className="text-[12px] font-medium text-fg-soft">
-            A {dur} {category} {subType} storm for each return period{uplift ? `, +${uplift} %` : ''}
+            Or add one {dur} {category} {subType} storm per return period{uplift ? `, +${uplift} %` : ''}
           </div>
           <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Return periods">
             {periods.map((rp) => {
@@ -178,7 +176,7 @@ export function StormLibraryPanel({ result, noaa, returnPeriod, totalDepth, dura
           </div>
         </div>
       ) : (
-        <p className="mb-0 mt-3 text-[12px] text-muted">Look up NOAA Atlas 14 depths above to add a whole set of return periods at once.</p>
+        null
       )}
     </Panel>
   )
