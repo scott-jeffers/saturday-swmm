@@ -22,7 +22,7 @@ export const LAYER_PARAMS: Record<Exclude<LidLayer, 'REMOVALS'>, ParamDef[]> = {
     { label: 'Vegetation volume', unit: 'frac', def: '0', help: 'Fraction of the ponded volume taken by plants' },
     { label: 'Surface roughness', unit: 'n', def: '0.1', help: "Manning's n for overland flow" },
     { label: 'Surface slope', unit: 'pct', def: '1' },
-    { label: 'Swale side slope', unit: '', def: '5', help: 'Run over rise (swales only)' },
+    { label: 'Swale side slope', unit: '', def: '5', help: 'Run over rise' },
   ],
   PAVEMENT: [
     { label: 'Thickness', unit: 'depth', def: '6' },
@@ -91,7 +91,12 @@ export type LidDesign = {
   type: LidType
   /** Layer values as written in the file (strings, to round-trip exactly). */
   layers: Partial<Record<LidLayer, string[]>>
+  /** Inline comment on the design's first line. */
   comment: string
+  /** Full-line comments just above the design (EPA SWMM's object description), as written. */
+  notes?: string[]
+  /** Comments on layer lines, kept as they were. */
+  layerNotes?: Partial<Record<LidLayer, { before: string[]; inline: string }>>
 }
 
 export type LidUse = {
@@ -226,4 +231,189 @@ export function layerThickness(d: LidDesign, layer: LidLayer): number {
   if (!v) return 0
   const n = Number(v[0])
   return Number.isFinite(n) ? n : 0
+}
+
+/* ------------------------------------------------- section text, with notes */
+
+/** The body of an INP section (the lines between its header and the next one), or null. */
+export function sectionBody(inp: string, name: string): string | null {
+  const lines = inp.split(/\r?\n/)
+  const head = `[${name.toUpperCase()}]`
+  const i = lines.findIndex((l) => l.trim().toUpperCase() === head)
+  if (i < 0) return null
+  let j = i + 1
+  while (j < lines.length && !/^\s*\[/.test(lines[j]!)) j++
+  return lines.slice(i + 1, j).join('\n')
+}
+
+const isColumnHeader = (l: string) => /^;;\s*(name\b|-{3,})/i.test(l.trim())
+
+function splitLine(line: string): { values: string[]; comment: string } {
+  const values: string[] = []
+  let i = 0
+  const n = line.length
+  while (i < n) {
+    const c = line[i]!
+    if (c === ';') return { values, comment: line.slice(i + 1).trim() }
+    if (/\s/.test(c)) {
+      i++
+      continue
+    }
+    if (c === '"') {
+      const end = line.indexOf('"', i + 1)
+      const stop = end < 0 ? n : end
+      values.push(line.slice(i + 1, stop))
+      i = stop + 1
+      continue
+    }
+    let j = i
+    while (j < n && !/\s/.test(line[j]!) && line[j] !== ';') j++
+    values.push(line.slice(i, j))
+    i = j
+  }
+  return { values, comment: '' }
+}
+
+export type LidControlsText = { header: string[]; designs: LidDesign[]; tail: string[] }
+
+/**
+ * [LID_CONTROLS] from the section's text. Unlike parseLidControls it keeps the
+ * comment lines, so a design's description ("; Extensive green roof …") and any
+ * notes on its layers survive a save.
+ */
+export function parseLidControlsText(body: string): LidControlsText {
+  const header: string[] = []
+  const designs: LidDesign[] = []
+  const byName = new Map<string, LidDesign>()
+  let pending: string[] = []
+  let seenData = false
+  for (const raw of body.split(/\r?\n/)) {
+    const line = raw.trimEnd()
+    if (!line.trim()) continue
+    if (line.trim().startsWith(';')) {
+      if (!seenData && isColumnHeader(line)) header.push(line.trim())
+      else pending.push(line.trim())
+      continue
+    }
+    seenData = true
+    const { values, comment } = splitLine(line)
+    const [name, second, ...rest] = values
+    if (!name || !second) continue
+    const up = second.toUpperCase()
+    if (rest.length === 0 && isType(up)) {
+      const d: LidDesign = { name, type: up as LidType, layers: {}, comment, notes: pending }
+      pending = []
+      byName.set(name, d)
+      designs.push(d)
+      continue
+    }
+    const d = byName.get(name)
+    if (!d) continue
+    const layer = up as LidLayer
+    if (layer === 'REMOVALS') d.layers.REMOVALS = [...(d.layers.REMOVALS ?? []), ...rest]
+    else d.layers[layer] = rest
+    if (pending.length || comment) {
+      d.layerNotes = { ...d.layerNotes, [layer]: { before: [...(d.layerNotes?.[layer]?.before ?? []), ...pending], inline: comment } }
+    }
+    pending = []
+  }
+  return { header, designs, tail: pending }
+}
+
+const LAYER_ORDER: LidLayer[] = ['SURFACE', 'PAVEMENT', 'SOIL', 'STORAGE', 'DRAIN', 'DRAINMAT', 'REMOVALS']
+
+/** [LID_CONTROLS] as text, columns aligned the way EPA SWMM writes them. */
+export function serializeLidControlsText(src: { header?: string[]; designs: LidDesign[]; tail?: string[] }): string {
+  type Line = { note: string } | { values: string[]; comment: string }
+  const lines: Line[] = []
+  const note = (t: string) => lines.push({ note: t })
+  src.designs.forEach((d) => {
+    for (const t of d.notes ?? []) note(t)
+    lines.push({ values: [d.name, d.type], comment: d.comment })
+    for (const layer of LAYER_ORDER) {
+      const v = d.layers[layer]
+      if (!v || v.length === 0) continue
+      const extra = d.layerNotes?.[layer]
+      for (const t of extra?.before ?? []) note(t)
+      lines.push({ values: [d.name, layer, ...trimTrailingDefaults(layer, v)], comment: extra?.inline ?? '' })
+    }
+  })
+  for (const t of src.tail ?? []) note(t)
+  const q = (v: string) => (/\s/.test(v) ? `"${v}"` : v)
+  const rows = lines.filter((l): l is { values: string[]; comment: string } => 'values' in l)
+  const w = [16, 10]
+  for (const r of rows) r.values.forEach((v, i) => (w[i] = Math.max(w[i] ?? 10, q(v).length + 1)))
+  const header = src.header?.length ? src.header : [';;Name           Type/Layer Parameters', ';;-------------- ---------- ----------']
+  const out = [...header]
+  for (const l of lines) {
+    if ('note' in l) out.push(l.note)
+    else {
+      const text = l.values.map((v, i) => (i === l.values.length - 1 ? q(v) : q(v).padEnd(i < 2 ? w[i]! : Math.max(10, q(v).length + 1)))).join(' ')
+      out.push(l.comment ? `${text} ;${l.comment}` : text)
+    }
+  }
+  return out.join('\n')
+}
+
+/* ----------------------------------------------------- what each type shows */
+
+export type ShownParam = ParamDef & { index: number }
+
+/**
+ * The parameters EPA SWMM's LID Control Editor shows for a layer of a given
+ * type, with type-specific names. Hidden ones keep their values in the file.
+ */
+export function shownParams(type: LidType, layer: Exclude<LidLayer, 'REMOVALS'>): ShownParam[] {
+  const all = LAYER_PARAMS[layer].map((p, index) => ({ ...p, index }))
+  if (layer === 'SURFACE') {
+    if (type === 'RD')
+      return all.filter((p) => [0, 2, 3].includes(p.index)).map((p) => (p.index === 0 ? { ...p, label: 'Storage depth', help: 'Depression storage on the roof' } : p))
+    return all.filter((p) => p.index !== 4 || type === 'VS')
+  }
+  if (layer === 'STORAGE') {
+    if (type === 'RB') return all.filter((p) => p.index === 0 || p.index === 4).map((p) => (p.index === 0 ? { ...p, label: 'Barrel height' } : { ...p, help: 'A covered barrel gets no direct rain' }))
+    return all.filter((p) => p.index !== 4)
+  }
+  if (layer === 'DRAIN') {
+    if (type === 'RD') return [{ ...all[0]!, label: 'Flow capacity', unit: 'rate', help: 'Most the roof drains can carry; 0 sends nothing to them' }]
+    return all.filter((p) => p.index !== 3 || type === 'RB').map((p) => (p.index === 3 ? { ...p, help: 'Dry hours before the barrel drains' } : p))
+  }
+  return all
+}
+
+/** Problems a design's values would cause SWMM to reject or misbehave on. */
+export function designIssues(d: LidDesign): Partial<Record<LidLayer, Record<number, string>>> {
+  const out: Partial<Record<LidLayer, Record<number, string>>> = {}
+  const add = (l: LidLayer, i: number, msg: string) => ((out[l] ??= {})[i] = msg)
+  for (const layer of LAYER_ORDER) {
+    if (layer === 'REMOVALS') continue
+    const v = d.layers[layer]
+    if (!v) continue
+    shownParams(d.type, layer).forEach((p) => {
+      const x = v[p.index]
+      if (p.unit === 'curve' || p.unit === 'yesno' || x == null || x === '') return
+      const n = Number(x)
+      if (!Number.isFinite(n)) add(layer, p.index, 'Not a number')
+      else if (n < 0) add(layer, p.index, 'Can’t be negative')
+      else if (p.unit === 'frac' && n > 1) add(layer, p.index, 'A fraction, 0 to 1')
+    })
+  }
+  const s = d.layers.SOIL?.map(Number)
+  if (s) {
+    const [, por, fc, wp] = s
+    if (por != null && fc != null && fc >= por) add('SOIL', 2, 'Must be below the porosity')
+    if (fc != null && wp != null && wp >= fc) add('SOIL', 3, 'Must be below the field capacity')
+  }
+  return out
+}
+
+/** A design's description: the comment lines above it, without the semicolons. */
+export function designNote(d: LidDesign): string {
+  return (d.notes ?? []).map((l) => l.replace(/^;+\s?/, '')).join(' ').trim()
+}
+
+/** Comment lines for a new description (EPA SWMM writes one ";" line). */
+export function noteLines(text: string): string[] {
+  const t = text.replace(/\s+/g, ' ').trim()
+  return t ? [`;${t}`] : []
 }
