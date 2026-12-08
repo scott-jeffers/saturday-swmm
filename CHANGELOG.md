@@ -5,6 +5,15 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Graphs, redesigned**
+- A graph is now a list of series (element × variable) drawn for one or more runs. Series that share a unit share a pane, and the panes stack on one time axis with rainfall hanging from the top, so a hyetograph, a hydrograph and a storage level line up without a second y-axis.
+- Graphs has the section list: the **Current graph** (where "Show in Graphs" adds), your **saved graphs**, and **quick graphs** for system flows, outfall inflows, flooded nodes, surcharged pipes, LID units and the map selection.
+- **Runs**: tick any scenario × storm runs in a grid and pick the baseline. The table gives each run's % change in peak and volume from it. Colours follow the run when each pane has one series, and the series otherwise; the other one gets line styles.
+- One **series table** is the legend and the numbers: peak, time of peak, mean and volume (or rain depth) for the window shown, with a variable picker on each row.
+- **Reference lines** from the model: max depth, rim (for head), full depth, full-pipe flow (Manning, circular pipes) and "Full" for fraction full.
+- **Export** a white report figure with a title, run caption and legend (PNG at 300 dpi, slide size, or SVG), copy it as an image, or save the values as CSV with time and elapsed hours.
+- Time reads as date and clock or as hours since the start; "Zoom to the storm" frames the rain and what follows it.
+
 **Subcatchment flow length**
 - New preference in Simulation options → Preferences: **Subcatchment flow length instead of width**. With it on, the inspector, the Elements table and "Change all at once" show and edit overland flow length (area ÷ width, in ft or m) in Width's place. The model still stores Width: a new flow length is saved as the Width that gives it on that subcatchment's area, and nothing changes in the .inp until you edit a value.
 - Flow length is also a derived value for colouring the map and for queries.
