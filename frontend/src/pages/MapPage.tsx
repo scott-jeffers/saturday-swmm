@@ -81,7 +81,7 @@ import { buildGraph, routeToOutfall, topOfBranch, trace } from '../lib/networkTr
 import { IS_VIEWER } from '../lib/mode'
 import { useInheritance } from '../hooks/useInheritance'
 import { GettingStarted } from '../components/map/GettingStarted'
-import { LayersButton } from '../components/map/LayersButton'
+import { LayersButton, LayersDock, type LayersButtonProps } from '../components/map/LayersButton'
 import { ToolbarFit } from '../components/ui/fit'
 import { useFitLevel } from '../hooks/useFitLevel'
 import { subscribeGraphRequests } from '../lib/graphRequest'
@@ -1900,6 +1900,51 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     </div>
   ) : null
 
+  // One set of props for the toolbar button and the docked panel.
+  const layerProps: Omit<LayersButtonProps, 'toolbar' | 'compact' | 'dock'> = {
+    basemap,
+    onBasemap: setBasemap,
+    customTiles: customTilesUrl,
+    onCustomTiles: (u) => setPref('custom-tiles-url', u),
+    hasCrs: !crsUnconfirmed,
+    visible: layerVisible,
+    counts: layerCounts,
+    onToggle: toggleLayer,
+    style: mapStyle.style,
+    onStyle: mapStyle.update,
+    showLabels,
+    onShowLabels: (v) => setPref('map-labels2', v ? '1' : '0'),
+    show3DBuildings,
+    onShow3DBuildings: (v) => setPref(`map-buildings:${viewKey}`, v ? '1' : '0'),
+    resultsMode: resultsSymbology && canShowResults,
+    surface: twodInfo.data?.has_mesh
+      ? {
+          triangles: twodInfo.data.triangle_count,
+          mesh: show2dMesh,
+          onMesh: setShow2dMesh,
+          depth: show2dDepth,
+          onDepth: setShow2dDepth,
+          hasResults: Boolean(hasTwoDResults),
+          opacity: meshOpacity,
+          boundaries: show2dBoundaries,
+          onBoundaries: (v: boolean) => {
+            setShow2dBoundaries(v)
+            if (!v) setSelectedBoundaryId(null)
+          },
+          onOpacity: (v) => setPref('mesh-opacity', String(v)),
+        }
+      : null,
+    floodplain: IS_VIEWER
+      ? { on: false, onToggle: () => undefined, available: false, note: 'Desktop app' }
+      : {
+          on: showFlowAccum,
+          onToggle: setShowFlowAccum,
+          available: Boolean(flowAccum.data?.available),
+          note: flowAccum.data?.polygon_count ? `${flowAccum.data.polygon_count.toLocaleString()} polygons` : undefined,
+        },
+  }
+  const layersDocked = usePref('layers-dock', '1') === '1'
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="relative flex min-h-0 flex-1">
@@ -2060,52 +2105,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
               <LayersButton
                 toolbar
                 compact={mapMode === 'edit'}
-                basemap={basemap}
-                onBasemap={setBasemap}
-                customTiles={customTilesUrl}
-                onCustomTiles={(u) => {
-                  setPref('custom-tiles-url', u)
-                }}
-                hasCrs={!crsUnconfirmed}
-                visible={layerVisible}
-                counts={layerCounts}
-                onToggle={toggleLayer}
-                style={mapStyle.style}
-                onStyle={mapStyle.update}
-                showLabels={showLabels}
-                onShowLabels={(v) => setPref('map-labels2', v ? '1' : '0')}
-                show3DBuildings={show3DBuildings}
-                onShow3DBuildings={(v) => setPref(`map-buildings:${viewKey}`, v ? '1' : '0')}
-                resultsMode={resultsSymbology && canShowResults}
-                surface={
-                  twodInfo.data?.has_mesh
-                    ? {
-                        triangles: twodInfo.data.triangle_count,
-                        mesh: show2dMesh,
-                        onMesh: setShow2dMesh,
-                        depth: show2dDepth,
-                        onDepth: setShow2dDepth,
-                        hasResults: Boolean(hasTwoDResults),
-                        opacity: meshOpacity,
-                        boundaries: show2dBoundaries,
-                        onBoundaries: (v: boolean) => {
-                          setShow2dBoundaries(v)
-                          if (!v) setSelectedBoundaryId(null)
-                        },
-                        onOpacity: (v) => setPref('mesh-opacity', String(v)),
-                      }
-                    : null
-                }
-                floodplain={
-                  IS_VIEWER
-                    ? { on: false, onToggle: () => undefined, available: false, note: 'Desktop app' }
-                    : {
-                        on: showFlowAccum,
-                        onToggle: setShowFlowAccum,
-                        available: Boolean(flowAccum.data?.available),
-                        note: flowAccum.data?.polygon_count ? `${flowAccum.data.polygon_count.toLocaleString()} polygons` : undefined,
-                      }
-                }
+                dock={phone ? undefined : { open: layersDocked, onToggle: () => setPref('layers-dock', layersDocked ? '0' : '1') }}
+                {...layerProps}
               />
               <TabTool
                 active={gisOpen}
@@ -2128,6 +2129,9 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             </ToolbarFit.Provider>
           )}
           <div className="relative flex min-h-[18%] flex-1 overflow-hidden">
+            {!phone && layersDocked && mapMode !== 'review' && (
+              <LayersDock {...layerProps} onClose={() => setPref('layers-dock', '0')} />
+            )}
             {network.data && mapMode === 'review' && (
               <ReviewPanel
                 network={network.data}
@@ -2588,6 +2592,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 flow: String(project.data?.flow_units ?? 'CFS').toLowerCase().replace('cms', 'm³/s').replace('lps', 'L/s').replace('mld', 'ML/d'),
               }}
               counts={network.data?.counts}
+              hideElementTypes={!phone && layersDocked && mapMode !== 'review'}
               depthMax={symbology.depthMax}
               flowMax={symbology.flowMax}
               runoffMax={symbology.runoffMax}

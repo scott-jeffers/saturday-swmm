@@ -176,6 +176,7 @@ export function MapLegend({
   overrides = {},
   onOverrideChange,
   counts,
+  hideElementTypes = false,
 }: {
   depthMax: number
   flowMax: number
@@ -192,10 +193,13 @@ export function MapLegend({
   onOverrideChange?: (key: LegendKey, value: number | null) => void
   /** Object counts from the network: types the model doesn't have are hidden. */
   counts?: Record<string, number>
+  /** The docked Layers panel already shows the element types, so the legend leaves them out. */
+  hideElementTypes?: boolean
   /** Display units, e.g. { len: 'ft', flow: 'cfs' }. */
   units?: { len: string; flow: string }
 }) {
   if (!resultsSymbology) {
+    if (hideElementTypes) return null
     return (
       <LegendShell title="Element types" width="w-44">
         <div className="space-y-1.5 text-muted">
