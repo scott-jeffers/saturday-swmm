@@ -11,7 +11,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { AlertDialog, Button, useToast } from '../components/ui'
 import { MapContextMenu, type MenuItem } from '../components/map/MapContextMenu'
-import { sideItemClass } from '../components/AppLifecycle'
+import { SectionNav } from '../components/layout/SectionNav'
+import { LidSection } from '../components/lid/LidSection'
 import { FormSection, ViewHeader } from '../components/storm/RainParts'
 import { EmptyBox, FilterBox, ItemList, SubGrid } from '../components/quality/QualityParts'
 import { cn } from '../lib/cn'
@@ -21,7 +22,6 @@ import {
   LID_TYPES,
   designIssues,
   designNote,
-  layerThickness,
   newDesign,
   noteLines,
   parseLidControlsText,
@@ -56,36 +56,6 @@ const VIEWS: { id: LidView; label: string; icon: LucideIcon; group: 'designs' | 
   { id: 'coverage', label: 'Coverage', icon: PieChart, group: 'placement' },
 ]
 const lidViewOf = (tab: string | null): LidView => (VIEWS.some((v) => v.id === tab) ? (tab as LidView) : 'designs')
-
-/** The page's section list, styled like Water quality's: a column on wide screens, a row of tabs on narrow ones. */
-function LidNav({ view, onChange, counts, alerts }: { view: LidView; onChange: (v: LidView) => void; counts: Partial<Record<LidView, number>>; alerts: Partial<Record<LidView, boolean>> }) {
-  const item = (v: (typeof VIEWS)[number], compact = false) => {
-    const Icon = v.icon
-    const on = v.id === view
-    return (
-      <button key={v.id} type="button" aria-current={on ? 'page' : undefined} onClick={() => onChange(v.id)} className={cn(sideItemClass(true, on), compact && 'w-auto shrink-0')}>
-        {on && !compact && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent" aria-hidden />}
-        <Icon className="h-4 w-4 shrink-0 text-ic-land" strokeWidth={on ? 2.2 : 1.9} aria-hidden />
-        <span className="min-w-0 flex-1 truncate text-left">{v.label}</span>
-        {alerts[v.id] && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-danger" aria-label="Needs fixing" />}
-        {counts[v.id] != null && <span className="text-[11.5px] tabular-nums text-muted">{counts[v.id]}</span>}
-      </button>
-    )
-  }
-  return (
-    <>
-      <nav aria-label="LID controls" className="print-hidden hidden w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border bg-elevated px-2 py-3 md:flex">
-        <div className="px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Designs</div>
-        {VIEWS.filter((v) => v.group === 'designs').map((v) => item(v))}
-        <div className="px-2.5 pb-1 pt-4 text-[11px] font-medium uppercase tracking-wide text-muted">Placement</div>
-        {VIEWS.filter((v) => v.group === 'placement').map((v) => item(v))}
-      </nav>
-      <nav aria-label="LID controls" className="print-hidden flex gap-1 overflow-x-auto border-b border-border bg-elevated px-3 py-1.5 md:hidden">
-        {VIEWS.map((v) => item(v, true))}
-      </nav>
-    </>
-  )
-}
 
 /* -------------------------------------------------------------------- page */
 
@@ -192,7 +162,7 @@ export function LidPage() {
     return `${base}${n}`
   }
   const addDesign = (type: LidType) => {
-    const d = newDesign(freeName(LID_TYPES[type].label.replace(/[^A-Za-z]/g, '')), type, us)
+    const d = newDesign(freeName(LID_TYPES[type].label.split(/[^A-Za-z]+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('')), type, us)
     setDesigns((all) => [...all, d])
     setSel(d.name)
     setLayer(null)
@@ -317,7 +287,6 @@ export function LidPage() {
   const coverBySub = useMemo(() => new Map(coverage.map((c) => [c.id, c.pct])), [coverage])
   const badCoverage = coverage.filter((c) => c.bad)
   const withRemoval = designs.filter((d) => (d.layers.REMOVALS?.length ?? 0) > 0).length
-  const designProblems = designs.filter((d) => Object.keys(designIssues(d)).length > 0).length
 
   const loading = inp.isLoading || usage.isLoading
 
@@ -422,8 +391,8 @@ export function LidPage() {
                   </div>
                 </FormSection>
                 <FormSection title="Layers">
-                  <div className="grid gap-5 xl:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
-                    <CrossSection design={design} us={us} active={layer} onPick={setLayer} />
+                  <div className="grid gap-5 xl:grid-cols-[minmax(0,25rem)_minmax(0,1fr)]">
+                    <LidSection design={design} us={us} active={layer ?? presentLayers(design)[0] ?? null} onPick={setLayer} />
                     <LayerForm design={design} us={us} curves={curves} active={layer ?? presentLayers(design)[0] ?? null} onPick={setLayer} onChange={editDesign} />
                   </div>
                 </FormSection>
@@ -538,11 +507,16 @@ export function LidPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col md:flex-row">
-      <LidNav
-        view={view}
-        onChange={setView}
-        counts={loading ? {} : { designs: designs.length, removal: withRemoval, placements: uses.length, coverage: coverage.length }}
-        alerts={{ coverage: badCoverage.length > 0, designs: designProblems > 0 }}
+      <SectionNav
+        label="LID controls"
+        tone="text-ic-land"
+        value={view}
+        onChange={(id) => setView(id as LidView)}
+        items={VIEWS.map((v) => ({
+          ...v,
+          group: v.group === 'designs' ? 'Designs' : 'Placement',
+          count: loading ? null : { designs: designs.length, removal: withRemoval, placements: uses.length, coverage: coverage.length }[v.id],
+        }))}
       />
       <div className="min-h-0 min-w-0 flex-1 overflow-auto">
         <div className="mx-auto max-w-6xl px-5 pb-10 pt-5 sm:px-6">{loading ? <p className="text-[13px] text-muted">Loading…</p> : views[view]}</div>
@@ -616,129 +590,6 @@ function NewDesignMenu({ onPick }: { onPick: (t: LidType) => void }) {
         </div>
       )}
     </div>
-  )
-}
-
-/* ------------------------------------------------------------ cross-section */
-
-const BAND: Record<Exclude<LidLayer, 'DRAIN' | 'REMOVALS'>, { fill: string; pattern?: string }> = {
-  SURFACE: { fill: '#e0f2fe' },
-  PAVEMENT: { fill: '#9ca3af', pattern: 'lid-brick' },
-  SOIL: { fill: '#a87c4f', pattern: 'lid-soil' },
-  STORAGE: { fill: '#d6d3d1', pattern: 'lid-gravel' },
-  DRAINMAT: { fill: '#475569' },
-}
-
-function CrossSection({ design, us, active, onPick }: { design: LidDesign; us: boolean; active: LidLayer | null; onPick: (l: LidLayer) => void }) {
-  const unit = unitLabel('depth', us)
-  const isBarrel = design.type === 'RB'
-  const bands = (['SURFACE', 'PAVEMENT', 'SOIL', 'STORAGE', 'DRAINMAT'] as const).filter((l) => design.layers[l] && !(isBarrel && l !== 'STORAGE'))
-  const thick = bands.map((l) => Math.max(layerThickness(design, l), 0))
-  const total = thick.reduce((a, b) => a + b, 0) || 1
-  const W = 360
-  const H = 210
-  const top = 22
-  const avail = H - top - 26
-  // Proportional, but every layer stays tall enough to read and click.
-  const raw = thick.map((t) => Math.max(24, (t / total) * avail))
-  const scale = Math.min(1, avail / raw.reduce((a, b) => a + b, 0))
-  const hs = raw.map((h) => h * scale)
-  let y = top
-  const veg = Number(design.layers.SURFACE?.[1] ?? 0) > 0 || ['BC', 'RG', 'GR', 'VS'].includes(design.type)
-  const drain = design.layers.DRAIN
-  const drainOn = drain && Number(drain[0]) > 0
-  const bottom = top + hs.reduce((a, b) => a + b, 0)
-  const offset = drain ? Number(drain[2] ?? 0) : 0
-  const storeIdx = bands.findIndex((b) => b === 'STORAGE')
-  const storeH = storeIdx >= 0 ? hs[storeIdx]! : 0
-  const storeT = storeIdx >= 0 ? thick[storeIdx]! : 0
-  const drainY = storeIdx >= 0 ? bottom - Math.min(storeH - 8, Math.max(8, storeT ? (offset / storeT) * storeH : 8)) : bottom - 8
-
-  return (
-    <figure className="m-0 rounded-xl border border-border bg-surface p-3">
-      <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label={`Cross-section of ${design.name}`}>
-        <defs>
-          <pattern id="lid-soil" width="10" height="10" patternUnits="userSpaceOnUse">
-            <circle cx="2" cy="3" r="0.9" fill="#00000030" />
-            <circle cx="7" cy="7" r="0.7" fill="#ffffff30" />
-          </pattern>
-          <pattern id="lid-gravel" width="14" height="12" patternUnits="userSpaceOnUse">
-            <circle cx="4" cy="4" r="3" fill="none" stroke="#78716c80" />
-            <circle cx="11" cy="9" r="2.4" fill="none" stroke="#78716c80" />
-          </pattern>
-          <pattern id="lid-brick" width="20" height="10" patternUnits="userSpaceOnUse">
-            <path d="M0 0H20M0 5H20M10 0V5M0 5V10M20 5V10" stroke="#00000035" strokeWidth="1" fill="none" />
-          </pattern>
-          <pattern id="lid-native" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <path d="M0 0V8" stroke="#78716c55" strokeWidth="1.2" />
-          </pattern>
-        </defs>
-
-        {/* native ground */}
-        <rect x="0" y={bottom} width={W} height={H - bottom} fill="url(#lid-native)" />
-        {isBarrel ? (
-          <g>
-            <rect x={W / 2 - 50} y={top} width="100" height={bottom - top} rx="14" fill="#cffafe" stroke="#0891b2" strokeWidth="2" onClick={() => onPick('STORAGE')} className="cursor-pointer" />
-            <rect x={W / 2 - 48} y={top + (bottom - top) * 0.45} width="96" height={(bottom - top) * 0.55 - 2} rx="12" fill="#67e8f9" opacity="0.6" pointerEvents="none" />
-            <text x={W / 2} y={top + 18} textAnchor="middle" className="fill-[#0e7490] text-[11px] font-medium">
-              Barrel {design.layers.STORAGE?.[0]} {unit}
-            </text>
-          </g>
-        ) : (
-          bands.map((l, i) => {
-            const h = hs[i]!
-            const yy = y
-            y += h
-            const b = BAND[l]
-            const on = active === l
-            return (
-              <g key={l} onClick={() => onPick(l)} className="cursor-pointer">
-                <rect x="40" y={yy} width={W - 80} height={h} fill={b.fill} />
-                {b.pattern && <rect x="40" y={yy} width={W - 80} height={h} fill={`url(#${b.pattern})`} />}
-                {l === 'SURFACE' && <rect x="40" y={yy + h * 0.55} width={W - 80} height={h * 0.45} fill="#7dd3fc" opacity="0.7" />}
-                <rect x="40" y={yy} width={W - 80} height={h} fill="none" stroke={on ? 'var(--color-accent)' : '#00000022'} strokeWidth={on ? 2.5 : 1} />
-                <text x="50" y={yy + Math.min(h / 2 + 4, 18)} className={cn('text-[11px] font-medium', l === 'DRAINMAT' || l === 'PAVEMENT' ? 'fill-white' : 'fill-[#1f2937]')}>
-                  {LAYER_LABEL[l]}
-                </text>
-                <text x={W - 50} y={yy + Math.min(h / 2 + 4, 18)} textAnchor="end" className={cn('text-[11px] tabular-nums', l === 'DRAINMAT' || l === 'PAVEMENT' ? 'fill-white/90' : 'fill-[#374151]')}>
-                  {l === 'SURFACE' ? `berm ${design.layers.SURFACE?.[0] ?? 0} ${unit}` : `${design.layers[l]?.[0] ?? 0} ${unit}`}
-                </text>
-              </g>
-            )
-          })
-        )}
-        {/* plants on top */}
-        {!isBarrel && veg && bands[0] === 'SURFACE' && (
-          <g fill="none" stroke="#16a34a" strokeWidth="2" strokeLinecap="round">
-            {[70, 120, 175, 230, 285].map((x) => (
-              <path key={x} d={`M${x} ${top + 2} q-4 -10 -8 -14 M${x} ${top + 2} q2 -12 0 -18 M${x} ${top + 2} q5 -9 10 -12`} />
-            ))}
-          </g>
-        )}
-        {/* underdrain */}
-        {drain && (
-          <g onClick={() => onPick('DRAIN')} className="cursor-pointer">
-            <line x1={isBarrel ? W / 2 + 50 : W - 40} y1={drainY} x2={W - 4} y2={drainY} stroke={drainOn ? '#0369a1' : '#94a3b8'} strokeWidth="6" strokeLinecap="round" strokeDasharray={drainOn ? undefined : '3 4'} />
-            <circle cx={isBarrel ? W / 2 + 50 : W - 46} cy={drainY} r="7" fill={drainOn ? '#0ea5e9' : '#cbd5e1'} stroke={active === 'DRAIN' ? 'var(--color-accent)' : '#0f172a55'} strokeWidth={active === 'DRAIN' ? 2.5 : 1.5} />
-          </g>
-        )}
-        {/* seepage arrows */}
-        {design.layers.STORAGE && Number(design.layers.STORAGE[2] ?? 0) > 0 && (
-          <g stroke="#78716c" strokeWidth="1.5" fill="#78716c">
-            {[110, 180, 250].map((x) => (
-              <g key={x}>
-                <line x1={x} y1={bottom + 3} x2={x} y2={bottom + 15} />
-                <path d={`M${x - 3} ${bottom + 12} L${x} ${bottom + 18} L${x + 3} ${bottom + 12}Z`} stroke="none" />
-              </g>
-            ))}
-          </g>
-        )}
-      </svg>
-      <figcaption className="mt-1 flex justify-between text-[11px] text-muted">
-        <span>Click a layer to edit it</span>
-        {drain && <span>{drainOn ? 'Underdrain on' : 'No underdrain flow'}</span>}
-      </figcaption>
-    </figure>
   )
 }
 
