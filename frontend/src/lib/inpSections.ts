@@ -1,4 +1,12 @@
-/** SWMM .inp sections: plain names, one-line descriptions and the groups the INP text page lists them in. */
+/** SWMM .inp sections: plain names, one-line descriptions, icons and the groups the INP text page lists them in. */
+
+import {
+  Activity, ArrowDownToLine, ArrowRightFromLine, CalendarClock, CalendarDays, CalendarRange, ChartLine, Circle, CircleDashed, CircleDot,
+  Clock, CloudRain, Crosshair, Cylinder, Droplets, Fan, FileBox, FileText, Filter, FlaskConical, Gauge, Grid2x2, Grid3x3, Hash, Hexagon,
+  Image, LandPlot, Layers, LayoutGrid, LineChart, ListChecks, LogIn, LogOut, Map as MapIcon, MapPin, MapPinned, Mountain, Route, Shapes, Sigma,
+  SlidersHorizontal, Snowflake, Spline, Split, Sprout, SunDim, Tag, Tags, Thermometer, TrendingDown, TrendingUp, Type, Waves, Waypoints,
+  type LucideIcon,
+} from 'lucide-react'
 
 export const SECTION_INFO: Record<string, string> = {
   TITLE: 'Free text describing the model.',
@@ -73,3 +81,20 @@ export const GROUPS: [string, string[]][] = [
   ['Curves & series', ['CURVES', 'TIMESERIES', 'PATTERNS']],
   ['Map', ['MAP', 'COORDINATES', 'VERTICES', 'POLYGONS', 'SYMBOLS', 'LABELS', 'BACKDROP', 'TAGS']],
 ]
+
+const ICONS: Record<string, LucideIcon> = {
+  TITLE: Type, OPTIONS: SlidersHorizontal, REPORT: FileText, FILES: FileBox, EVAPORATION: SunDim, TEMPERATURE: Thermometer,
+  ADJUSTMENTS: CalendarRange, EVENTS: CalendarClock,
+  RAINGAGES: Gauge, SUBCATCHMENTS: Shapes, SUBAREAS: LayoutGrid, INFILTRATION: ArrowDownToLine, LID_CONTROLS: Sprout, LID_USAGE: MapPin,
+  AQUIFERS: Layers, GROUNDWATER: Droplets, GWF: Sigma, SNOWPACKS: Snowflake,
+  JUNCTIONS: Circle, OUTFALLS: LogOut, DIVIDERS: Split, STORAGE: Cylinder, CONDUITS: Spline, PUMPS: Fan, ORIFICES: CircleDot, WEIRS: Waves,
+  OUTLETS: ArrowRightFromLine, XSECTIONS: CircleDashed, TRANSECTS: Activity, STREETS: Route, INLETS: Grid2x2, INLET_USAGE: MapPinned,
+  LOSSES: TrendingDown, CONTROLS: ListChecks,
+  INFLOWS: LogIn, DWF: Clock, RDII: CloudRain, HYDROGRAPHS: LineChart,
+  POLLUTANTS: FlaskConical, LANDUSES: LandPlot, COVERAGES: Grid3x3, LOADINGS: Layers, BUILDUP: TrendingUp, WASHOFF: Waves, TREATMENT: Filter,
+  CURVES: Spline, TIMESERIES: ChartLine, PATTERNS: CalendarDays,
+  MAP: MapIcon, COORDINATES: Crosshair, VERTICES: Waypoints, POLYGONS: Hexagon, SYMBOLS: MapPin, LABELS: Tag, BACKDROP: Image, TAGS: Tags, PROFILES: Mountain,
+}
+
+/** The icon for a section in the INP text page's list. */
+export const sectionIcon = (n: string): LucideIcon => ICONS[n] ?? Hash

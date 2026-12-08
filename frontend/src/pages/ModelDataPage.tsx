@@ -14,7 +14,7 @@ import { Copy, FileCode2, FileText, Plus, Save, Table2, Trash2, Undo2 } from 'lu
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react'
 import { api, type SectionData } from '../api/client'
 import { Button, useToast } from '../components/ui'
-import { parseReport, ReportNav, scrollToReportSection, StatusReportView } from '../components/StatusReport'
+import { parseReport, scrollToReportSection, StatusReportView } from '../components/StatusReport'
 import { useRunStatus } from '../hooks/useRunStatus'
 import { IS_VIEWER } from '../lib/mode'
 import { sideItemClass } from '../components/AppLifecycle'
@@ -22,7 +22,7 @@ import { MapContextMenu, type MenuItem } from '../components/map/MapContextMenu'
 import { ViewHeader } from '../components/storm/RainParts'
 import { cn } from '../lib/cn'
 import type { InpAnalysis } from '../lib/inpLint'
-import { GROUPS, prettySection, SECTION_INFO } from '../lib/inpSections'
+import { GROUPS, prettySection, SECTION_INFO, sectionIcon } from '../lib/inpSections'
 
 type Row = { values: string[]; comment: string }
 
@@ -280,6 +280,8 @@ function SectionGrid({ name, data, onSaved }: { name: string; data: SectionData;
   )
 }
 
+const GROUP_LABEL = 'px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted'
+
 type View = 'sections' | 'text' | 'report'
 const VIEWS: [View, string, string][] = [
   ['sections', 'Sections', 'Edit the model section by section, in tables'],
@@ -358,7 +360,7 @@ export function ModelDataPage() {
   ]
 
   const viewSwitch = (
-    <div className="flex rounded-lg bg-fg/[0.06] p-0.5" role="tablist" aria-label="View">
+    <div className="flex h-8 items-center rounded-lg bg-fg/[0.06] p-0.5" role="tablist" aria-label="View">
       {VIEWS.map(([v, l, tip]) => (
         <button
           key={v}
@@ -367,7 +369,7 @@ export function ModelDataPage() {
           title={tip}
           aria-selected={view === v}
           onClick={() => setView(v)}
-          className={`flex-1 rounded-md px-2 py-1 text-[12px] transition-colors ${view === v ? 'bg-elevated font-medium text-fg shadow-sm' : 'text-muted hover:text-fg'}`}
+          className={`flex-1 rounded-md px-2.5 py-1 text-[12px] transition-colors ${view === v ? 'bg-elevated font-medium text-fg shadow-sm' : 'text-muted hover:text-fg'}`}
         >
           {l}
         </button>
@@ -377,34 +379,48 @@ export function ModelDataPage() {
 
   return (
     <div className="flex h-full min-h-0 max-md:flex-col">
-      <nav aria-label="INP sections" className="print-hidden hidden w-52 shrink-0 flex-col overflow-y-auto border-r border-border bg-elevated px-2 py-3 md:flex">
-        <div className="mb-3 px-0.5">{viewSwitch}</div>
+      <nav aria-label="INP sections" className="print-hidden hidden w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border bg-elevated px-2 py-3 md:flex">
         {reportView ? (
           report && (
-            <>
-              <div className="px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Report sections</div>
-              <ReportNav
-                report={report}
-                active={activeRpt}
-                onPick={(id) => {
-                  setActiveRpt(id)
-                  scrollToReportSection(id)
-                }}
-              />
-            </>
+            <div className="flex flex-col gap-0.5">
+              <div className={GROUP_LABEL}>Report</div>
+              {report.sections.map((r) => {
+                const on = activeRpt === r.id
+                const flag = r.id === 'rpt-header' ? (report.errors > 0 ? 'error' : report.warnings > 0 ? 'warning' : null) : null
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    aria-current={on ? 'true' : undefined}
+                    onClick={() => {
+                      setActiveRpt(r.id)
+                      scrollToReportSection(r.id)
+                    }}
+                    title={r.title}
+                    className={sideItemClass(true, on)}
+                  >
+                    {on && <span className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r bg-accent" aria-hidden />}
+                    <FileText className="h-4 w-4 shrink-0 text-ic-code" strokeWidth={on ? 2.2 : 1.9} aria-hidden />
+                    <span className="min-w-0 flex-1 truncate text-left">{r.title}</span>
+                    {flag && <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', flag === 'error' ? 'bg-danger' : 'bg-warning')} aria-label={flag === 'error' ? 'Has errors' : 'Has warnings'} />}
+                  </button>
+                )
+              })}
+            </div>
           )
         ) : (
           <>
-            {groups.map(([g, names]) => {
-              const items = names.filter(shown)
-              if (!items.length) return null
-              return (
-                <div key={g} className="mb-2">
-                  <div className="px-2.5 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted">{g}</div>
+            {groups
+              .map(([g, names]) => [g, names.filter(shown)] as const)
+              .filter(([, items]) => items.length)
+              .map(([g, items], gi) => (
+                <div key={g} className="flex flex-col gap-0.5">
+                  <div className={cn(GROUP_LABEL, gi > 0 && 'pt-4')}>{g}</div>
                   {items.map((n) => {
                     const rows = present.get(n)
                     const on = current === n
                     const prob = problemsIn.get(n)
+                    const Icon = sectionIcon(n)
                     return (
                       <button
                         key={n}
@@ -416,28 +432,20 @@ export function ModelDataPage() {
                           setMenu({ x: e.clientX, y: e.clientY, name: n })
                         }}
                         title={SECTION_INFO[n]}
-                        className={cn(sideItemClass(true, on), rows == null && !on && 'text-muted/70')}
+                        className={cn(sideItemClass(true, on), rows == null && !on && 'opacity-60')}
                       >
                         {on && <span className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r bg-accent" aria-hidden />}
+                        <Icon className="h-4 w-4 shrink-0 text-ic-code" strokeWidth={on ? 2.2 : 1.9} aria-hidden />
                         <span className="min-w-0 flex-1 truncate text-left">{prettySection(n)}</span>
-                        {prob ? (
-                          <span
-                            className={cn('rounded px-1 text-[11px] font-medium tabular-nums', prob.errors ? 'bg-danger/15 text-danger' : 'bg-warning/15 text-warning')}
-                            title={`${prob.errors} errors, ${prob.warnings} warnings`}
-                          >
-                            {prob.errors || prob.warnings}
-                          </span>
-                        ) : (
-                          rows != null && <span className="text-[11.5px] tabular-nums text-muted">{rows.toLocaleString()}</span>
-                        )}
+                        {prob && <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', prob.errors ? 'bg-danger' : 'bg-warning')} title={`${prob.errors} errors, ${prob.warnings} warnings`} aria-label={prob.errors ? 'Has errors' : 'Has warnings'} />}
+                        <span className="text-[11.5px] tabular-nums text-muted">{(rows ?? 0).toLocaleString()}</span>
                       </button>
                     )
                   })}
                 </div>
-              )
-            })}
+              ))}
             {view === 'sections' && emptyCount > 0 && (
-              <button type="button" onClick={() => setShowEmpty((v) => !v)} className="mt-1 rounded-md px-2.5 py-1 text-left text-[12px] text-accent-soft hover:bg-fg/5">
+              <button type="button" onClick={() => setShowEmpty((v) => !v)} className="mt-3 rounded-md px-2.5 py-1 text-left text-[12px] text-accent-soft hover:bg-fg/5">
                 {showEmpty ? 'Hide empty sections' : `Show empty sections (${emptyCount})`}
               </button>
             )}
@@ -445,8 +453,7 @@ export function ModelDataPage() {
         )}
       </nav>
       {/* Narrow screens: the view switch and a section dropdown above the content. */}
-      <div className="print-hidden flex items-center gap-2 border-b border-border bg-elevated px-3 py-1.5 md:hidden">
-        <div className="w-56 shrink-0">{viewSwitch}</div>
+      <div className={cn('print-hidden flex items-center gap-2 border-b border-border bg-elevated px-3 py-1.5 md:hidden', reportView && 'hidden')}>
         {!reportView && (
           <select className="field h-8 min-w-0 flex-1 text-[13px]" aria-label="Section" value={current} onChange={(e) => pick(e.target.value)}>
             {groups.map(([g, names]) => {
@@ -469,6 +476,7 @@ export function ModelDataPage() {
 
       {reportView ? (
         <main className="flex min-h-0 min-w-0 flex-1 flex-col px-6 py-5 max-md:px-2 max-md:py-2">
+          <div className="mb-3 flex justify-end">{viewSwitch}</div>
           {report && rpt.data ? (
             <StatusReportView text={rpt.data.text} fileName={rpt.data.path.split(/[\\/]/).pop() || 'report.rpt'} report={report} onActive={setActiveRpt} />
           ) : rpt.isLoading ? (
@@ -492,6 +500,7 @@ export function ModelDataPage() {
       ) : textView ? (
         <main className="flex min-h-0 min-w-0 flex-1 flex-col px-6 py-5 max-md:px-2 max-md:py-2">
           <EditorPage
+            viewSwitch={viewSwitch}
             section={current}
             jumpNonce={jumpNonce}
             onSection={setCurrent}
@@ -508,6 +517,7 @@ export function ModelDataPage() {
             title={`${prettySection(current)}`}
             actions={
               <>
+                {viewSwitch}
                 <ManualLink href={MANUAL.inputFormat}>Input format</ManualLink>
                 {saved.has(current) && (
                   <Button variant="outline" size="sm" onClick={() => setView('text')}>

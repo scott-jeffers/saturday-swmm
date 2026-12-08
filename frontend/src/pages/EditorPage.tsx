@@ -6,7 +6,7 @@
 import * as DM from '@radix-ui/react-dropdown-menu'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, GitCompare, MoreHorizontal, Save, XCircle } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api/client'
 import { InpEditor, type InpCursor, type InpEditorCommand } from '../components/InpEditor'
 import { ManualLink } from '../components/ManualLink'
@@ -25,11 +25,13 @@ interface EditorPageProps {
   onSection?: (name: string) => void
   onAnalysis?: (a: InpAnalysis) => void
   onShowTable?: (section: string) => void
+  /** The Sections / Text / Report switch, shown first among the header's actions. */
+  viewSwitch?: ReactNode
 }
 
 const MENU_ITEM = 'flex min-h-8 cursor-default items-center justify-between gap-6 rounded-md px-2 outline-none data-[highlighted]:bg-fg/[0.06] data-[disabled]:opacity-40'
 
-export function EditorPage({ section, jumpNonce, onSection, onAnalysis, onShowTable }: EditorPageProps) {
+export function EditorPage({ section, jumpNonce, onSection, onAnalysis, onShowTable, viewSwitch }: EditorPageProps) {
   const queryClient = useQueryClient()
   const { toast } = useToast()
   const project = useQuery({ queryKey: ['project'], queryFn: api.currentProject, retry: false })
@@ -123,6 +125,7 @@ export function EditorPage({ section, jumpNonce, onSection, onAnalysis, onShowTa
         title={fileName}
         actions={
           <>
+            {viewSwitch}
             <ManualLink href={MANUAL.inputFormat}>Input format</ManualLink>
             {dirty && (
               <Button variant="ghost" onClick={discard}>
