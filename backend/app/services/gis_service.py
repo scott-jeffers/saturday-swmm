@@ -664,7 +664,10 @@ class GisService:
                             v = v.item()
                         except Exception:
                             pass
-                    if isinstance(v, (str, int, float, bool)):
+                    if isinstance(v, float) and not math.isfinite(v):
+                        # NaN is not JSON: browsers (and the web viewer) can't read it.
+                        clean[str(k)] = None
+                    elif isinstance(v, (str, int, float, bool)):
                         clean[str(k)] = v
                     else:
                         clean[str(k)] = str(v)

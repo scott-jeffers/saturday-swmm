@@ -8,8 +8,9 @@ import { useToast } from '../components/ui'
 import { invalidateProjectQueries } from '../lib/projectQueries'
 import { unzip } from '../lib/unzip'
 import { lookupCrs } from '../viewer/router'
-import { markProjectSaved } from '../viewer/projectZip'
-import { addFiles, getProject, RAIN_FILE, setCrs, setProjectFiles, ViewerFileError } from '../viewer/store'
+import { setPref } from '../lib/prefs'
+import { MAP_STYLE_PREF, markProjectSaved } from '../viewer/projectZip'
+import { addFiles, getProject, RAIN_FILE, setCrs, setGisLayersFromFolder, setProjectFiles, ViewerFileError } from '../viewer/store'
 
 export function useViewerOpen(onOpen: (path: string | null) => void) {
   const qc = useQueryClient()
@@ -23,6 +24,8 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
     const files: File[] = []
     // A whole project folder (.zip from the desktop's History, or from Save here): scenarios, storms, versions.
     const folder: Record<string, Uint8Array> = {}
+    // Background GIS layers saved with the project (gis/layers.json and their features).
+    const gis: Record<string, Uint8Array> = {}
     for (const f of incoming) {
       if (!/\.zip$/i.test(f.name)) {
         files.push(f)
@@ -40,6 +43,7 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
             // Kept with the project: scenarios, storms, versions, notes, settings. Results, LID reports
             // and other hidden run folders, GIS and source data stay out (GIS layers are added on the map).
             const dirs = e.name.split('/').slice(0, -1)
+            if (dirs[0] === 'gis' && /\.(json|geojson)$/i.test(base)) gis[e.name.slice(4)] = e.data
             if (!/\.(out|rpt)$/i.test(base) && !dirs.some((d) => d.startsWith('.')) && !['gis', 'source', 'runs'].includes(dirs[0] ?? '')) folder[e.name] = e.data
             continue
           }
@@ -69,6 +73,9 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
         if (st) {
           try {
             const j = JSON.parse(new TextDecoder().decode(st)) as Record<string, unknown>
+            // The project's CRS and map style travel in its settings file.
+            if (typeof j.crs === 'string' && j.crs && !crs) crs = j.crs
+            setPref(MAP_STYLE_PREF, j.map_style && typeof j.map_style === 'object' ? JSON.stringify(j.map_style) : '{}')
             j.active_scenario = 'base'
             folder['.saturday-swmm.json'] = new TextEncoder().encode(JSON.stringify(j, null, 1))
           } catch {
@@ -77,6 +84,14 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
           }
         }
         await setProjectFiles(folder)
+        if (gis['layers.json']) {
+          try {
+            const skipped = await setGisLayersFromFolder(JSON.parse(new TextDecoder().decode(gis['layers.json'])), (rel) => gis[rel])
+            if (skipped.length) toast({ title: 'Some background layers stay out', description: `${skipped.join(', ')}: raster layers (like terrain) open in the desktop app only.` })
+          } catch {
+            /* a damaged layer list: open the model without its layers */
+          }
+        }
         // Opened from a .zip on the computer: that file is what's saved.
         markProjectSaved()
       }

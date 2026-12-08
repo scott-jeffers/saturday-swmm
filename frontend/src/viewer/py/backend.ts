@@ -8,7 +8,7 @@
  * rain files are written into the worker's /project folder if they changed,
  * and after a call the model is read back into the store.
  */
-import { getProject, RAIN_FILE, setFromBackend } from '../store'
+import { baseInpText, getProject, RAIN_FILE, setFromBackend } from '../store'
 
 type Res = { status: number; body: string; ctype: string }
 let worker: Worker | null = null
@@ -78,8 +78,12 @@ async function sync(): Promise<void> {
   // the open model on top: the base .inp, or the scenario's when one is open.
   const active = p.activeInp ?? p.inpName
   const kept = fresh ? Object.entries(p.projectFiles ?? {}).map(([path, data]) => ({ path: `${ROOT}/${path}`, data })) : []
+  // A scenario open in a project that lost its base copy (saved before it was kept): put
+  // the base back from what the scenarios remember, so the editor can open the folder.
+  const base = fresh && active !== p.inpName && !p.projectFiles?.[p.inpName] ? baseInpText(p) : null
   const files = [
     ...kept,
+    ...(base !== null ? [{ path: `${ROOT}/${p.inpName}`, text: base }] : []),
     { path: `${ROOT}/${active}`, text: p.inpText },
     ...(p.rainFiles ?? []).map((f) => ({ path: `${ROOT}/${f.name}`, text: f.text })),
   ]
