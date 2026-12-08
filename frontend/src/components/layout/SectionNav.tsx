@@ -24,6 +24,7 @@ export function SectionNav({
   value,
   onChange,
   tone,
+  onItemMenu,
 }: {
   /** The nav's accessible name, usually the page title. */
   label: string
@@ -32,6 +33,8 @@ export function SectionNav({
   onChange: (id: string) => void
   /** The page's icon colour class, e.g. text-ic-scen. */
   tone: string
+  /** Right-click (or the keyboard's menu key) on an item: open that item's menu at the pointer. */
+  onItemMenu?: (id: string, at: { x: number; y: number }) => void
 }) {
   const item = (x: SectionNavItem, compact = false) => {
     const Icon = x.icon
@@ -42,6 +45,16 @@ export function SectionNav({
         type="button"
         aria-current={on ? 'page' : undefined}
         onClick={() => onChange(x.id)}
+        onContextMenu={
+          onItemMenu
+            ? (e) => {
+                e.preventDefault()
+                // The keyboard's menu key fires at 0,0: open under the item instead.
+                const r = e.currentTarget.getBoundingClientRect()
+                onItemMenu(x.id, e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { x: r.left + 12, y: r.bottom + 2 })
+              }
+            : undefined
+        }
         title={x.label}
         className={cn(sideItemClass(true, on), compact && 'w-auto shrink-0')}
         style={!compact && x.depth ? { paddingLeft: 10 + x.depth * 14 } : undefined}

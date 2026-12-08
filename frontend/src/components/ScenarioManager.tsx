@@ -6,15 +6,15 @@
  * on its own, except where the child has its own value.
  */
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, Copy, Crown, GitBranch, GitBranchPlus, Lock, LockOpen, MoreHorizontal, Pencil, Play, Plus, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { ChevronDown, GitBranch, Lock, MoreHorizontal, Play, Plus } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, type Scenario, type ScenarioList } from '../api/client'
+import { api, type Scenario } from '../api/client'
 import { cn } from '../lib/cn'
-import { invalidateProjectQueries } from '../lib/projectQueries'
 import { ChangesPanel } from './scenarios/ChangesPanel'
-import { AlertDialog, Button, Dialog, DialogContent, Tooltip, useToast } from './ui'
+import { useScenarioActions } from './scenarios/useScenarioActions'
+import { Button, Dialog, DialogContent, Tooltip, useToast } from './ui'
 
 function useScenarios(enabled = true) {
   return useQuery({ queryKey: ['scenarios'], queryFn: api.listScenarios, enabled, retry: false })
@@ -63,45 +63,12 @@ export function ScenarioBadges({ s, dot = true }: { s: Scenario; /** The results
   )
 }
 
-function NameDialog({ open, title, description, initial, action, busy, onCancel, onSubmit }: { open: boolean; title: string; description: string; initial: string; action: string; busy: boolean; onCancel: () => void; onSubmit: (v: string) => void }) {
-  const [v, setV] = useState(initial)
-  useEffect(() => setV(initial), [initial, open])
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && onCancel()}>
-      <DialogContent title={title} description={description} className="w-[min(26rem,calc(100vw-2rem))]">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (v.trim()) onSubmit(v.trim())
-          }}
-        >
-          <input autoFocus aria-label="Name" className="field h-9 w-full" value={v} onChange={(e) => setV(e.target.value)} onFocus={(e) => e.currentTarget.select()} />
-          <div className="mt-4 flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={onCancel}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" disabled={!v.trim() || busy}>
-              {action}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-type Ask =
-  | { kind: 'child' | 'duplicate' | 'insert' | 'rename'; s: Scenario }
-  | null
-
 export function ScenarioManager({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
-  const qc = useQueryClient()
   const navigate = useNavigate()
   const { toast } = useToast()
   const list = useScenarios(open)
   const [focus, setFocus] = useState<string | null>(null)
-  const [ask, setAsk] = useState<Ask>(null)
-  const [confirm, setConfirm] = useState<{ kind: 'delete' | 'branch' | 'base'; s: Scenario } | null>(null)
+  const { actions, dialogs, activate, reparent, setAsk } = useScenarioActions({ onCreated: setFocus, onDeleted: () => setFocus(null) })
   const [menu, setMenu] = useState<{ s: Scenario; x: number; y: number } | null>(null)
   const [drag, setDrag] = useState<string | null>(null)
   const [over, setOver] = useState<string | null>(null)
@@ -123,60 +90,13 @@ export function ScenarioManager({ open, onOpenChange }: { open: boolean; onOpenC
     }
   }, [menu])
 
-  const after = (d: ScenarioList, title?: string, description?: string) => {
-    qc.setQueryData(['scenarios'], d)
-    void qc.invalidateQueries({ queryKey: ['inheritance'] })
-    void qc.invalidateQueries({ queryKey: ['run-matrix'] })
-    invalidateProjectQueries(qc)
-    if (title) toast({ title, description, tone: 'success' })
-  }
   const fail = (title: string) => (e: Error) => toast({ title, error: e, description: e.message, tone: 'danger' })
 
-  const activate = useMutation({ mutationFn: (id: string) => api.setActiveScenario(id), onSuccess: (d) => after(d, `Now working in “${byId(d.active)?.name ?? d.active}”`), onError: fail('Couldn’t switch scenario') })
-  const create = useMutation({
-    mutationFn: ({ name, parent }: { name: string; parent: string }) => api.createScenario(name, parent),
-    onSuccess: (d) => (after(d, `Created “${d.scenarios.find((s) => s.id === d.active)?.name}” and switched to it`, 'It follows its parent until you change something here.'), setAsk(null), setFocus(d.active)),
-    onError: fail('Couldn’t create the scenario'),
-  })
-  const duplicate = useMutation({ mutationFn: ({ id, name }: { id: string; name: string }) => api.duplicateScenario(id, name), onSuccess: (d) => (after(d, 'Duplicated, with the same changes and the same parent'), setAsk(null), setFocus(d.active)), onError: fail('Couldn’t duplicate') })
-  const insert = useMutation({ mutationFn: ({ id, name }: { id: string; name: string }) => api.insertParentScenario(id, name), onSuccess: (d) => (after(d, 'Added a scenario above it', 'Changes made there reach everything below.'), setAsk(null), setFocus(d.active)), onError: fail('Couldn’t add the parent') })
-  const rename = useMutation({ mutationFn: ({ id, name }: { id: string; name: string }) => api.updateScenario(id, { name }), onSuccess: (d) => (after(d), setAsk(null)), onError: fail('Couldn’t rename') })
-  const lock = useMutation({
-    mutationFn: ({ id, locked }: { id: string; locked: boolean }) => api.lockScenario(id, locked),
-    onSuccess: (d, v) => after(d, v.locked ? 'Locked' : 'Unlocked', v.locked ? 'It can’t be changed, and waits for its parent’s changes until unlocked.' : 'It has taken any changes its parent made meanwhile.'),
-    onError: fail('Couldn’t change the lock'),
-  })
-  const reparent = useMutation({
-    mutationFn: ({ id, parent }: { id: string; parent: string }) => api.reparentScenario(id, parent),
-    onSuccess: (d, v) => after(d, `Moved under “${byId(v.parent)?.name ?? v.parent}”`, 'Its own changes came along; everything else now comes from its new parent. Undo in its History if needed.'),
-    onError: fail('Couldn’t move it'),
-  })
-  const makeBase = useMutation({
-    mutationFn: (id: string) => api.makeBase(id),
-    onSuccess: (d) => (after(d, 'Base updated', 'Base’s previous model is kept in scenarios/.deleted. Every other scenario has taken the change.'), setConfirm(null)),
-    onError: fail('Couldn’t make it the Base'),
-  })
-  const remove = useMutation({
-    mutationFn: ({ id, branch }: { id: string; branch: boolean }) => api.deleteScenario(id, branch),
-    onSuccess: (d) => (after(d, 'Deleted', 'Its folder was moved to scenarios/.deleted, so it can still be recovered.'), setConfirm(null), setFocus(null)),
-    onError: fail('Couldn’t delete'),
-  })
   const runStale = useMutation({
     mutationFn: () => api.startBatch(stale.map((s) => ({ scenario: s.id, storm: 'model' }))),
     onSuccess: () => (toast({ title: `Running ${stale.length} scenario${stale.length === 1 ? '' : 's'}`, tone: 'success' }), navigate('/runs'), onOpenChange(false)),
     onError: fail('Couldn’t start the runs'),
   })
-
-  const actions = (s: Scenario): { label: string; icon: ReactNode; on: () => void; danger?: boolean; hide?: boolean }[] => [
-    { label: 'Switch to it', icon: <Play className="h-3.5 w-3.5" />, on: () => activate.mutate(s.id), hide: s.id === data?.active },
-    { label: 'New child…', icon: <GitBranchPlus className="h-3.5 w-3.5" />, on: () => setAsk({ kind: 'child', s }) },
-    { label: 'Duplicate…', icon: <Copy className="h-3.5 w-3.5" />, on: () => setAsk({ kind: 'duplicate', s }), hide: !s.parent },
-    { label: 'Add a parent above…', icon: <GitBranch className="h-3.5 w-3.5" />, on: () => setAsk({ kind: 'insert', s }), hide: !s.parent },
-    { label: 'Rename…', icon: <Pencil className="h-3.5 w-3.5" />, on: () => setAsk({ kind: 'rename', s }), hide: !s.parent },
-    { label: s.locked ? 'Unlock' : 'Lock', icon: s.locked ? <LockOpen className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />, on: () => lock.mutate({ id: s.id, locked: !s.locked }), hide: !s.parent },
-    { label: 'Make this the Base…', icon: <Crown className="h-3.5 w-3.5" />, on: () => setConfirm({ kind: 'base', s }), hide: !s.parent },
-    { label: s.children?.length ? 'Delete with its children…' : 'Delete…', icon: <Trash2 className="h-3.5 w-3.5" />, on: () => setConfirm({ kind: s.children?.length ? 'branch' : 'delete', s }), danger: true, hide: !s.parent },
-  ]
 
   const canDrop = (target: string) => {
     if (!drag || !data || drag === target) return false
@@ -345,84 +265,24 @@ export function ScenarioManager({ open, onOpenChange }: { open: boolean; onOpenC
           >
             {actions(menu.s)
               .filter((a) => !a.hide)
-              .map((a) => (
+              .map((a) => [
+                a.separator && <div key={`${a.label}-sep`} className="my-1 h-px bg-border" role="separator" />,
                 <button
                   key={a.label}
                   type="button"
                   role="menuitem"
+                  disabled={a.disabled}
                   onClick={() => (setMenu(null), a.on())}
-                  className={cn('flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-fg/[0.06]', a.danger ? 'text-danger hover:bg-danger/10' : 'text-fg')}
+                  className={cn('flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-fg/[0.06] disabled:pointer-events-none disabled:opacity-40', a.danger ? 'text-danger hover:bg-danger/10' : 'text-fg')}
                 >
                   <span className="text-muted">{a.icon}</span>
                   {a.label}
-                </button>
-              ))}
+                </button>,
+              ])}
           </div>
         )}
 
-        <NameDialog
-          open={ask?.kind === 'child'}
-          title="New child scenario"
-          description={`It starts as an exact copy of “${ask?.s.name}” and follows its changes, except where you change it.`}
-          initial={ask ? `${ask.s.name} – option` : ''}
-          action="Create"
-          busy={create.isPending}
-          onCancel={() => setAsk(null)}
-          onSubmit={(name) => ask && create.mutate({ name, parent: ask.s.id })}
-        />
-        <NameDialog
-          open={ask?.kind === 'duplicate'}
-          title="Duplicate scenario"
-          description={`A copy of “${ask?.s.name}” with the same changes, next to it under the same parent.`}
-          initial={ask ? `${ask.s.name} copy` : ''}
-          action="Duplicate"
-          busy={duplicate.isPending}
-          onCancel={() => setAsk(null)}
-          onSubmit={(name) => ask && duplicate.mutate({ id: ask.s.id, name })}
-        />
-        <NameDialog
-          open={ask?.kind === 'insert'}
-          title="Add a parent above"
-          description={`A new scenario between “${ask?.s.name}” and “${byId(ask?.s.parent)?.name}”. It starts as a copy of “${byId(ask?.s.parent)?.name}”; changes made in it reach “${ask?.s.name}”.`}
-          initial={ask ? `${byId(ask.s.parent)?.name ?? 'Base'} – shared` : ''}
-          action="Add"
-          busy={insert.isPending}
-          onCancel={() => setAsk(null)}
-          onSubmit={(name) => ask && insert.mutate({ id: ask.s.id, name })}
-        />
-        <NameDialog
-          open={ask?.kind === 'rename'}
-          title="Rename scenario"
-          description="Only the name changes; its folder stays where it is."
-          initial={ask?.s.name ?? ''}
-          action="Rename"
-          busy={rename.isPending}
-          onCancel={() => setAsk(null)}
-          onSubmit={(name) => ask && rename.mutate({ id: ask.s.id, name })}
-        />
-        <AlertDialog
-          open={Boolean(confirm)}
-          onOpenChange={(o) => !o && setConfirm(null)}
-          title={
-            confirm?.kind === 'base'
-              ? `Make “${confirm.s.name}” the Base?`
-              : confirm?.kind === 'branch'
-                ? `Delete “${confirm?.s.name}” and the ${confirm?.s.children?.length ?? 0} below it?`
-                : `Delete “${confirm?.s.name}”?`
-          }
-          description={
-            confirm?.kind === 'base'
-              ? 'Base’s model becomes this scenario’s, and every other scenario takes that change, keeping its own values. Base’s current model is saved in scenarios/.deleted, and Undo in Base takes it back.'
-              : 'Its folder (model and results) is moved to scenarios/.deleted inside the project, so it can still be recovered from there.'
-          }
-          confirmLabel={confirm?.kind === 'base' ? 'Make it the Base' : 'Delete'}
-          confirming={remove.isPending || makeBase.isPending}
-          onConfirm={() => {
-            if (!confirm) return
-            if (confirm.kind === 'base') makeBase.mutate(confirm.s.id)
-            else remove.mutate({ id: confirm.s.id, branch: confirm.kind === 'branch' })
-          }}
-        />
+        {dialogs}
       </DialogContent>
     </Dialog>
   )

@@ -1,14 +1,15 @@
 /** Scenarios: each one in the section list; the picked one shows its runs and what differs. */
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, GitBranch, GitCommitHorizontal } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { ArrowLeftRight, GitBranch, GitCommitHorizontal, MoreHorizontal } from 'lucide-react'
 import { api, type ModelNetwork, type RunCell, type Scenario } from '../api/client'
-import { Button, PageHeader, Panel, useToast } from '../components/ui'
+import { Button, IconButton, PageHeader, Panel } from '../components/ui'
 import { NetworkPlan } from '../components/NetworkPlan'
 import { ScenarioManager } from '../components/ScenarioManager'
 import { SectionNav, type SectionNavItem } from '../components/layout/SectionNav'
-import { invalidateProjectQueries } from '../lib/projectQueries'
+import { useScenarioActions } from '../components/scenarios/useScenarioActions'
+import { RowMenu } from '../components/storm/RowMenu'
 
 const CHANGE_COLOR = { added: '#22c55e', removed: '#ef4444', modified: '#f59e0b' } as const
 const COMPARE = 'compare'
@@ -123,8 +124,6 @@ function ScenarioSelect({ list, value, onChange, exclude }: { list: Scenario[]; 
 }
 
 export function ScenariosPage() {
-  const qc = useQueryClient()
-  const { toast } = useToast()
   const [params, setParams] = useSearchParams()
   const scenarios = useQuery({ queryKey: ['scenarios'], queryFn: api.listScenarios })
   const matrix = useQuery({ queryKey: ['run-matrix'], queryFn: api.runMatrix, retry: false })
@@ -171,14 +170,10 @@ export function ScenariosPage() {
   const cmpA = ca || 'base'
   const cmpB = cb && cb !== cmpA ? cb : (list.find((s) => s.id !== cmpA)?.id ?? '')
 
-  const open = useMutation({
-    mutationFn: (id: string) => api.setActiveScenario(id),
-    onSuccess: (d) => {
-      qc.setQueryData(['scenarios'], d)
-      invalidateProjectQueries(qc)
-    },
-    onError: (e: Error) => toast({ title: 'Couldn’t open the scenario', description: e.message, tone: 'danger' }),
-  })
+  // Right-click in the list, or the ⋯ by the title: open, rename, duplicate, delete…
+  const { actions, dialogs, activate: open } = useScenarioActions({ onCreated: pick, onDeleted: (s) => pick(s.parent ?? 'base') })
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number; page?: boolean } | null>(null)
+  const menuOf = list.find((s) => s.id === menu?.id)
 
   const newButton = (
     <Button variant="primary" onClick={() => setManage(true)}>
@@ -189,7 +184,14 @@ export function ScenariosPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col md:flex-row">
-      <SectionNav label="Scenarios" items={items} value={section} onChange={pick} tone="text-ic-scen" />
+      <SectionNav
+        label="Scenarios"
+        items={items}
+        value={section}
+        onChange={pick}
+        tone="text-ic-scen"
+        onItemMenu={(id, at) => id !== COMPARE && setMenu({ id, ...at })}
+      />
       <div className="min-h-0 min-w-0 flex-1 overflow-auto">
         <div className="mx-auto max-w-6xl px-6 pb-10 pt-5">
           {scenarios.isLoading ? (
@@ -235,6 +237,17 @@ export function ScenariosPage() {
                         Open this scenario
                       </Button>
                     )}
+                    <IconButton
+                      label={`More for ${sel.name}`}
+                      variant="outline"
+                      aria-haspopup="menu"
+                      onClick={(e) => {
+                        const r = e.currentTarget.getBoundingClientRect()
+                        setMenu({ id: sel.id, x: r.right - 224, y: r.bottom + 4, page: true })
+                      }}
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </IconButton>
                     {newButton}
                   </>
                 }
@@ -309,6 +322,14 @@ export function ScenariosPage() {
           ) : null}
         </div>
       </div>
+      <RowMenu
+        at={menu && menuOf ? menu : null}
+        label={menuOf ? `Scenario ${menuOf.name}` : ''}
+        // On the page the Open button is right there; in the list, Open leads.
+        actions={menuOf ? actions(menuOf).map((a) => (menu?.page && a.label === 'Open' ? { ...a, hide: true } : a)) : []}
+        onClose={() => setMenu(null)}
+      />
+      {dialogs}
       {manage && <ScenarioManager open={manage} onOpenChange={setManage} />}
     </div>
   )

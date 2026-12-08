@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Scenarios: delete, rename and more from the page**
+- Right-click a scenario in the Scenarios page's list, or use the **⋯** next to Open this scenario, for Open, New child, Duplicate, Add a parent above, Rename, Lock, Make this the Base and **Delete**. These are the same actions as the Scenarios dialog, which still has them.
+- Delete asks first and names what goes with it: the scenarios below it and how many runs' results. Its folders move to scenarios/.deleted, so they can be recovered. If it was open, its parent opens.
+- Base can't be deleted; its menu says so. Base can now be renamed.
+
 **Graphs, redesigned**
 - A graph is now a list of series (element × variable) drawn for one or more runs. Series that share a unit share a pane, and the panes stack on one time axis with rainfall hanging from the top, so a hyetograph, a hydrograph and a storage level line up without a second y-axis.
 - Graphs has a left column: the **Current graph**, your **saved graphs**, **quick graphs** for system flows, outfall inflows, flooded nodes, surcharged pipes, LID units and the map selection, and under them **Model elements**: every junction, outfall, conduit, subcatchment, LID unit and time series with a tick box. Tick one to put it on the graph; each group picks the variable a tick adds.
