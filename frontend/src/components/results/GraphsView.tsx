@@ -1,144 +1,115 @@
 /**
- * Graphs: one place for every hydrograph and input time series.
- *
- * Left: a tree of the model (junctions, outfalls, storage, conduits, pumps…,
- * subcatchments, time series) with a search box and ticks. Right: one graph
- * per element type with everything ticked overlaid, plus one graph for the
- * ticked input time series. Several elements of a type share the variable
- * picked for that graph (flow for links, depth for nodes…).
+ * Graphs: saved and quick graphs on the left; on the right the picked graph,
+ * its panes stacked on one time axis, and one table that is both its legend
+ * and its numbers. A series is element × variable; every series is drawn for
+ * each run picked (scenario × storm). See lib/graphs.ts for the rules.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { ChartLine, ChevronRight, Crosshair, Download, ImageDown, Search, X } from 'lucide-react'
-import { Area, CartesianGrid, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { Button } from '../ui'
+import * as DM from '@radix-ui/react-dropdown-menu'
+import {
+  Bookmark,
+  ChartLine as ChartLineIcon,
+  ChevronDown,
+  Copy,
+  Crosshair,
+  Download,
+  Droplets,
+  Ellipsis,
+  FileImage,
+  Gauge,
+  Layers,
+  Leaf,
+  MousePointerClick,
+  Plus,
+  Presentation,
+  Sheet,
+  Waves,
+  X,
+} from 'lucide-react'
+import { Button, PageHeader, useToast } from '../ui'
+import { AlertDialog } from '../ui/AlertDialog'
+import { SectionNav, type SectionNavItem } from '../layout/SectionNav'
 import { setPref, usePref } from '../../lib/prefs'
-import { fitY, flowVolumeUnit, rainDepthUnit, seriesStats, StatsToggle, useChartZoom, useShowStats, useWheelZoom, ZoomControls, type XRange } from './chartZoom'
+import { cn } from '../../lib/cn'
 import { useElementMenu } from '../ElementMenu'
 import { useCompare } from '../../lib/compare'
 import { lidSeriesAtPeriods, lidUnit, parseLidReports, usedColumns, type LidReport } from '../../lib/lidReport'
-import { api, type ModelNetwork } from '../../api/client'
-import { parseTimeseries } from '../../lib/inputSeries'
-import type { InputSeries } from '../../lib/inputSeries'
+import { api, type ModelNetwork, type TimeSeriesResponse } from '../../api/client'
+import { parseTimeseries, type InputSeries } from '../../lib/inputSeries'
 import { dwfProfile, inflowSeries, parseDwf, parseInflows, parsePatterns, patternSeries } from '../../lib/inflows'
-import { cn } from '../../lib/cn'
-import { ELEMENT_COLOR, type ElementColorKey } from '../../lib/elementColors'
+import { useRunSummary } from '../RunSummaryCard'
+import { BRIEF_HOURS, problemsFromSummary } from './ProblemsList'
+import { flowVolumeUnit, rainDepthUnit, seriesStats } from './chartZoom'
+import {
+  autoColourBy,
+  fmtClock,
+  fmtDay,
+  fmtElapsed,
+  fmtNum,
+  groupPanes,
+  isInputKind,
+  isMapKind,
+  isUsUnits,
+  keyOf,
+  newGraphId,
+  parseKey,
+  parseStamp,
+  pctChange,
+  readableVolume,
+  referenceLines,
+  sameSeries,
+  styleFor,
+  uniqueKeys,
+  unitText,
+  useSavedGraphs,
+  variableInfo,
+  VARIABLES,
+  type ColourBy,
+  type GraphDef,
+  type InputKind,
+  type MapKind,
+  type PaneSeries,
+  type SeriesKey,
+  type SeriesKind,
+  type SeriesRef,
+} from '../../lib/graphs'
+import { GraphChart, type ChartLine, type ChartPane, type Step, type TimeMode, type XRange } from './graphs/GraphChart'
+import { AddSeriesDialog, NameDialog, RunsDialog, type PickGroup, type RunInfo } from './graphs/GraphDialogs'
+import { copyPng, saveCsv, savePng, saveSvg, type Figure } from './graphs/exportGraph'
 
-export type GraphKind = 'node' | 'link' | 'subcatchment'
-/** Results without a place on the map: system-wide values and LID units. */
-type ExtraKind = 'system' | 'lid'
-type ChartKind = GraphKind | ExtraKind
-const isMapKind = (k: string): k is GraphKind => k === 'node' || k === 'link' || k === 'subcatchment'
-/** "node:J1", "link:C1", "subcatchment:S1", "ts:DESIGN" */
-export type GraphKey = string
+export type GraphKind = MapKind
+/** "node:J1", "node:J1|head", "system:rainfall", "ts:DESIGN" */
+export type GraphKey = SeriesKey
 
-/** Series drawn on one graph. Past this the lines stop being readable. */
-const MAX_PER_GRAPH = 40
-/** Chips shown before "+N more". */
-const CHIPS_FOLDED = 16
-/** Rows in the hover tooltip before "+N more". */
-const TOOLTIP_ROWS = 10
-const ROWS_PER_GROUP = 200
-// Distinct in light and dark themes; the first is the app accent.
-const BASE_COLORS = ['#2F80C8', '#D9861A', '#2E9E6B', '#C0392B', '#8E5BD6', '#13A3B5', '#B8860B', '#D6457A', '#5D7A8C', '#7BAE3B', '#E0663A', '#4B5FD6']
-/** The i-th series colour: the twelve above, then golden-angle hues so none repeat. */
-export const seriesColor = (i: number) => BASE_COLORS[i] ?? `hsl(${Math.round((i * 137.508 + 20) % 360)} 62% 52%)`
+/** Lines on one graph (series × runs) before the rest are left off. */
+const MAX_LINES = 48
+/** Elements a quick graph shows, worst or first. */
+const QUICK_MAX = 8
 
-type InputKind = 'ts' | 'dwf' | 'inflow' | 'pat'
-const INPUT_KINDS: InputKind[] = ['ts', 'dwf', 'inflow', 'pat']
-const isInput = (k: string): k is InputKind => (INPUT_KINDS as string[]).includes(k)
-const INPUT_TITLE: Record<InputKind, string> = {
-  ts: 'Time series (model inputs)',
-  dwf: 'Dry-weather inflow · typical weekday',
-  inflow: 'External inflows',
-  pat: 'Time patterns (multipliers)',
-}
-
-const GROUPS: { id: string; label: string; kind: GraphKind | InputKind | ExtraKind; match?: (p: Record<string, unknown>) => boolean }[] = [
-  { id: 'system', label: 'System', kind: 'system' },
-  { id: 'lid', label: 'LID units', kind: 'lid' },
-  { id: 'junction', label: 'Junctions', kind: 'node', match: (p) => p.node_kind === 'junction' },
-  { id: 'outfall', label: 'Outfalls', kind: 'node', match: (p) => p.node_kind === 'outfall' },
-  { id: 'storage', label: 'Storage units', kind: 'node', match: (p) => p.node_kind === 'storage' },
-  { id: 'divider', label: 'Dividers', kind: 'node', match: (p) => p.node_kind === 'divider' },
-  { id: 'conduit', label: 'Conduits', kind: 'link', match: (p) => p.link_kind === 'conduit' },
-  { id: 'pump', label: 'Pumps', kind: 'link', match: (p) => p.link_kind === 'pump' },
-  { id: 'orifice', label: 'Orifices', kind: 'link', match: (p) => p.link_kind === 'orifice' },
-  { id: 'weir', label: 'Weirs', kind: 'link', match: (p) => p.link_kind === 'weir' },
-  { id: 'outlet', label: 'Outlets', kind: 'link', match: (p) => p.link_kind === 'outlet' },
-  { id: 'subcatchment', label: 'Subcatchments', kind: 'subcatchment' },
-  { id: 'ts', label: 'Time series', kind: 'ts' },
-  { id: 'dwf', label: 'Dry-weather inflow', kind: 'dwf' },
-  { id: 'inflow', label: 'External inflows', kind: 'inflow' },
-  { id: 'pat', label: 'Patterns', kind: 'pat' },
+const GROUPS: { label: string; kind: SeriesKind; match?: (p: Record<string, unknown>) => boolean }[] = [
+  { label: 'Junction', kind: 'node', match: (p) => p.node_kind === 'junction' },
+  { label: 'Outfall', kind: 'node', match: (p) => p.node_kind === 'outfall' },
+  { label: 'Storage', kind: 'node', match: (p) => p.node_kind === 'storage' },
+  { label: 'Divider', kind: 'node', match: (p) => p.node_kind === 'divider' },
+  { label: 'Conduit', kind: 'link', match: (p) => p.link_kind === 'conduit' },
+  { label: 'Pump', kind: 'link', match: (p) => p.link_kind === 'pump' },
+  { label: 'Orifice', kind: 'link', match: (p) => p.link_kind === 'orifice' },
+  { label: 'Weir', kind: 'link', match: (p) => p.link_kind === 'weir' },
+  { label: 'Outlet', kind: 'link', match: (p) => p.link_kind === 'outlet' },
+  { label: 'Subcatchment', kind: 'subcatchment' },
 ]
+const INPUT_LABEL: Record<InputKind, string> = { ts: 'Time series', dwf: 'Dry-weather inflow', inflow: 'External inflow', pat: 'Pattern' }
 
-const DEFAULT_VAR: Record<GraphKind, string> = { node: 'depth', link: 'flow', subcatchment: 'runoff' }
-const KIND_TITLE: Record<ChartKind, string> = { node: 'Nodes', link: 'Links', subcatchment: 'Subcatchments', system: 'System', lid: 'LID units' }
-
-const fmt = (v: number) => (Math.abs(v) >= 1000 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : Number(v.toPrecision(3)).toString())
-/** Axis ticks: no trailing zeros ("220", not "220.0"). */
-const tickFmt = (v: number) => (Math.abs(v) >= 1000 ? v.toFixed(0) : String(Number(v.toPrecision(3))))
-const hhmm = (h: number) => {
-  const m = Math.round(h * 60)
-  const d = Math.floor(m / 1440)
-  const r = m % 1440
-  return `${d ? `${d}d ` : ''}${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`
+type Active = { kind: 'current' } | { kind: 'saved'; id: string } | { kind: 'quick'; id: string }
+const activeId = (a: Active) => (a.kind === 'current' ? 'current' : `${a.kind}:${a.id}`)
+const parseActive = (s: string): Active => {
+  if (s.startsWith('saved:')) return { kind: 'saved', id: s.slice(6) }
+  if (s.startsWith('quick:')) return { kind: 'quick', id: s.slice(6) }
+  return { kind: 'current' }
 }
-const shortTime = (iso: string) => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(iso)
-  return m ? `${Number(m[2])}/${Number(m[3])} ${m[4]}:${m[5]}` : iso
-}
-
-/** Result graphs read time as a date, or as hours since the run started (as EPA SWMM's "Elapsed time"). */
-type TimeAxis = 'date' | 'elapsed'
-function useTimeAxis() {
-  const v = usePref('graph-time', 'date') === 'elapsed' ? 'elapsed' : 'date'
-  return [v as TimeAxis, (next: TimeAxis) => setPref('graph-time', next)] as const
-}
-function TimeAxisToggle() {
-  const [axis, set] = useTimeAxis()
-  return (
-    <span className="inline-flex h-7 items-center rounded-md border border-border p-0.5 text-[11px]" role="group" aria-label="Time axis">
-      {(['date', 'elapsed'] as const).map((a) => (
-        <button
-          key={a}
-          type="button"
-          aria-pressed={axis === a}
-          onClick={() => set(a)}
-          title={a === 'date' ? 'Date and time' : 'Hours since the run started'}
-          className={cn('h-full rounded px-1.5', axis === a ? 'bg-fg/10 text-fg' : 'text-muted hover:text-fg')}
-        >
-          {a === 'date' ? 'Date' : 'Elapsed'}
-        </button>
-      ))}
-    </span>
-  )
-}
-
-async function downloadPng(el: HTMLElement | null, name: string) {
-  if (!el) return
-  const { toPng } = await import('html-to-image')
-  const bg = getComputedStyle(el).backgroundColor
-  // Leave the toolbar out of the picture.
-  const url = await toPng(el, { pixelRatio: 2, backgroundColor: bg, filter: (n) => !(n instanceof HTMLElement && n.dataset.noExport != null) })
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `${name}.png`
-  a.click()
-}
-
-const safeName = (s: string) => s.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '').toLowerCase()
-
-function downloadCsv(name: string, header: string[], rows: (string | number | null)[][]) {
-  const text = [header, ...rows].map((r) => r.map((v) => (v == null ? '' : String(v))).join(',')).join('\n')
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }))
-  a.download = `${name}.csv`
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-}
+type Settings = { runs: string[] | null; baseline: string | null; colourBy?: ColourBy | 'auto' }
 
 export function GraphsView({
   network,
@@ -150,9 +121,9 @@ export function GraphsView({
   onShowOnMap,
   onSelectElement,
   height,
-  stacked = false,
 }: {
   network: ModelNetwork
+  /** The current (unsaved) graph's series; the map's "Show in Graphs" adds here. */
   checked: GraphKey[]
   onCheckedChange: (next: GraphKey[]) => void
   /** What is selected on the map right now, offered as "Add map selection". */
@@ -164,30 +135,54 @@ export function GraphsView({
   /** Select it and show its properties in the inspector. */
   onSelectElement?: (item: { object_type: GraphKind; id: string }) => void
   height: number
-  /** A narrow space (a split-view pane): the element list sits above the graphs. */
   stacked?: boolean
 }) {
-  const [filter, setFilter] = useState('')
-  const [open, setOpen] = useState<Record<string, boolean>>({})
-  const elementMenu = useElementMenu({
-    onZoom: (t) => onShowOnMap({ object_type: t.object_type as GraphKind, id: t.id }),
-    onSelect: onSelectElement ? (t) => onSelectElement({ object_type: t.object_type as GraphKind, id: t.id }) : undefined,
-  })
-  const [vars, setVars] = useState<Record<GraphKind, string> & { lid?: string }>(DEFAULT_VAR)
+  const { toast } = useToast()
+  const project = useQuery({ queryKey: ['project'], queryFn: api.currentProject })
+  const path = project.data?.path ?? ''
+  const flowUnits = String(project.data?.flow_units ?? 'CFS').toUpperCase()
+  const us = isUsUnits(flowUnits)
+  const [saved, setSaved] = useSavedGraphs(path)
+  const active = parseActive(usePref(`graph-active:${path}`, 'current'))
+  const setActive = (a: Active) => setPref(`graph-active:${path}`, activeId(a))
+  const settingsRaw = usePref(`graph-current:${path}`, '{}')
+  const currentSettings: Settings = useMemo(() => {
+    try {
+      return { runs: null, baseline: null, ...JSON.parse(settingsRaw) }
+    } catch {
+      return { runs: null, baseline: null }
+    }
+  }, [settingsRaw])
+  const setCurrentSettings = (s: Settings) => setPref(`graph-current:${path}`, JSON.stringify(s))
 
-  const tsSection = useQuery({ queryKey: ['section', 'TIMESERIES'], queryFn: () => api.getSection('TIMESERIES'), retry: false })
-  const series = useMemo(() => parseTimeseries(tsSection.data?.rows ?? []), [tsSection.data])
+  // Series added from outside (the map's "Show in Graphs", the inspector…) go to the
+  // current graph: show it.
+  const emitted = useRef(checked)
+  useEffect(() => {
+    if (checked === emitted.current) return
+    emitted.current = checked
+    if (checked.length && active.kind !== 'current') setActive({ kind: 'current' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checked])
+  const setChecked = (next: GraphKey[]) => {
+    emitted.current = next
+    onCheckedChange(next)
+  }
+
+  // ---------------------------------------------------------------- model inputs
   const secQ = (n: string) => ({ queryKey: ['section', n], queryFn: () => api.getSection(n), retry: false, staleTime: 30_000 })
+  const tsQ = useQuery(secQ('TIMESERIES'))
   const dwfQ = useQuery(secQ('DWF'))
   const infQ = useQuery(secQ('INFLOWS'))
   const patQ = useQuery(secQ('PATTERNS'))
   const gageQ = useQuery(secQ('RAINGAGES'))
+  const series = useMemo(() => parseTimeseries(tsQ.data?.rows ?? []), [tsQ.data])
   // Time series that rain gages read, with the gage's format (INTENSITY, VOLUME, CUMULATIVE).
   const rainSeries = useMemo(() => {
     const m = new Map<string, string>()
     for (const r of gageQ.data?.rows ?? []) {
       const v = r.values.map((x) => x.replace(/^"|"$/g, ''))
-      if ((v[4] ?? '').toUpperCase() === 'TIMESERIES' && v[5]) m.set(v[5], (v[1] ?? 'INTENSITY').toUpperCase())
+      if ((v[4] ?? '').toUpperCase() === 'TIMESERIES' && v[5]) m.set(v[5].toUpperCase(), (v[1] ?? 'INTENSITY').toUpperCase())
     }
     return m
   }, [gageQ.data])
@@ -202,901 +197,801 @@ export function GraphsView({
     return { ts: series, dwf, inflow, pat } as Record<InputKind, InputSeries[]>
   }, [series, dwfQ.data, infQ.data, patQ.data])
 
-  // System-wide results and each LID unit's own report (when the run has them).
+  // ---------------------------------------------------------------- runs
+  const cmp = useCompare(runStamp)
+  const matrixQ = useQuery({ queryKey: ['run-matrix', runStamp], queryFn: api.runMatrix, enabled: hasResults, retry: false, staleTime: 30_000 })
+  const scenarioName = (id: string) => matrixQ.data?.scenarios.find((s) => s.id === id)?.name ?? id
+  const stormName = (id: string) => matrixQ.data?.storms.find((s) => s.id === id)?.name ?? id
+  const runInfos: RunInfo[] = useMemo(() => {
+    if (!hasResults || !cmp.current) return []
+    return [
+      { id: cmp.current.id, label: cmp.current.label, scenario: cmp.current.scenario_id, storm: cmp.current.storm_id, current: true },
+      ...cmp.targets.filter((t) => t.has_results).map((t) => ({ id: t.id, label: t.label, scenario: t.scenario_id, storm: t.storm_id, current: false })),
+    ]
+  }, [hasResults, cmp.current, cmp.targets])
+  const defaultRuns = [cmp.current?.id, cmp.target?.id].filter((x): x is string => Boolean(x))
+
+  // ---------------------------------------------------------------- results catalogues
   const sysVarsQ = useQuery({ queryKey: ['system-variables', runStamp], queryFn: api.getSystemVariables, enabled: hasResults, retry: false, staleTime: 60_000 })
   const sysVars = sysVarsQ.data?.variables ?? []
   const lidQ = useQuery({ queryKey: ['lid-reports', 'current', runStamp], queryFn: () => api.lidReports('current'), enabled: hasResults, retry: false, staleTime: 60_000 })
   const lidReports = useMemo(() => parseLidReports((lidQ.data?.reports ?? []).map((r) => r.text)), [lidQ.data])
-  const cmp = useCompare(runStamp)
-  const otherLidQ = useQuery({
-    queryKey: ['lid-reports', cmp.target?.id, runStamp],
-    queryFn: () => api.lidReports(cmp.target!.id),
-    enabled: hasResults && Boolean(cmp.target),
-    retry: false,
-    staleTime: 60_000,
-  })
-  const otherLid = useMemo(() => (cmp.target ? parseLidReports((otherLidQ.data?.reports ?? []).map((r) => r.text)) : null), [cmp.target, otherLidQ.data])
-  const periodsQ = useQuery({ queryKey: ['out-periods-graphs', runStamp], queryFn: api.getOutPeriods, enabled: hasResults && lidReports.length > 0, retry: false, staleTime: 60_000 })
-  const labelOf = useMemo(() => new Map(sysVars.map((v) => [v.id, v.label])), [sysVars])
+  const lidCols = useMemo(() => usedColumns(lidReports), [lidReports])
+  const lidUs = lidReports[0]?.us ?? us
+  const summary = useRunSummary(hasResults ? [project.data?.inp_path, runStamp] : null)
+  const problems = useMemo(() => (summary.data?.available ? problemsFromSummary(summary.data) : []), [summary.data])
 
-  const groups = useMemo(() => {
+  const features = useMemo(() => {
+    const m = new Map<string, Record<string, unknown>>()
+    for (const f of network.geojson?.features ?? []) {
+      const p = (f.properties ?? {}) as Record<string, unknown>
+      m.set(`${p.object_type}:${p.id}`, p)
+    }
+    return m
+  }, [network])
+  const nodeProps = useMemo(() => {
+    const m = new Map<string, Record<string, unknown>>()
+    for (const [k, p] of features) if (k.startsWith('node:')) m.set(String(p.id), p)
+    return m
+  }, [features])
+
+  const pickGroups: PickGroup[] = useMemo(() => {
     const feats = network.geojson?.features ?? []
-    return GROUPS.map((g) => {
-      let ids: string[]
-      if (g.kind === 'system') return { ...g, ids: sysVars.map((v) => v.id) }
-      if (g.kind === 'lid') return { ...g, ids: lidReports.map((r) => r.key) }
-      if (isInput(g.kind)) ids = inputs[g.kind].map((s) => s.name)
-      else
-        ids = feats
-          .filter((f) => f.properties?.object_type === g.kind && (!g.match || g.match(f.properties as Record<string, unknown>)))
-          .map((f) => String(f.properties?.id ?? ''))
-          .filter(Boolean)
-      ids.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
-      return { ...g, ids }
+    const sort = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true })
+    const groups: PickGroup[] = GROUPS.map((g) => ({
+      kind: g.kind,
+      label: g.label,
+      ids: feats
+        .filter((f) => f.properties?.object_type === g.kind && (!g.match || g.match(f.properties as Record<string, unknown>)))
+        .map((f) => String(f.properties?.id ?? ''))
+        .filter(Boolean)
+        .sort(sort),
+    }))
+    groups.unshift({ kind: 'system', label: 'System', ids: sysVars.map((v) => v.id), name: (id) => sysVars.find((v) => v.id === id)?.label ?? id })
+    groups.push({ kind: 'lid', label: 'LID unit', ids: lidReports.map((r) => r.key) })
+    for (const k of ['ts', 'dwf', 'inflow', 'pat'] as InputKind[]) groups.push({ kind: k, label: INPUT_LABEL[k], ids: inputs[k].filter((s) => !s.file).map((s) => s.name) })
+    return groups
+  }, [network, sysVars, lidReports, inputs])
+
+  // ---------------------------------------------------------------- quick graphs
+  const outfalls = pickGroups.find((g) => g.label === 'Outfall')?.ids ?? []
+  const rainKey = sysVars.some((v) => v.id === 'rainfall') ? ['system:rainfall'] : []
+  const flooded = problems.filter((p) => p.kind === 'flooding')
+  const surcharged = problems.filter((p) => p.kind === 'surcharge' && p.severity >= BRIEF_HOURS)
+  const selKeys = uniqueKeys(mapSelection.filter((s) => isMapKind(s.object_type)).map((s) => `${s.object_type}:${s.id}`))
+  const quick = [
+    hasResults && { id: 'system', label: 'System flows', icon: Waves, count: null, keys: ['system:rainfall', 'system:runoff', 'system:outflow', 'system:flooding'].filter((k) => sysVars.some((v) => `system:${v.id}` === k)), description: 'Rainfall, runoff, outfall outflow and flooding for the whole model.' },
+    hasResults && outfalls.length > 0 && { id: 'outfalls', label: 'Outfall inflows', icon: Droplets, count: outfalls.length, keys: [...rainKey, ...outfalls.slice(0, QUICK_MAX).map((id) => `node:${id}|total_inflow`)], description: outfalls.length > QUICK_MAX ? `The first ${QUICK_MAX} of ${outfalls.length} outfalls.` : 'What reaches each outfall.' },
+    hasResults && { id: 'flooded', label: 'Flooded nodes', icon: Droplets, count: flooded.length, keys: flooded.length ? [...rainKey, ...flooded.slice(0, QUICK_MAX).map((p) => `node:${p.id}|overflow`)] : [], description: flooded.length > QUICK_MAX ? `The ${QUICK_MAX} worst of ${flooded.length} flooded nodes, by flood volume.` : 'Flooding at each node that flooded, worst first.', empty: 'No node flooded in this run.' },
+    hasResults && { id: 'surcharged', label: 'Surcharged pipes', icon: Gauge, count: surcharged.length, keys: surcharged.slice(0, QUICK_MAX).map((p) => `link:${p.id}|capacity`), description: surcharged.length > QUICK_MAX ? `The ${QUICK_MAX} pipes full longest, of ${surcharged.length}.` : 'How full each pipe that ran full was, longest first.', empty: 'No pipe ran full in this run.' },
+    hasResults && lidReports.length > 0 && { id: 'lid', label: 'LID units', icon: Leaf, count: lidReports.length, keys: lidReports.slice(0, QUICK_MAX).map((r) => `lid:${r.key}`), description: 'Inflow to each LID unit.' },
+    selKeys.length > 0 && { id: 'selection', label: 'Map selection', icon: MousePointerClick, count: selKeys.length, keys: selKeys, description: 'What is selected on the map.' },
+  ].filter(Boolean) as { id: string; label: string; icon: typeof Waves; count: number | null; keys: string[]; description: string; empty?: string }[]
+
+  // ---------------------------------------------------------------- the graph shown
+  const savedGraph = active.kind === 'saved' ? saved.find((g) => g.id === active.id) : undefined
+  const quickGraph = active.kind === 'quick' ? quick.find((q) => q.id === active.id) : undefined
+  const shown: Active = savedGraph ? active : quickGraph ? active : { kind: 'current' }
+  const graph: GraphDef & { colourBy?: ColourBy | 'auto' } = savedGraph
+    ? savedGraph
+    : quickGraph
+      ? { id: `quick-${quickGraph.id}`, name: quickGraph.label, series: quickGraph.keys, runs: currentSettings.runs, baseline: currentSettings.baseline, colourBy: currentSettings.colourBy }
+      : { id: 'current', name: 'Current graph', series: uniqueKeys(checked), ...currentSettings }
+
+  /** Change the graph shown. A quick graph becomes the current graph first. */
+  const update = (patch: Partial<GraphDef & { colourBy: ColourBy | 'auto' }>) => {
+    if (savedGraph) {
+      setSaved(saved.map((g) => (g.id === savedGraph.id ? { ...g, ...patch } : g)))
+      return
+    }
+    const { series: s, ...rest } = patch
+    if (quickGraph) {
+      setChecked(s ?? graph.series)
+      setCurrentSettings({ runs: graph.runs, baseline: graph.baseline, colourBy: graph.colourBy, ...rest })
+      setActive({ kind: 'current' })
+      return
+    }
+    if (s) setChecked(s)
+    if (Object.keys(rest).length) setCurrentSettings({ ...currentSettings, ...rest })
+  }
+
+  const runIds = (graph.runs ?? defaultRuns).filter((id) => runInfos.some((r) => r.id === id))
+  const runs = (runIds.length ? runIds : defaultRuns.filter((id) => runInfos.some((r) => r.id === id))).map((id) => runInfos.find((r) => r.id === id)!)
+  const baseline = runs.find((r) => r.id === graph.baseline) ?? runs[0]
+  // Short run names: the part that differs between them.
+  const sameStorm = runs.length > 1 && runs.every((r) => r.storm && r.storm === runs[0]!.storm)
+  const sameScenario = runs.length > 1 && runs.every((r) => r.scenario && r.scenario === runs[0]!.scenario)
+  const runName = (r: RunInfo) => (sameStorm && r.scenario ? scenarioName(r.scenario) : sameScenario && r.storm ? stormName(r.storm) : r.label)
+
+  // ---------------------------------------------------------------- series → panes
+  const refs = graph.series.map(parseKey).filter((r): r is SeriesRef => Boolean(r))
+  const lidVariables = lidCols.map((c) => ({ id: c.id, label: c.label, unit: lidUnit(c, lidUs) }))
+  const describe = (r: SeriesRef): { name: string; variable: string; unit: string; step: Step; rain: boolean } => {
+    if (isMapKind(r.kind) || r.kind === 'system') {
+      const info = variableInfo(r.kind, r.variable)
+      const unit = info ? unitText(info.unit, flowUnits) : ''
+      return {
+        name: r.kind === 'system' ? 'System' : r.id,
+        variable: info?.label ?? (sysVars.find((v) => v.id === r.variable)?.label || r.variable),
+        unit,
+        step: r.variable === 'rainfall' ? 'before' : 'line',
+        rain: r.variable === 'rainfall',
+      }
+    }
+    if (r.kind === 'lid') {
+      const c = lidVariables.find((x) => x.id === r.variable) ?? lidVariables[0]
+      return { name: r.id, variable: c?.label ?? r.variable, unit: c?.unit ?? '', step: 'line', rain: false }
+    }
+    const k = r.kind as InputKind
+    if (k === 'ts') {
+      const fmt = rainSeries.get(r.id.toUpperCase())
+      const unit = fmt === 'INTENSITY' ? (us ? 'in/hr' : 'mm/hr') : fmt ? (us ? 'in' : 'mm') : ''
+      return { name: r.id, variable: fmt ? 'Rainfall' : INPUT_LABEL.ts, unit, step: 'after', rain: fmt === 'INTENSITY' }
+    }
+    return { name: r.id, variable: INPUT_LABEL[k], unit: k === 'pat' ? 'multiplier' : flowUnits, step: 'after', rain: false }
+  }
+  const paneSeries: PaneSeries[] = refs.map((r) => {
+    const d = describe(r)
+    return { key: keyOf(r), ref: r, label: d.variable, unit: d.unit, rain: d.rain }
+  })
+  const basePanes = groupPanes(paneSeries)
+
+  // Result fetches: one per series and run.
+  const resultRefs = refs.filter((r) => isMapKind(r.kind) || r.kind === 'system')
+  const pairs = resultRefs.flatMap((r) => runs.map((run) => ({ r, run }))).slice(0, MAX_LINES)
+  const fetched = useQueries({
+    queries: pairs.map(({ r, run }) => ({
+      queryKey: ['graph-series', run.current ? `current:${runStamp}` : run.id, r.kind, r.id, r.variable],
+      queryFn: (): Promise<TimeSeriesResponse> =>
+        r.kind === 'system'
+          ? run.current
+            ? api.getSystemSeries(r.id)
+            : api.runSystemSeries(run.id, r.id)
+          : run.current
+            ? r.kind === 'node'
+              ? api.getNodeSeries(r.id, r.variable)
+              : r.kind === 'link'
+                ? api.getLinkSeries(r.id, r.variable)
+                : api.getSubcatchmentSeries(r.id, r.variable)
+            : api.runSeries(run.id, r.kind as MapKind, r.id, r.variable),
+      enabled: hasResults,
+      retry: false,
+      staleTime: 60_000,
+    })),
+  })
+  const resultOf = (r: SeriesRef, run: RunInfo) => {
+    const i = pairs.findIndex((p) => p.r === r && p.run.id === run.id)
+    return i < 0 ? undefined : fetched[i]
+  }
+  const hasLid = refs.some((r) => r.kind === 'lid')
+  const lidRuns = useQueries({
+    queries: runs.map((run) => ({
+      queryKey: ['lid-reports', run.current ? 'current' : run.id, runStamp],
+      queryFn: () => api.lidReports(run.current ? 'current' : run.id),
+      enabled: hasResults && hasLid,
+      retry: false,
+      staleTime: 60_000,
+    })),
+  })
+  const lidParsed = useMemo(() => lidRuns.map((q) => (q.data ? parseLidReports(q.data.reports.map((r) => r.text)) : null)), [lidRuns])
+  const periodsQ = useQuery({ queryKey: ['out-periods-graphs', runStamp], queryFn: api.getOutPeriods, enabled: hasResults && hasLid, retry: false, staleTime: 60_000 })
+
+  // When each run starts (ms): the first report is one step in.
+  const runStart = runs.map((run) => {
+    for (const r of resultRefs) {
+      const d = resultOf(r, run)?.data
+      if (d?.times?.length) return parseStamp(d.times[0]) - d.report_step_sec * 1000
+    }
+    return NaN
+  })
+  const lidStart = periodsQ.data?.times.length ? parseStamp(periodsQ.data.times[0]) - periodsQ.data.report_step_sec * 1000 : NaN
+  const t0 = runStart.find(Number.isFinite) ?? (Number.isFinite(lidStart) ? lidStart : undefined)
+  const startsAgree = runStart.every((t) => !Number.isFinite(t) || Math.abs(t - t0!) < 60_000)
+  const [axisPref, setAxisPref] = [usePref('graph-time', 'date'), (v: string) => setPref('graph-time', v)]
+  const time: TimeMode = axisPref !== 'elapsed' && t0 != null && Number.isFinite(t0) && startsAgree ? { kind: 'clock', t0 } : { kind: 'elapsed' }
+
+  type Built = { line: ChartLine; ref: SeriesRef; seriesIndex: number; run: RunInfo | null; error?: string; note?: string; unit: string; loading: boolean }
+  const built: Built[] = []
+  const nRuns = runs.length
+  const colourBy: ColourBy = graph.colourBy && graph.colourBy !== 'auto' ? graph.colourBy : autoColourBy(basePanes, nRuns)
+  // A series' place within its pane: with colour by run, it sets the line style.
+  const inPane = (r: SeriesRef) => {
+    const p = basePanes.find((x) => x.series.some((s) => sameSeries(s.key, keyOf(r))))
+    return Math.max(0, p?.series.findIndex((s) => sameSeries(s.key, keyOf(r))) ?? 0)
+  }
+  refs.forEach((r, i) => {
+    const d = describe(r)
+    const name = r.kind === 'system' ? d.variable : `${d.name} ${d.variable.toLowerCase()}`
+    if (isInputKind(r.kind)) {
+      const s = inputs[r.kind].find((x) => x.name === r.id)
+      const xs = s ? s.hours.map((h) => (s.start != null && t0 != null && Number.isFinite(t0) ? (s.start - t0) / 3_600_000 + h : h)) : []
+      const st = styleFor(i, 0, 'element')
+      built.push({ line: { id: `${r.kind}:${r.id}`, label: name, color: st.color, dash: st.dash, xs, ys: s?.values ?? [], step: d.step }, ref: r, seriesIndex: i, run: null, unit: d.unit, loading: false, error: s?.file ? `Reads its values from ${s.file}, which isn’t drawn here.` : !s ? 'Not in the model any more.' : undefined })
+      return
+    }
+    runs.forEach((run, j) => {
+      const st = styleFor(i, j, colourBy, false, inPane(r))
+      const id = `${keyOf(r)}@${run.id}`
+      const label = name
+      const runLabel = nRuns > 1 ? runName(run) : undefined
+      if (r.kind === 'lid') {
+        const reports: LidReport[] | null = lidParsed[j] ?? null
+        const rep = reports?.find((x) => x.key === r.id)
+        const step = periodsQ.data?.report_step_sec ?? 0
+        const n = periodsQ.data?.times.length ?? 0
+        const ys = rep && step && n ? lidSeriesAtPeriods(rep, r.variable, step, n) : []
+        built.push({ line: { id, label, run: runLabel, color: st.color, dash: st.dash, xs: ys.map((_, k) => ((k + 1) * step) / 3600), ys, step: 'line' }, ref: r, seriesIndex: i, run, unit: d.unit, loading: !reports && lidRuns[j]?.isLoading === true, note: reports && !rep ? 'Not in this run' : undefined })
+        return
+      }
+      const q = resultOf(r, run)
+      const data = q?.data
+      const xs = data ? data.times_sec.map((s) => (s + data.report_step_sec) / 3600) : []
+      // Runs that start at different times line up at their own start.
+      built.push({
+        line: { id, label, run: runLabel, color: st.color, dash: st.dash, xs, ys: data?.values ?? [], step: d.step },
+        ref: r,
+        seriesIndex: i,
+        run,
+        unit: data?.unit || d.unit,
+        loading: Boolean(q?.isLoading),
+        error: q?.isError ? `No ${d.variable.toLowerCase()} results for ${d.name}${nRuns > 1 ? ` in ${runName(run)}` : ''}.` : !q ? 'Too many lines: left off.' : undefined,
+      })
     })
-      .filter((g) => g.ids.length > 0)
-      // System first (the whole model), LID units next, then elements A–Z.
-      .sort((a, b) => (a.kind === 'system' ? -1 : b.kind === 'system' ? 1 : a.kind === 'lid' ? -1 : b.kind === 'lid' ? 1 : a.label.localeCompare(b.label)))
-  }, [network, inputs, sysVars, lidReports])
+  })
 
-  // Open the group of anything newly ticked from outside (e.g. "Show in Graphs"
-  // on the map, or seeded on first open), so ticked rows are visible in the
-  // otherwise collapsed tree.
-  const seen = useRef<Set<string>>(new Set())
-  useEffect(() => {
-    const added = checked.filter((k) => !seen.current.has(k))
-    seen.current = new Set(checked)
-    if (!added.length) return
-    const toOpen: Record<string, boolean> = {}
-    for (const k of added) {
-      const i = k.indexOf(':')
-      const kind = k.slice(0, i)
-      const id = k.slice(i + 1)
-      const g = groups.find((gr) => gr.kind === kind && gr.ids.includes(id))
-      if (g) toOpen[g.id] = true
+  // One rainfall for runs that share a storm: drawn once, in grey.
+  const neutralRain = (p: (typeof basePanes)[number]) => p.rain && p.series.length === 1 && nRuns > 1 && sameStorm
+  const panes: ChartPane[] = basePanes.map((p) => {
+    const lines = built
+      .filter((b) => p.series.some((s) => sameSeries(s.key, keyOf(b.ref))) && b.line.xs.length)
+      .filter((_, k) => !neutralRain(p) || k === 0)
+      .map((b) => (neutralRain(p) ? { ...b.line, run: undefined, color: '#8592a3', dash: '' } : b.line))
+    return { title: p.title, unit: p.unit, rain: p.rain, lines, refs: referenceLines(p, features, nodeProps, flowUnits) }
+  })
+
+  let lo = Infinity, hi = -Infinity
+  for (const p of panes)
+    for (const l of p.lines)
+      if (l.xs.length) {
+        lo = Math.min(lo, l.xs[0]! - (l.step === 'before' && l.xs.length > 1 ? l.xs[1]! - l.xs[0]! : 0))
+        hi = Math.max(hi, l.xs[l.xs.length - 1]!)
+      }
+  const full: XRange | null = Number.isFinite(lo) && hi > lo ? [lo, hi] : null
+  const [zoom, setZoom] = useState<XRange | null>(null)
+  const fullKey = full ? `${full[0]}:${full[1]}` : ''
+  useEffect(() => setZoom(null), [fullKey, graph.id])
+  const view: XRange | null = zoom ?? full
+
+  // The storm: from the first rain to when it ends, plus a tail for the flows to pass.
+  const rainPane = panes.find((p) => p.rain && p.lines.length)
+  const stormWindow = useMemo((): XRange | null => {
+    if (!rainPane || !full) return null
+    let a = Infinity, b = -Infinity
+    // Drizzle at a few per cent of the peak isn't the storm.
+    const peak = Math.max(0, ...rainPane.lines.flatMap((l) => l.ys.map((v) => v ?? 0)))
+    for (const l of rainPane.lines)
+      l.ys.forEach((v, k) => {
+        if (v != null && v > peak * 0.05) {
+          a = Math.min(a, l.xs[k]!)
+          b = Math.max(b, l.xs[k]!)
+        }
+      })
+    if (!Number.isFinite(a)) return null
+    const dur = Math.max(1, b - a)
+    const w: XRange = [Math.max(full[0], a - Math.max(0.5, dur * 0.25)), Math.min(full[1], b + Math.max(6, dur * 2))]
+    return w[1] - w[0] < (full[1] - full[0]) * 0.95 ? w : null
+  }, [rainPane, full])
+
+  const timeLabel = (x: number) => (time.kind === 'clock' ? `${fmtDay(time.t0 + x * 3_600_000)} ${fmtClock(time.t0 + x * 3_600_000)}` : fmtElapsed(x))
+  const timeTitle = (x: number) => (time.kind === 'clock' ? `${timeLabel(x)} · ${fmtElapsed(x)} elapsed` : `${fmtElapsed(x)} since the start`)
+
+  // ---------------------------------------------------------------- the table
+  type Row = Built & { st: ReturnType<typeof seriesStats>; vu: { unit: string; perSecond: number } | null; vs?: ReturnType<typeof seriesStats> }
+  const statsOf = (b: Built) => {
+    if (!view || !b.line.xs.length) return { st: null, vu: null }
+    const rain = rainDepthUnit(b.unit)
+    const vu = rain ?? (b.ref.kind === 'pat' ? null : flowVolumeUnit(/^(cfs|gpm|mgd|cms|lps|mld)$/i.test(b.unit) ? b.unit : null))
+    return { st: seriesStats(b.line.xs, b.line.ys, view[0], view[1], vu ? 3600 * vu.perSecond : null, b.line.step === 'before' ? 'before' : b.line.step === 'after'), vu }
+  }
+  // Rain drawn once for runs that share a storm: one row too, in its grey.
+  const neutral = (b: Built) => {
+    const p = basePanes.find((x) => x.series.some((s) => sameSeries(s.key, keyOf(b.ref))))
+    return Boolean(p && neutralRain(p))
+  }
+  const rows: Row[] = built
+    .filter((b) => !neutral(b) || b.run?.id === runs[0]?.id)
+    .map((b) => (neutral(b) ? { ...b, run: null, line: { ...b.line, color: '#8592a3', dash: '' } } : b))
+    .map((b) => ({ ...b, ...statsOf(b) }))
+  for (const r of rows) {
+    if (!r.run || nRuns < 2 || r.run.id === baseline?.id) continue
+    r.vs = rows.find((x) => x.seriesIndex === r.seriesIndex && x.run?.id === baseline?.id)?.st ?? null
+  }
+  const anyVolume = rows.some((r) => r.vu)
+
+  const removeSeries = (i: number) => update({ series: graph.series.filter((_, k) => k !== i) })
+  const setVariable = (i: number, variable: string) => {
+    const r = refs[i]!
+    const next = keyOf({ ...r, variable })
+    if (graph.series.some((k, j) => j !== i && sameSeries(k, next))) return
+    update({ series: graph.series.map((k, j) => (j === i ? next : k)) })
+  }
+  const addKeys = (keys: SeriesKey[]) => update({ series: uniqueKeys([...graph.series, ...keys]) })
+
+  const elementMenu = useElementMenu({
+    onZoom: (t) => onShowOnMap({ object_type: t.object_type as GraphKind, id: t.id }),
+    onSelect: onSelectElement ? (t) => onSelectElement({ object_type: t.object_type as GraphKind, id: t.id }) : undefined,
+  })
+
+  // ---------------------------------------------------------------- dialogs
+  const [adding, setAdding] = useState(false)
+  const [pickingRuns, setPickingRuns] = useState(false)
+  const [naming, setNaming] = useState<null | 'save' | 'rename' | 'copy'>(null)
+  const [deleting, setDeleting] = useState(false)
+  const suggestName = () => {
+    const names = [...new Set(refs.map((r) => (r.kind === 'system' ? 'System' : r.id)))]
+    const base = names.length <= 2 ? names.join(' and ') : `${names[0]} and ${names.length - 1} more`
+    return nRuns > 1 ? `${base} · ${runs.map(runName).join(' vs ')}` : base || 'New graph'
+  }
+  const saveAs = (name: string) => {
+    const g: GraphDef & { colourBy?: ColourBy | 'auto' } = { id: newGraphId(), name, series: graph.series, runs: graph.runs, baseline: graph.baseline, colourBy: graph.colourBy }
+    setSaved([...saved, g])
+    if (shown.kind === 'current') setChecked([])
+    setActive({ kind: 'saved', id: g.id })
+  }
+
+  // ---------------------------------------------------------------- export
+  const figure = (): Figure | null =>
+    view
+      ? {
+          panes,
+          view,
+          time,
+          title: graph.name === 'Current graph' ? suggestName() : graph.name,
+          subtitle: [project.data?.inp_name, runs.length ? runs.map(runName).join(' vs ') : null, sameStorm && runs[0]?.storm ? stormName(runs[0].storm) : null, `${timeLabel(view[0])} – ${timeLabel(view[1])}`].filter(Boolean).join(' · '),
+          footer: 'Saturday-SWMM · EPA SWMM 5.2 results',
+        }
+      : null
+  const doExport = async (what: 'png' | 'slide' | 'svg' | 'copy' | 'csv') => {
+    const f = figure()
+    if (!f) return
+    try {
+      if (what === 'png') await savePng(f, 'report')
+      else if (what === 'slide') await savePng(f, 'slide')
+      else if (what === 'svg') await saveSvg(f)
+      else if (what === 'copy') {
+        await copyPng(f)
+        toast({ title: 'Copied the graph as an image' })
+      } else saveCsv(f, (pi) => panes[pi]?.unit ?? '')
+    } catch (e) {
+      toast({ title: 'Export failed', description: (e as Error).message, tone: 'danger' })
     }
-    if (Object.keys(toOpen).length) setOpen((o) => ({ ...o, ...toOpen }))
-    // Bring the first newly ticked row into view once its group has rendered.
-    const first = added[0]!
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() =>
-        document.querySelector(`[data-graph-key="${CSS.escape(first)}"]`)?.scrollIntoView({ block: 'center' }),
-      ),
-    )
-  }, [checked, groups])
+  }
 
-  const isOn = useMemo(() => new Set(checked), [checked])
-  const toggle = (key: GraphKey) => onCheckedChange(isOn.has(key) ? checked.filter((k) => k !== key) : [...checked, key])
-  const keyFor = (kind: GraphKind | InputKind | ExtraKind, id: string) => `${kind}:${id}`
+  // ---------------------------------------------------------------- nav
+  const navItems: SectionNavItem[] = [
+    { id: 'current', label: 'Current graph', group: 'Graphs', icon: ChartLineIcon, count: uniqueKeys(checked).length },
+    ...saved.map((g) => ({ id: `saved:${g.id}`, label: g.name, group: 'Graphs', icon: Bookmark, count: g.series.length })),
+    ...quick.map((q) => ({ id: `quick:${q.id}`, label: q.label, group: 'Quick graphs', icon: q.icon, count: q.count })),
+  ]
 
-  const byKind = useMemo(() => {
-    const out: Record<GraphKind | InputKind | ExtraKind, string[]> = { node: [], link: [], subcatchment: [], ts: [], dwf: [], inflow: [], pat: [], system: [], lid: [] }
-    for (const k of checked) {
-      const i = k.indexOf(':')
-      const kind = k.slice(0, i) as GraphKind | InputKind | ExtraKind
-      if (kind in out) out[kind].push(k.slice(i + 1))
-    }
-    return out
-  }, [checked])
+  const tableRows = rows.length
+  const tableH = Math.min(300, 92 + tableRows * 31)
+  const chartH = Math.max(300, Math.min(900, height - 150 - (refs.length ? tableH : 0)))
+  const anyLoading = built.some((b) => b.loading)
+  const description = quickGraph
+    ? quickGraph.description
+    : refs.length
+      ? `${refs.length} series${nRuns > 1 ? ` in ${nRuns} runs` : ''}${shown.kind === 'current' ? ' · not saved' : ''}`
+      : shown.kind === 'current'
+        ? 'Add series from the model, or use “Show in Graphs” on the map.'
+        : 'This graph has no series.'
+  const resultsNeeded = refs.some((r) => !isInputKind(r.kind))
 
-  const addable = mapSelection
-    .filter((s) => s.object_type === 'node' || s.object_type === 'link' || s.object_type === 'subcatchment')
-    .map((s) => keyFor(s.object_type as GraphKind, s.id))
-    .filter((k) => !isOn.has(k))
-
-  const outfallKeys = (groups.find((g) => g.id === 'outfall')?.ids ?? []).slice(0, MAX_PER_GRAPH).map((id) => keyFor('node', id))
-  const chipMenu = (kind: ChartKind) =>
-    isMapKind(kind) ? (e: React.MouseEvent, id: string) => elementMenu.open(e, { object_type: kind, id, label: id }) : undefined
-
-  const q = filter.trim().toLowerCase()
-  // System values sharing a unit go on one graph (runoff, outflow and flooding together).
-  const sysGroups = useMemo(() => {
-    const m = new Map<string, string[]>()
-    for (const id of byKind.system) {
-      const u = sysVars.find((v) => v.id === id)?.unit ?? ''
-      m.set(u, [...(m.get(u) ?? []), id])
-    }
-    return [...m]
-  }, [byKind.system, sysVars])
-  const graphCount =
-    (['node', 'link', 'subcatchment', 'lid'] as const).filter((k) => byKind[k].length).length + sysGroups.length + INPUT_KINDS.filter((k) => byKind[k].length).length
-  const graphHeight = Math.max(200, Math.floor((height - 40) / Math.max(1, graphCount)) - 56)
+  const menuItem = 'flex min-h-8 cursor-default items-center gap-2 rounded-md px-2 text-[13px] text-fg-soft outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-fg/[0.06] data-[highlighted]:text-fg'
+  const menuBox = 'z-50 min-w-[13rem] rounded-lg border border-border bg-elevated p-1 shadow-[var(--shadow-panel)]'
+  const trigger = 'inline-flex h-8 items-center gap-1.5 rounded-md border border-border-strong px-2.5 text-[12.5px] text-fg-soft outline-none hover:bg-fg/[0.04] hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-40'
 
   return (
-    <div className={stacked ? 'flex h-full min-h-0 flex-col gap-3' : 'flex h-full min-h-0 gap-4 max-md:flex-col max-md:gap-3'}>
-      {/* ---------- tree (on phones: a short list above the graphs) ---------- */}
-      <nav
-        aria-label="Model elements"
-        className={
-          stacked
-            ? 'flex max-h-[34%] w-full shrink-0 flex-col rounded-lg border border-border bg-elevated'
-            : 'flex w-72 shrink-0 flex-col rounded-lg border border-border bg-elevated max-md:max-h-[38%] max-md:w-full'
-        }
-      >
-        <div className="border-b border-border p-2">
-          <label className="relative block">
-            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-            <input
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Find by ID"
-              aria-label="Find an element or time series by ID"
-              className="field h-7 w-full pl-7 text-xs"
-            />
-          </label>
-          <div className="mt-2 flex items-center gap-2 text-[11px]">
-            <span className="text-muted">
-              {checked.length ? `${checked.length} ticked` : 'None ticked'}
-            </span>
-            <span className="flex-1" />
-            {addable.length > 0 && (
-              <button type="button" className="text-accent-soft hover:underline" onClick={() => onCheckedChange([...checked, ...addable])}>
-                Add map selection ({addable.length})
-              </button>
-            )}
-            {checked.length > 0 && (
-              <button type="button" className="text-muted hover:text-fg" onClick={() => onCheckedChange([])}>
-                Clear
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto py-1" role="tree" aria-label="Elements and time series">
-          {groups.map((g) => {
-            const ids = q ? g.ids.filter((id) => id.toLowerCase().includes(q)) : g.ids
-            if (q && !ids.length) return null
-            const expanded = q ? true : Boolean(open[g.id])
-            const ticked = g.ids.filter((id) => isOn.has(keyFor(g.kind, id))).length
-            return (
-              <div key={g.id} role="treeitem" aria-expanded={expanded}>
-                <button
-                  type="button"
-                  onClick={() => setOpen((o) => ({ ...o, [g.id]: !expanded }))}
-                  className="flex w-full items-center gap-1.5 px-2 py-1 text-left text-xs font-medium text-fg hover:bg-fg/5"
-                >
-                  <ChevronRight className={cn('h-3.5 w-3.5 shrink-0 text-muted transition-transform', expanded && 'rotate-90')} />
-                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: g.kind === 'system' ? 'var(--color-accent)' : g.kind === 'lid' ? ELEMENT_COLOR.subcatchment : isInput(g.kind) ? ELEMENT_COLOR.timeseries : ELEMENT_COLOR[g.id as ElementColorKey] }} aria-hidden />
-                  <span className="flex-1">{g.label}</span>
-                  {ticked > 0 && <span className="rounded bg-accent/15 px-1.5 text-[10px] text-accent-soft">{ticked}</span>}
-                  <span className="text-[10px] font-normal text-muted">{(q ? ids.length : g.ids.length).toLocaleString('en-US')}</span>
-                </button>
-                {expanded && (
-                  <ul role="group" className="m-0 list-none p-0">
-                    {[...ids.slice(0, ROWS_PER_GROUP), ...ids.slice(ROWS_PER_GROUP).filter((id) => isOn.has(keyFor(g.kind, id)))].map((id) => {
-                      const key = keyFor(g.kind, id)
-                      const on = isOn.has(key)
-                      return (
-                        <li
-                          key={id}
-                          className="group flex items-center gap-2 py-0.5 pl-7 pr-2 hover:bg-fg/5"
-                          onContextMenu={
-                            !isMapKind(g.kind)
-                              ? undefined
-                              : (e) => elementMenu.open(e, { object_type: g.kind as GraphKind, id, label: `${g.id.charAt(0).toUpperCase()}${g.id.slice(1)} ${id}` })
-                          }
-                        >
-                          <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-                            <input type="checkbox" data-graph-key={key} checked={on} onChange={() => toggle(key)} className="h-3.5 w-3.5 accent-[var(--color-accent)]" />
-                            <span className={cn('truncate text-[11.5px]', g.kind === 'system' ? '' : 'font-mono', on ? 'text-fg' : 'text-fg-soft')}>{g.kind === 'system' ? (labelOf.get(id) ?? id) : id}</span>
-                          </label>
-                          {isMapKind(g.kind) && (
-                            <button
-                              type="button"
-                              aria-label={`Show ${id} on the map`}
-                              title="Show on the map"
-                              onClick={() => onShowOnMap({ object_type: g.kind as GraphKind, id })}
-                              className="rounded p-0.5 text-muted opacity-0 hover:text-fg focus:opacity-100 group-hover:opacity-100"
-                            >
-                              <Crosshair className="h-3 w-3" />
-                            </button>
-                          )}
-                        </li>
-                      )
-                    })}
-                    {ids.length > ROWS_PER_GROUP && (
-                      <li className="py-1 pl-7 pr-2 text-[11px] text-muted">
-                        and {(ids.length - ROWS_PER_GROUP - ids.slice(ROWS_PER_GROUP).filter((id) => isOn.has(keyFor(g.kind, id))).length).toLocaleString('en-US')} more. Type in Find to narrow the list.
-                      </li>
-                    )}
-                  </ul>
+    <div className="flex h-full min-h-0 max-md:flex-col">
+      <SectionNav
+        label="Graphs"
+        items={navItems}
+        value={activeId(shown)}
+        onChange={(id) => setActive(parseActive(id))}
+        tone="text-ic-water"
+      />
+      <div className="min-w-0 flex-1 overflow-auto">
+        <div className="mx-auto max-w-[1440px] px-6 py-5">
+          <PageHeader
+            title={graph.name}
+            description={description}
+            actions={
+              <>
+                {runInfos.length > 1 && resultsNeeded && (
+                  <button type="button" className={trigger} onClick={() => setPickingRuns(true)} title="Pick the runs to draw">
+                    <span className="text-muted">Runs</span>
+                    {runs.slice(0, 3).map((r, j) => (
+                      <span key={r.id} className="inline-flex items-center gap-1">
+                        {colourBy === 'run' && <span className="h-2 w-2 rounded-full" style={{ background: styleFor(0, j, 'run').color }} aria-hidden />}
+                        <span className="max-w-[10rem] truncate">{runName(r)}</span>
+                      </span>
+                    ))}
+                    {runs.length > 3 && <span className="text-muted">+{runs.length - 3}</span>}
+                  </button>
                 )}
-              </div>
-            )
-          })}
-        </div>
-        {elementMenu.element}
-      </nav>
+                {full && (
+                  <DM.Root>
+                    <DM.Trigger className={trigger}>
+                      <span className="text-muted">Time</span> {zoom ? 'Zoomed' : 'Whole run'} · {time.kind === 'clock' ? 'Clock' : 'Elapsed'}
+                      <ChevronDown className="h-3.5 w-3.5 text-muted" />
+                    </DM.Trigger>
+                    <DM.Portal>
+                      <DM.Content align="end" sideOffset={6} className={menuBox}>
+                        <DM.RadioGroup value={axisPref === 'elapsed' ? 'elapsed' : 'date'} onValueChange={setAxisPref}>
+                          <DM.RadioItem value="date" className={menuItem} disabled={!startsAgree || t0 == null}>
+                            <span className="w-4 text-accent-soft">{time.kind === 'clock' ? '●' : ''}</span>
+                            Date and clock time
+                          </DM.RadioItem>
+                          <DM.RadioItem value="elapsed" className={menuItem}>
+                            <span className="w-4 text-accent-soft">{time.kind === 'elapsed' ? '●' : ''}</span>
+                            Hours since the start
+                          </DM.RadioItem>
+                        </DM.RadioGroup>
+                        <DM.Separator className="my-1 h-px bg-border" />
+                        <DM.Item className={menuItem} disabled={!stormWindow} onSelect={() => setZoom(stormWindow)}>
+                          <span className="w-4" />
+                          Zoom to the storm
+                        </DM.Item>
+                        <DM.Item className={menuItem} disabled={!zoom} onSelect={() => setZoom(null)}>
+                          <span className="w-4" />
+                          Show the whole run
+                        </DM.Item>
+                        {!startsAgree && <p className="m-0 max-w-[15rem] px-2 py-1.5 text-[11.5px] text-muted">These runs start at different times, so time counts from each run’s start.</p>}
+                      </DM.Content>
+                    </DM.Portal>
+                  </DM.Root>
+                )}
+                {full && (
+                  <DM.Root>
+                    <DM.Trigger className={trigger}>
+                      <Download className="h-3.5 w-3.5" /> Export
+                      <ChevronDown className="h-3.5 w-3.5 text-muted" />
+                    </DM.Trigger>
+                    <DM.Portal>
+                      <DM.Content align="end" sideOffset={6} className={menuBox}>
+                        <DM.Item className={menuItem} onSelect={() => void doExport('png')}>
+                          <FileImage className="h-3.5 w-3.5 text-muted" />
+                          <span className="flex flex-col py-1">
+                            Report figure (PNG)<span className="text-[11px] text-muted">6.5 × 4 in at 300 dpi, white</span>
+                          </span>
+                        </DM.Item>
+                        <DM.Item className={menuItem} onSelect={() => void doExport('slide')}>
+                          <Presentation className="h-3.5 w-3.5 text-muted" />
+                          <span className="flex flex-col py-1">
+                            Slide (PNG)<span className="text-[11px] text-muted">16:9, larger type</span>
+                          </span>
+                        </DM.Item>
+                        <DM.Item className={menuItem} onSelect={() => void doExport('svg')}>
+                          <Layers className="h-3.5 w-3.5 text-muted" />
+                          <span className="flex flex-col py-1">
+                            Vector (SVG)<span className="text-[11px] text-muted">For Word, Illustrator or CAD</span>
+                          </span>
+                        </DM.Item>
+                        <DM.Item className={menuItem} onSelect={() => void doExport('copy')}>
+                          <Copy className="h-3.5 w-3.5 text-muted" />
+                          Copy image
+                        </DM.Item>
+                        <DM.Separator className="my-1 h-px bg-border" />
+                        <DM.Item className={menuItem} onSelect={() => void doExport('csv')}>
+                          <Sheet className="h-3.5 w-3.5 text-muted" />
+                          <span className="flex flex-col py-1">
+                            Values (CSV)<span className="text-[11px] text-muted">Time, elapsed hours, a column per line</span>
+                          </span>
+                        </DM.Item>
+                      </DM.Content>
+                    </DM.Portal>
+                  </DM.Root>
+                )}
+                {shown.kind === 'current' && refs.length > 0 && (
+                  <Button size="md" variant="outline" onClick={() => setNaming('save')}>
+                    <Bookmark className="h-3.5 w-3.5" /> Save graph
+                  </Button>
+                )}
+                {(shown.kind !== 'current' || refs.length > 0) && (
+                  <DM.Root>
+                    <DM.Trigger className={cn(trigger, 'w-8 justify-center px-0')} aria-label="More">
+                      <Ellipsis className="h-4 w-4" />
+                    </DM.Trigger>
+                    <DM.Portal>
+                      <DM.Content align="end" sideOffset={6} className={menuBox}>
+                        {shown.kind === 'saved' && (
+                          <DM.Item className={menuItem} onSelect={() => setNaming('rename')}>
+                            Rename…
+                          </DM.Item>
+                        )}
+                        {shown.kind !== 'current' && refs.length > 0 && (
+                          <DM.Item className={menuItem} onSelect={() => setNaming('copy')}>
+                            Save a copy…
+                          </DM.Item>
+                        )}
+                        {shown.kind !== 'current' && refs.length > 0 && (
+                          <DM.Item
+                            className={menuItem}
+                            onSelect={() => {
+                              setChecked(graph.series)
+                              setCurrentSettings({ runs: graph.runs, baseline: graph.baseline, colourBy: graph.colourBy })
+                              setActive({ kind: 'current' })
+                            }}
+                          >
+                            Open as the current graph
+                          </DM.Item>
+                        )}
+                        {shown.kind === 'current' && (
+                          <DM.Item className={menuItem} onSelect={() => setChecked([])}>
+                            Clear the graph
+                          </DM.Item>
+                        )}
+                        {shown.kind === 'saved' && (
+                          <>
+                            <DM.Separator className="my-1 h-px bg-border" />
+                            <DM.Item className={cn(menuItem, 'text-danger data-[highlighted]:bg-danger/10 data-[highlighted]:text-danger')} onSelect={() => setDeleting(true)}>
+                              Delete graph…
+                            </DM.Item>
+                          </>
+                        )}
+                      </DM.Content>
+                    </DM.Portal>
+                  </DM.Root>
+                )}
+              </>
+            }
+          />
 
-      {/* ---------- graphs ---------- */}
-      <div className="min-w-0 flex-1 space-y-4 overflow-y-auto">
-        {!checked.length && (
-          <div className="flex h-full items-center justify-center p-4">
-            <div className="max-w-md rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center">
-              <ChartLine className="mx-auto mb-3 h-7 w-7 text-ic-water" aria-hidden />
-              <p className="m-0 text-[13px] text-fg-soft">Tick elements on the left to graph them.</p>
-              {(outfallKeys.length > 0 && hasResults) || addable.length > 0 ? (
+          {!refs.length ? (
+            <div className="rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center">
+              <ChartLineIcon className="mx-auto h-6 w-6 text-ic-water" aria-hidden />
+              <p className="m-0 mt-2 text-[13px] text-fg-soft">{quickGraph?.empty ?? 'Nothing on this graph yet.'}</p>
+              {!quickGraph && (
                 <div className="mt-4 flex justify-center gap-2">
-                  {outfallKeys.length > 0 && hasResults && (
-                    <Button variant="primary" size="sm" onClick={() => {
-                      setVars((o) => ({ ...o, node: 'total_inflow' }))
-                      onCheckedChange(outfallKeys)
-                    }}>
+                  <Button size="sm" variant="primary" onClick={() => setAdding(true)}>
+                    <Plus className="h-3.5 w-3.5" /> Add series
+                  </Button>
+                  {selKeys.length > 0 ? (
+                    <Button size="sm" variant="outline" onClick={() => addKeys(selKeys)}>
+                      Add map selection ({selKeys.length})
+                    </Button>
+                  ) : outfalls.length > 0 && hasResults ? (
+                    <Button size="sm" variant="outline" onClick={() => addKeys([...rainKey, ...outfalls.slice(0, QUICK_MAX).map((id) => `node:${id}|total_inflow`)])}>
                       Graph outfall inflow
                     </Button>
-                  )}
-                  {addable.length > 0 && (
-                    <Button variant="outline" size="sm" onClick={() => onCheckedChange(addable)}>
-                      Add map selection ({addable.length})
+                  ) : null}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4">
+              <section aria-label="Graph" className="rounded-[var(--radius-panel)] border border-border bg-elevated px-3 pb-2 pt-1">
+                {!hasResults && resultsNeeded ? (
+                  <div className="flex flex-col items-center gap-3 py-12 text-center">
+                    <p className="m-0 text-[13px] text-fg-soft">Run the model to see results here.</p>
+                    <Button size="sm" variant="primary" onClick={() => window.dispatchEvent(new Event('saturday-swmm-run'))}>
+                      Run the model
+                    </Button>
+                  </div>
+                ) : full && view ? (
+                  <>
+                    <GraphChart panes={panes.filter((p) => p.lines.length)} full={full} view={view} onView={setZoom} time={time} height={chartH} timeTitle={timeTitle} />
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pb-1 pl-[58px] text-[11px] text-muted">
+                      <span>Drag to zoom · Ctrl + wheel to zoom about the pointer · double-click for the whole run</span>
+                      {zoom && (
+                        <button type="button" className="text-accent-soft hover:underline" onClick={() => setZoom(null)}>
+                          Show the whole run
+                        </button>
+                      )}
+                      {built.some((b) => b.error === 'Too many lines: left off.') && <span>Drawing the first {MAX_LINES} lines.</span>}
+                    </div>
+                  </>
+                ) : anyLoading ? (
+                  <p className="m-0 py-12 text-center text-[13px] text-muted">Loading…</p>
+                ) : (
+                  <p className="m-0 py-12 text-center text-[13px] text-danger">{built.find((b) => b.error)?.error ?? 'Nothing to draw for these series.'}</p>
+                )}
+              </section>
+
+              <section aria-label="Series" className="overflow-hidden rounded-[var(--radius-panel)] border border-border bg-elevated">
+                <div className="max-h-[420px] overflow-auto">
+                  <table className="w-full border-collapse text-[12px] tabular-nums">
+                    <thead className="sticky top-0 bg-elevated">
+                      <tr className="border-b border-border text-[11px] text-muted">
+                        <th className="px-3 py-2 text-left font-medium">Series</th>
+                        {nRuns > 1 && <th className="px-2 py-2 text-left font-medium">Run</th>}
+                        <th className="px-2 py-2 text-right font-medium">Peak</th>
+                        <th className="px-2 py-2 text-right font-medium">At</th>
+                        <th className="px-2 py-2 text-right font-medium">Mean</th>
+                        {anyVolume && <th className="px-2 py-2 text-right font-medium" title="Volume, or rain depth, in the window shown">Volume</th>}
+                        {nRuns > 1 && <th className="px-2 py-2 text-right font-medium">vs {baseline ? runName(baseline) : 'baseline'}</th>}
+                        <th className="w-16" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((r, k) => {
+                        const first = k === 0 || rows[k - 1]!.seriesIndex !== r.seriesIndex
+                        const d = describe(r.ref)
+                        const mapKind = isMapKind(r.ref.kind)
+                        const vars = mapKind ? VARIABLES[r.ref.kind as MapKind] : r.ref.kind === 'lid' ? lidVariables : []
+                        const vol = r.st?.volume != null && r.vu ? readableVolume(r.st.volume, r.vu.unit) : null
+                        const drawn = panes.some((p) => p.lines.some((l) => l.id === r.line.id)) || neutral(r)
+                        return (
+                          <tr
+                            key={r.line.id}
+                            className={cn('group', first && k > 0 && 'border-t border-border')}
+                            onContextMenu={mapKind ? (e) => elementMenu.open(e, { object_type: r.ref.kind as GraphKind, id: r.ref.id, label: r.ref.id }) : undefined}
+                          >
+                            <td className="px-3 py-1.5">
+                              {first ? (
+                                <span className="inline-flex items-center gap-2">
+                                  <Swatch line={r.line} bar={describe(r.ref).rain} muted={!drawn} />
+                                  <span className={cn('text-fg', r.ref.kind !== 'system' && 'font-mono')}>{d.name}</span>
+                                  {vars.length > 1 ? (
+                                    <select
+                                      aria-label={`${d.name} variable`}
+                                      className="h-6 rounded border border-transparent bg-transparent px-1 text-[12px] text-fg-soft hover:border-border focus:border-border"
+                                      value={r.ref.variable}
+                                      onChange={(e) => setVariable(r.seriesIndex, e.target.value)}
+                                    >
+                                      {vars.map((v) => (
+                                        <option key={v.id} value={v.id}>
+                                          {v.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  ) : (
+                                    <span className="text-fg-soft">{d.variable}</span>
+                                  )}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-2 pl-0">
+                                  <Swatch line={r.line} bar={describe(r.ref).rain} muted={!drawn} />
+                                </span>
+                              )}
+                            </td>
+                            {nRuns > 1 && (
+                              <td className="px-2 py-1.5 text-fg-soft">
+                                {r.run ? runName(r.run) : isInputKind(r.ref.kind) ? 'Model input' : 'Every run (same storm)'}
+                                {r.run && r.run.id === baseline?.id && <span className="ml-1.5 text-[11px] text-muted">baseline</span>}
+                              </td>
+                            )}
+                            {r.error || r.note || !r.st ? (
+                              <td colSpan={3 + (anyVolume ? 1 : 0) + (nRuns > 1 ? 1 : 0)} className={cn('px-2 py-1.5 text-right', r.error ? 'text-danger' : 'text-muted')}>
+                                {r.loading ? 'Loading…' : (r.error ?? r.note ?? 'No values in the window shown')}
+                              </td>
+                            ) : (
+                              <>
+                                <td className="px-2 py-1.5 text-right text-fg">
+                                  {fmtNum(r.st.peak)} {r.unit !== 'fraction' && <span className="text-muted">{r.unit}</span>}
+                                </td>
+                                <td className="px-2 py-1.5 text-right text-fg-soft">{time.kind === 'clock' ? fmtClock(time.t0 + r.st.peakX * 3_600_000) : fmtElapsed(r.st.peakX)}</td>
+                                <td className="px-2 py-1.5 text-right text-fg-soft">{fmtNum(r.st.mean)}</td>
+                                {anyVolume && <td className="px-2 py-1.5 text-right text-fg">{vol ? `${fmtNum(vol.v)} ${vol.unit}` : '—'}</td>}
+                                {nRuns > 1 && (
+                                  <td className="px-2 py-1.5 text-right text-fg">
+                                    {r.vs ? (
+                                      <>
+                                        {pctChange(r.st.peak, r.vs.peak)} <span className="text-muted">peak</span>
+                                        {r.vu && r.st.volume != null && r.vs.volume != null && (
+                                          <>
+                                            {' · '}
+                                            {pctChange(r.st.volume, r.vs.volume)} <span className="text-muted">vol</span>
+                                          </>
+                                        )}
+                                      </>
+                                    ) : (
+                                      <span className="text-muted">—</span>
+                                    )}
+                                  </td>
+                                )}
+                              </>
+                            )}
+                            <td className="px-2 py-1 text-right">
+                              {first && (
+                                <span className="inline-flex items-center gap-0.5 opacity-60 group-hover:opacity-100">
+                                  {mapKind && (
+                                    <button type="button" title="Show on the map" aria-label={`Show ${r.ref.id} on the map`} onClick={() => onShowOnMap({ object_type: r.ref.kind as GraphKind, id: r.ref.id })} className="rounded p-1 text-muted hover:bg-fg/[0.06] hover:text-fg">
+                                      <Crosshair className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                  <button type="button" title="Remove from the graph" aria-label={`Remove ${d.name} ${d.variable}`} onClick={() => removeSeries(r.seriesIndex)} className="rounded p-1 text-muted hover:bg-fg/[0.06] hover:text-fg">
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2">
+                  <Button size="sm" variant="primary" onClick={() => setAdding(true)}>
+                    <Plus className="h-3.5 w-3.5" /> Add series
+                  </Button>
+                  {selKeys.some((k) => !graph.series.some((s) => sameSeries(s, k))) && (
+                    <Button size="sm" variant="outline" onClick={() => addKeys(selKeys)}>
+                      Add map selection ({selKeys.filter((k) => !graph.series.some((s) => sameSeries(s, k))).length})
                     </Button>
                   )}
+                  <span className="flex-1" />
+                  <span className="text-[11px] text-muted">{view ? `Values for ${timeLabel(view[0])} – ${timeLabel(view[1])}` : ''}</span>
                 </div>
-              ) : null}
+              </section>
             </div>
-          </div>
-        )}
-        {(['link', 'node', 'subcatchment'] as const).map((kind) =>
-          byKind[kind].length ? (
-            <ResultGraph
-              key={kind}
-              kind={kind}
-              ids={byKind[kind]}
-              variable={vars[kind]}
-              onVariable={(v) => setVars((o) => ({ ...o, [kind]: v }))}
-              onRemove={(id) => toggle(keyFor(kind, id))}
-              onChipMenu={chipMenu(kind)}
-              hasResults={hasResults}
-              runStamp={runStamp}
-              height={graphHeight}
-            />
-          ) : null,
-        )}
-        {sysGroups.map(([unit, ids]) => (
-          <ResultGraph
-            key={`system-${unit}`}
-            kind="system"
-            ids={ids}
-            variable=""
-            onVariable={() => {}}
-            onRemove={(id) => toggle(keyFor('system', id))}
-            hasResults={hasResults}
-            runStamp={runStamp}
-            height={graphHeight}
-            systemUnit={unit}
-            labelOf={(id) => labelOf.get(id) ?? id}
-          />
-        ))}
-        {byKind.lid.length > 0 && (
-          <ResultGraph
-            kind="lid"
-            ids={byKind.lid}
-            variable={vars.lid ?? 'inflow'}
-            onVariable={(v) => setVars((o) => ({ ...o, lid: v }))}
-            onRemove={(id) => toggle(keyFor('lid', id))}
-            hasResults={hasResults}
-            runStamp={runStamp}
-            height={graphHeight}
-            lid={{ reports: lidReports, other: otherLid, stepSec: periodsQ.data?.report_step_sec ?? 0, times: periodsQ.data?.times ?? [] }}
-          />
-        )}
-        {byKind.ts.length > 0 && (
-          <InputGraph title={INPUT_TITLE.ts} names={byKind.ts} series={series} onRemove={(n) => toggle(keyFor('ts', n))} height={graphHeight} rain={rainSeries} />
-        )}
-        {(['dwf', 'inflow', 'pat'] as const).map((k) =>
-          byKind[k].length > 0 ? (
-            <InputGraph key={k} title={INPUT_TITLE[k]} names={byKind[k]} series={inputs[k]} onRemove={(n) => toggle(keyFor(k, n))} height={graphHeight} flow={k !== 'pat'} />
-          ) : null,
-        )}
-      </div>
-    </div>
-  )
-}
-
-function GraphCard({
-  title,
-  controls,
-  tools,
-  onExport,
-  imageName,
-  children,
-}: {
-  title: string
-  controls?: React.ReactNode
-  /** Zoom and Values buttons, next to the export buttons. */
-  tools?: React.ReactNode
-  onExport?: () => void
-  /** File name for "Save as PNG"; no button without it. */
-  imageName?: string
-  children: React.ReactNode
-}) {
-  const ref = useRef<HTMLElement>(null)
-  return (
-    <section ref={ref} className="rounded-lg border border-border bg-elevated p-3" aria-label={title}>
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h3 className="m-0 text-[13px] font-semibold text-fg">{title}</h3>
-        {controls}
-        <span className="flex-1" />
-        <span className="inline-flex items-center gap-1" data-no-export>
-          {tools}
-          {onExport && (
-            <button type="button" onClick={onExport} title="Download the values as CSV" className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[12px] text-muted hover:bg-fg/[0.06] hover:text-fg">
-              <Download className="h-3.5 w-3.5" /> CSV
-            </button>
           )}
-          {onExport && imageName && (
-            <button
-              type="button"
-              onClick={() => void downloadPng(ref.current, imageName)}
-              title="Save the graph as a PNG image"
-              aria-label="Save as PNG"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-fg/[0.06] hover:text-fg"
-            >
-              <ImageDown className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </span>
-      </div>
-      {children}
-    </section>
-  )
-}
-
-/**
- * The graph's legend: one chip per element in its line colour. Hover a chip to
- * pick its line out; right-click for the element menu. When comparing, a key
- * says which run is solid and which is dashed.
- */
-function Chips({
-  ids,
-  onRemove,
-  labelOf,
-  onHover,
-  onMenu,
-  runs,
-}: {
-  ids: string[]
-  onRemove: (id: string) => void
-  labelOf?: (id: string) => string
-  onHover?: (id: string | null) => void
-  onMenu?: (e: React.MouseEvent, id: string) => void
-  /** Comparing two runs: the solid one, then the dashed one. */
-  runs?: [string, string] | null
-}) {
-  const [all, setAll] = useState(false)
-  const folded = !all && ids.length > CHIPS_FOLDED + 2
-  const list = folded ? ids.slice(0, CHIPS_FOLDED) : ids
-  return (
-    <div className="mb-2 flex flex-wrap items-center gap-1">
-      {list.map((id, i) => (
-        <span
-          key={id}
-          onMouseEnter={() => onHover?.(id)}
-          onMouseLeave={() => onHover?.(null)}
-          onContextMenu={onMenu ? (e) => onMenu(e, id) : undefined}
-          className={cn('inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] text-fg-soft hover:border-border-strong hover:text-fg', !labelOf && 'font-mono')}
-        >
-          <span className="h-2 w-2 rounded-full" style={{ background: seriesColor(i) }} />
-          {labelOf ? labelOf(id) : id}
-          <button type="button" aria-label={`Remove ${id}`} onClick={() => onRemove(id)} className="text-muted hover:text-fg">
-            <X className="h-3 w-3" />
-          </button>
-        </span>
-      ))}
-      {folded && (
-        <button type="button" onClick={() => setAll(true)} className="rounded-full px-2 py-0.5 text-[11px] text-accent-soft hover:underline">
-          +{ids.length - CHIPS_FOLDED} more
-        </button>
-      )}
-      {all && ids.length > CHIPS_FOLDED + 2 && (
-        <button type="button" onClick={() => setAll(false)} className="rounded-full px-2 py-0.5 text-[11px] text-muted hover:text-fg">
-          Fewer
-        </button>
-      )}
-      {runs && (
-        <span className="ml-auto inline-flex items-center gap-3 pl-2 text-[11px] text-muted">
-          <span className="inline-flex items-center gap-1.5">
-            <svg width="18" height="4" aria-hidden><line x1="0" y1="2" x2="18" y2="2" stroke="currentColor" strokeWidth="2" /></svg>
-            {runs[0]}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <svg width="18" height="4" aria-hidden><line x1="0" y1="2" x2="18" y2="2" stroke="currentColor" strokeWidth="2" strokeDasharray="4 3" /></svg>
-            {runs[1]}
-          </span>
-        </span>
-      )}
-    </div>
-  )
-}
-
-/** Hover readout: the values at that time, largest first, cut to the top few. */
-function SeriesTooltip({
-  active,
-  label,
-  payload,
-  title,
-}: {
-  active?: boolean
-  label?: number | string
-  payload?: { name?: unknown; dataKey?: unknown; value?: unknown; color?: string; stroke?: string; strokeDasharray?: string | number }[]
-  title: (x: number) => string
-}) {
-  if (!active || !payload?.length) return null
-  const rows = payload
-    .filter((p) => typeof p.value === 'number' && Number.isFinite(p.value))
-    .map((p) => ({ key: String(p.name ?? p.dataKey), v: p.value as number, color: p.stroke ?? p.color ?? 'currentColor', dashed: Boolean(p.strokeDasharray) }))
-    .sort((a, b) => b.v - a.v)
-  const top = rows.slice(0, TOOLTIP_ROWS)
-  return (
-    <div className="rounded-md border border-border bg-elevated px-2 py-1.5 text-[11px] shadow-lg">
-      <div className="mb-1 font-medium text-fg">{title(Number(label))}</div>
-      <table className="border-collapse tabular-nums">
-        <tbody>
-          {top.map((r) => (
-            <tr key={r.key}>
-              <td className="pr-2">
-                <svg width="14" height="4" aria-hidden className="mr-1 inline-block align-middle">
-                  <line x1="0" y1="2" x2="14" y2="2" stroke={r.color} strokeWidth="2" strokeDasharray={r.dashed ? '3 2' : undefined} />
-                </svg>
-                <span className="text-fg-soft">{r.key}</span>
-              </td>
-              <td className="text-right text-fg">{fmt(r.v)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {rows.length > top.length && <div className="mt-0.5 text-muted">+{rows.length - top.length} more</div>}
-    </div>
-  )
-}
-
-const axisTick = { fontSize: 10, fill: 'var(--color-muted)' }
-
-type SeriesLike = { data?: { values?: (number | null)[]; times?: string[] }; isError?: boolean }
-
-function ResultGraph({
-  kind,
-  ids,
-  variable,
-  onVariable,
-  onRemove,
-  hasResults,
-  runStamp,
-  height,
-  systemUnit,
-  labelOf,
-  lid,
-  onChipMenu,
-}: {
-  kind: ChartKind
-  ids: string[]
-  variable: string
-  onVariable: (v: string) => void
-  onRemove: (id: string) => void
-  hasResults: boolean
-  runStamp?: string
-  height: number
-  /** System graphs: the unit every value on this graph shares. */
-  systemUnit?: string
-  labelOf?: (id: string) => string
-  /** LID graphs: each unit's parsed report, and the compared run's. */
-  lid?: { reports: LidReport[]; other: LidReport[] | null; stepSec: number; times: string[] }
-  /** Right-click on a chip: the element menu. */
-  onChipMenu?: (e: React.MouseEvent, id: string) => void
-}) {
-  const shown = ids.slice(0, MAX_PER_GRAPH)
-  const [hover, setHover] = useState<string | null>(null)
-  const [timeAxis] = useTimeAxis()
-  const mapKind = isMapKind(kind)
-  const vars = useQuery({
-    queryKey: ['out-variables', kind, runStamp],
-    queryFn: () => api.getOutVariables(kind as GraphKind),
-    enabled: hasResults && mapKind,
-    retry: false,
-  })
-  const lidUsed = useMemo(() => (lid ? usedColumns(lid.reports) : []), [lid])
-  const lidUs = lid?.reports[0]?.us ?? true
-  const varList: { id: string; label: string; unit?: string }[] =
-    kind === 'lid' ? lidUsed.map((c) => ({ id: c.id, label: c.label, unit: lidUnit(c, lidUs) })) : mapKind ? (vars.data?.variables ?? []) : []
-  const v = kind === 'system' ? '' : varList.some((x) => x.id === variable) ? variable : (varList[0]?.id ?? variable)
-  const fetched = useQueries({
-    queries: shown.map((id) => ({
-      queryKey: ['object-series', kind, id, v, runStamp],
-      queryFn: () =>
-        kind === 'system'
-          ? api.getSystemSeries(id)
-          : kind === 'node'
-            ? api.getNodeSeries(id, v)
-            : kind === 'link'
-              ? api.getLinkSeries(id, v)
-              : api.getSubcatchmentSeries(id, v),
-      enabled: hasResults && kind !== 'lid',
-      retry: false,
-      staleTime: 60_000,
-    })),
-  })
-  // Comparing with another scenario / result set: the same series from it, dashed.
-  const cmp = useCompare(runStamp)
-  const cmpTarget = cmp.target
-  // No dashed lines for LID units the compared run doesn't have.
-  const other = cmpTarget && !(kind === 'lid' && !lid?.other?.length) ? cmpTarget : null
-  const otherFetched = useQueries({
-    queries: shown.map((id) => ({
-      queryKey: ['compare-series', other?.id, kind, id, v],
-      queryFn: () => (kind === 'system' ? api.runSystemSeries(other!.id, id) : api.runSeries(other!.id, kind as GraphKind, id, v)),
-      enabled: hasResults && Boolean(other) && kind !== 'lid',
-      retry: false,
-      staleTime: 60_000,
-    })),
-  })
-  // LID units come from their report files, lined up with the run's report steps.
-  const fromLid = (reports: LidReport[] | null | undefined): SeriesLike[] =>
-    shown.map((id) => {
-      const r = reports?.find((x) => x.key === id)
-      if (!r || !lid?.stepSec || !lid.times.length) return { isError: Boolean(reports) && !r }
-      return { data: { values: lidSeriesAtPeriods(r, v, lid.stepSec, lid.times.length), times: lid.times } }
-    })
-  const results: SeriesLike[] = kind === 'lid' ? fromLid(lid?.reports) : fetched
-  const otherResults: SeriesLike[] = kind === 'lid' ? (other ? fromLid(lid?.other) : []) : otherFetched
-  const cmpKey = (id: string) => `${id}\u0000cmp`
-  const label = (id: string) => labelOf?.(id) ?? id
-  const nameA = (id: string) => (other ? `${label(id)} · ${cmp.current?.label ?? 'current'}` : label(id))
-  const nameB = (id: string) => `${label(id)} · ${other?.label ?? ''}`
-  const meta: { label: string; unit?: string } | undefined =
-    kind === 'system' ? { label: shown.length === 1 ? label(shown[0]!) : 'System', unit: systemUnit } : varList.find((x) => x.id === v)
-  const unit = meta?.unit ? ` (${meta.unit})` : ''
-  const times = results.find((r) => r.data?.times?.length)?.data?.times ?? []
-  // Rebuilt every render on purpose: the number of series changes as items
-  // are ticked, and a memo keyed on a variable-length list goes stale.
-  const data = times.map((t, i) => {
-    const row: Record<string, number | string | null> = { t, i }
-    results.forEach((r, j) => {
-      row[shown[j]] = r.data?.values?.[i] ?? null
-    })
-    if (other) otherResults.forEach((r, j) => {
-      row[cmpKey(shown[j])] = r.data?.values?.[i] ?? null
-    })
-    return row
-  })
-  const failed = results.map((r, j) => (r.isError ? shown[j] : null)).filter(Boolean) as string[]
-  const full: XRange | null = times.length > 1 ? [0, times.length - 1] : null
-  const plotRef = useRef<HTMLDivElement>(null)
-  const zoom = useChartZoom(full, plotRef)
-  useWheelZoom(plotRef, zoom.view, zoom.zoomBy)
-  const [showStats] = useShowStats()
-  const project = useQuery({ queryKey: ['project'], queryFn: api.currentProject })
-  // Rainfall reads as a hyetograph (bars), and its Values give the depth that fell.
-  const rainVu = kind === 'lid' ? null : rainDepthUnit(meta?.unit)
-  const isRain = Boolean(rainVu) || (kind !== 'system' && /^rain/i.test(v))
-  const vu = kind === 'lid' ? null : rainVu ?? flowVolumeUnit(meta?.unit) ?? (/flow|inflow|runoff/i.test(v) ? flowVolumeUnit(project.data?.flow_units) : null)
-  const stepSec = times.length > 1 ? (Date.parse(times[1]!) - Date.parse(times[0]!)) / 1000 : NaN
-  const timeAt = (x: number) => times[Math.max(0, Math.min(times.length - 1, Math.round(x)))] ?? ''
-  // Hours since the run started: the first report is one step in.
-  const t0 = times.length ? Date.parse(times[0]!) - (Number.isFinite(stepSec) ? stepSec * 1000 : 0) : NaN
-  const elapsedH = (x: number) => (Date.parse(timeAt(x)) - t0) / 3_600_000
-  const xLabel = (x: number) => (timeAxis === 'elapsed' ? hhmm(elapsedH(x)) : shortTime(timeAt(x)))
-  const xTitle = (x: number) => (timeAxis === 'elapsed' ? `${hhmm(elapsedH(x))} · ${shortTime(timeAt(x))}` : shortTime(timeAt(x)))
-  /** A hovered chip picks its lines out; the rest fade. */
-  const fade = (id: string) => (hover && hover !== id ? 0.15 : 1)
-
-  return (
-    <GraphCard
-      title={kind === 'system' ? `System${systemUnit ? ` · ${systemUnit}` : ''}` : KIND_TITLE[kind]}
-      tools={hasResults && full ? <><TimeAxisToggle /><ZoomControls zoomed={zoom.zoomed} zoomBy={zoom.zoomBy} reset={zoom.reset} /><StatsToggle /></> : null}
-      imageName={safeName(`${kind}_${v || systemUnit || 'system'}`)}
-      controls={
-        hasResults && varList.length > 0 ? (
-          <select className="field h-7 w-auto min-w-[10rem] text-xs" value={v} onChange={(e) => onVariable(e.target.value)} aria-label={`${KIND_TITLE[kind]} variable`}>
-            {varList.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.label}
-                {x.unit ? ` (${x.unit})` : ''}
-              </option>
-            ))}
-          </select>
-        ) : null
-      }
-      onExport={
-        data.length
-          ? () => {
-              const cols = other ? shown.flatMap((id) => [id, cmpKey(id)]) : shown
-              const head = (c: string) => (c.endsWith('\u0000cmp') ? nameB(c.slice(0, -4)) : nameA(c))
-              downloadCsv(
-                safeName(`${kind}_${v || 'system'}`),
-                ['time', 'elapsed_hours', ...cols.map((c) => `${head(c)} ${meta?.label ?? v}${unit}`)],
-                data.map((r) => [r.t as string, Number(elapsedH(r.i as number).toFixed(4)), ...cols.map((c) => r[c] as number | null)]),
-              )
-            }
-          : undefined
-      }
-    >
-      <Chips
-        ids={shown}
-        onRemove={onRemove}
-        labelOf={labelOf}
-        onHover={setHover}
-        onMenu={onChipMenu}
-        runs={other && hasResults ? [cmp.current?.label ?? 'Current', other.label] : null}
-      />
-      {ids.length > MAX_PER_GRAPH && (
-        <p className="m-0 mb-2 text-[11px] text-muted">Drawing {MAX_PER_GRAPH} of {ids.length} ticked. Untick some to see the rest.</p>
-      )}
-      {kind === 'lid' && cmpTarget && lid?.other && !lid.other.length && (
-        <p className="m-0 mb-2 text-[11px] text-muted">{cmpTarget.label} has no LID units to compare.</p>
-      )}
-      {!hasResults ? (
-        <p className="m-0 py-8 text-center text-xs text-muted">Run the model to see results here.</p>
-      ) : (
-        <>
-          <div ref={plotRef} onDoubleClick={zoom.reset} className="graph-plot select-none">
-          <ResponsiveContainer width="100%" height={showStats ? Math.max(220, height - 40 - 26 * shown.length * (other ? 2 : 1)) : height}>
-            <ComposedChart data={data} margin={{ top: 6, right: 16, bottom: 4, left: 4 }} {...zoom.handlers}>
-              <CartesianGrid stroke="var(--color-border)" strokeDasharray="2 4" vertical={false} />
-              <XAxis dataKey="i" type="number" domain={zoom.view ?? ['dataMin', 'dataMax']} allowDataOverflow tickFormatter={(x) => xLabel(Number(x))} tick={axisTick} minTickGap={48} />
-              <YAxis
-                tick={axisTick}
-                width={56}
-                tickFormatter={tickFmt}
-                allowDataOverflow
-                domain={zoom.zoomed ? (fitY([...results, ...(other ? otherResults : [])].map((r) => ({ xs: (r.data?.values ?? []).map((_, k) => k), ys: r.data?.values ?? [] })), zoom.view) ?? ['auto', 'auto']) : ['auto', 'auto']}
-                label={{ value: `${meta?.label ?? v}${unit}`, angle: -90, position: 'insideLeft', offset: 8, fontSize: 10, fill: 'var(--color-muted)' }} />
-              <Tooltip content={<SeriesTooltip title={xTitle} />} isAnimationActive={false} />
-              {shown.map((id, i) =>
-                isRain ? (
-                  // Each reported value is the rain over the step that ends at it.
-                  <Area key={id} name={nameA(id)} type="stepBefore" dataKey={id} stroke={seriesColor(i)} strokeOpacity={fade(id)} strokeWidth={1.2} fill={seriesColor(i)} fillOpacity={(other ? 0.35 : 0.55) * fade(id)} dot={false} isAnimationActive={false} connectNulls />
-                ) : (
-                  <Line key={id} name={nameA(id)} type="monotone" dataKey={id} stroke={seriesColor(i)} strokeOpacity={fade(id)} strokeWidth={hover === id ? 2.4 : 1.8} dot={false} isAnimationActive={false} connectNulls />
-                ),
-              )}
-              {other &&
-                shown.map((id, i) => (
-                  <Line
-                    key={cmpKey(id)}
-                    name={nameB(id)}
-                    type={isRain ? 'stepBefore' : 'monotone'}
-                    dataKey={cmpKey(id)}
-                    stroke={seriesColor(i)}
-                    strokeWidth={hover === id ? 2.2 : 1.6}
-                    strokeDasharray="5 4"
-                    strokeOpacity={0.85 * fade(id)}
-                    dot={false}
-                    isAnimationActive={false}
-                    connectNulls
-                  />
-                ))}
-              {zoom.drag && <ReferenceArea x1={zoom.drag.a} x2={zoom.drag.b} fill="var(--color-accent)" fillOpacity={0.12} strokeOpacity={0} />}
-            </ComposedChart>
-          </ResponsiveContainer>
-          </div>
-          {showStats && zoom.view && (
-            <StatsTable
-              unit={meta?.unit ?? ''}
-              volumeUnit={vu?.unit ?? null}
-              volumeLabel={rainVu ? 'Depth' : undefined}
-              window={`${xLabel(zoom.view[0])} – ${xLabel(zoom.view[1])}`}
-              compareTo={other?.label}
-              rows={shown.flatMap((id, j) => {
-                const row = (ys: (number | null)[], label: string, dashed = false) => {
-                  const st = seriesStats(ys.map((_, k) => k), ys, zoom.view![0], zoom.view![1], vu && Number.isFinite(stepSec) ? stepSec * vu.perSecond : null, rainVu ? 'before' : false)
-                  return { id: label, color: seriesColor(j), dashed, st, at: st ? xLabel(st.peakX) : '' }
-                }
-                const a = row(results[j]?.data?.values ?? [], nameA(id))
-                if (!other) return [a]
-                const b = row(otherResults[j]?.data?.values ?? [], nameB(id), true)
-                return [{ ...a, vs: b.st }, b]
-              })}
-            />
-          )}
-          {failed.length > 0 && <p className="m-0 mt-1 text-[11px] text-danger">No {meta?.label?.toLowerCase() ?? v} results for {failed.join(', ')}.</p>}
-        </>
-      )}
-    </GraphCard>
-  )
-}
-
-function InputGraph({
-  title,
-  names,
-  series,
-  onRemove,
-  height,
-  flow = false,
-  rain,
-}: {
-  /** Series rain gages read, with their format: drawn as bars, summed to a depth. */
-  rain?: Map<string, string>
-  title: string
-  /** Values are flows (volume makes sense). */
-  flow?: boolean
-  names: string[]
-  series: ReturnType<typeof parseTimeseries>
-  onRemove: (n: string) => void
-  height: number
-}) {
-  const shown = names.slice(0, MAX_PER_GRAPH)
-  const [hover, setHover] = useState<string | null>(null)
-  const fade = (n: string) => (hover && hover !== n ? 0.15 : 1)
-  const picked = shown.map((n) => series.find((s) => s.name === n)).filter((s): s is NonNullable<typeof s> => Boolean(s))
-  const files = picked.filter((s) => s.file)
-  const drawn = picked.filter((s) => !s.file)
-  let lo = Infinity, hi = -Infinity
-  for (const sr of drawn) for (const h of sr.hours) {
-    if (h < lo) lo = h
-    if (h > hi) hi = h
-  }
-  const full: XRange | null = hi > lo ? [lo, hi] : null
-  const plotRef = useRef<HTMLDivElement>(null)
-  const zoom = useChartZoom(full, plotRef)
-  useWheelZoom(plotRef, zoom.view, zoom.zoomBy)
-  const [showStats] = useShowStats()
-  const project = useQuery({ queryKey: ['project'], queryFn: api.currentProject })
-  const us = ['CFS', 'GPM', 'MGD'].includes(String(project.data?.flow_units ?? 'CFS').toUpperCase())
-  const rainOf = (name: string) => rain?.get(name) ?? [...(rain ?? [])].find(([k]) => k.toUpperCase() === name.toUpperCase())?.[1]
-  // Intensity series sum to a depth over time; volume series are depths already.
-  const allRain = drawn.length > 0 && drawn.every((d) => rainOf(d.name))
-  const vu = flow ? flowVolumeUnit(project.data?.flow_units) : allRain ? { unit: us ? 'in' : 'mm', perSecond: 1 / 3600 } : null
-  return (
-    <GraphCard
-      title={title}
-      imageName={safeName(title)}
-      tools={full ? <><ZoomControls zoomed={zoom.zoomed} zoomBy={zoom.zoomBy} reset={zoom.reset} /><StatsToggle /></> : null}
-      onExport={
-        drawn.length
-          ? () =>
-              downloadCsv(
-                title.replace(/[^A-Za-z]+/g, '_').toLowerCase(),
-                ['series', 'hours', 'value'],
-                drawn.flatMap((s) => s.hours.map((h, i) => [s.name, Number(h.toFixed(4)), s.values[i]])),
-              )
-          : undefined
-      }
-    >
-      <Chips ids={shown} onRemove={onRemove} onHover={setHover} />
-      {drawn.length > 0 && (
-        <div ref={plotRef} onDoubleClick={zoom.reset} className="graph-plot select-none">
-        <ResponsiveContainer width="100%" height={showStats ? Math.max(180, height - 40 - 26 * drawn.length) : height}>
-          <ComposedChart margin={{ top: 6, right: 16, bottom: 4, left: 4 }} {...zoom.handlers}>
-            <CartesianGrid stroke="var(--color-border)" strokeDasharray="2 4" vertical={false} />
-            <XAxis dataKey="x" type="number" domain={zoom.view ?? ['dataMin', 'dataMax']} allowDataOverflow tickFormatter={hhmm} tick={axisTick} allowDuplicatedCategory={false} />
-            <YAxis tick={axisTick} width={56} tickFormatter={tickFmt} allowDataOverflow domain={zoom.zoomed ? (fitY(drawn.map((sr) => ({ xs: sr.hours, ys: sr.values })), zoom.view) ?? ['auto', 'auto']) : ['auto', 'auto']} />
-            <Tooltip content={<SeriesTooltip title={(h) => hhmm(h)} />} isAnimationActive={false} />
-            {drawn.map((s) =>
-              rainOf(s.name) ? (
-                <Area
-                  key={s.name}
-                  name={s.name}
-                  data={s.hours.map((h, i) => ({ x: h, y: s.values[i] }))}
-                  dataKey="y"
-                  type="stepAfter"
-                  stroke={seriesColor(shown.indexOf(s.name))}
-                  fill={seriesColor(shown.indexOf(s.name))}
-                  strokeOpacity={fade(s.name)}
-                  fillOpacity={0.5 * fade(s.name)}
-                  strokeWidth={1.2}
-                  dot={false}
-                  isAnimationActive={false}
-                />
-              ) : (
-              <Line
-                key={s.name}
-                name={s.name}
-                data={s.hours.map((h, i) => ({ x: h, y: s.values[i] }))}
-                dataKey="y"
-                type="stepAfter"
-                stroke={seriesColor(shown.indexOf(s.name))}
-                strokeOpacity={fade(s.name)}
-                strokeWidth={hover === s.name ? 2.4 : 1.8}
-                dot={false}
-                isAnimationActive={false}
-              />
-              ),
-            )}
-            {zoom.drag && <ReferenceArea x1={zoom.drag.a} x2={zoom.drag.b} fill="var(--color-accent)" fillOpacity={0.12} strokeOpacity={0} />}
-          </ComposedChart>
-        </ResponsiveContainer>
         </div>
-      )}
-      {showStats && zoom.view && drawn.length > 0 && (
-        <StatsTable
-          unit={flow ? (project.data?.flow_units ?? '') : ''}
-          volumeUnit={vu?.unit ?? null}
-          volumeLabel={allRain ? 'Depth' : undefined}
-          window={`${hhmm(zoom.view[0])} – ${hhmm(zoom.view[1])}`}
-          rows={drawn.map((sr) => {
-            const fmtRain = rainOf(sr.name)
-            // Volume-format rain is a depth per interval already: the depth is their sum, not intensity × time.
-            const st = seriesStats(sr.hours, sr.values, zoom.view![0], zoom.view![1], vu && (!allRain || fmtRain === 'INTENSITY') ? 3600 * vu.perSecond : null, true)
-            if (st && allRain && fmtRain === 'VOLUME') st.volume = sr.values.filter((_, i) => sr.hours[i]! >= zoom.view![0] && sr.hours[i]! <= zoom.view![1]).reduce((a, b) => a + b, 0)
-            if (st && allRain && fmtRain === 'CUMULATIVE') st.volume = null
-            return { id: sr.name, color: seriesColor(shown.indexOf(sr.name)), st, at: st ? hhmm(st.peakX) : '' }
-          })}
-        />
-      )}
-      {files.map((s) => (
-        <p key={s.name} className="m-0 mt-1 text-[11px] text-muted">
-          {s.name} reads its values from <span className="font-mono">{s.file}</span>, which isn’t drawn here.
-        </p>
-      ))}
-    </GraphCard>
+      </div>
+      {elementMenu.element}
+
+      <AddSeriesDialog
+        open={adding}
+        onOpenChange={setAdding}
+        groups={pickGroups}
+        lidVariables={lidVariables}
+        hasResults={hasResults}
+        runCount={nRuns}
+        onAdd={addKeys}
+        paneFor={(kind, variable) => {
+          const r = parseKey(keyOf({ kind, id: '_', variable }))
+          if (!r) return ''
+          const dd = describe(r)
+          return dd.unit ? `the ${groupPanes([{ key: '', ref: r, label: dd.variable, unit: dd.unit, rain: dd.rain }])[0]!.title} pane` : ''
+        }}
+      />
+      <RunsDialog
+        open={pickingRuns}
+        onOpenChange={setPickingRuns}
+        runs={runInfos}
+        scenarioName={scenarioName}
+        stormName={stormName}
+        selected={runs.map((r) => r.id)}
+        onSelected={(ids) => update({ runs: ids })}
+        baseline={baseline?.id ?? null}
+        onBaseline={(id) => update({ baseline: id })}
+        colourBy={graph.colourBy ?? 'auto'}
+        onColourBy={(v) => update({ colourBy: v })}
+      />
+      <NameDialog
+        open={naming != null}
+        onOpenChange={(o) => !o && setNaming(null)}
+        title={naming === 'rename' ? 'Rename graph' : naming === 'copy' ? 'Save a copy' : 'Save graph'}
+        initial={naming === 'rename' ? graph.name : naming === 'copy' ? `${graph.name} (copy)` : suggestName()}
+        confirm={naming === 'rename' ? 'Rename' : 'Save'}
+        onConfirm={(name) => (naming === 'rename' && savedGraph ? setSaved(saved.map((g) => (g.id === savedGraph.id ? { ...g, name } : g))) : saveAs(name))}
+      />
+      <AlertDialog
+        open={deleting}
+        onOpenChange={setDeleting}
+        title={`Delete “${graph.name}”?`}
+        description="The graph is removed from this project. The results stay as they are."
+        confirmLabel="Delete graph"
+        danger
+        onConfirm={() => {
+          if (savedGraph) setSaved(saved.filter((g) => g.id !== savedGraph.id))
+          setActive({ kind: 'current' })
+          setDeleting(false)
+        }}
+      />
+    </div>
   )
 }
 
-/** "+12%" / "−40%": the change from `b` to `a`, blank when it means nothing. */
-const pctChange = (a: number | null | undefined, b: number | null | undefined) => {
-  if (a == null || b == null || !Number.isFinite(a) || !Number.isFinite(b) || Math.abs(b) < 1e-9) return '—'
-  const d = ((a - b) / Math.abs(b)) * 100
-  if (Math.abs(d) < 0.5) return '0%'
-  return `${d > 0 ? '+' : '−'}${Math.abs(d) >= 10 ? Math.abs(d).toFixed(0) : Math.abs(d).toFixed(1)}%`
-}
-
-type StatsRow = { id: string; color: string; dashed?: boolean; st: ReturnType<typeof seriesStats>; at: string; vs?: ReturnType<typeof seriesStats> }
-
-function StatsTable({
-  rows,
-  unit,
-  volumeUnit,
-  volumeLabel = 'Volume',
-  window,
-  compareTo,
-}: {
-  rows: StatsRow[]
-  unit: string
-  volumeUnit: string | null
-  /** "Depth" for rainfall (intensity × time). */
-  volumeLabel?: string
-  window: string
-  /** Comparing runs: rows carrying `vs` get the change from that run. */
-  compareTo?: string
-}) {
-  const u = unit ? ` ${unit}` : ''
-  const cols = 4 + (volumeUnit ? 1 : 0) + (compareTo ? 1 + (volumeUnit ? 1 : 0) : 0)
-  const th = 'px-2 py-1.5 text-right font-medium'
-  return (
-    <div className="mt-2 overflow-x-auto rounded-md border border-border">
-      <table className="w-full border-collapse text-[11.5px] tabular-nums">
-        <thead>
-          <tr className="border-b border-border bg-fg/[0.02] text-left text-[11px] text-muted">
-            <th className="px-2 py-1.5 font-medium">
-              Shown <span className="font-normal">· {window}</span>
-            </th>
-            <th className={th}>Peak</th>
-            <th className={th}>At</th>
-            <th className={th}>Min</th>
-            <th className={th}>Mean</th>
-            {volumeUnit && <th className={th} title={volumeLabel === 'Depth' ? 'Total rain that fell in the window shown: intensity × time' : undefined}>{volumeLabel === 'Depth' ? 'Total depth' : volumeLabel}</th>}
-            {compareTo && <th className={th} title={`Change in peak from ${compareTo}`}>Peak change</th>}
-            {compareTo && volumeUnit && <th className={th} title={`Change in ${volumeLabel.toLowerCase()} from ${compareTo}`}>{volumeLabel} change</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(({ id, color, dashed, st, at, vs }) => (
-            <tr key={id} className="border-b border-border last:border-0">
-              <td className="px-2 py-1">
-                <span className="inline-flex items-center gap-1.5 font-mono text-fg">
-                  <svg width="14" height="4" aria-hidden>
-                    <line x1="0" y1="2" x2="14" y2="2" stroke={color} strokeWidth="2.5" strokeDasharray={dashed ? '3 2' : undefined} />
-                  </svg>
-                  {id}
-                </span>
-              </td>
-              {st ? (
-                <>
-                  <td className="px-2 py-1 text-right text-fg">{fmt(st.peak)}{u}</td>
-                  <td className="px-2 py-1 text-right text-fg-soft">{at}</td>
-                  <td className="px-2 py-1 text-right text-fg-soft">{fmt(st.min)}</td>
-                  <td className="px-2 py-1 text-right text-fg-soft">{fmt(st.mean)}</td>
-                  {volumeUnit && <td className="px-2 py-1 text-right text-fg">{st.volume == null ? '—' : `${fmt(st.volume)} ${volumeUnit}`}</td>}
-                  {compareTo && <td className="px-2 py-1 text-right text-fg">{vs ? pctChange(st.peak, vs.peak) : ''}</td>}
-                  {compareTo && volumeUnit && <td className="px-2 py-1 text-right text-fg">{vs ? pctChange(st.volume, vs.volume) : ''}</td>}
-                </>
-              ) : (
-                <td colSpan={cols} className="px-2 py-1 text-right text-muted">
-                  No values in this window
-                </td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+function Swatch({ line, bar, muted }: { line: ChartLine; bar: boolean; muted?: boolean }) {
+  return bar ? (
+    <svg width="16" height="9" aria-hidden className={cn('shrink-0', muted && 'opacity-30')}>
+      <rect width="16" height="9" fill={line.color} fillOpacity={0.6} />
+    </svg>
+  ) : (
+    <svg width="16" height="4" aria-hidden className={cn('shrink-0', muted && 'opacity-30')}>
+      <line x1="0" y1="2" x2="16" y2="2" stroke={line.color} strokeWidth="2.5" strokeDasharray={line.dash ? (line.dash === '2 3' ? '2 2' : '4 2') : undefined} />
+    </svg>
   )
 }

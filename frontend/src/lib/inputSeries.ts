@@ -16,6 +16,8 @@ export type InputSeries = {
   dated: boolean
   /** External file instead of inline data. */
   file?: string
+  /** Dated series: the first point's date and time (ms, UTC). */
+  start?: number
 }
 
 export type InputCurve = { name: string; type: string; x: number[]; y: number[] }
@@ -84,11 +86,11 @@ export function parseTimeseries(rows: Row[]): InputSeries[] {
     }
   }
   return order.map((n) => {
-    const { day0: _a, day: _b, ...rest } = byName.get(n)!
-    void _a
+    const { day0, day: _b, ...rest } = byName.get(n)!
     void _b
     if (rest.dated && rest.hours.length) {
       const h0 = rest.hours[0]
+      if (day0 != null) rest.start = day0 + h0 * 3_600_000
       rest.hours = rest.hours.map((h) => h - h0)
     }
     return rest
