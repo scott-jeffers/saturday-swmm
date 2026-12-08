@@ -11,6 +11,21 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - New: report file options ([REPORT]: input summary, control actions, averages, which elements) and hotstart and interface files ([FILES]).
 - Fixed: saving the run window always reset the report start to the start; now it only follows the start when it was the same.
 
+**Water quality page**
+- Laid out like Rainfall: a section list on the left (Pollutants, Treatment, Land uses, Coverage, Initial buildup) with one section at a time, and a list-and-details view for pollutants and land uses.
+- New: **Treatment** edits node treatment expressions ([TREATMENT]), checking each one and the names it uses before saving. **Initial buildup** edits the pollutant already on each subcatchment at the start ([LOADINGS]).
+- Fixed: the pollutant table's dropdowns were too narrow to read. Renaming a pollutant or land use now happens when you finish typing, so a half-typed or duplicate name no longer breaks its buildup, washoff, coverage or treatment links; renaming a pollutant also updates treatment expressions.
+- Right-click (or ⋯) a pollutant or land use to duplicate or delete it, a Coverage column to make every shown subcatchment that land use, or a row to clear it. Buildup from a time series picks from the model's time series.
+
+**Graphs**
+- The legend under each graph is gone: the chips above it are the legend, and when comparing runs a small key says which is solid and which is dashed. Hover a chip to pick its line out; right-click it for the element menu.
+- A graph draws up to 40 elements (was 12), each in its own colour. Past 16 the chips fold into "+N more".
+- The hover readout lists values largest first and stops at ten.
+- Time can read as dates or as elapsed hours, as in EPA SWMM. The CSV has both.
+- Values, when comparing runs, adds the change in peak and volume.
+- Save any graph as a PNG.
+- The empty page offers "Graph outfall inflow".
+
 **Scenarios**
 - Online, the example models open with their alternative as a real scenario (for example drexel's "No LID (campus today)"), with its run attached, instead of only as a second set of results. The Scenarios and Runs pages now list it.
 - The Scenarios page lists the scenario tree with each one's run results. Pick one to see its runs under every storm and what differs from its parent or any other scenario. The page no longer says "0 differences" when the comparison fails.

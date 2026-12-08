@@ -736,6 +736,8 @@ export interface ProfileLink {
   shape?: string | null
   flow?: number | null
   max_flow?: number | null
+  /** Velocity at the shown time, for the energy grade line. */
+  velocity?: number | null
   /** The path runs against the link's from→to direction. */
   reversed?: boolean
 }

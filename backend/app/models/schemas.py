@@ -642,6 +642,7 @@ class ProfileLink(BaseModel):
     shape: Optional[str] = None
     flow: Optional[float] = None
     max_flow: Optional[float] = None
+    velocity: Optional[float] = None
     reversed: bool = False
 
 
