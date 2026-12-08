@@ -82,7 +82,7 @@ export function useAddDesignStorms(s: DesignSettings, onAdded?: (lastId: string)
   }
 
   /** One storm per return period (NOAA depths), or one storm from a typed depth. */
-  const add = async (what: { periods: number[] } | { depth: number; name?: string }, andRun: boolean) => {
+  const add = async (what: { periods: number[] } | { depth: number; name?: string } | { depths: { depth: number; name: string; rp?: number; note?: string }[] }, andRun: boolean) => {
     setBusy(true)
     const made: string[] = []
     try {
@@ -93,6 +93,9 @@ export function useAddDesignStorms(s: DesignSettings, onAdded?: (lastId: string)
           const depth = d * (1 + s.uplift / 100)
           made.push((await save(rp, build(depth), depth, `${rp}-year ${dur}${tag}`)).id)
         }
+      } else if ('depths' in what) {
+        // Depths that already carry any change (e.g. climate projections): no uplift on top.
+        for (const d of what.depths) made.push((await save(d.rp ?? null, build(d.depth), d.depth, d.name)).id)
       } else {
         const depth = what.depth * (1 + s.uplift / 100)
         made.push((await save(null, build(depth), depth, what.name?.trim() || `${Number(what.depth.toFixed(2))} ${unitLabel} ${dur}${tag}`)).id)
@@ -104,7 +107,7 @@ export function useAddDesignStorms(s: DesignSettings, onAdded?: (lastId: string)
         void qc.invalidateQueries({ queryKey: ['run-batch'] })
         navigate('/runs')
       } else {
-        toast({ title: made.length === 1 ? 'Added the storm' : `Added ${made.length} storms`, description: 'Run every scenario under them with Run scenarios × storms.', tone: 'success' })
+        toast({ title: made.length === 1 ? 'Added the storm' : `Added ${made.length} storms`, description: 'They’re on Storms, ready to run under every scenario.', tone: 'success' })
         if (made.length) onAdded?.(made[made.length - 1])
       }
     } catch (e) {
