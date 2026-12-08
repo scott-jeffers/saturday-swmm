@@ -5,6 +5,8 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+- Scenarios page uses the Model setup section list. Each scenario is an item with its number of runs, under a "Compare" group with a side-by-side view. A picked scenario shows its runs and what differs from its parent. Online, run results still show if the editor can't load.
+
 **Rainfall**
 - Every group in the Rainfall section list is labelled (Storms, Make a storm, Model rain), Climate change shows how many adjustments the model has, and each view links to its part of the manual, as on Simulation options and Water quality.
 - The page now starts on **Storms**: the model's own rain first, then each storm, with which scenarios have run under each and whether those results are out of date. **Run scenarios × storms** is the one main button. Making a storm (design storm, rain record) comes next, and the rain gages and climate adjustments sit under "Model rain (advanced)".
