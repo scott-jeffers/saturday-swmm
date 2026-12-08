@@ -7,7 +7,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 **Graphs, redesigned**
 - A graph is now a list of series (element × variable) drawn for one or more runs. Series that share a unit share a pane, and the panes stack on one time axis with rainfall hanging from the top, so a hyetograph, a hydrograph and a storage level line up without a second y-axis.
-- Graphs has the section list: the **Current graph** (where "Show in Graphs" adds), your **saved graphs**, and **quick graphs** for system flows, outfall inflows, flooded nodes, surcharged pipes, LID units and the map selection.
+- Graphs has a left column: the **Current graph**, your **saved graphs**, **quick graphs** for system flows, outfall inflows, flooded nodes, surcharged pipes, LID units and the map selection, and under them **Model elements**: every junction, outfall, conduit, subcatchment, LID unit and time series with a tick box. Tick one to put it on the graph; each group picks the variable a tick adds.
+- **Show in Graphs** (right-click on the map, in the Table, in Profile, or from the inspector) opens the Current graph with just that element on it, even when a saved or quick graph was open. **Add to the current graph** in the map's right-click menu keeps what is there. Show in Graphs from the Table page now works when the map hasn't been opened yet.
+- **Colours and text size**: click a line's swatch in the table to pick its colour, and pick the text size (four steps) under the chart. Both are saved with the graph and used in exports.
 - **Runs**: tick any scenario × storm runs in a grid and pick the baseline. The table gives each run's % change in peak and volume from it. Colours follow the run when each pane has one series, and the series otherwise; the other one gets line styles.
 - One **series table** is the legend and the numbers: peak, time of peak, mean and volume (or rain depth) for the window shown, with a variable picker on each row.
 - **Reference lines** from the model: max depth, rim (for head), full depth, full-pipe flow (Manning, circular pipes) and "Full" for fraction full.

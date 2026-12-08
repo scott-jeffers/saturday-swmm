@@ -147,6 +147,25 @@ export type GraphDef = {
   runs: string[] | null
   /** The run the % change is measured from; null = the first run. */
   baseline: string | null
+  colourBy?: ColourBy | 'auto'
+  /** Colours picked by hand: by series key ("node:J1"), or "@runId" when colouring by run. */
+  colors?: Record<string, string>
+  /** Text size on the chart and in exports. */
+  textSize?: TextSize
+}
+
+export type TextSize = 's' | 'm' | 'l' | 'xl'
+export const TEXT_SIZES: { id: TextSize; label: string; scale: number }[] = [
+  { id: 's', label: 'Small', scale: 0.9 },
+  { id: 'm', label: 'Medium', scale: 1 },
+  { id: 'l', label: 'Large', scale: 1.2 },
+  { id: 'xl', label: 'Extra large', scale: 1.45 },
+]
+export const textScale = (t?: TextSize) => TEXT_SIZES.find((x) => x.id === t)?.scale ?? 1
+
+/** Show the current (unsaved) graph next time the Graphs tab draws: "Show in Graphs" lands there. */
+export function showCurrentGraph(project: string) {
+  setPref(`graph-active:${project}`, 'current')
 }
 
 export const newGraphId = () => `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`

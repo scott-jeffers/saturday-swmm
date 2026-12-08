@@ -72,6 +72,7 @@ import { PrintMapDialog } from '../components/map/PrintMapDialog'
 import { ElementChart } from '../components/results/PinnedChart'
 import { FloatingWindow } from '../components/FloatingWindow'
 import { getPref, setPref, usePref } from '../lib/prefs'
+import { showCurrentGraph } from '../lib/graphs'
 import { useT } from '../lib/i18n'
 import { recordMap, recordSvg, type MapRecording } from '../lib/mapRecorder'
 import { refreshAfterEdit, useEditHistory } from '../components/UndoRedo'
@@ -596,13 +597,19 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     runStatus?.status === 'running' &&
     Boolean(runStatus?.live_rendering)
 
-  // "Show in Graphs" from the element panel (inflows, DWF profile…).
+  // "Show in Graphs": open Graphs on the current graph with just these on it;
+  // "Add to the graph" keeps what is there.
+  const graphPathRef = useRef('')
+  const showInGraphs = (keys: string[], add = false) => {
+    setGraphChecked((cur) => (add ? [...new Set([...cur, ...keys])] : [...new Set(keys)]))
+    showCurrentGraph(graphPathRef.current)
+    setView('charts')
+  }
+  const showInGraphsRef = useRef(showInGraphs)
+  showInGraphsRef.current = showInGraphs
+  // From the element panel (inflows, DWF profile…).
   useEffect(
-    () =>
-      subscribeGraphRequests((keys) => {
-        setGraphChecked((cur) => [...new Set([...cur, ...keys])])
-        setView('charts')
-      }),
+    () => subscribeGraphRequests((keys) => showInGraphsRef.current(keys)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   )
@@ -614,6 +621,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     queryKey: ['project'],
     queryFn: api.currentProject,
   })
+  graphPathRef.current = project.data?.path ?? ''
 
   const projectCrs = project.data?.crs ?? DEFAULT_CRS
   const inheritance = useInheritance(project.data?.scenario_id)
@@ -1498,7 +1506,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     const seed = [...(multiSel.length ? multiSel : selection ? [selection] : []), ...pinned]
       .filter((x) => x.object_type === 'node' || x.object_type === 'link' || x.object_type === 'subcatchment')
       .map((x) => `${x.object_type}:${x.id}`)
-    if (seed.length) setGraphChecked([...new Set(seed)])
+    if (seed.length) setGraphChecked((cur) => (cur.length ? cur : [...new Set(seed)]))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view])
   // Opening the Profile tab (also after a reload) turns the profile on.
@@ -1729,11 +1737,14 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
         items.push({
           label: keys.length > 1 ? `Show ${keys.length} in Graphs` : 'Show in Graphs',
           icon: <ChartLine className="h-3.5 w-3.5" />,
-          onSelect: () => {
-            setGraphChecked((cur) => [...new Set([...cur, ...keys])])
-            setView('charts')
-          },
+          onSelect: () => showInGraphs(keys),
         })
+        if (graphChecked.length && keys.some((k) => !graphChecked.includes(k)))
+          items.push({
+            label: 'Add to the current graph',
+            icon: <ChartLine className="h-3.5 w-3.5" />,
+            onSelect: () => showInGraphs(keys, true),
+          })
       }
       if (mapMode === 'edit') {
         const anchor = ctxMenu.lngLat
@@ -1943,10 +1954,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
         if (!paneOpen) setView('map')
         setZoomNonce((n) => n + 1)
       }}
-      onShowInGraphs={(t) => {
-        setGraphChecked((cur) => [...new Set([...cur, `${t.object_type}:${t.id}`])])
-        setView('charts')
-      }}
+      onShowInGraphs={(t) => showInGraphs([`${t.object_type}:${t.id}`])}
       onWindowChange={setProfileZoom}
     />
   )

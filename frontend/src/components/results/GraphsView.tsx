@@ -5,7 +5,7 @@
  * each run picked (scenario × storm). See lib/graphs.ts for the rules.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import * as DM from '@radix-ui/react-dropdown-menu'
 import {
@@ -44,6 +44,7 @@ import { BRIEF_HOURS, problemsFromSummary } from './ProblemsList'
 import { flowVolumeUnit, rainDepthUnit, seriesStats } from './chartZoom'
 import {
   autoColourBy,
+  DEFAULT_VARIABLE,
   fmtClock,
   fmtDay,
   fmtElapsed,
@@ -61,6 +62,8 @@ import {
   referenceLines,
   sameSeries,
   styleFor,
+  TEXT_SIZES,
+  textScale,
   uniqueKeys,
   unitText,
   useSavedGraphs,
@@ -76,6 +79,7 @@ import {
   type SeriesRef,
 } from '../../lib/graphs'
 import { GraphChart, type ChartLine, type ChartPane, type Step, type TimeMode, type XRange } from './graphs/GraphChart'
+import { GraphsSidebar } from './graphs/GraphsSidebar'
 import { AddSeriesDialog, NameDialog, RunsDialog, type PickGroup, type RunInfo } from './graphs/GraphDialogs'
 import { copyPng, saveCsv, savePng, saveSvg, type Figure } from './graphs/exportGraph'
 
@@ -109,7 +113,7 @@ const parseActive = (s: string): Active => {
   if (s.startsWith('quick:')) return { kind: 'quick', id: s.slice(6) }
   return { kind: 'current' }
 }
-type Settings = { runs: string[] | null; baseline: string | null; colourBy?: ColourBy | 'auto' }
+type Settings = Pick<GraphDef, 'runs' | 'baseline' | 'colourBy' | 'colors' | 'textSize'>
 
 export function GraphsView({
   network,
@@ -155,19 +159,18 @@ export function GraphsView({
   }, [settingsRaw])
   const setCurrentSettings = (s: Settings) => setPref(`graph-current:${path}`, JSON.stringify(s))
 
-  // Series added from outside (the map's "Show in Graphs", the inspector…) go to the
-  // current graph: show it.
-  const emitted = useRef(checked)
-  useEffect(() => {
-    if (checked === emitted.current) return
-    emitted.current = checked
-    if (checked.length && active.kind !== 'current') setActive({ kind: 'current' })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [checked])
-  const setChecked = (next: GraphKey[]) => {
-    emitted.current = next
-    onCheckedChange(next)
-  }
+  // "Show in Graphs" on the map sets the series and picks the current graph (MapPage).
+  const setChecked = onCheckedChange
+  // The variable a tick in the element list adds, per kind.
+  const tickVarsRaw = usePref('graph-tick-variable', '{}')
+  const tickVars = useMemo((): Partial<Record<MapKind, string>> => {
+    try {
+      return JSON.parse(tickVarsRaw)
+    } catch {
+      return {}
+    }
+  }, [tickVarsRaw])
+  const variableFor = (k: MapKind) => tickVars[k] ?? DEFAULT_VARIABLE[k] ?? ''
 
   // ---------------------------------------------------------------- model inputs
   const secQ = (n: string) => ({ queryKey: ['section', n], queryFn: () => api.getSection(n), retry: false, staleTime: 30_000 })
@@ -272,14 +275,16 @@ export function GraphsView({
   const savedGraph = active.kind === 'saved' ? saved.find((g) => g.id === active.id) : undefined
   const quickGraph = active.kind === 'quick' ? quick.find((q) => q.id === active.id) : undefined
   const shown: Active = savedGraph ? active : quickGraph ? active : { kind: 'current' }
-  const graph: GraphDef & { colourBy?: ColourBy | 'auto' } = savedGraph
+  const graph: GraphDef = savedGraph
     ? savedGraph
     : quickGraph
-      ? { id: `quick-${quickGraph.id}`, name: quickGraph.label, series: quickGraph.keys, runs: currentSettings.runs, baseline: currentSettings.baseline, colourBy: currentSettings.colourBy }
+      ? { id: `quick-${quickGraph.id}`, name: quickGraph.label, series: quickGraph.keys, ...currentSettings }
       : { id: 'current', name: 'Current graph', series: uniqueKeys(checked), ...currentSettings }
+  const scale = textScale(graph.textSize)
+  const colorOf = (id: string, auto: string) => graph.colors?.[id] ?? auto
 
   /** Change the graph shown. A quick graph becomes the current graph first. */
-  const update = (patch: Partial<GraphDef & { colourBy: ColourBy | 'auto' }>) => {
+  const update = (patch: Partial<GraphDef>) => {
     if (savedGraph) {
       setSaved(saved.map((g) => (g.id === savedGraph.id ? { ...g, ...patch } : g)))
       return
@@ -287,7 +292,7 @@ export function GraphsView({
     const { series: s, ...rest } = patch
     if (quickGraph) {
       setChecked(s ?? graph.series)
-      setCurrentSettings({ runs: graph.runs, baseline: graph.baseline, colourBy: graph.colourBy, ...rest })
+      setCurrentSettings({ runs: graph.runs, baseline: graph.baseline, colourBy: graph.colourBy, colors: graph.colors, textSize: graph.textSize, ...rest })
       setActive({ kind: 'current' })
       return
     }
@@ -390,7 +395,7 @@ export function GraphsView({
   const [axisPref, setAxisPref] = [usePref('graph-time', 'date'), (v: string) => setPref('graph-time', v)]
   const time: TimeMode = axisPref !== 'elapsed' && t0 != null && Number.isFinite(t0) && startsAgree ? { kind: 'clock', t0 } : { kind: 'elapsed' }
 
-  type Built = { line: ChartLine; ref: SeriesRef; seriesIndex: number; run: RunInfo | null; error?: string; note?: string; unit: string; loading: boolean }
+  type Built = { line: ChartLine; colorKey: string; ref: SeriesRef; seriesIndex: number; run: RunInfo | null; error?: string; note?: string; unit: string; loading: boolean }
   const built: Built[] = []
   const nRuns = runs.length
   const colourBy: ColourBy = graph.colourBy && graph.colourBy !== 'auto' ? graph.colourBy : autoColourBy(basePanes, nRuns)
@@ -406,7 +411,7 @@ export function GraphsView({
       const s = inputs[r.kind].find((x) => x.name === r.id)
       const xs = s ? s.hours.map((h) => (s.start != null && t0 != null && Number.isFinite(t0) ? (s.start - t0) / 3_600_000 + h : h)) : []
       const st = styleFor(i, 0, 'element')
-      built.push({ line: { id: `${r.kind}:${r.id}`, label: name, color: st.color, dash: st.dash, xs, ys: s?.values ?? [], step: d.step }, ref: r, seriesIndex: i, run: null, unit: d.unit, loading: false, error: s?.file ? `Reads its values from ${s.file}, which isn’t drawn here.` : !s ? 'Not in the model any more.' : undefined })
+      built.push({ colorKey: keyOf(r), line: { id: `${r.kind}:${r.id}`, label: name, color: colorOf(keyOf(r), st.color), dash: st.dash, xs, ys: s?.values ?? [], step: d.step }, ref: r, seriesIndex: i, run: null, unit: d.unit, loading: false, error: s?.file ? `Reads its values from ${s.file}, which isn’t drawn here.` : !s ? 'Not in the model any more.' : undefined })
       return
     }
     runs.forEach((run, j) => {
@@ -414,13 +419,15 @@ export function GraphsView({
       const id = `${keyOf(r)}@${run.id}`
       const label = name
       const runLabel = nRuns > 1 ? runName(run) : undefined
+      // A picked colour follows what the colour stands for: the element, or the run.
+      const colorKey = colourBy === 'run' && nRuns > 1 ? `@${run.id}` : keyOf(r)
       if (r.kind === 'lid') {
         const reports: LidReport[] | null = lidParsed[j] ?? null
         const rep = reports?.find((x) => x.key === r.id)
         const step = periodsQ.data?.report_step_sec ?? 0
         const n = periodsQ.data?.times.length ?? 0
         const ys = rep && step && n ? lidSeriesAtPeriods(rep, r.variable, step, n) : []
-        built.push({ line: { id, label, run: runLabel, color: st.color, dash: st.dash, xs: ys.map((_, k) => ((k + 1) * step) / 3600), ys, step: 'line' }, ref: r, seriesIndex: i, run, unit: d.unit, loading: !reports && lidRuns[j]?.isLoading === true, note: reports && !rep ? 'Not in this run' : undefined })
+        built.push({ colorKey, line: { id, label, run: runLabel, color: colorOf(colorKey, st.color), dash: st.dash, xs: ys.map((_, k) => ((k + 1) * step) / 3600), ys, step: 'line' }, ref: r, seriesIndex: i, run, unit: d.unit, loading: !reports && lidRuns[j]?.isLoading === true, note: reports && !rep ? 'Not in this run' : undefined })
         return
       }
       const q = resultOf(r, run)
@@ -428,7 +435,8 @@ export function GraphsView({
       const xs = data ? data.times_sec.map((s) => (s + data.report_step_sec) / 3600) : []
       // Runs that start at different times line up at their own start.
       built.push({
-        line: { id, label, run: runLabel, color: st.color, dash: st.dash, xs, ys: data?.values ?? [], step: d.step },
+        colorKey,
+        line: { id, label, run: runLabel, color: colorOf(colorKey, st.color), dash: st.dash, xs, ys: data?.values ?? [], step: d.step },
         ref: r,
         seriesIndex: i,
         run,
@@ -445,7 +453,7 @@ export function GraphsView({
     const lines = built
       .filter((b) => p.series.some((s) => sameSeries(s.key, keyOf(b.ref))) && b.line.xs.length)
       .filter((_, k) => !neutralRain(p) || k === 0)
-      .map((b) => (neutralRain(p) ? { ...b.line, run: undefined, color: '#8592a3', dash: '' } : b.line))
+      .map((b) => (neutralRain(p) ? { ...b.line, run: undefined, color: colorOf(keyOf(b.ref), '#8592a3'), dash: '' } : b.line))
     return { title: p.title, unit: p.unit, rain: p.rain, lines, refs: referenceLines(p, features, nodeProps, flowUnits) }
   })
 
@@ -500,7 +508,7 @@ export function GraphsView({
   }
   const rows: Row[] = built
     .filter((b) => !neutral(b) || b.run?.id === runs[0]?.id)
-    .map((b) => (neutral(b) ? { ...b, run: null, line: { ...b.line, color: '#8592a3', dash: '' } } : b))
+    .map((b) => (neutral(b) ? { ...b, run: null, colorKey: keyOf(b.ref), line: { ...b.line, color: colorOf(keyOf(b.ref), '#8592a3'), dash: '' } } : b))
     .map((b) => ({ ...b, ...statsOf(b) }))
   for (const r of rows) {
     if (!r.run || nRuns < 2 || r.run.id === baseline?.id) continue
@@ -516,6 +524,18 @@ export function GraphsView({
     update({ series: graph.series.map((k, j) => (j === i ? next : k)) })
   }
   const addKeys = (keys: SeriesKey[]) => update({ series: uniqueKeys([...graph.series, ...keys]) })
+  const setColor = (key: string, color: string | null) => {
+    const next = { ...graph.colors }
+    if (color) next[key] = color
+    else delete next[key]
+    update({ colors: next })
+  }
+  // The element list: ticked when any of its series is on the graph.
+  const onGraph = useMemo(() => new Set(refs.map((r) => `${r.kind}:${r.id}`)), [graph.series]) // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleElement = (kind: SeriesKind, id: string, on: boolean) => {
+    if (on) addKeys([keyOf({ kind, id, variable: isMapKind(kind) ? variableFor(kind) : undefined })])
+    else update({ series: graph.series.filter((k) => { const r = parseKey(k); return !(r && r.kind === kind && r.id === id) }) })
+  }
 
   const elementMenu = useElementMenu({
     onZoom: (t) => onShowOnMap({ object_type: t.object_type as GraphKind, id: t.id }),
@@ -533,7 +553,7 @@ export function GraphsView({
     return nRuns > 1 ? `${base} · ${runs.map(runName).join(' vs ')}` : base || 'New graph'
   }
   const saveAs = (name: string) => {
-    const g: GraphDef & { colourBy?: ColourBy | 'auto' } = { id: newGraphId(), name, series: graph.series, runs: graph.runs, baseline: graph.baseline, colourBy: graph.colourBy }
+    const g: GraphDef = { id: newGraphId(), name, series: graph.series, runs: graph.runs, baseline: graph.baseline, colourBy: graph.colourBy, colors: graph.colors, textSize: graph.textSize }
     setSaved([...saved, g])
     if (shown.kind === 'current') setChecked([])
     setActive({ kind: 'saved', id: g.id })
@@ -549,6 +569,7 @@ export function GraphsView({
           title: graph.name === 'Current graph' ? suggestName() : graph.name,
           subtitle: [project.data?.inp_name, runs.length ? runs.map(runName).join(' vs ') : null, sameStorm && runs[0]?.storm ? stormName(runs[0].storm) : null, `${timeLabel(view[0])} – ${timeLabel(view[1])}`].filter(Boolean).join(' · '),
           footer: 'Saturday-SWMM · EPA SWMM 5.2 results',
+          textScale: scale,
         }
       : null
   const doExport = async (what: 'png' | 'slide' | 'svg' | 'copy' | 'csv') => {
@@ -583,7 +604,7 @@ export function GraphsView({
     : refs.length
       ? `${refs.length} series${nRuns > 1 ? ` in ${nRuns} runs` : ''}${shown.kind === 'current' ? ' · not saved' : ''}`
       : shown.kind === 'current'
-        ? 'Add series from the model, or use “Show in Graphs” on the map.'
+        ? 'Tick elements on the left, or right-click one on the map and pick Show in Graphs.'
         : 'This graph has no series.'
   const resultsNeeded = refs.some((r) => !isInputKind(r.kind))
 
@@ -593,13 +614,21 @@ export function GraphsView({
 
   return (
     <div className="flex h-full min-h-0 max-md:flex-col">
-      <SectionNav
-        label="Graphs"
+      <GraphsSidebar
         items={navItems}
         value={activeId(shown)}
         onChange={(id) => setActive(parseActive(id))}
-        tone="text-ic-water"
+        groups={pickGroups}
+        isOn={(kind, id) => onGraph.has(`${kind}:${id}`)}
+        onToggle={toggleElement}
+        variableFor={variableFor}
+        onVariableFor={(k, v) => setPref('graph-tick-variable', JSON.stringify({ ...tickVars, [k]: v }))}
+        hasResults={hasResults}
+        onContextMenu={(e, kind, id) => isMapKind(kind) && elementMenu.open(e, { object_type: kind as GraphKind, id, label: id })}
       />
+      <div className="md:hidden">
+        <SectionNav label="Graphs" items={navItems} value={activeId(shown)} onChange={(id) => setActive(parseActive(id))} tone="text-ic-water" />
+      </div>
       <div className="min-w-0 flex-1 overflow-auto">
         <div className="mx-auto max-w-[1440px] px-6 py-5">
           <PageHeader
@@ -612,7 +641,7 @@ export function GraphsView({
                     <span className="text-muted">Runs</span>
                     {runs.slice(0, 3).map((r, j) => (
                       <span key={r.id} className="inline-flex items-center gap-1">
-                        {colourBy === 'run' && <span className="h-2 w-2 rounded-full" style={{ background: styleFor(0, j, 'run').color }} aria-hidden />}
+                        {colourBy === 'run' && <span className="h-2 w-2 rounded-full" style={{ background: colorOf(`@${r.id}`, styleFor(0, j, 'run').color) }} aria-hidden />}
                         <span className="max-w-[10rem] truncate">{runName(r)}</span>
                       </span>
                     ))}
@@ -719,11 +748,16 @@ export function GraphsView({
                             className={menuItem}
                             onSelect={() => {
                               setChecked(graph.series)
-                              setCurrentSettings({ runs: graph.runs, baseline: graph.baseline, colourBy: graph.colourBy })
+                              setCurrentSettings({ runs: graph.runs, baseline: graph.baseline, colourBy: graph.colourBy, colors: graph.colors, textSize: graph.textSize })
                               setActive({ kind: 'current' })
                             }}
                           >
                             Open as the current graph
+                          </DM.Item>
+                        )}
+                        {graph.colors && Object.keys(graph.colors).length > 0 && (
+                          <DM.Item className={menuItem} onSelect={() => update({ colors: {} })}>
+                            Reset the colours
                           </DM.Item>
                         )}
                         {shown.kind === 'current' && (
@@ -780,15 +814,34 @@ export function GraphsView({
                   </div>
                 ) : full && view ? (
                   <>
-                    <GraphChart panes={panes.filter((p) => p.lines.length)} full={full} view={view} onView={setZoom} time={time} height={chartH} timeTitle={timeTitle} />
+                    <GraphChart panes={panes.filter((p) => p.lines.length)} full={full} view={view} onView={setZoom} time={time} height={chartH} timeTitle={timeTitle} textScale={scale} />
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pb-1 pl-[58px] text-[11px] text-muted">
-                      <span>Drag to zoom · Ctrl + wheel to zoom about the pointer · double-click for the whole run</span>
+                      <span title="Ctrl + wheel zooms about the pointer">Drag to zoom · double-click for the whole run</span>
                       {zoom && (
                         <button type="button" className="text-accent-soft hover:underline" onClick={() => setZoom(null)}>
                           Show the whole run
                         </button>
                       )}
                       {built.some((b) => b.error === 'Too many lines: left off.') && <span>Drawing the first {MAX_LINES} lines.</span>}
+                      <span className="flex-1" />
+                      <span className="inline-flex items-center gap-1" role="radiogroup" aria-label="Text size">
+                        Text
+                        {TEXT_SIZES.map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={(graph.textSize ?? 'm') === t.id}
+                            title={`${t.label} text`}
+                            aria-label={`${t.label} text`}
+                            onClick={() => update({ textSize: t.id })}
+                            className={cn('h-6 min-w-6 rounded px-1 font-medium leading-none', (graph.textSize ?? 'm') === t.id ? 'bg-fg/[0.1] text-fg' : 'text-muted hover:bg-fg/[0.05] hover:text-fg')}
+                            style={{ fontSize: 10.5 * t.scale }}
+                          >
+                            A
+                          </button>
+                        ))}
+                      </span>
                     </div>
                   </>
                 ) : anyLoading ? (
@@ -830,7 +883,7 @@ export function GraphsView({
                             <td className="px-3 py-1.5">
                               {first ? (
                                 <span className="inline-flex items-center gap-2">
-                                  <Swatch line={r.line} bar={describe(r.ref).rain} muted={!drawn} />
+                                  <Swatch line={r.line} bar={describe(r.ref).rain} muted={!drawn} onColor={(c) => setColor(r.colorKey, c)} />
                                   <span className={cn('text-fg', r.ref.kind !== 'system' && 'font-mono')}>{d.name}</span>
                                   {vars.length > 1 ? (
                                     <select
@@ -851,7 +904,7 @@ export function GraphsView({
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-2 pl-0">
-                                  <Swatch line={r.line} bar={describe(r.ref).rain} muted={!drawn} />
+                                  <Swatch line={r.line} bar={describe(r.ref).rain} muted={!drawn} onColor={(c) => setColor(r.colorKey, c)} />
                                 </span>
                               )}
                             </td>
@@ -984,7 +1037,20 @@ export function GraphsView({
   )
 }
 
-function Swatch({ line, bar, muted }: { line: ChartLine; bar: boolean; muted?: boolean }) {
+/** The line's colour; click to pick another. */
+function Swatch({ line, bar, muted, onColor }: { line: ChartLine; bar: boolean; muted?: boolean; onColor?: (c: string) => void }) {
+  const mark = <SwatchMark line={line} bar={bar} muted={muted} />
+  if (!onColor) return mark
+  const hex = /^#[0-9a-f]{6}$/i.test(line.color) ? line.color : '#888888'
+  return (
+    <label className="relative inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-fg/[0.08]" title="Change the colour">
+      {mark}
+      <input type="color" value={hex} onChange={(e) => onColor(e.target.value)} aria-label={`Colour of ${line.label}${line.run ? ` · ${line.run}` : ''}`} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+    </label>
+  )
+}
+
+function SwatchMark({ line, bar, muted }: { line: ChartLine; bar: boolean; muted?: boolean }) {
   return bar ? (
     <svg width="16" height="9" aria-hidden className={cn('shrink-0', muted && 'opacity-30')}>
       <rect width="16" height="9" fill={line.color} fillOpacity={0.6} />
