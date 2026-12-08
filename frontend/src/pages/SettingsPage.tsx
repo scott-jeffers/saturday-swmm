@@ -3,13 +3,16 @@ import { ClimatologyPanel } from '../components/ClimatologyPanel'
 import { IS_VIEWER } from '../lib/mode'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { DesktopOnly } from '../components/DesktopOnly'
-import { Map as MapIcon } from 'lucide-react'
+import { CalendarDays, Cpu, FileText, Grid3x3, Map as MapIcon, Palette, Settings2, Thermometer, Timer, Waves } from 'lucide-react'
+import { cn } from '../lib/cn'
+import { sideItemClass } from '../components/AppLifecycle'
+import { ViewHeader } from '../components/storm/RainParts'
 import { api, type TwoDBoundaryItem } from '../api/client'
 import { EnginePanel } from '../components/EnginePanel'
 import { SimOptionsPanel } from '../components/SimOptionsPanel'
 import { setPref, usePref } from '../lib/prefs'
 import { LANGUAGES } from '../lib/i18n'
-import { Button, PageHeader, Panel, Switch, Tabs, TabsList, TabsTrigger, useToast } from '../components/ui'
+import { Button, Panel, Switch, useToast } from '../components/ui'
 import { ManualLink } from '../components/ManualLink'
 import { MANUAL } from '../lib/manual'
 import {
@@ -24,62 +27,72 @@ import {
   subscribeLiveRendering,
 } from '../lib/liveRenderingStore'
 
-function toLocalInput(date?: string | null, time?: string | null): string {
-  if (!date) return ''
-  const dp = date.replace(/-/g, '/').split('/')
-  let y = 0
-  let m = 0
-  let d = 0
-  if (dp.length === 3) {
-    if (dp[0].length === 4) {
-      y = Number(dp[0])
-      m = Number(dp[1])
-      d = Number(dp[2])
-    } else {
-      m = Number(dp[0])
-      d = Number(dp[1])
-      y = Number(dp[2])
-    }
-  }
-  if (!y || !m || !d) return ''
-  const tp = (time || '00:00:00').split(':')
-  const hh = String(Number(tp[0] || 0)).padStart(2, '0')
-  const mi = String(Number(tp[1] || 0)).padStart(2, '0')
-  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}T${hh}:${mi}`
-}
-
-function fromLocalInput(value: string): { date: string; time: string } | null {
-  if (!value) return null
-  const [datePart, timePart] = value.split('T')
-  if (!datePart || !timePart) return null
-  const [y, m, d] = datePart.split('-').map(Number)
-  const [hh, mi] = timePart.split(':').map(Number)
-  if (!y || !m || !d) return null
-  return {
-    date: `${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}/${y}`,
-    time: `${String(hh || 0).padStart(2, '0')}:${String(mi || 0).padStart(2, '0')}:00`,
-  }
-}
-
 /** One section at a time, picked from the list on the left (like Rainfall). */
-const SETTINGS_SECTIONS: { id: string; label: string; group: string; desktop?: boolean; blurb: string }[] = [
-  { id: 's-swmm', label: 'Run', group: 'Simulation', blurb: 'The simulation window, time steps, routing and threads.' },
-  { id: 's-all', label: 'All options', group: 'Simulation', blurb: 'Every [OPTIONS] setting, grouped like EPA SWMM. Leave a field blank for the SWMM default.' },
-  { id: 's-climate', label: 'Climate', group: 'Simulation', blurb: 'Temperature, evaporation, wind and snowmelt.' },
-  { id: 's-engine', label: 'Engine', group: 'Engine and 2D', desktop: true, blurb: 'Which engine runs the model.' },
-  { id: 's-2d', label: '2D solver', group: 'Engine and 2D', desktop: true, blurb: 'Written to [2D_OPTIONS]. Does not rebuild the mesh.' },
-  { id: 's-bc', label: '2D boundaries', group: 'Engine and 2D', desktop: true, blurb: 'Where water can leave the 2D surface.' },
-  { id: 's-mesh', label: '2D meshing', group: 'Engine and 2D', desktop: true, blurb: 'How the surface mesh is built. Draw the mesh area on the Map.' },
-  { id: 's-app', label: 'Appearance', group: 'App', blurb: 'Theme, language and the radio.' },
+const SETTINGS_SECTIONS: { id: string; label: string; group: string; icon: typeof Settings2; desktop?: boolean; blurb: string }[] = [
+  { id: 's-general', label: 'General', group: 'In the model', icon: Settings2, blurb: 'Units, infiltration and routing models, and which processes run.' },
+  { id: 's-dates', label: 'Dates', group: 'In the model', icon: CalendarDays, blurb: 'When the run starts, when reporting starts and when it ends.' },
+  { id: 's-steps', label: 'Time steps', group: 'In the model', icon: Timer, blurb: 'How often SWMM computes runoff and routing, and reports results.' },
+  { id: 's-dynwave', label: 'Dynamic wave', group: 'In the model', icon: Waves, blurb: 'Solver settings for Dynamic wave routing.' },
+  { id: 's-report', label: 'Reporting and files', group: 'In the model', icon: FileText, blurb: 'What the text report lists, and hotstart or interface files.' },
+  { id: 's-climate', label: 'Climate', group: 'In the model', icon: Thermometer, blurb: 'Temperature, evaporation, wind and snowmelt.' },
+  { id: 's-engine', label: 'Engine', group: 'Engine and 2D', icon: Cpu, desktop: true, blurb: 'Which engine runs the model.' },
+  { id: 's-2d', label: '2D solver', group: 'Engine and 2D', icon: Grid3x3, desktop: true, blurb: 'Written to [2D_OPTIONS]. Does not rebuild the mesh.' },
+  { id: 's-bc', label: '2D boundaries', group: 'Engine and 2D', icon: Grid3x3, desktop: true, blurb: 'Where water can leave the 2D surface.' },
+  { id: 's-mesh', label: '2D meshing', group: 'Engine and 2D', icon: Grid3x3, desktop: true, blurb: 'How the surface mesh is built. Draw the mesh area on the Map.' },
+  { id: 's-app', label: 'Preferences', group: 'App', icon: Palette, blurb: 'Theme, language and what the map shows while a run goes.' },
 ]
+/** Old links (#s-swmm, #s-all) go to General. */
+const sectionOf = (hash: string, ids: string[]) => {
+  const id = hash.replace(/^#/, '')
+  if (id === 's-swmm' || id === 's-all') return 's-general'
+  return ids.includes(id) ? id : 's-general'
+}
+
+function SettingsNav({ sections, value, onChange }: { sections: typeof SETTINGS_SECTIONS; value: string; onChange: (id: string) => void }) {
+  const item = (x: (typeof SETTINGS_SECTIONS)[number], compact = false) => {
+    const Icon = x.icon
+    const on = x.id === value
+    return (
+      <button key={x.id} type="button" aria-current={on ? 'page' : undefined} onClick={() => onChange(x.id)} className={cn(sideItemClass(true, on), compact && 'w-auto shrink-0')}>
+        {on && !compact && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent" aria-hidden />}
+        <Icon className="h-4 w-4 shrink-0 text-ic-tools" strokeWidth={on ? 2.2 : 1.9} aria-hidden />
+        <span className="min-w-0 flex-1 truncate text-left">{x.label}</span>
+      </button>
+    )
+  }
+  const groups = [...new Set(sections.map((x) => x.group))]
+  return (
+    <>
+      <nav aria-label="Simulation options" className="print-hidden hidden w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border bg-elevated px-2 py-3 md:flex">
+        {groups.map((g, i) => (
+          <div key={g} className="flex flex-col gap-0.5">
+            <div className={cn('px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted', i > 0 && 'pt-4')}>{g}</div>
+            {sections.filter((x) => x.group === g).map((x) => item(x))}
+          </div>
+        ))}
+      </nav>
+      <nav aria-label="Simulation options" className="print-hidden flex gap-1 overflow-x-auto border-b border-border bg-elevated px-3 py-1.5 md:hidden">
+        {sections.map((x) => item(x, true))}
+      </nav>
+    </>
+  )
+}
 
 export function SettingsPage({ projectPath }: { projectPath: string }) {
   // /settings#s-climate (from Rainfall) opens on that section.
   const sections = SETTINGS_SECTIONS.filter((x) => !(IS_VIEWER && x.desktop))
-  const [sec, setSec] = useState(() => {
-    const id = window.location.hash.replace(/^#/, '')
-    return sections.some((x) => x.id === id) ? id : 's-swmm'
-  })
+  const ids = sections.map((x) => x.id)
+  const [sec, setSecState] = useState(() => sectionOf(window.location.hash, ids))
+  const setSec = (id: string) => {
+    setSecState(id)
+    window.history.replaceState(window.history.state, '', `#${id}`)
+  }
+  // A link to /settings#s-climate while the page is open switches section too.
+  useEffect(() => {
+    const on = () => setSecState(sectionOf(window.location.hash, SETTINGS_SECTIONS.filter((x) => !(IS_VIEWER && x.desktop)).map((x) => x.id)))
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  }, [])
   const secMeta = sections.find((x) => x.id === sec) ?? sections[0]!
   const language = usePref('language', 'en')
   const queryClient = useQueryClient()
@@ -93,13 +106,6 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
     getLiveRendering,
   )
 
-  const [startLocal, setStartLocal] = useState('')
-  const [endLocal, setEndLocal] = useState('')
-  const [threads, setThreads] = useState(1)
-  const [reportStep, setReportStep] = useState('00:05:00')
-  const [routingStep, setRoutingStep] = useState('0:00:30')
-  const [flowRouting, setFlowRouting] = useState('DYNWAVE')
-
   const [report2d, setReport2d] = useState(true)
   const [dryDepth, setDryDepth] = useState('0.001')
   const [maxTs, setMaxTs] = useState('5')
@@ -111,11 +117,6 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
   const [pendingNormalBcItems, setPendingNormalBcItems] = useState<TwoDBoundaryItem[] | null>(
     null,
   )
-
-  const windowQ = useQuery({
-    queryKey: ['simulation-window'],
-    queryFn: api.getSimulationWindow,
-  })
 
   const twodOpts = useQuery({
     queryKey: ['2d-options'],
@@ -146,18 +147,6 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
     [gisLayers.data?.layers],
   )
 
-  const cpuCount = Math.max(1, windowQ.data?.cpu_count ?? 1)
-
-  useEffect(() => {
-    if (!windowQ.data) return
-    setStartLocal(toLocalInput(windowQ.data.start_date, windowQ.data.start_time))
-    setEndLocal(toLocalInput(windowQ.data.end_date, windowQ.data.end_time))
-    setThreads(typeof windowQ.data.threads === 'number' ? windowQ.data.threads : 1)
-    setReportStep(windowQ.data.report_step || '00:05:00')
-    setRoutingStep(windowQ.data.routing_step || '0:00:30')
-    setFlowRouting((windowQ.data.flow_routing || 'DYNWAVE').toUpperCase())
-  }, [windowQ.data])
-
   useEffect(() => {
     if (!twodOpts.data) return
     const d = twodOpts.data.defaults
@@ -174,75 +163,6 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
       patchMeshSettings({ demId: demLayers[0].id })
     }
   }, [demLayers, mesh.demId])
-
-  const swmmInitial = windowQ.data
-    ? {
-        start: toLocalInput(windowQ.data.start_date, windowQ.data.start_time),
-        end: toLocalInput(windowQ.data.end_date, windowQ.data.end_time),
-        threads: typeof windowQ.data.threads === 'number' ? windowQ.data.threads : 1,
-        report: windowQ.data.report_step || '00:05:00',
-        routing: windowQ.data.routing_step || '0:00:30',
-        flow: (windowQ.data.flow_routing || 'DYNWAVE').toUpperCase(),
-      }
-    : null
-  const swmmDirty = Boolean(
-    swmmInitial &&
-      (swmmInitial.start !== startLocal ||
-        swmmInitial.end !== endLocal ||
-        swmmInitial.threads !== threads ||
-        swmmInitial.report !== reportStep ||
-        swmmInitial.routing !== routingStep ||
-        swmmInitial.flow !== flowRouting),
-  )
-  const hms = (t: string) => {
-    const p = t.trim().split(':').map(Number)
-    if (p.some((x) => !Number.isFinite(x))) return NaN
-    return p.reduce((a, x) => a * 60 + x, 0)
-  }
-  const swmmProblem =
-    startLocal && endLocal && startLocal >= endLocal
-      ? 'The simulation must end after it starts.'
-      : !Number.isFinite(hms(reportStep)) || !Number.isFinite(hms(routingStep))
-        ? 'Time steps must look like HH:MM:SS.'
-        : hms(routingStep) > hms(reportStep)
-          ? 'The routing step must not be longer than the report step.'
-          : null
-  const discardSwmm = () => {
-    if (!swmmInitial) return
-    setStartLocal(swmmInitial.start)
-    setEndLocal(swmmInitial.end)
-    setThreads(swmmInitial.threads)
-    setReportStep(swmmInitial.report)
-    setRoutingStep(swmmInitial.routing)
-    setFlowRouting(swmmInitial.flow)
-  }
-
-  const saveSwmm = useMutation({
-    mutationFn: async () => {
-      const s = fromLocalInput(startLocal)
-      const e = fromLocalInput(endLocal)
-      if (!s || !e) throw new Error('Enter valid start and end date/time')
-      return api.setSimulationWindow({
-        start_date: s.date,
-        start_time: s.time,
-        end_date: e.date,
-        end_time: e.time,
-        sync_report_start: true,
-        threads,
-        report_step: reportStep.trim(),
-        routing_step: routingStep.trim(),
-        flow_routing: flowRouting,
-      })
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['simulation-window'] })
-      void queryClient.invalidateQueries({ queryKey: ['inp'] })
-      void queryClient.invalidateQueries({ queryKey: ['sim-options'] })
-      toast({ title: 'SWMM options saved', tone: 'success' })
-    },
-    onError: (err) =>
-      toast({ title: 'Save failed', description: (err as Error).message, tone: 'danger' }),
-  })
 
   const save2d = useMutation({
     mutationFn: () =>
@@ -387,39 +307,17 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
       toast({ title: 'Generate failed', description: (err as Error).message, tone: 'danger' }),
   })
 
-  const threadOptions: { value: number; label: string }[] = [
-    { value: 0, label: `All cores (${cpuCount})` },
-    { value: 1, label: '1 (serial)' },
-    ...Array.from({ length: Math.max(0, cpuCount - 1) }, (_, i) => {
-      const n = i + 2
-      return { value: n, label: String(n) }
-    }),
-  ]
-  if (threads > cpuCount) {
-    threadOptions.push({ value: threads, label: `${threads} (from INP)` })
-  }
-
   return (
-    <div className="min-w-0 flex-1 overflow-auto px-6 py-5" id="settings-scroll">
+    <div className="flex h-full min-h-0 flex-col md:flex-row">
+      <SettingsNav sections={sections} value={sec} onChange={setSec} />
+      <div className="min-h-0 min-w-0 flex-1 overflow-auto" id="settings-scroll">
       {/* Only the picked section shows. */}
       <style>{`#settings-body [id^="s-"]:not(#${sec}){display:none}`}</style>
-      <div className="mx-auto max-w-6xl">
-        <PageHeader
-          title="Simulation options"
-          actions={<ManualLink href={MANUAL.running}>In the manual</ManualLink>}
-          description={secMeta.blurb}
-        />
-        <Tabs value={sec} onValueChange={setSec} className="mb-4 flex-none">
-          <TabsList>
-            {sections.map((x) => (
-              <TabsTrigger key={x.id} value={x.id}>
-                {x.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-        <div>
-          <div id="settings-body" className="flex min-w-0 flex-col gap-4 pb-16">
+      <div className="mx-auto max-w-6xl px-5 pb-10 pt-5 sm:px-6">
+        <ViewHeader title={secMeta.label} actions={<ManualLink href={MANUAL.running}>In the manual</ManualLink>}>
+          {secMeta.blurb}
+        </ViewHeader>
+          <div id="settings-body" className="flex min-w-0 flex-col gap-4">
         <div id="s-engine" className="scroll-mt-4">
         {/* Online, EPA SWMM 5.2 runs in the browser; choosing and updating engines is the desktop's. */}
         <DesktopOnly block what="Choosing the engine">
@@ -428,108 +326,13 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
         </div>
 
 
-        <Panel id="s-swmm" className="scroll-mt-4">
-          <label className="mb-4 flex items-center justify-between gap-4 text-[13px] font-medium text-fg">
-            <span className="pr-2">
-              Live rendering while running
-              <span className="mt-0.5 block text-[12px] font-normal text-muted">
-                Paint the map as the solver runs. Slower; applies on the next run.
-              </span>
-            </span>
-            <Switch checked={liveRendering} onCheckedChange={setLiveRendering} />
-          </label>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-[12px] font-medium text-fg-soft">
-              Start
-              <input
-                type="datetime-local"
-                className="field mt-1.5 block w-full"
-                value={startLocal}
-                onChange={(e) => setStartLocal(e.target.value)}
-              />
-            </label>
-            <label className="block text-[12px] font-medium text-fg-soft">
-              End
-              <input
-                type="datetime-local"
-                className="field mt-1.5 block w-full"
-                value={endLocal}
-                onChange={(e) => setEndLocal(e.target.value)}
-              />
-            </label>
-            <label className="block text-[12px] font-medium text-fg-soft">
-              Report step
-              <input
-                className="field mt-1.5 block w-full"
-                value={reportStep}
-                onChange={(e) => setReportStep(e.target.value)}
-                placeholder="00:05:00"
-                spellCheck={false}
-              />
-            </label>
-            <label className="block text-[12px] font-medium text-fg-soft">
-              Routing step
-              <input
-                className="field mt-1.5 block w-full"
-                value={routingStep}
-                onChange={(e) => setRoutingStep(e.target.value)}
-                placeholder="0:00:30"
-                spellCheck={false}
-              />
-            </label>
-            <label className="block text-[12px] font-medium text-fg-soft">
-              Flow routing
-              <select
-                className="field mt-1.5 block w-full"
-                value={flowRouting}
-                onChange={(e) => setFlowRouting(e.target.value)}
-              >
-                <option value="DYNWAVE">Dynamic wave: full equations, backwater and surcharge</option>
-                <option value="KINWAVE">Kinematic wave: fast, no backwater</option>
-                <option value="STEADY">Steady flow: instant translation, no storage</option>
-              </select>
-            </label>
-            <label className="block text-[12px] font-medium text-fg-soft">
-              Threads
-              <select
-                className="field mt-1.5 block w-full"
-                value={threads}
-                onChange={(e) => setThreads(Number(e.target.value))}
-              >
-                {threadOptions.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <p className="mt-2 text-[11px] text-muted">
-            {cpuCount} CPU{cpuCount === 1 ? '' : 's'} on this machine.
-          </p>
-          {swmmProblem && <p className="mt-2 text-[12px] text-danger">{swmmProblem}</p>}
-          {swmmDirty && (
-            <div className="sticky bottom-3 z-10 mt-4 flex items-center gap-2 rounded-lg border border-accent/40 bg-elevated px-3 py-2 shadow-[var(--shadow-panel)]">
-              <span className="flex-1 text-[12px] text-fg-soft">You have unsaved SWMM option changes.</span>
-              <Button size="sm" variant="ghost" onClick={discardSwmm}>
-                Discard
-              </Button>
-              <Button size="sm" variant="primary" disabled={saveSwmm.isPending || Boolean(swmmProblem)} onClick={() => saveSwmm.mutate()}>
-                {saveSwmm.isPending ? 'Saving…' : 'Apply to INP'}
-              </Button>
-            </div>
-          )}
-        </Panel>
-
-        <div id="s-all" className="scroll-mt-4">
-          <SimOptionsPanel />
-        </div>
+        <SimOptionsPanel section={sec.replace(/^s-/, '')} />
 
         <ClimatologyPanel id="s-climate" className="scroll-mt-4" />
 
         {/* 2D surface flow runs with OpenSWMM 6, which needs the desktop app. */}
         <DesktopOnly block what="2D surface flow" className={IS_VIEWER ? 'hidden' : undefined}>
-        <div className="flex flex-col gap-4">
+        <div className={cn('flex flex-col gap-4', !['s-2d', 's-bc', 's-mesh'].includes(sec) && 'hidden')}>
         <Panel id="s-2d" className="scroll-mt-4">
           <p className="mb-3 text-[11px] text-muted">
             {twodOpts.data?.has_mesh
@@ -786,6 +589,13 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
         </div>
         </DesktopOnly>
         <Panel id="s-app" className="scroll-mt-4">
+          <label className="mb-4 flex items-center justify-between gap-4 text-[13px] font-medium text-fg">
+            <span className="pr-2">
+              Live rendering while running
+              <span className="mt-0.5 block text-[12px] font-normal text-muted">Paint the map as the solver runs. Slower.</span>
+            </span>
+            <Switch checked={liveRendering} onCheckedChange={setLiveRendering} />
+          </label>
           <label className="mb-4 flex items-center justify-between gap-4 text-[13px] font-medium text-fg">
             <span>
               Radio in the sidebar

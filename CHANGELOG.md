@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Simulation options, laid out like EPA SWMM**
+- A section list on the left like Rainfall: General, Dates, Time steps, Dynamic wave, Reporting and files, Climate (and Engine and 2D in the desktop app). The duplicate Run tab is gone; every option has one home and one Save bar.
+- Plain names instead of raw keywords (Dynamic wave, Hazen-Williams, Dampen), SWMM's default shown in each empty field, process models as switches, and an Apply defaults button for Dynamic wave.
+- New: report file options ([REPORT]: input summary, control actions, averages, which elements) and hotstart and interface files ([FILES]).
+- Fixed: saving the run window always reset the report start to the start; now it only follows the start when it was the same.
+
 **Scenarios**
 - Online, the example models open with their alternative as a real scenario (for example drexel's "No LID (campus today)"), with its run attached, instead of only as a second set of results. The Scenarios and Runs pages now list it.
 - The Scenarios page lists the scenario tree with each one's run results. Pick one to see its runs under every storm and what differs from its parent or any other scenario. The page no longer says "0 differences" when the comparison fails.
