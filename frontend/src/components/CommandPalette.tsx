@@ -10,6 +10,7 @@ import { focusOnMap } from '../lib/mapFocus'
 import { setPref } from '../lib/prefs'
 import { IS_VIEWER } from '../lib/mode'
 import { cn } from '../lib/cn'
+import { MANUAL } from '../lib/manual'
 
 type Cmd = { id: string; label: string; group: string; hint?: string; run: () => void }
 
@@ -56,7 +57,7 @@ export function CommandPalette({ enabled }: { enabled: boolean }) {
             { id: 'p-dwf', label: 'Dry-weather flow', group: 'Go to', run: go('/series?tab=dwf') },
             { id: 'p-quality', label: 'Water quality: pollutants, land uses, buildup, washoff', group: 'Go to', run: go('/quality') },
             ...(IS_VIEWER ? [{ id: 'p-library', label: 'Model library', group: 'Go to', run: go('/library') }] : []),
-            { id: 'p-manual', label: 'SWMM manual (opens a new tab)', group: 'Go to', run: () => window.open('https://swmm-manual.netlify.app/', '_blank', 'noopener') },
+            { id: 'p-manual', label: 'SWMM manual (opens a new tab)', group: 'Go to', run: () => window.open(MANUAL.home, '_blank', 'noopener') },
             { id: 'p-storm', label: 'Rainfall: NOAA Atlas 14 design storms, rain records', group: 'Go to', run: go('/storm') },
             { id: 'p-site', label: 'GIS site data: USGS DEM, NLCD impervious, SSURGO soils', group: 'Go to', run: go('/site-data') },
             { id: 'p-editor', label: 'INP text: editor', group: 'Go to', run: go('/data?view=text') },

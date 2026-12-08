@@ -1,0 +1,13 @@
+{
+  "name": "saturday-swmm-manual",
+  "private": true,
+  "description": "Builds the SWMM 5 manuals into static pages at saturday-swmm.com/manual",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "marked": "15.0.12",
+    "mathjax-full": "3.2.2"
+  }
+}

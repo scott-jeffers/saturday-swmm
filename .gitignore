@@ -12,6 +12,9 @@ build/
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/
+manual/node_modules/
+# built by manual/build.mjs
+site/manual/
 
 # IDE / OS
 .idea/

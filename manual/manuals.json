@@ -1,0 +1,422 @@
+[
+  {
+    "id": "users",
+    "slug": "users-manual",
+    "title": "SWMM 5.2 User's Manual",
+    "short": "User's Manual",
+    "ref": "February 2022",
+    "description": "How to build, run and interpret SWMM 5.2 models through the Windows interface.",
+    "chapters": [
+      {
+        "title": "Title & Contents",
+        "slug": "contents",
+        "src": "Manual/manual/Intro.md"
+      },
+      {
+        "title": "Chapter 1: Introduction",
+        "slug": "chapter-1",
+        "src": "Manual/manual/Chapter1.md"
+      },
+      {
+        "title": "Chapter 2: Quick Start Tutorial",
+        "slug": "chapter-2",
+        "src": "Manual/manual/Chapter2.md"
+      },
+      {
+        "title": "Chapter 3: SWMM's Conceptual Model",
+        "slug": "chapter-3",
+        "src": "Manual/manual/Chapter3.md"
+      },
+      {
+        "title": "Chapter 4: SWMM's Main Window",
+        "slug": "chapter-4",
+        "src": "Manual/manual/Chapter4.md"
+      },
+      {
+        "title": "Chapter 5: Working with Projects",
+        "slug": "chapter-5",
+        "src": "Manual/manual/Chapter5.md"
+      },
+      {
+        "title": "Chapter 6: Working with Objects",
+        "slug": "chapter-6",
+        "src": "Manual/manual/Chapter6.md"
+      },
+      {
+        "title": "Chapter 7: Working with the Map",
+        "slug": "chapter-7",
+        "src": "Manual/manual/Chapter7.md"
+      },
+      {
+        "title": "Chapter 8: Running a Simulation",
+        "slug": "chapter-8",
+        "src": "Manual/manual/Chapter8.md"
+      },
+      {
+        "title": "Chapter 9: Viewing Results",
+        "slug": "chapter-9",
+        "src": "Manual/manual/Chapter9.md"
+      },
+      {
+        "title": "Chapter 10: Printing and Copying",
+        "slug": "chapter-10",
+        "src": "Manual/manual/Chapter10.md"
+      },
+      {
+        "title": "Chapter 11: Files Used by SWMM",
+        "slug": "chapter-11",
+        "src": "Manual/manual/Chapter11.md"
+      },
+      {
+        "title": "Chapter 12: Using Add-in Tools",
+        "slug": "chapter-12",
+        "src": "Manual/manual/Chapter12.md"
+      },
+      {
+        "title": "Appendix A: Useful Tables",
+        "slug": "appendix-a",
+        "src": "Manual/manual/AppendixA.md"
+      },
+      {
+        "title": "Appendix B: Visual Object Properties",
+        "slug": "appendix-b",
+        "src": "Manual/manual/AppendixB.md"
+      },
+      {
+        "title": "Appendix C: Specialized Property Editors",
+        "slug": "appendix-c",
+        "src": "Manual/manual/AppendixC.md"
+      },
+      {
+        "title": "Appendix D: Command Line SWMM",
+        "slug": "appendix-d",
+        "src": "Manual/manual/AppendixD.md"
+      },
+      {
+        "title": "Appendix E: Error and Warning Messages",
+        "slug": "appendix-e",
+        "src": "Manual/manual/AppendixE.md"
+      }
+    ]
+  },
+  {
+    "id": "vol1",
+    "slug": "hydrology",
+    "title": "Reference Manual Volume I – Hydrology",
+    "short": "Vol. I · Hydrology",
+    "ref": "EPA/600/R-15/162",
+    "description": "Rainfall, evaporation, surface runoff, infiltration, groundwater, snowmelt and RDII.",
+    "chapters": [
+      {
+        "title": "Disclaimer",
+        "slug": "disclaimer",
+        "src": "VolumeI/sections/Disclaimer.md"
+      },
+      {
+        "title": "Abstract",
+        "slug": "abstract",
+        "src": "VolumeI/sections/Abstract.md"
+      },
+      {
+        "title": "Acknowledgments",
+        "slug": "acknowledgments",
+        "src": "VolumeI/sections/Acknowledgments.md"
+      },
+      {
+        "title": "List of Figures",
+        "slug": "list-of-figures",
+        "src": "VolumeI/sections/ListOfFigures.md"
+      },
+      {
+        "title": "List of Tables",
+        "slug": "list-of-tables",
+        "src": "VolumeI/sections/ListOfTables.md"
+      },
+      {
+        "title": "Acronyms and Abbreviations",
+        "slug": "acronyms-and-abbreviations",
+        "src": "VolumeI/sections/AcronymsAndAbbreviations.md"
+      },
+      {
+        "title": "Chapter 1: Overview",
+        "slug": "chapter-1-overview",
+        "src": "VolumeI/sections/Chapter1-Overview.md"
+      },
+      {
+        "title": "Chapter 2: Meteorology",
+        "slug": "chapter-2-meteorology",
+        "src": "VolumeI/sections/Chapter2-Meteorology.md"
+      },
+      {
+        "title": "Chapter 3: Surface Runoff",
+        "slug": "chapter-3-surface-runoff",
+        "src": "VolumeI/sections/Chapter3-SurfaceRunoff.md"
+      },
+      {
+        "title": "Chapter 4: Infiltration",
+        "slug": "chapter-4-infiltration",
+        "src": "VolumeI/sections/Chapter4-Infiltration.md"
+      },
+      {
+        "title": "Chapter 5: Groundwater",
+        "slug": "chapter-5-groundwater",
+        "src": "VolumeI/sections/Chapter5-Groundwater.md"
+      },
+      {
+        "title": "Chapter 6: Snowmelt",
+        "slug": "chapter-6-snowmelt",
+        "src": "VolumeI/sections/Chapter6-Snowmelt.md"
+      },
+      {
+        "title": "Chapter 7: Rainfall Dependent Inflow and Infiltration",
+        "slug": "chapter-7-rdii",
+        "src": "VolumeI/sections/Chapter7-RDII.md"
+      },
+      {
+        "title": "References",
+        "slug": "references",
+        "src": "VolumeI/sections/References.md"
+      },
+      {
+        "title": "Glossary",
+        "slug": "glossary",
+        "src": "VolumeI/sections/Glossary.md"
+      }
+    ]
+  },
+  {
+    "id": "vol2",
+    "slug": "hydraulics",
+    "title": "Reference Manual Volume II – Hydraulics",
+    "short": "Vol. II · Hydraulics",
+    "ref": "EPA/600/R-17/111",
+    "description": "Flow routing: dynamic and kinematic wave, cross-section geometry, pumps, regulators and advanced features.",
+    "chapters": [
+      {
+        "title": "Disclaimer",
+        "slug": "disclaimer",
+        "src": "VolumeII/sections/Disclaimer.md"
+      },
+      {
+        "title": "Abstract",
+        "slug": "abstract",
+        "src": "VolumeII/sections/Abstract.md"
+      },
+      {
+        "title": "Acknowledgments",
+        "slug": "acknowledgments",
+        "src": "VolumeII/sections/Acknowledgments.md"
+      },
+      {
+        "title": "List of Figures",
+        "slug": "list-of-figures",
+        "src": "VolumeII/sections/ListOfFigures.md"
+      },
+      {
+        "title": "List of Tables",
+        "slug": "list-of-tables",
+        "src": "VolumeII/sections/ListOfTables.md"
+      },
+      {
+        "title": "List of Symbols",
+        "slug": "list-of-symbols",
+        "src": "VolumeII/sections/ListOfSymbols.md"
+      },
+      {
+        "title": "Chapter 1: SWMM Overview",
+        "slug": "chapter-1-overview",
+        "src": "VolumeII/sections/Chapter1-Overview.md"
+      },
+      {
+        "title": "Chapter 2: SWMM's Hydraulic Model",
+        "slug": "chapter-2-hydraulic-model",
+        "src": "VolumeII/sections/Chapter2-HydraulicModel.md"
+      },
+      {
+        "title": "Chapter 3: Dynamic Wave Analysis",
+        "slug": "chapter-3-dynamic-wave",
+        "src": "VolumeII/sections/Chapter3-DynamicWave.md"
+      },
+      {
+        "title": "Chapter 4: Kinematic Wave Analysis",
+        "slug": "chapter-4-kinematic-wave",
+        "src": "VolumeII/sections/Chapter4-KinematicWave.md"
+      },
+      {
+        "title": "Chapter 5: Cross-Section Geometry",
+        "slug": "chapter-5-cross-section",
+        "src": "VolumeII/sections/Chapter5-CrossSection.md"
+      },
+      {
+        "title": "Chapter 6: Pumps and Regulators",
+        "slug": "chapter-6-pumps-regulators",
+        "src": "VolumeII/sections/Chapter6-PumpsRegulators.md"
+      },
+      {
+        "title": "Chapter 7: Advanced Features",
+        "slug": "chapter-7-advanced-features",
+        "src": "VolumeII/sections/Chapter7-AdvancedFeatures.md"
+      },
+      {
+        "title": "Appendix",
+        "slug": "appendix",
+        "src": "VolumeII/sections/Appendix.md"
+      },
+      {
+        "title": "References",
+        "slug": "references",
+        "src": "VolumeII/sections/References.md"
+      }
+    ]
+  },
+  {
+    "id": "vol2a",
+    "slug": "hydraulics-addendum",
+    "title": "Reference Manual Volume II Addendum – Hydraulics",
+    "short": "Vol. II Addendum",
+    "ref": "November 2021",
+    "description": "Hydraulics added in SWMM 5.2: Preissmann slot, street cross-sections, storage geometry, pumps and storm drain inlets.",
+    "chapters": [
+      {
+        "title": "Title Page",
+        "slug": "title-page",
+        "src": "VolumeII-Addendum/sections/TitlePage.md"
+      },
+      {
+        "title": "Table of Contents",
+        "slug": "table-of-contents",
+        "src": "VolumeII-Addendum/sections/TableOfContents.md"
+      },
+      {
+        "title": "Abstract",
+        "slug": "abstract",
+        "src": "VolumeII-Addendum/sections/Abstract.md"
+      },
+      {
+        "title": "Acknowledgments",
+        "slug": "acknowledgments",
+        "src": "VolumeII-Addendum/sections/Acknowledgments.md"
+      },
+      {
+        "title": "Disclaimer",
+        "slug": "disclaimer",
+        "src": "VolumeII-Addendum/sections/Disclaimer.md"
+      },
+      {
+        "title": "Chapter 1: Preissmann Slot",
+        "slug": "chapter-1-preissmann-slot",
+        "src": "VolumeII-Addendum/sections/Chapter1-PreissmannSlot.md"
+      },
+      {
+        "title": "Chapter 2: Street Cross Sections",
+        "slug": "chapter-2-street-cross-sections",
+        "src": "VolumeII-Addendum/sections/Chapter2-StreetCrossSections.md"
+      },
+      {
+        "title": "Chapter 3: Storage Unit Geometry",
+        "slug": "chapter-3-storage-unit-geometry",
+        "src": "VolumeII-Addendum/sections/Chapter3-StorageUnitGeometry.md"
+      },
+      {
+        "title": "Chapter 4: Pumps",
+        "slug": "chapter-4-pumps",
+        "src": "VolumeII-Addendum/sections/Chapter4-Pumps.md"
+      },
+      {
+        "title": "Chapter 5: Storm Drain Inlets",
+        "slug": "chapter-5-storm-drain-inlets",
+        "src": "VolumeII-Addendum/sections/Chapter5-StormDrainInlets.md"
+      },
+      {
+        "title": "References",
+        "slug": "references",
+        "src": "VolumeII-Addendum/sections/References.md"
+      }
+    ]
+  },
+  {
+    "id": "vol3",
+    "slug": "water-quality-lid",
+    "title": "Reference Manual Volume III – Water Quality & LID",
+    "short": "Vol. III · Water Quality & LID",
+    "ref": "EPA/600/R-16/093 · July 2016",
+    "description": "Pollutant buildup and washoff, transport and treatment, and Low Impact Development controls.",
+    "chapters": [
+      {
+        "title": "Title Page",
+        "slug": "title-page",
+        "src": "VolumeIII/sections/TitlePage.md"
+      },
+      {
+        "title": "Abstract",
+        "slug": "abstract",
+        "src": "VolumeIII/sections/Abstract.md"
+      },
+      {
+        "title": "Acknowledgments",
+        "slug": "acknowledgments",
+        "src": "VolumeIII/sections/Acknowledgments.md"
+      },
+      {
+        "title": "Disclaimer",
+        "slug": "disclaimer",
+        "src": "VolumeIII/sections/Disclaimer.md"
+      },
+      {
+        "title": "List of Figures",
+        "slug": "list-of-figures",
+        "src": "VolumeIII/sections/ListOfFigures.md"
+      },
+      {
+        "title": "List of Tables",
+        "slug": "list-of-tables",
+        "src": "VolumeIII/sections/ListOfTables.md"
+      },
+      {
+        "title": "Acronyms and Abbreviations",
+        "slug": "acronyms-and-abbreviations",
+        "src": "VolumeIII/sections/AcronymsAndAbbreviations.md"
+      },
+      {
+        "title": "Chapter 1: Overview",
+        "slug": "chapter-1-overview",
+        "src": "VolumeIII/sections/Chapter1-Overview.md"
+      },
+      {
+        "title": "Chapter 2: Urban Runoff Quality",
+        "slug": "chapter-2-urban-runoff-quality",
+        "src": "VolumeIII/sections/Chapter2-UrbanRunoffQuality.md"
+      },
+      {
+        "title": "Chapter 3: Pollutant Buildup",
+        "slug": "chapter-3-pollutant-buildup",
+        "src": "VolumeIII/sections/Chapter3-PollutantBuildup.md"
+      },
+      {
+        "title": "Chapter 4: Surface Washoff",
+        "slug": "chapter-4-surface-washoff",
+        "src": "VolumeIII/sections/Chapter4-SurfaceWashoff.md"
+      },
+      {
+        "title": "Chapter 5: Transport and Treatment",
+        "slug": "chapter-5-transport-and-treatment",
+        "src": "VolumeIII/sections/Chapter5-TransportAndTreatment.md"
+      },
+      {
+        "title": "Chapter 6: Low Impact Development Controls",
+        "slug": "chapter-6-low-impact-development-controls",
+        "src": "VolumeIII/sections/Chapter6-LowImpactDevelopmentControls.md"
+      },
+      {
+        "title": "References",
+        "slug": "references",
+        "src": "VolumeIII/sections/References.md"
+      },
+      {
+        "title": "Glossary",
+        "slug": "glossary",
+        "src": "VolumeIII/sections/Glossary.md"
+      }
+    ]
+  }
+]
