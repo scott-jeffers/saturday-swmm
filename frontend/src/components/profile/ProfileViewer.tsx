@@ -1199,7 +1199,13 @@ export function ProfileViewer({
         return (
           <div
             className="pointer-events-none absolute z-10 w-56 rounded-lg border border-border bg-elevated/95 px-3 py-2.5 text-[11px] shadow-[var(--shadow-panel)] backdrop-blur"
-            style={{ left: plot.sx(cursor) + 240 > width ? plot.sx(cursor) - 240 : plot.sx(cursor) + 14, top: PAD.top + 8 }}
+            style={
+              // Pinned to the drawing's top-right corner, away from the pointer;
+              // it moves to the top-left only while the pointer is under it.
+              plot.sx(cursor) > PAD.left + plot.iw - 224 - 24
+                ? { left: PAD.left + 10, top: PAD.top + 26 }
+                : { right: Math.max(width - (PAD.left + plot.iw), 0) + 10, top: PAD.top + 26 }
+            }
           >
             <div className="mb-1.5 flex items-baseline justify-between gap-2">
               <span className="font-mono text-[12px] font-semibold text-fg">{l ? l.id : readout.near.id}</span>
