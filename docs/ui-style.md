@@ -1,6 +1,6 @@
 # UI style guide
 
-The Rainfall page (`frontend/src/pages/StormPage.tsx` and `components/storm/RainParts.tsx`) is the reference. Make every page look and behave like it. When a page and this guide disagree, change the page.
+The Simulation options and Water quality pages are the reference for Model setup pages, and the Rainfall page (`frontend/src/pages/StormPage.tsx`) for panels and empty states. Make every page look and behave like it. When a page and this guide disagree, change the page.
 
 ## Page frame
 
@@ -16,14 +16,18 @@ The Rainfall page (`frontend/src/pages/StormPage.tsx` and `components/storm/Rain
 - Actions: at most one primary button, then a manual link (`ManualLink`, short label such as "In the manual"). Other actions belong in the content or in a ⋯ menu.
 - Don't repeat the page title inside the first panel. If the header says "Scenarios", the panel doesn't say "Scenarios" again.
 
-## Sections
+## Sections (required on every Model setup page)
 
-- A page with three or more distinct sections gets a left section nav, styled like `RainNav`:
-  - `w-52`, with `sideItemClass`, group labels in 11px uppercase muted text, and the 3px accent bar on the active item;
-  - it becomes a row of tabs below `md`.
-- Two to five peer views of one thing use `Tabs` under the header, as on Results and Simulation options.
-- Never stack navigation levels. The Model setup sidebar, then a page nav, then sub-tabs is the most there should be, and a page nav plus sub-tabs is usually one too many.
-- Show one section at a time. Don't make a long scroll of every panel.
+Every Model setup page uses the same section nav as Simulation options and Water quality. Use `components/layout/SectionNav.tsx`; don't build your own.
+
+- **Layout:** the page is `flex h-full min-h-0`. On the left is the `SectionNav` (`w-52`, `bg-elevated`, `border-r`). On the right is the scrolling content (`min-w-0 flex-1 overflow-auto`).
+- **Groups:** items sit under uppercase group labels (11px, muted) that say what kind of thing is inside. Examples: "In the model" and "App"; "Pollutants" and "Land".
+- **Items:** each item has an icon in the page's colour (`tone`, e.g. `text-ic-water`) and a short label. If the section holds a list, the item shows a count on the right; the count is 0 when the list is empty. The active item gets the 3px accent bar.
+- **One section at a time:** the content shows only the picked section, never a long scroll. Keep the pick in the URL (`?section=` or `#id`) when the page can be linked to.
+- **Header:** the content starts with a `PageHeader`, titled with the section name. Its description is one line on what that section is for.
+- **Narrow screens:** below `md`, the nav becomes a scrolling row (`SectionNav` does this for you).
+- **No extra levels:** no tabs inside a section that only split it further. Make them their own nav items instead. Peer views of one result, such as Results' Summary, Tables and Compare, may still use `Tabs`.
+- **Small pages:** a page with only one section still uses the nav (one group, one item), so every Model setup page has the same frame.
 
 ## Panels and spacing
 
