@@ -2,7 +2,6 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncE
 import {
   Box,
   Pin as PinIcon,
-  PinOff,
   X as XIcon,
   ExternalLink,
   Clock,
@@ -91,6 +90,7 @@ import type { MeasureMode, MeasureResult } from '../components/map/MeasureTool'
 import { useMapStyle, type StyleKey } from '../lib/mapStyle'
 import { ProjectCrsControls } from '../components/ProjectCrsControls'
 import { GisPanel } from '../components/map/GisPanel'
+import { MapMoreMenu } from '../components/map/MapMoreMenu'
 import { BackgroundLayersPanel } from '../components/map/BackgroundLayersPanel'
 import { ObjectInspector } from '../components/inspector/ObjectInspector'
 import { BoundaryInspector } from '../components/inspector/BoundaryInspector'
@@ -2074,7 +2074,6 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                   </>
                 )}
                 <span className="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden />
-                <TabTool active={showNetwork3D} icon={<Box className="h-3.5 w-3.5" />} label="3D" compact={mapMode === 'edit'} title="Pipes at their depth below the map" onClick={() => setShowNetwork3D((v) => !v)} />
                 {showNetwork3D && (
                   <select
                     value={ve3d ?? ''}
@@ -2091,7 +2090,6 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                     ))}
                   </select>
                 )}
-                <TabTool active={showFlowAnim} icon={<Waves className="h-3.5 w-3.5" />} label="Flow" compact={mapMode === 'edit'} title="Animate flow along the pipes" onClick={() => setShowFlowAnim((v) => !v)} />
                 {liveActive && (
                   <span className="ml-2 inline-flex shrink-0 items-center gap-1.5 text-[11px] text-accent-soft">
                     <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-success" />
@@ -2100,38 +2098,11 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 )}
               </div>
               </ToolbarFit.Provider>
-              {inheritance && (
-                <TabTool
-                  active={showScenarioChanges}
-                  icon={<GitBranch className="h-3.5 w-3.5" />}
-                  label={`Changes vs ${inheritance.parentName}`}
-                  compact={mapMode === 'edit'}
-                  title={`Highlight what this scenario changed from ${inheritance.parentName}: green = added, amber = changed, dashed grey = removed`}
-                  onClick={() => setShowScenarioChanges((v) => !v)}
-                />
-              )}
-              {mapMode !== 'review' && (
-                <TabTool
-                  active={selectByOpen}
-                  icon={<ListFilter className="h-3.5 w-3.5" />}
-                  label="Select by…"
-                  compact={mapMode === 'edit'}
-                  title="Select elements by property or result, e.g. diameter < 12 in and slope < 0.5 %"
-                  onClick={() => setSelectByOpen((v) => !v)}
-                />
-              )}
-              <TabTool
-                active={printOpen}
-                icon={<Printer className="h-3.5 w-3.5" />}
-                label="Print"
-                compact={mapMode === 'edit' || mapMode === 'review'}
-                title="Print the map or save it as a PDF or PNG, with a title, legend and scale bar"
-                onClick={() => setPrintOpen(true)}
-              />
               <TabTool
                 active={measureMode != null}
                 icon={<Ruler className="h-3.5 w-3.5" />}
-                label="Measure" compact={mapMode === 'edit'}
+                label="Measure"
+                compact
                 title="Measure distance or area"
                 onClick={() => {
                   setMeasure(null)
@@ -2139,15 +2110,32 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 }}
               />
               {phone && <LayersButton toolbar compact={mapMode === 'edit'} {...layerProps} />}
-              <TabTool
-                active={inspectorPinned}
-                icon={inspectorPinned ? <PinIcon className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
-                label="Inspector" compact={mapMode === 'edit'}
-                title={inspectorPinned ? 'The inspector stays open. Click to let it close when nothing is selected.' : 'The inspector opens when you select something. Click to keep it open.'}
-                onClick={() => {
-                  setPref('inspector-pinned', inspectorPinned ? '0' : '1')
-                  setInspectorWidth((w) => (w < PANEL_MIN_W ? INSPECTOR_DEFAULT_W : w))
-                }}
+              <MapMoreMenu
+                active={showNetwork3D || showFlowAnim || selectByOpen || showScenarioChanges}
+                items={[
+                  { kind: 'toggle', label: '3D pipes', icon: <Box className="h-3.5 w-3.5" />, title: 'Pipes at their depth below the map', checked: showNetwork3D, onChange: setShowNetwork3D },
+                  { kind: 'toggle', label: 'Animate flow', icon: <Waves className="h-3.5 w-3.5" />, title: 'Animate flow along the pipes', checked: showFlowAnim, onChange: setShowFlowAnim },
+                  ...(inheritance
+                    ? [{ kind: 'toggle' as const, label: `Changes vs ${inheritance.parentName}`, icon: <GitBranch className="h-3.5 w-3.5" />, title: `Highlight what this scenario changed from ${inheritance.parentName}: green = added, amber = changed, dashed grey = removed`, checked: showScenarioChanges, onChange: setShowScenarioChanges }]
+                    : []),
+                  { kind: 'sep' },
+                  ...(mapMode !== 'review'
+                    ? [{ kind: 'toggle' as const, label: 'Select by…', icon: <ListFilter className="h-3.5 w-3.5" />, title: 'Select elements by property or result, e.g. diameter < 12 in and slope < 0.5 %', checked: selectByOpen, onChange: setSelectByOpen }]
+                    : []),
+                  { kind: 'action', label: 'Print or export…', icon: <Printer className="h-3.5 w-3.5" />, title: 'Print the map or save it as a PDF or PNG, with a title, legend and scale bar', onSelect: () => setPrintOpen(true) },
+                  { kind: 'sep' },
+                  {
+                    kind: 'toggle',
+                    label: 'Keep the inspector open',
+                    icon: <PinIcon className="h-3.5 w-3.5" />,
+                    title: 'Otherwise the inspector opens when you select something',
+                    checked: inspectorPinned,
+                    onChange: (v) => {
+                      setPref('inspector-pinned', v ? '1' : '0')
+                      setInspectorWidth((w) => (w < PANEL_MIN_W ? INSPECTOR_DEFAULT_W : w))
+                    },
+                  },
+                ]}
               />
             </div>
             </ToolbarFit.Provider>

@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**A shorter map toolbar**
+- The map toolbar keeps the view and mode switchers, the Results tools, Measure and a ⋯ menu.
+- The ⋯ menu holds 3D pipes, Animate flow, Changes vs parent, Select by…, Print or export… and Keep the inspector open.
+
 **One Layers tree for SWMM and GIS layers**
 - The Layers panel is a tree in the style of desktop GIS, with three groups. SWMM model has a checkbox, symbol and count for each element type, plus Labels. Reference layers holds 3D buildings, the floodplain and your GIS files and web layers. Basemap is a single dropdown.
 - Click a layer to set its style and what its label shows. The table icon appears on hover.
