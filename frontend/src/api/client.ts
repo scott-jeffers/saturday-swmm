@@ -910,6 +910,8 @@ export type RunSummary = {
   runoff_continuity_pct?: number | null
   routing_continuity_pct?: number | null
   flood_volume_units?: string | null
+  /** WARNING lines in the status report (Runs page only). */
+  warnings?: number | null
 }
 export type RunCell = { id: string; scenario: string; storm: string; has_results: boolean; stale: boolean; finished: string | null; summary: RunSummary | null }
 export type RunMatrix = {

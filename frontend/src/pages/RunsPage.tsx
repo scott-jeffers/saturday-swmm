@@ -5,8 +5,8 @@
  * pick any other cell to compare against.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, CloudRain, Eye, GitBranch, Loader2, Play, Plus, Square, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeftRight, CloudRain, Eye, FileText, GitBranch, Loader2, Map as MapIcon, MoreHorizontal, Play, Plus, RotateCw, Square, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, type RunCell, type RunMatrix, type Storm } from '../api/client'
 import { AlertDialog, Button, PageHeader, useToast } from '../components/ui'
@@ -37,6 +37,27 @@ function tree(list: RunMatrix['scenarios']) {
 
 const key = (scenario: string, storm: string) => `${scenario}~${storm}`
 
+/** The worse of the runoff and routing continuity errors, in percent. EPA SWMM treats over 10% as
+ *  a run to distrust; PCSWMM flags anything over 1%. */
+function continuity(c: RunCell): { pct: number; level: 'ok' | 'warn' | 'bad'; text: string } | null {
+  const ro = c.summary?.runoff_continuity_pct
+  const rt = c.summary?.routing_continuity_pct
+  const vals = [ro, rt].filter((v): v is number => v != null && Number.isFinite(v))
+  if (!vals.length) return null
+  const pct = vals.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a))
+  const level = Math.abs(pct) > 10 ? 'bad' : Math.abs(pct) > 1 ? 'warn' : 'ok'
+  const f = (v: number | null | undefined) => (v == null ? '—' : `${v.toFixed(2)}%`)
+  return { pct, level, text: `Continuity error: runoff ${f(ro)}, routing ${f(rt)}` }
+}
+
+function when(iso: string | null) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
+
+type MenuAction = { label: string; icon: ReactNode; on: () => void; hide?: boolean }
+
 function stormDetail(s: Storm) {
   if (s.kind === 'model') return s.note ?? 'as the rain gages are set'
   const parts: string[] = []
@@ -57,6 +78,7 @@ export function RunsPage() {
   const [metric, setMetric] = useState<Metric>('flood_volume')
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [confirmStorm, setConfirmStorm] = useState<Storm | null>(null)
+  const [menu, setMenu] = useState<{ c: RunCell; x: number; y: number } | null>(null)
   const batch = useQuery({ queryKey: ['run-batch'], queryFn: api.batchStatus, refetchInterval: (q) => (q.state.data?.running ? 1000 : false) })
   const wasRunning = useRef(false)
 
@@ -76,29 +98,45 @@ export function RunsPage() {
     wasRunning.current = running
   }, [batch.data, qc, toast])
 
+  // A right-click menu closes on any click elsewhere, a key or a scroll.
+  useEffect(() => {
+    if (!menu) return
+    const close = () => setMenu(null)
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', close)
+    window.addEventListener('scroll', close, true)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', close)
+      window.removeEventListener('scroll', close, true)
+    }
+  }, [menu])
+
   const m = matrix.data
   const rows = useMemo(() => (m ? tree(m.scenarios) : []), [m])
   const cellOf = useMemo(() => new Map((m?.cells ?? []).map((c) => [key(c.scenario, c.storm), c])), [m])
   const runningKey = batch.data?.running ? batch.data.items.find((i) => i.state === 'running') : null
   const queued = new Set((batch.data?.running ? batch.data.items.filter((i) => i.state === 'waiting') : []).map((i) => key(i.scenario, i.storm)))
+  // Runs that failed in the last batch keep saying so (and why) until they are run again.
+  const failed = new Map((batch.data?.items ?? []).filter((i) => i.state === 'failed').map((i) => [key(i.scenario, i.storm), i.note ?? 'The run failed']))
   const max = Math.max(0, ...(m?.cells ?? []).map((c) => Number(c.summary?.[metric] ?? 0)))
   const rawUnits = m?.cells.find((c) => c.summary?.flood_volume_units)?.summary?.flood_volume_units ?? ''
   const units = rawUnits.replace(/^10\^6\s*gal$/i, 'Mgal').replace(/^10\^6\s*(ltr|liters?)$/i, 'ML')
 
   const view = useMutation({
-    mutationFn: async (c: RunCell) => {
+    mutationFn: async ({ c }: { c: RunCell; to: string }) => {
       if (!m) return
       if (c.scenario !== m.active.scenario) await api.setActiveScenario(c.scenario)
       if (c.storm !== m.active.storm) await api.setActiveStorm(c.storm)
     },
-    onSuccess: () => {
+    onSuccess: (_d, { to }) => {
       invalidateProjectQueries(qc)
-      navigate('/map')
+      navigate(to)
     },
     onError: (e: Error) => toast({ title: 'Couldn’t open those results', description: e.message, tone: 'danger' }),
   })
   const run = useMutation({
-    mutationFn: (cells: { scenario: string; storm: string }[]) => api.startBatch(cells),
+    mutationFn: (cells: { scenario: string; storm: string }[]) => api.startBatch(cells.map(({ scenario, storm }) => ({ scenario, storm }))),
     onSuccess: (d) => {
       qc.setQueryData(['run-batch'], d)
       setPicked(new Set())
@@ -139,6 +177,16 @@ export function RunsPage() {
     const t = max > 0 ? v / max : 0
     return `color-mix(in srgb, var(--color-danger) ${Math.round(6 + t * 18)}%, transparent)`
   }
+  const actions = (c: RunCell): MenuAction[] => {
+    const isActive = m.active.scenario === c.scenario && m.active.storm === c.storm
+    const isTarget = compare.target?.id === c.id
+    return [
+      { label: isActive ? 'Show on the map' : 'View on the map', icon: <MapIcon className="h-3.5 w-3.5" />, on: () => view.mutate({ c, to: '/map' }), hide: !c.has_results },
+      { label: 'Open the status report', icon: <FileText className="h-3.5 w-3.5" />, on: () => view.mutate({ c, to: '/results?tab=report' }), hide: !c.has_results },
+      { label: c.has_results ? 'Run again' : 'Run', icon: c.has_results ? <RotateCw className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />, on: () => run.mutate([c]), hide: busy },
+      { label: isTarget ? 'Stop comparing' : 'Compare with the results you’re viewing', icon: <ArrowLeftRight className="h-3.5 w-3.5" />, on: () => compare.setTarget(isTarget ? null : c.id), hide: !c.has_results || isActive },
+    ].filter((a) => !a.hide)
+  }
   const fmt = (c: RunCell, k: Metric) => {
     const v = c.summary?.[k]
     if (v == null) return '—'
@@ -151,7 +199,7 @@ export function RunsPage() {
       <div className="mx-auto max-w-6xl">
         <PageHeader
           title="Runs"
-          description="Every scenario under every storm. Click a cell to view it, tick cells to run them."
+          description="Every scenario under every storm. Click a cell to view it on the map, tick cells to run them, right-click for more."
           actions={
             busy ? (
               <Button variant="outline" onClick={() => stop.mutate()}>
@@ -164,7 +212,7 @@ export function RunsPage() {
                     <Play className="h-3.5 w-3.5" /> Run {pickedCells.length} selected
                   </Button>
                 ) : null}
-                <Button variant={pickedCells.length ? 'outline' : 'primary'} disabled={!missing.length && !stale.length} onClick={() => run.mutate([...missing, ...stale])}>
+                <Button variant={pickedCells.length || (!missing.length && !stale.length) ? 'outline' : 'primary'} disabled={!missing.length && !stale.length} onClick={() => run.mutate([...missing, ...stale])}>
                   <Play className="h-3.5 w-3.5" /> {missing.length || stale.length ? `Run ${missing.length + stale.length} not run or out of date` : 'All up to date'}
                 </Button>
               </>
@@ -210,7 +258,7 @@ export function RunsPage() {
                   </span>
                 </th>
                 {m.storms.map((s) => (
-                  <th key={s.id} className="group min-w-[9.5rem] px-3 py-2 text-left align-bottom">
+                  <th key={s.id} className="group w-56 min-w-[11rem] px-3 py-2 text-left align-bottom">
                     <div className="flex items-start gap-1">
                       <div className="min-w-0 flex-1">
                         <div className="truncate font-medium text-fg" title={s.note ?? undefined}>
@@ -232,7 +280,7 @@ export function RunsPage() {
                     </div>
                   </th>
                 ))}
-                <th className="w-32 px-3 py-2 text-left align-bottom">
+                <th className="px-3 py-2 text-left align-bottom">
                   <Link to="/storm" className="inline-flex items-center gap-1 text-[12px] font-normal text-accent-soft hover:underline">
                     <Plus className="h-3.5 w-3.5" /> Add storm
                   </Link>
@@ -256,9 +304,18 @@ export function RunsPage() {
                     const isTarget = compare.target?.id === c.id
                     const isRunning = runningKey && runningKey.scenario === s.id && runningKey.storm === st.id
                     const isQueued = queued.has(k)
+                    const failNote = !isRunning && !isQueued ? failed.get(k) : undefined
+                    const cont = c.has_results ? continuity(c) : null
+                    const warnings = Number(c.summary?.warnings ?? 0)
+                    const finished = when(c.finished)
                     return (
                       <td key={st.id} className="p-1.5 align-top">
                         <div
+                          onContextMenu={(e) => {
+                            if (!actions(c).length) return
+                            e.preventDefault()
+                            setMenu({ c, x: e.clientX, y: e.clientY })
+                          }}
                           className={cn(
                             'group relative rounded-lg border px-2.5 py-2 transition-colors',
                             isActive ? 'border-accent ring-1 ring-accent' : isTarget ? 'border-dashed border-accent-soft' : 'border-border',
@@ -278,8 +335,8 @@ export function RunsPage() {
                               type="button"
                               className="min-w-0 flex-1 text-left disabled:cursor-default"
                               disabled={!c.has_results || isActive}
-                              title={c.has_results ? (isActive ? 'You’re looking at these results' : 'Look at these results') : 'Not run yet'}
-                              onClick={() => view.mutate(c)}
+                              title={c.has_results ? `${isActive ? 'You’re looking at these results' : 'View these results on the map'}${finished ? ` · run ${finished}` : ''}${cont ? `\n${cont.text}` : ''}` : 'Not run yet'}
+                              onClick={() => view.mutate({ c, to: '/map' })}
                             >
                               {isRunning ? (
                                 <span className="inline-flex items-center gap-1.5 text-[12px] text-accent-soft">
@@ -300,23 +357,55 @@ export function RunsPage() {
                                       .join(' · ')}
                                   </span>
                                 </>
+                              ) : failNote ? (
+                                <span className="block text-[12px] font-medium text-danger">Failed</span>
                               ) : (
                                 <span className="text-[12px] text-muted">Not run</span>
                               )}
                             </button>
+                            {!busy && !c.has_results ? (
+                              <button
+                                type="button"
+                                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-accent-soft hover:bg-fg/10"
+                                title={`Run ${s.name} under ${st.name}`}
+                                onClick={() => run.mutate([c])}
+                              >
+                                <Play className="h-3 w-3" /> Run
+                              </button>
+                            ) : null}
+                            {actions(c).length ? (
+                              <button
+                                type="button"
+                                aria-label={`More for ${s.name} under ${st.name}`}
+                                className="-mr-1 grid h-5 w-5 place-items-center rounded text-muted opacity-0 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100"
+                                onClick={(e) => {
+                                  const r = e.currentTarget.getBoundingClientRect()
+                                  setMenu({ c, x: r.left, y: r.bottom + 4 })
+                                }}
+                                onPointerDown={(e) => e.stopPropagation()}
+                              >
+                                <MoreHorizontal className="h-3.5 w-3.5" />
+                              </button>
+                            ) : null}
                           </div>
+                          {failNote ? <p className="mt-1 line-clamp-2 text-[11px] text-danger/90" title={failNote}>{failNote}</p> : null}
                           <div className="mt-1 flex items-center gap-1 text-[10.5px]">
                             {isActive ? <span className="inline-flex items-center gap-1 font-medium text-accent-soft"><Eye className="h-3 w-3" /> Viewing</span> : null}
                             {isTarget ? <span className="inline-flex items-center gap-1 font-medium text-accent-soft"><ArrowLeftRight className="h-3 w-3" /> Comparing</span> : null}
                             {c.stale ? <span className="text-warning" title="The model or storm changed after this run">Out of date</span> : null}
-                            {c.has_results && !isActive ? (
-                              <button
-                                type="button"
-                                className={cn('ml-auto rounded px-1 text-muted hover:bg-fg/10 hover:text-fg', isTarget ? 'text-accent-soft' : 'opacity-0 focus-visible:opacity-100 group-hover:opacity-100')}
-                                title={isTarget ? 'Stop comparing' : 'Compare the results you’re looking at with these'}
-                                onClick={() => compare.setTarget(isTarget ? null : c.id)}
-                              >
-                                {isTarget ? 'Stop' : 'Compare'}
+                            {cont && cont.level !== 'ok' ? (
+                              <span className={cn('tabular-nums', cont.level === 'bad' ? 'font-medium text-danger' : 'text-warning')} title={`${cont.text}. Over 10% means the results can’t be trusted; shorten the routing step or check the model.`}>
+                                Continuity {cont.pct > 0 ? '+' : ''}{cont.pct.toFixed(1)}%
+                              </span>
+                            ) : null}
+                            {warnings > 0 ? (
+                              <span className="text-warning" title="Warnings in the status report: right-click → Open the status report">
+                                {warnings} warning{warnings === 1 ? '' : 's'}
+                              </span>
+                            ) : null}
+                            {isTarget ? (
+                              <button type="button" className="ml-auto rounded px-1 text-accent-soft hover:bg-fg/10" title="Stop comparing" onClick={() => compare.setTarget(null)}>
+                                Stop
                               </button>
                             ) : null}
                           </div>
@@ -327,19 +416,45 @@ export function RunsPage() {
                   <td />
                 </tr>
               ))}
+              <tr>
+                <td className="px-3 py-2" colSpan={m.storms.length + 2}>
+                  <Link to="/scenarios" className="inline-flex items-center gap-1 text-[12px] text-accent-soft hover:underline">
+                    <Plus className="h-3.5 w-3.5" /> Add scenario
+                  </Link>
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
 
-        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[12px] text-muted">
-          <Link to="/scenarios" className="text-accent-soft hover:underline">
-            What differs between scenarios
-          </Link>
-          <Link to="/results" className="text-accent-soft hover:underline">
-            Side-by-side results tables
-          </Link>
-        </div>
+        {rows.length < 2 && m.storms.length < 2 ? (
+          <p className="mt-3 max-w-2xl text-[12px] text-muted">
+            One scenario under one storm so far. Add a scenario (a changed version of the model) or a storm from the Rainfall page to run them side by side.
+          </p>
+        ) : null}
       </div>
+
+      {menu ? (
+        <div
+          role="menu"
+          className="fixed z-[200] min-w-[15rem] rounded-lg border border-border bg-elevated p-1 text-[13px] shadow-[var(--shadow-panel)]"
+          style={{ left: Math.min(menu.x, window.innerWidth - 260), top: Math.min(menu.y, window.innerHeight - 180) }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {actions(menu.c).map((a) => (
+            <button
+              key={a.label}
+              type="button"
+              role="menuitem"
+              onClick={() => (setMenu(null), a.on())}
+              className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-fg hover:bg-fg/[0.06]"
+            >
+              <span className="text-muted">{a.icon}</span>
+              {a.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       <AlertDialog
         open={Boolean(confirmStorm)}
