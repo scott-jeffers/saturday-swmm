@@ -32,6 +32,30 @@ if sys.platform == "emscripten":  # Pyodide: no threads, so call straight throug
             _mod.run_in_threadpool = _direct  # type: ignore[attr-defined]
     asyncio.to_thread = _direct  # type: ignore[assignment]
 
+    # Emscripten's in-memory file system keeps the old file under its name when another
+    # file is renamed over it (os.replace, as every atomic write here does): reads see the
+    # new file, but once it is deleted the old one comes back. Opening another model then
+    # brought back the previous project's scenarios, storms or notes. Deleting the target
+    # first makes the rename a plain one.
+    import os as _os
+
+    def _clear_target(src: Any, dst: Any) -> None:
+        try:
+            if _os.path.isfile(dst) and _os.path.abspath(src) != _os.path.abspath(dst):
+                _os.unlink(dst)
+        except FileNotFoundError:
+            pass
+
+    def _wrap(real: Any) -> Any:
+        def rename(src: Any, dst: Any, *args: Any, **kwargs: Any) -> Any:
+            _clear_target(src, dst)
+            return real(src, dst, *args, **kwargs)
+
+        return rename
+
+    _os.replace = _wrap(_os.replace)  # type: ignore[assignment]
+    _os.rename = _wrap(_os.rename)  # type: ignore[assignment]
+
 from fastapi import FastAPI  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 
