@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Move and reshape on the map (Edit mode)**
+- Right-click a node or subcatchment and choose **Move**: it follows the pointer and a click places it. A moved node takes its links' ends with it.
+- Right-click a link or subcatchment and choose **Edit vertices**: drag a bend, drag a segment to add one, right-click a bend or press Del to remove it. Bends snap to nodes and to neighbouring subcatchment corners (hold Alt to place freely). Enter, **Done** or a click on empty map finishes; Esc cancels.
+- Right-click a link for **Reconnect upstream end** or **Reconnect downstream end**, then click the node to attach it to.
+- Each edit is written to the model's coordinates, vertices and polygons and saved as one undo step.
+
 **Results**
 - The summary tables are now a list on the left with one table at a time on the right, under a new **Tables** tab, as in SWMM's own Summary Results window. A dot marks tables with flooding, surcharge or pipes over capacity.
 - New tables from the report: LID Performance, Groundwater, Flow Classification, Subcatchment Washoff and Link Pollutant Load. Outfall Loading now shows each pollutant's load, and Subcatchment Runoff and Outfall Loading show their units (so they convert to SI).

@@ -33,6 +33,9 @@ import {
   ListFilter,
   Printer,
   GitBranch,
+  Move,
+  Unplug,
+  Waypoints,
 } from 'lucide-react'
 import {
   useMutation,
@@ -74,6 +77,7 @@ import { recordMap, recordSvg, type MapRecording } from '../lib/mapRecorder'
 import { refreshAfterEdit, useEditHistory } from '../components/UndoRedo'
 import { MultiInspector } from '../components/inspector/MultiInspector'
 import { MapContextMenu, type MenuItem } from '../components/map/MapContextMenu'
+import type { GeomEditCommit, GeomEditSession } from '../components/map/GeometryEditor'
 import { ChangeLegend } from '../components/CompareBar'
 import { changeSnapshot, useCompare, useCompareSnapshot } from '../lib/compare'
 import { useMapSymbologyExtents } from '../components/map/NetworkMap'
@@ -134,6 +138,7 @@ import {
   subscribeMeshSettings,
 } from '../lib/meshSettingsStore'
 import {
+  applyGeometryEdit,
   removeNetworkObject,
   updateNodeCoordsInNetwork,
   upsertNetworkObject,
@@ -385,6 +390,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [selection, setSelection] = useState<Selection>(null)
   /** Everything selected (Shift/Ctrl-click, box select); includes `selection`. */
   const [multiSel, setMultiSel] = useState<NonNullable<Selection>[]>([])
+  const [geomEdit, setGeomEdit] = useState<GeomEditSession | null>(null)
   const [ctxMenu, setCtxMenu] = useState<{ target: Selection; lngLat: [number, number]; xy: [number, number]; point: { x: number; y: number } } | null>(null)
   const [bulkDeleteItems, setBulkDeleteItems] = useState<NonNullable<Selection>[] | null>(null)
   const [summaryOpen, setSummaryOpen] = useState(false)
@@ -490,7 +496,10 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     }
     setMapModeState(m)
     if (!IS_VIEWER) setPref('map-mode', m)
-    if (m !== 'edit') setDrawMode('select')
+    if (m !== 'edit') {
+      setDrawMode('select')
+      setGeomEdit(null)
+    }
     setResultsSymbology(m === 'results' && canShowResultsRef.current)
     wantResultsColoursRef.current = false
     if (m === 'results') setBottomCollapsed(false)
@@ -1617,6 +1626,40 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     }
   }
 
+  // Move / reshape / reconnect from the right-click menu (Edit mode).
+  const startGeomEdit = async (t: NonNullable<Selection>, mode: GeomEditSession['mode'], extra?: { end?: 'from' | 'to'; anchor?: [number, number] }) => {
+    try {
+      // The map draws large outlines simplified; edit the full shape.
+      const obj = await api.getObject(t.object_type, t.id)
+      if (!obj.geometry) throw new Error(`${t.id} has no coordinates`)
+      const geometry = obj.geometry as GeoJSON.Geometry
+      setDrawMode('select')
+      setPendingLinkFromId(null)
+      if (mode === 'move') setGeomEdit({ mode, object_type: t.object_type as 'node' | 'subcatchment', id: t.id, geometry, anchor: extra?.anchor ?? [0, 0] })
+      else if (mode === 'vertices') setGeomEdit({ mode, object_type: t.object_type as 'link' | 'subcatchment', id: t.id, geometry })
+      else
+        setGeomEdit({
+          mode,
+          object_type: 'link',
+          id: t.id,
+          geometry,
+          end: extra?.end ?? 'to',
+          fromNode: String(obj.attributes.from_node ?? ''),
+          toNode: String(obj.attributes.to_node ?? ''),
+        })
+    } catch (e) {
+      toast({ title: 'Can’t edit that shape', description: (e as Error).message, tone: 'danger' })
+    }
+  }
+  const finishGeomEdit = (c: GeomEditCommit | null) => {
+    setGeomEdit(null)
+    if (!c) return
+    if (c.kind === 'geometry') {
+      queryClient.setQueryData<ModelNetwork>(networkKey, (prev) => (prev ? applyGeometryEdit(prev, c) : prev))
+      void runTool('geometry', { nodes: c.nodes ?? {}, vertices: c.vertices ?? {}, polygons: c.polygons ?? {}, label: c.label }, () => c.label)
+    } else void runTool('reconnect', { link: c.link, end: c.end, node: c.node }, () => `Connected the ${c.end === 'from' ? 'upstream' : 'downstream'} end of ${c.link} to ${c.node}`)
+  }
+
   const contextItems = (): MenuItem[] => {
     if (!ctxMenu) return []
     const t = ctxMenu.target
@@ -1676,6 +1719,21 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             setView('charts')
           },
         })
+      }
+      if (mapMode === 'edit') {
+        const anchor = ctxMenu.lngLat
+        items.push({ kind: 'separator' })
+        if (t.object_type === 'node' || t.object_type === 'subcatchment')
+          items.push({ label: 'Move', hint: 'click to place', icon: <Move className="h-3.5 w-3.5" />, onSelect: () => void startGeomEdit(t, 'move', { anchor }) })
+        if (t.object_type === 'link' || t.object_type === 'subcatchment')
+          items.push({ label: 'Edit vertices', icon: <Waypoints className="h-3.5 w-3.5" />, onSelect: () => void startGeomEdit(t, 'vertices') })
+        if (t.object_type === 'link') {
+          const from = String(props.from_node ?? '')
+          const to = String(props.to_node ?? '')
+          items.push({ label: `Reconnect upstream end${from ? ` (${from})` : ''}`, icon: <Unplug className="h-3.5 w-3.5" />, onSelect: () => void startGeomEdit(t, 'reconnect', { end: 'from' }) })
+          items.push({ label: `Reconnect downstream end${to ? ` (${to})` : ''}`, icon: <Unplug className="h-3.5 w-3.5" />, onSelect: () => void startGeomEdit(t, 'reconnect', { end: 'to' }) })
+          if (!graph) items.push({ label: 'Reverse direction', icon: <ArrowLeftRight className="h-3.5 w-3.5" />, onSelect: () => void runTool('reverse', { links: [t.id] }, () => `Reversed ${t.id}`) })
+        }
       }
       if (t.object_type === 'node' && graph) {
         const route = routeToOutfall(graph, t.id)
@@ -2482,6 +2540,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                   }
                 }}
                 onNodeDragEnd={(id, x, y) => moveNode.mutate({ id, x, y })}
+                geomEdit={mapMode === 'edit' ? geomEdit : null}
+                onGeomEditEnd={finishGeomEdit}
                 drawMode={drawMode}
                 editing={mapMode === 'edit'}
                 pendingLinkFromId={pendingLinkFromId}
