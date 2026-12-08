@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Profile: see the route while picking**
+- After you pick a profile's start on the map, the route it will take is drawn as you move over the nodes, through any Shift-clicked via nodes, so you can see the path before you click the end.
+
 **Scenarios, storms and runs**
 - A run is one scenario under one storm, and it's named for both ("No LID · 100-yr 24-hr"). Running the same pair again replaces that run, so there are no more "Run at 05:31 AM" duplicates.
 - Online, the top-bar menu has the same Scenario, Storm and Compare with groups as the desktop app. Results loaded from .rpt/.out files sit under "Imported results" and are marked "from a file" in Compare with.

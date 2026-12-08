@@ -158,6 +158,10 @@ interface NetworkMapProps {
   profilePickMode?: 'start' | 'end' | null
   /** Nodes already picked for a profile (start, then via points) while picking the end. */
   profilePickedIds?: string[]
+  /** While picking the end: the route so far (to the node under the pointer). */
+  profilePickRoute?: { nodes: string[]; links: string[] } | null
+  /** While picking a profile: the node under the pointer (null when none). */
+  onProfileHoverNode?: (nodeId: string | null) => void
   /** Marching-dash flow animation overlay on pipes. */
   showFlowAnim?: boolean
   /** Snapshot values are a change between two runs: colour them on a two-sided scale. */
@@ -1414,6 +1418,8 @@ export function NetworkMap({
   profileWindow = null,
   profilePickMode = null,
   profilePickedIds = [],
+  profilePickRoute = null,
+  onProfileHoverNode,
   showFlowAnim = false,
   changeMode = false,
   layerStyle,
@@ -1508,6 +1514,7 @@ export function NetworkMap({
   }
   const mapRef = useRef<MapLibreMap | null>(null)
   const dragNodeIdRef = useRef<string | null>(null)
+  const profileHoverRef = useRef<string | null>(null)
   const geomEditorRef = useRef<GeometryEditor | null>(null)
   const [geomHint, setGeomHint] = useState<string | null>(null)
   const geomEditing = () => Boolean(geomEditorRef.current?.active)
@@ -1551,6 +1558,7 @@ export function NetworkMap({
     onBoxSelect,
     onContextMenu,
     onProfileNodePick,
+    onProfileHoverNode,
     onNodeDragEnd,
     onGeomEditEnd,
     profilePickMode,
@@ -1580,6 +1588,7 @@ export function NetworkMap({
     onBoxSelect,
     onContextMenu,
     onProfileNodePick,
+    onProfileHoverNode,
     onNodeDragEnd,
     onGeomEditEnd,
     profilePickMode,
@@ -2208,6 +2217,16 @@ export function NetworkMap({
       hoverRafRef.current = requestAnimationFrame(() => {
         hoverRafRef.current = null
         const h = handlersRef.current
+        if (h.profilePickMode && h.drawMode === 'select') {
+          const f = pickFeature(point)
+          const id = f?.properties?.object_type === 'node' ? String(f.properties.id) : null
+          map.getCanvas().style.cursor = id ? 'pointer' : 'crosshair'
+          if (id !== profileHoverRef.current) {
+            profileHoverRef.current = id
+            h.onProfileHoverNode?.(id)
+          }
+          return
+        }
         if (h.profilePickMode || h.drawMode !== 'select') {
           map.getCanvas().style.cursor = 'crosshair'
           return
@@ -2246,6 +2265,10 @@ export function NetworkMap({
     })
     map.on('mouseout', () => {
       setHover(null)
+      if (profileHoverRef.current) {
+        profileHoverRef.current = null
+        handlersRef.current.onProfileHoverNode?.(null)
+      }
       if (dragNodeIdRef.current || middlePanRef.current.active) return
       const h = handlersRef.current
       map.getCanvas().style.cursor =
@@ -3390,13 +3413,28 @@ export function NetworkMap({
     })
   }, [profileWindow])
 
-  // While picking a profile: mark the start (and via) junctions.
-  const pickedKey = profilePickedIds.join('|')
+  // While picking a profile: mark the start (and via) junctions, and draw the
+  // route so far, to the node under the pointer.
+  const pickedKey = `${profilePickedIds.join('|')}/${profilePickRoute?.links.join('|') ?? ''}`
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
     return whenMapStyleReady(map, () => {
       if (!map.getSource('nodes')) return
+      if (map.getSource('links') && !map.getLayer('links-profile-pick')) {
+        map.addLayer({
+          id: 'links-profile-pick',
+          type: 'line',
+          source: 'links',
+          filter: ['==', 'id', ''],
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#f59e0b', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4, 16, 7], 'line-opacity': 0.85 },
+        }, ['nodes-hit', 'nodes'].find((id) => map.getLayer(id)))
+      }
+      if (map.getLayer('links-profile-pick')) {
+        const ls = profilePickRoute?.links ?? []
+        map.setFilter('links-profile-pick', ls.length ? ['in', 'id', ...ls] : ['==', 'id', ''])
+      }
       if (!map.getLayer('nodes-profile-pick')) {
         map.addLayer({
           id: 'nodes-profile-pick',

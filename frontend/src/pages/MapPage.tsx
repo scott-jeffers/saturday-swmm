@@ -82,7 +82,7 @@ import { ChangeLegend } from '../components/CompareBar'
 import { changeSnapshot, useCompare, useCompareSnapshot } from '../lib/compare'
 import { useMapSymbologyExtents } from '../components/map/NetworkMap'
 import { isPhoneNow, useIsPhone } from '../lib/useMedia'
-import { buildGraph, routeToOutfall, topOfBranch, trace } from '../lib/networkTrace'
+import { buildGraph, profileRoute, routeToOutfall, topOfBranch, trace } from '../lib/networkTrace'
 import { IS_VIEWER } from '../lib/mode'
 import { useInheritance } from '../hooks/useInheritance'
 import { LayersButton, LayersDock, LayersRail, type LayersButtonProps } from '../components/map/LayersButton'
@@ -455,6 +455,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [profileVia, setProfileVia] = useState<string[]>([])
   const [profileEnd, setProfileEnd] = useState('')
   const [pickMode, setPickMode] = useState<'start' | 'end' | null>(null)
+  // The node under the pointer while picking a profile's end.
+  const [pickHover, setPickHover] = useState<string | null>(null)
   const [profileZoom, setProfileZoom] = useState<[number, number] | null>(null)
   const [showProfile, setShowProfile] = useState(false)
   const [showFlowAnim, setShowFlowAnim] = useState(false)
@@ -1528,6 +1530,13 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     }
   }, [pickMode, view, paneOpen])
   const graph = useMemo(() => (network.data ? buildGraph(network.data) : null), [network.data])
+  // While picking a profile's end: the route it would take, start → via… → the node under the pointer.
+  const pickRoute = useMemo(() => {
+    if (pickMode !== 'end' || !profileStart || !network.data) return null
+    const stops = [...profileVia, ...(pickHover && pickHover !== profileStart ? [pickHover] : [])]
+    if (!stops.length) return null
+    return profileRoute(network.data, profileStart, stops[stops.length - 1], stops.slice(0, -1))
+  }, [pickMode, profileStart, profileVia, pickHover, network.data])
   const nodeIdList = useMemo(
     () => (network.data?.geojson.features ?? []).filter((f) => f.properties?.object_type === 'node').map((f) => String(f.properties?.id)),
     [network.data],
@@ -2522,7 +2531,9 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 profileLinkIds={profile.data?.path_link_ids}
                 profileWindow={profileWindow}
                 profilePickMode={pickMode}
-                profilePickedIds={pickMode === 'end' && profileStart ? [profileStart, ...profileVia] : []}
+                profilePickedIds={pickMode === 'end' && profileStart ? [profileStart, ...profileVia, ...(pickRoute && pickHover ? [pickHover] : [])] : []}
+                profilePickRoute={pickRoute}
+                onProfileHoverNode={setPickHover}
                 showFlowAnim={showFlowAnim && cmpMapMode !== 'change'}
                 showNetwork3D={showNetwork3D}
                 verticalExaggeration={ve3d}
