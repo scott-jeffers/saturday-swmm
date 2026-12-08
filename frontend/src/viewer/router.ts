@@ -316,7 +316,9 @@ function compare(a: string, b: string, limit = 300) {
     const rowsB = new Map((tb?.rows ?? []).map((r) => [String(r[0]), r]))
     const flood = title === 'Node Flooding Summary'
     const rows = [...new Set([...rowsA.keys(), ...rowsB.keys()])].sort().map((oid) => {
-      let score = 0
+      // The first column is the headline (flood volume, max depth, max flow): rank by it,
+      // then by the next. Columns have different units, so they can't be mixed into one number.
+      const score: number[] = []
       const values = cols.map(([c]) => {
         const i = idx.get(c)
         const va = i === undefined ? null : rowsA.get(oid)?.[i]
@@ -324,12 +326,15 @@ function compare(a: string, b: string, limit = 300) {
         const fa = typeof va === 'number' ? va : !rowsA.has(oid) && flood ? 0 : null
         const fb = typeof vb === 'number' ? vb : !rowsB.has(oid) && flood ? 0 : null
         const d = fa !== null && fb !== null ? fb - fa : null
-        if (d !== null) score = Math.max(score, Math.abs(d))
+        score.push(d !== null ? Math.abs(d) : 0)
         return { a: fa, b: fb, delta: d }
       })
       return { id: oid, values, score }
     })
-    rows.sort((x, y) => y.score - x.score)
+    rows.sort((x, y) => {
+      for (let k = 0; k < x.score.length; k++) if (y.score[k] !== x.score[k]) return y.score[k] - x.score[k]
+      return 0
+    })
     tables.push({
       title, object: kind, columns: cols.map(([, l]) => l),
       units: cols.map(([c]) => (idx.has(c) ? ref.units[idx.get(c)!] ?? '' : '')),

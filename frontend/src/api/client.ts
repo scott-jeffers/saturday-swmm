@@ -178,6 +178,10 @@ export interface RptSummary {
   errors?: string[]
   elapsed?: string | null
   highest_continuity_errors?: string[]
+  /** The status report's continuity blocks: rows of (item, value per column). */
+  continuity?: { title: string; columns: string[]; units: string[]; rows: (string | number | null)[][] }[]
+  /** The status report's routing notes (time-step critical elements, non-converging nodes, …), as written. */
+  diagnostics?: { title: string; lines: string[] }[]
   tables?: RptTable[]
 }
 
