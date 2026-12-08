@@ -5,13 +5,16 @@
  * pick any other cell to compare against.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, CloudRain, Eye, FileText, GitBranch, Loader2, Map as MapIcon, MoreHorizontal, Play, Plus, RotateCw, Square, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeftRight, CheckCircle2, CloudRain, Eye, FileText, GitBranch, History, LayoutGrid, Loader2, Map as MapIcon, MoreHorizontal, Play, Plus, RotateCw, Square, Trash2, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type RunCell, type RunMatrix, type Storm } from '../api/client'
 import { AlertDialog, Button, PageHeader, useToast } from '../components/ui'
+import { SectionNav } from '../components/layout/SectionNav'
+import { ManualLink } from '../components/ManualLink'
 import { cn } from '../lib/cn'
 import { useCompare } from '../lib/compare'
+import { MANUAL } from '../lib/manual'
 import { invalidateProjectQueries } from '../lib/projectQueries'
 
 type Metric = 'flooded_nodes' | 'flood_volume' | 'surcharged_nodes' | 'surcharged_conduits'
@@ -56,6 +59,13 @@ function when(iso: string | null) {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
+type View = 'grid' | 'log' | 'problems'
+const VIEWS: { id: View; label: string; icon: LucideIcon; group: string }[] = [
+  { id: 'grid', label: 'Scenarios × storms', icon: LayoutGrid, group: 'Runs' },
+  { id: 'log', label: 'Run log', icon: History, group: 'Runs' },
+  { id: 'problems', label: 'Problems', icon: AlertTriangle, group: 'Checks' },
+]
+
 type MenuAction = { label: string; icon: ReactNode; on: () => void; hide?: boolean }
 
 function stormDetail(s: Storm) {
@@ -79,6 +89,14 @@ export function RunsPage() {
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [confirmStorm, setConfirmStorm] = useState<Storm | null>(null)
   const [menu, setMenu] = useState<{ c: RunCell; x: number; y: number } | null>(null)
+  const [params, setParams] = useSearchParams()
+  const view: View = VIEWS.some((v) => v.id === params.get('section')) ? (params.get('section') as View) : 'grid'
+  const setView = (v: View) => setParams((p) => {
+    const n = new URLSearchParams(p)
+    if (v === 'grid') n.delete('section')
+    else n.set('section', v)
+    return n
+  }, { replace: true })
   const batch = useQuery({ queryKey: ['run-batch'], queryFn: api.batchStatus, refetchInterval: (q) => (q.state.data?.running ? 1000 : false) })
   const wasRunning = useRef(false)
 
@@ -123,7 +141,7 @@ export function RunsPage() {
   const rawUnits = m?.cells.find((c) => c.summary?.flood_volume_units)?.summary?.flood_volume_units ?? ''
   const units = rawUnits.replace(/^10\^6\s*gal$/i, 'Mgal').replace(/^10\^6\s*(ltr|liters?)$/i, 'ML')
 
-  const view = useMutation({
+  const open = useMutation({
     mutationFn: async ({ c }: { c: RunCell; to: string }) => {
       if (!m) return
       if (c.scenario !== m.active.scenario) await api.setActiveScenario(c.scenario)
@@ -154,7 +172,7 @@ export function RunsPage() {
   })
 
   if (!m) {
-    return <div className="p-6 text-sm text-muted">{matrix.isError ? (matrix.error as Error).message : 'Loading…'}</div>
+    return <div className="p-6 text-[13px]">{matrix.isError ? <span className="text-danger">{(matrix.error as Error).message}</span> : <span className="text-muted">Loading…</span>}</div>
   }
 
   const all = m.cells
@@ -181,8 +199,8 @@ export function RunsPage() {
     const isActive = m.active.scenario === c.scenario && m.active.storm === c.storm
     const isTarget = compare.target?.id === c.id
     return [
-      { label: isActive ? 'Show on the map' : 'View on the map', icon: <MapIcon className="h-3.5 w-3.5" />, on: () => view.mutate({ c, to: '/map' }), hide: !c.has_results },
-      { label: 'Open the status report', icon: <FileText className="h-3.5 w-3.5" />, on: () => view.mutate({ c, to: '/results?tab=report' }), hide: !c.has_results },
+      { label: isActive ? 'Show on the map' : 'View on the map', icon: <MapIcon className="h-3.5 w-3.5" />, on: () => open.mutate({ c, to: '/map' }), hide: !c.has_results },
+      { label: 'Open the status report', icon: <FileText className="h-3.5 w-3.5" />, on: () => open.mutate({ c, to: '/results?tab=report' }), hide: !c.has_results },
       { label: c.has_results ? 'Run again' : 'Run', icon: c.has_results ? <RotateCw className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />, on: () => run.mutate([c]), hide: busy },
       { label: isTarget ? 'Stop comparing' : 'Compare with the results you’re viewing', icon: <ArrowLeftRight className="h-3.5 w-3.5" />, on: () => compare.setTarget(isTarget ? null : c.id), hide: !c.has_results || isActive },
     ].filter((a) => !a.hide)
@@ -194,12 +212,140 @@ export function RunsPage() {
     return String(v)
   }
 
+  const scenName = new Map(m.scenarios.map((x) => [x.id, x.name]))
+  const stormName = new Map(m.storms.map((x) => [x.id, x.name]))
+  /** One run's status, worst first: what the Run log and Problems show. */
+  const statusOf = (c: RunCell): { label: string; tone: 'muted' | 'ok' | 'warn' | 'bad'; problem: boolean; note?: string } => {
+    const k = key(c.scenario, c.storm)
+    if (runningKey && key(runningKey.scenario, runningKey.storm) === k) return { label: 'Running', tone: 'muted', problem: false }
+    if (queued.has(k)) return { label: 'Queued', tone: 'muted', problem: false }
+    const f = failed.get(k)
+    if (f) return { label: 'Failed', tone: 'bad', problem: true, note: f }
+    if (!c.has_results) return { label: 'Not run', tone: 'muted', problem: false }
+    const cont = continuity(c)
+    if (cont?.level === 'bad') return { label: `Continuity ${cont.pct.toFixed(1)}%`, tone: 'bad', problem: true, note: cont.text }
+    if (cont?.level === 'warn') return { label: `Continuity ${cont.pct.toFixed(1)}%`, tone: 'warn', problem: true, note: cont.text }
+    const w = Number(c.summary?.warnings ?? 0)
+    if (w > 0) return { label: `${w} warning${w === 1 ? '' : 's'}`, tone: 'warn', problem: true }
+    if (c.stale) return { label: 'Out of date', tone: 'warn', problem: true, note: 'The model or storm changed after this run' }
+    return { label: 'OK', tone: 'ok', problem: false }
+  }
+  const ran = all.filter((c) => c.has_results).sort((a, b) => String(b.finished ?? '').localeCompare(String(a.finished ?? '')))
+  const problems = all.filter((c) => statusOf(c).problem)
+  const fmtPct = (v: number | null | undefined) => (v == null ? '—' : `${v.toFixed(2)}%`)
+  const runTable = (list: RunCell[]) => (
+    <div className="overflow-x-auto rounded-xl border border-border">
+      <table className="w-full border-collapse text-[12.5px]">
+        <thead>
+          <tr className="whitespace-nowrap border-b border-border bg-fg/[0.02] text-left text-[12px] text-muted">
+            <th className="px-3 py-2 font-medium">Scenario</th>
+            <th className="px-3 py-2 font-medium">Storm</th>
+            <th className="px-3 py-2 font-medium">Status</th>
+            <th className="px-3 py-2 font-medium">Ran</th>
+            <th className="px-3 py-2 text-right font-medium">Flood volume{units ? ` (${units})` : ''}</th>
+            <th className="px-3 py-2 text-right font-medium">Flooded nodes</th>
+            <th className="px-3 py-2 text-right font-medium">Runoff continuity</th>
+            <th className="px-3 py-2 text-right font-medium">Routing continuity</th>
+            <th className="px-3 py-2 text-right font-medium">Warnings</th>
+            <th className="w-8" />
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((c) => {
+            const st = statusOf(c)
+            const isActive = m.active.scenario === c.scenario && m.active.storm === c.storm
+            return (
+              <tr
+                key={c.id}
+                className="group whitespace-nowrap border-b border-border last:border-b-0 hover:bg-fg/[0.03]"
+                onContextMenu={(e) => {
+                  if (!actions(c).length) return
+                  e.preventDefault()
+                  setMenu({ c, x: e.clientX, y: e.clientY })
+                }}
+              >
+                <td className="px-3 py-1.5 font-medium text-fg">
+                  {scenName.get(c.scenario) ?? c.scenario}
+                  {isActive ? <span className="ml-1.5 text-[10.5px] font-medium text-accent-soft">viewing</span> : null}
+                </td>
+                <td className="px-3 py-1.5 text-fg-soft">{stormName.get(c.storm) ?? c.storm}</td>
+                <td className="px-3 py-1.5" title={st.note}>
+                  <span className={cn(st.tone === 'bad' ? 'font-medium text-danger' : st.tone === 'warn' ? 'text-warning' : st.tone === 'ok' ? 'text-success' : 'text-muted')}>{st.label}</span>
+                  {st.label === 'Failed' && st.note ? <span className="block min-w-[14rem] max-w-xs whitespace-normal text-[11px] text-danger/90">{st.note}</span> : null}
+                </td>
+                <td className="px-3 py-1.5 text-muted">{when(c.finished) || '—'}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums">{c.has_results ? fmt(c, 'flood_volume') : '—'}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums">{c.has_results ? fmt(c, 'flooded_nodes') : '—'}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums">{c.has_results ? fmtPct(c.summary?.runoff_continuity_pct) : '—'}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums">{c.has_results ? fmtPct(c.summary?.routing_continuity_pct) : '—'}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums">{c.has_results ? (c.summary?.warnings ?? '—') : '—'}</td>
+                <td className="px-1 py-1.5">
+                  {actions(c).length ? (
+                    <button
+                      type="button"
+                      aria-label={`More for ${scenName.get(c.scenario) ?? c.scenario} under ${stormName.get(c.storm) ?? c.storm}`}
+                      className="grid h-6 w-6 place-items-center rounded text-muted opacity-0 hover:bg-fg/10 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100"
+                      onClick={(e) => {
+                        const r = e.currentTarget.getBoundingClientRect()
+                        setMenu({ c, x: r.left, y: r.bottom + 4 })
+                      }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                    >
+                      <MoreHorizontal className="h-3.5 w-3.5" />
+                    </button>
+                  ) : null}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+  const empty = (title: string, done = false) => (
+    <section className="rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center">
+      {done ? <CheckCircle2 className="mx-auto h-7 w-7 text-ic-scen" aria-hidden /> : <LayoutGrid className="mx-auto h-7 w-7 text-ic-scen" aria-hidden />}
+      <p className="mx-auto mb-4 mt-3 max-w-lg text-[13px] text-fg-soft">{title}</p>
+      {!done && !busy ? (
+        <Button variant="primary" disabled={!missing.length && !stale.length} onClick={() => run.mutate([...missing, ...stale])}>
+          <Play className="h-3.5 w-3.5" /> Run {missing.length + stale.length} not run or out of date
+        </Button>
+      ) : null}
+    </section>
+  )
+
+  const runActions = busy ? (
+    <Button variant="outline" onClick={() => stop.mutate()}>
+      <Square className="h-3.5 w-3.5" /> Stop
+    </Button>
+  ) : null
+
   return (
-    <div className="h-full overflow-auto px-6 py-5">
-      <div className="mx-auto max-w-6xl">
+    <div className="flex h-full min-h-0 flex-col md:flex-row">
+      <SectionNav
+        label="Runs"
+        tone="text-ic-scen"
+        value={view}
+        onChange={(v) => setView(v as View)}
+        items={VIEWS.map((v) => ({ ...v, count: v.id === 'grid' ? all.length : v.id === 'log' ? ran.length : problems.length }))}
+      />
+      <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+      <div className="mx-auto max-w-6xl px-5 pb-10 pt-5 sm:px-6">
+        {view === 'log' ? (
+          <>
+            <PageHeader title="Run log" description="Every run with results, newest first." actions={<>{runActions}<ManualLink href={MANUAL.results}>In the manual</ManualLink></>} />
+            {ran.length ? runTable(ran) : empty('Nothing has run yet.')}
+          </>
+        ) : view === 'problems' ? (
+          <>
+            <PageHeader title="Problems" description="Failed runs, continuity errors over 1%, warnings and out-of-date results." actions={<>{runActions}<ManualLink href={MANUAL.results}>In the manual</ManualLink></>} />
+            {problems.length ? runTable(problems) : ran.length ? empty('No problems: every run finished, is up to date, has no warnings and keeps continuity within 1%.', true) : empty('Nothing has run yet.')}
+          </>
+        ) : (
+        <>
         <PageHeader
-          title="Runs"
-          description="Every scenario under every storm. Click a cell to view it on the map, tick cells to run them, right-click for more."
+          title="Scenarios × storms"
+          description="Every scenario under every storm. Right-click a run for more."
           actions={
             busy ? (
               <Button variant="outline" onClick={() => stop.mutate()}>
@@ -215,6 +361,7 @@ export function RunsPage() {
                 <Button variant={pickedCells.length || (!missing.length && !stale.length) ? 'outline' : 'primary'} disabled={!missing.length && !stale.length} onClick={() => run.mutate([...missing, ...stale])}>
                   <Play className="h-3.5 w-3.5" /> {missing.length || stale.length ? `Run ${missing.length + stale.length} not run or out of date` : 'All up to date'}
                 </Button>
+                <ManualLink href={MANUAL.results}>In the manual</ManualLink>
               </>
             )
           }
@@ -335,8 +482,8 @@ export function RunsPage() {
                               type="button"
                               className="min-w-0 flex-1 text-left disabled:cursor-default"
                               disabled={!c.has_results || isActive}
-                              title={c.has_results ? `${isActive ? 'You’re looking at these results' : 'View these results on the map'}${finished ? ` · run ${finished}` : ''}${cont ? `\n${cont.text}` : ''}` : 'Not run yet'}
-                              onClick={() => view.mutate({ c, to: '/map' })}
+                              title={c.has_results ? `${isActive ? 'You’re looking at these results' : 'View these results on the map'}${finished ? ` · run ${finished}` : ''}${cont ? `\n${cont.text}` : ''}\nRight-click for more` : 'Not run yet'}
+                              onClick={() => open.mutate({ c, to: '/map' })}
                             >
                               {isRunning ? (
                                 <span className="inline-flex items-center gap-1.5 text-[12px] text-accent-soft">
@@ -426,12 +573,9 @@ export function RunsPage() {
             </tbody>
           </table>
         </div>
-
-        {rows.length < 2 && m.storms.length < 2 ? (
-          <p className="mt-3 max-w-2xl text-[12px] text-muted">
-            One scenario under one storm so far. Add a scenario (a changed version of the model) or a storm from the Rainfall page to run them side by side.
-          </p>
-        ) : null}
+        </>
+        )}
+      </div>
       </div>
 
       {menu ? (
