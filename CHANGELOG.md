@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-08
+
+A redesigned Graphs tab, quick graphs and profiles on the map, scenario delete, a simpler Rainfall page with design storms and climate adjustments, a Profile and LID upgrade, the Downtown Exton 2D flood example, and fixes from an end-to-end check of the whole app.
+
 **Fixes from the final check**
 - Saturday-SWMM Online: opening another model after working in one (adding a scenario, a storm, an edit) no longer brings back the first model's scenarios. The in-browser file system kept a replaced file under its name, so deleting it uncovered the old one; files are now replaced cleanly.
 - Drexel campus example on the desktop: the building footprints and storm inlets layers failed to load, because empty attribute cells were saved as `NaN`, which browsers can't read. They're written as null now, layers added before are cleaned when they're shown, and the example's files are fixed.
