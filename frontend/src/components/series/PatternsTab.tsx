@@ -24,7 +24,7 @@ import {
   type TimePattern,
 } from '../../lib/seriesData'
 import { Button } from '../ui'
-import { EmptyEditor, ItemHeader, ItemList, Stat, fmt } from './shared'
+import { EmptyEditor, ItemHeader, ItemList, Stat, fmt, focusName, itemMenu, useConfirmDelete } from './shared'
 
 export function PatternsTab({
   list,
@@ -44,6 +44,7 @@ export function PatternsTab({
   onRename: (from: string, to: string) => void
 }) {
   const current = list.find((p) => p.name === pick) ?? list[0] ?? null
+  const [confirmDelete, deleteDialog] = useConfirmDelete('pattern')
   const items = useMemo(
     () =>
       [...list]
@@ -67,6 +68,18 @@ export function PatternsTab({
     setPick(n)
   }
   const update = (patch: Partial<TimePattern>) => current && setList(list.map((p) => (p.name === current.name ? { ...p, ...patch } : p)))
+  const duplicate = (name: string) => {
+    const src = list.find((p) => p.name === name)
+    if (!src) return
+    const n = freeName(`${name}_copy`, names)
+    setList([...list, { ...src, name: n, factors: [...src.factors] }])
+    setPick(n)
+  }
+  const remove = (name: string) =>
+    confirmDelete(name, usedBy('pattern', name, secs), () => {
+      setList(list.filter((p) => p.name !== name))
+      setPick(null)
+    })
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 max-md:flex-col">
@@ -80,6 +93,7 @@ export function PatternsTab({
         missing={missing}
         onCreateMissing={(n) => add('HOURLY', n)}
         extra={<PresetMenu onPick={addPreset} />}
+        menu={(n) => itemMenu({ onRename: focusName, onDuplicate: () => duplicate(n), onDelete: () => remove(n) })}
       />
       {current ? (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
@@ -91,15 +105,10 @@ export function PatternsTab({
               onRename(current.name, to)
               setPick(to)
             }}
-            onDuplicate={() => {
-              const n = freeName(`${current.name}_copy`, names)
-              setList([...list, { ...current, name: n, factors: [...current.factors] }])
-              setPick(n)
-            }}
-            onDelete={() => {
-              setList(list.filter((p) => p.name !== current.name))
-              setPick(null)
-            }}
+            onDuplicate={() => duplicate(current.name)}
+            onDelete={() => remove(current.name)}
+            desc={current.desc}
+            onDesc={(desc) => update({ desc })}
           >
             <select
               value={current.type}
@@ -119,20 +128,20 @@ export function PatternsTab({
       ) : (
         <EmptyEditor
           icon={<CalendarClock className="h-5 w-5 text-ic-scen" />}
-          title="No time patterns yet"
-          body="Patterns make a steady flow vary: by hour of the day (with a separate weekend shape), by day of the week, and by month. Dry-weather flow is the usual use. Start from an example shape and adjust it to your flow monitoring."
+          body="No time patterns yet. They make dry-weather flow and baseline inflows vary by hour, day and month."
           actions={
             <>
-              <Button variant="primary" onClick={() => addPreset('res-weekday')}>
+              <Button variant="primary" size="sm" onClick={() => addPreset('res-weekday')}>
                 <Wand2 className="h-3.5 w-3.5" /> Residential weekday shape
               </Button>
-              <Button variant="outline" onClick={() => add('HOURLY')}>
+              <Button variant="outline" size="sm" onClick={() => add('HOURLY')}>
                 Blank hourly pattern
               </Button>
             </>
           }
         />
       )}
+      {deleteDialog}
     </div>
   )
 }
@@ -197,7 +206,7 @@ function PatternEditor({ p, onFactors, onNormalise }: { p: TimePattern; onFactor
       </div>
       {Math.abs(mean - 1) > 0.02 && (
         <p className="m-0 text-[12px] text-warning">
-          These factors average {fmt(mean)}, so they change the average flow as well as its shape. Patterns usually average 1, so the node’s average value stays its average.
+          These average {fmt(mean)}, not 1, so they change the average flow as well as its shape.
         </p>
       )}
       <div className="rounded-lg border border-border bg-elevated p-2">
@@ -234,9 +243,6 @@ function PatternEditor({ p, onFactors, onNormalise }: { p: TimePattern; onFactor
               )}
             </g>
           ))}
-          <text x={W - 6} y={y(1) - 4} textAnchor="end" fontSize="10" fill="var(--color-muted)">
-            average flow
-          </text>
         </svg>
       </div>
       <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${slots.length > 12 ? 12 : slots.length}, minmax(0, 1fr))` }}>
@@ -254,10 +260,10 @@ function PatternEditor({ p, onFactors, onNormalise }: { p: TimePattern; onFactor
         ))}
       </div>
       <p className="m-0 text-[12px] text-muted">
-        {p.type === 'HOURLY' && 'Each hour’s flow is the average × its factor. When the node also has a weekend pattern, this one is for Monday to Friday.'}
+        {p.type === 'HOURLY' && 'Each hour’s flow is the average × its factor; Monday to Friday when there is also a weekend pattern.'}
         {p.type === 'WEEKEND' && 'Used instead of the hourly pattern on Saturdays and Sundays.'}
         {p.type === 'DAILY' && 'One factor for each day of the week, starting on Sunday as SWMM does.'}
-        {p.type === 'MONTHLY' && 'One factor for each month. Monthly patterns can also adjust subcatchment roughness, depression storage and infiltration.'}
+        {p.type === 'MONTHLY' && 'One factor for each month.'}
       </p>
     </div>
   )

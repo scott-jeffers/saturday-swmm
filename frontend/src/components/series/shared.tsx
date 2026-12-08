@@ -3,12 +3,13 @@
  * the left, an editable grid that takes pasted spreadsheet cells, the name field
  * (renames everywhere the name is used), and the "Used by" line.
  */
-import { AlertTriangle, Copy, Link2, Plus, Search, Trash2 } from 'lucide-react'
+import { AlertTriangle, Copy, Link2, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cn } from '../../lib/cn'
 import { parsePasteGrid } from '../../lib/tableFilter'
 import { validName, type Ref } from '../../lib/seriesData'
-import { Button, Tooltip } from '../ui'
+import { AlertDialog, Button, Tooltip } from '../ui'
+import { MapContextMenu, type MenuItem } from '../map/MapContextMenu'
 
 export type ListItem = { name: string; sub?: string; group?: string; warn?: string }
 
@@ -22,6 +23,7 @@ export function ItemList({
   missing,
   onCreateMissing,
   noun,
+  menu,
 }: {
   items: ListItem[]
   current: string | null
@@ -33,8 +35,11 @@ export function ItemList({
   missing?: { name: string; by: string }[]
   onCreateMissing?: (name: string) => void
   noun: string
+  /** Right-click actions for an item. */
+  menu?: (name: string) => MenuItem[]
 }) {
   const [filter, setFilter] = useState('')
+  const [open, setOpen] = useState<{ x: number; y: number; name: string } | null>(null)
   const shown = items.filter((i) => i.name.toLowerCase().includes(filter.toLowerCase()))
   const groups = useMemo(() => {
     const m = new Map<string, ListItem[]>()
@@ -42,14 +47,14 @@ export function ItemList({
     return [...m.entries()]
   }, [shown])
   return (
-    <aside className="flex min-h-0 w-64 shrink-0 flex-col border-r border-border bg-fg/[0.015] max-lg:w-56 max-md:max-h-[40%] max-md:w-full max-md:border-b max-md:border-r-0">
+    <aside className="flex min-h-0 w-72 shrink-0 flex-col border-r border-border bg-fg/[0.015] max-lg:w-56 max-md:max-h-[40%] max-md:w-full max-md:border-b max-md:border-r-0">
       <div className="flex items-center gap-1.5 p-2">
         <label className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
           <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={`Find ${noun}`} aria-label={`Find ${noun}`} className="field h-8 w-full pl-7 text-[12.5px]" />
         </label>
         <Tooltip content={addLabel}>
-          <Button variant="primary" size="icon" onClick={onAdd} aria-label={addLabel}>
+          <Button variant="outline" size="icon" onClick={onAdd} aria-label={addLabel}>
             <Plus className="h-4 w-4" />
           </Button>
         </Tooltip>
@@ -66,6 +71,15 @@ export function ItemList({
                 role="option"
                 aria-selected={current === i.name}
                 onClick={() => onPick(i.name)}
+                onContextMenu={
+                  menu
+                    ? (e) => {
+                        e.preventDefault()
+                        onPick(i.name)
+                        setOpen({ x: e.clientX, y: e.clientY, name: i.name })
+                      }
+                    : undefined
+                }
                 className={cn(
                   'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left',
                   current === i.name ? 'bg-accent/15 text-fg' : 'text-fg-soft hover:bg-fg/[0.05] hover:text-fg',
@@ -103,8 +117,49 @@ export function ItemList({
           </div>
         )}
       </div>
+      {open && menu && <MapContextMenu x={open.x} y={open.y} items={menu(open.name)} onClose={() => setOpen(null)} />}
     </aside>
   )
+}
+
+/** The usual right-click actions for an item in the list. */
+export function itemMenu({ onRename, onDuplicate, onDelete }: { onRename: () => void; onDuplicate?: () => void; onDelete: () => void }): MenuItem[] {
+  return [
+    { label: 'Rename', icon: <Pencil className="h-3.5 w-3.5" />, onSelect: onRename },
+    ...(onDuplicate ? [{ label: 'Duplicate', icon: <Copy className="h-3.5 w-3.5" />, onSelect: onDuplicate }] : []),
+    { kind: 'separator' as const },
+    { label: 'Delete', icon: <Trash2 className="h-3.5 w-3.5" />, danger: true, onSelect: onDelete },
+  ]
+}
+
+/** Focus the open item's name field, to rename it. */
+export const focusName = () =>
+  requestAnimationFrame(() => {
+    const el = document.getElementById('series-item-name') as HTMLInputElement | null
+    el?.focus()
+    el?.select()
+  })
+
+/**
+ * Delete at once when nothing uses the item; otherwise ask first, since what
+ * uses it would point at a name that no longer exists.
+ */
+export function useConfirmDelete(noun: string, after = 'The model won’t run until that changes.') {
+  const [ask, setAsk] = useState<{ name: string; refs: Ref[]; go: () => void } | null>(null)
+  const confirm = (name: string, refs: Ref[], go: () => void) => (refs.length ? setAsk({ name, refs, go }) : go())
+  const dialog = (
+    <AlertDialog
+      open={!!ask}
+      onOpenChange={(o) => !o && setAsk(null)}
+      title={`Delete ${ask?.name ?? ''}?`}
+      description={ask ? `${ask.refs.length === 1 ? `${ask.refs[0]!.what} ${ask.refs[0]!.id} uses` : `${ask.refs.length} elements use`} this ${noun}. ${after}` : ''}
+      onConfirm={() => {
+        ask?.go()
+        setAsk(null)
+      }}
+    />
+  )
+  return [confirm, dialog] as const
 }
 
 /** The editor's title row: name (renaming updates every use), what uses it, and duplicate / delete. */
@@ -115,6 +170,8 @@ export function ItemHeader({
   usedBy,
   onDuplicate,
   onDelete,
+  desc,
+  onDesc,
   children,
 }: {
   name: string
@@ -123,6 +180,9 @@ export function ItemHeader({
   usedBy: Ref[]
   onDuplicate?: () => void
   onDelete: () => void
+  /** The item's description; shown when onDesc is given. */
+  desc?: string
+  onDesc?: (d: string) => void
   children?: ReactNode
 }) {
   const [draft, setDraft] = useState(name)
@@ -145,6 +205,7 @@ export function ItemHeader({
             if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
             if (e.key === 'Escape') setDraft(name)
           }}
+          id="series-item-name"
           aria-label="Name"
           aria-invalid={bad || clash}
           className={cn('field h-8 min-w-0 max-w-[22rem] flex-1 font-mono text-[14px] font-semibold', (bad || clash) && 'border-danger')}
@@ -162,6 +223,16 @@ export function ItemHeader({
         </div>
       </div>
       {(bad || clash) && <p className="m-0 mt-1 text-[11.5px] text-danger">{bad ? 'Names can’t contain spaces, quotes, semicolons or brackets.' : 'Another item already has this name.'}</p>}
+      {onDesc && (
+        <textarea
+          value={desc ?? ''}
+          onChange={(e) => onDesc(e.target.value)}
+          rows={Math.min(4, Math.max(1, (desc ?? '').split('\n').length))}
+          placeholder="Add a description"
+          aria-label="Description"
+          className="field mt-2 block w-full max-w-2xl resize-none py-1 text-[12.5px] leading-snug"
+        />
+      )}
       <UsedBy refs={usedBy} />
     </div>
   )
@@ -230,7 +301,7 @@ export function Grid({
   }
   const tmpl = columns.map((c) => c.width ?? '1fr').join(' ') + ' 2rem'
   return (
-    <div className="rounded-lg border border-border bg-elevated">
+    <div className="rounded-lg border border-border bg-elevated" title="Paste cells copied from a spreadsheet into any cell">
       <div className="grid border-b border-border text-[11.5px] font-medium text-muted" style={{ gridTemplateColumns: `2.75rem ${tmpl}` }}>
         <span className="px-2 py-1.5 text-right">#</span>
         {columns.map((c) => (
@@ -296,7 +367,6 @@ export function Grid({
         <button type="button" onClick={() => onChange([...rows, columns.map(() => '')])} className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[12px] text-accent-soft hover:bg-fg/[0.05]">
           <Plus className="h-3.5 w-3.5" /> {addLabel}
         </button>
-        <span className="text-[11px] text-muted">Paste cells from a spreadsheet into any cell</span>
       </div>
     </div>
   )
@@ -311,13 +381,13 @@ export function Stat({ label, value, tone }: { label: string; value: ReactNode; 
   )
 }
 
-export function EmptyEditor({ icon, title, body, actions }: { icon: ReactNode; title: string; body: ReactNode; actions?: ReactNode }) {
+/** The empty state: the page's icon, one sentence, and the next step (one primary, at most one outline). */
+export function EmptyEditor({ icon, body, actions }: { icon: ReactNode; body: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="flex flex-1 items-center justify-center p-8">
-      <div className="max-w-md text-center">
-        <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-fg/[0.05]">{icon}</div>
-        <h2 className="m-0 text-[15px] font-semibold text-fg">{title}</h2>
-        <p className="mx-auto mb-4 mt-1.5 text-[13px] leading-relaxed text-fg-soft">{body}</p>
+    <div className="flex flex-1 items-start justify-center p-6">
+      <div className="mt-[10vh] w-full max-w-lg rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center">
+        <div className="mx-auto mb-3 flex h-9 w-9 items-center justify-center rounded-full bg-fg/[0.05]">{icon}</div>
+        <p className="mx-auto mb-4 mt-0 max-w-sm text-[13px] leading-relaxed text-fg-soft">{body}</p>
         {actions && <div className="flex flex-wrap justify-center gap-2">{actions}</div>}
       </div>
     </div>
