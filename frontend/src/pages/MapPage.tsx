@@ -742,12 +742,21 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     for (const a of styleAttrs) if (a.values.size) out[a.target].push({ key: a.key, label: a.label, group: a.group, unit: a.unit })
     return out
   }, [styleAttrs])
+  const resultsShowing = mapMode === 'results' && resultsSymbology
   const layerGrad = useMemo(() => {
     const legends: Partial<Record<StyleKey, LegendRow[]>> = {}
     const byTarget: Partial<Record<'node' | 'link' | 'subcatchment', { colorById: Record<string, string>; widthById: Record<string, number> }>> = {}
     for (const k of STYLE_KEYS) {
+      if (k === 'outfall' || k === 'storage') continue
       const g = mapStyle.style[k]?.graduated
-      if (!g || k === 'outfall' || k === 'storage') continue
+      // A single colour normally needs no override; while results colour the
+      // map, it keeps that layer in its own colour.
+      if (!g && resultsShowing && mapStyle.style[k]?.colourBy === 'single') {
+        const t = (byTarget[kindObject(k)] ??= { colorById: {}, widthById: {} })
+        for (const id of layerElements[k] ?? []) t.colorById[id] = styleColor(mapStyle.style, k)
+        continue
+      }
+      if (!g) continue
       const target = kindObject(k)
       const a = styleAttrs.find((x) => x.key === g.attr && x.target === target)
       const ids = layerElements[k] ?? []
@@ -772,7 +781,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     }
     return { thematics, legends }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapStyle.style, styleAttrs, layerElements])
+  }, [mapStyle.style, styleAttrs, layerElements, resultsShowing])
   const layerVisible: Record<StyleKey, boolean> = {
     junction: showJunctions,
     outfall: showOutfalls,
@@ -2061,7 +2070,6 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     elements: layerElements,
     attributes: attrOptions,
     graduatedLegend: layerGrad.legends,
-    graduatedOff: mapMode === 'results',
     onPickElement: (k, id) => {
       selectItems([{ object_type: kindObject(k), id }])
       setZoomNonce((n) => n + 1)
@@ -2094,10 +2102,10 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const layersDocked = usePref('layers-dock', '1') === '1'
   // Review's colouring wins for its element type; layer colours apply outside Results.
   const mapThematic = useMemo(() => {
-    const list = mapMode === 'results' ? [] : layerGrad.thematics
+    const list = layerGrad.thematics
     const all = thematic ? [...list.filter((t) => t.target !== thematic.target), thematic] : list
     return all.length ? all : null
-  }, [mapMode, layerGrad.thematics, thematic])
+  }, [layerGrad.thematics, thematic])
 
   return (
     <div className="flex h-full min-h-0 flex-col">

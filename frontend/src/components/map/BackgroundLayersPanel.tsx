@@ -615,7 +615,7 @@ function GisColour({ layer, color, onStyle }: { layer: GisLayer; color: string; 
   return (
     <div className="space-y-2">
       <ColourModeSwitch
-        graduated={Boolean(g)}
+        mode={g || want ? 'graduated' : 'single'}
         onSingle={() => {
           setWant(false)
           onStyle({ graduated: {} })

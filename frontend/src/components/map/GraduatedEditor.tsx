@@ -10,13 +10,20 @@ export type AttrOption = { key: string; label: string; group?: string; unit?: st
 const seg = (on: boolean) => cn('flex-1 rounded px-2 py-1 text-[11.5px] transition-colors', on ? 'bg-elevated font-medium text-fg shadow-sm' : 'text-muted hover:text-fg')
 
 /** Single colour or graduated: the switch above a layer's colour options. */
-export function ColourModeSwitch({ graduated, onSingle, onGraduated, disabled }: { graduated: boolean; onSingle: () => void; onGraduated: () => void; disabled?: boolean }) {
+export type ColourMode = 'results' | 'single' | 'graduated'
+/** How a layer is coloured. Without `onResults` (reference layers) there are two choices. */
+export function ColourModeSwitch({ mode, onResults, onSingle, onGraduated, disabled }: { mode: ColourMode; onResults?: () => void; onSingle: () => void; onGraduated: () => void; disabled?: boolean }) {
   return (
-    <div role="radiogroup" aria-label="Colour" className={cn('flex rounded-md bg-fg/[0.05] p-0.5', disabled && 'opacity-50')}>
-      <button type="button" role="radio" aria-checked={!graduated} className={seg(!graduated)} onClick={onSingle} disabled={disabled}>
-        Single colour
+    <div role="radiogroup" aria-label="Colour" className="flex rounded-md bg-fg/[0.05] p-0.5">
+      {onResults && (
+        <button type="button" role="radio" aria-checked={mode === 'results'} className={seg(mode === 'results')} onClick={onResults} title="Depths, flows and runoff when there are results; the colour below otherwise">
+          Results
+        </button>
+      )}
+      <button type="button" role="radio" aria-checked={mode === 'single'} className={seg(mode === 'single')} onClick={onSingle}>
+        Single
       </button>
-      <button type="button" role="radio" aria-checked={graduated} className={seg(graduated)} onClick={onGraduated} disabled={disabled}>
+      <button type="button" role="radio" aria-checked={mode === 'graduated'} className={cn(seg(mode === 'graduated'), disabled && 'opacity-50')} onClick={onGraduated} disabled={disabled}>
         Graduated
       </button>
     </div>
@@ -83,11 +90,10 @@ export function GraduatedEditor({ value, options, onChange, widths, legend, unit
       </div>
       {value.mode === 'classes' && (
         <div className="flex items-center gap-2">
-          <span className="w-14 shrink-0">Classes</span>
-          <select className="field h-7 w-16 shrink-0 px-2 py-0 text-[12px]" value={value.classes} onChange={(e) => set({ classes: Number(e.target.value) })} aria-label="Number of classes">
+          <select className="field h-7 w-[5.5rem] shrink-0 px-2 py-0 text-[12px]" value={value.classes} onChange={(e) => set({ classes: Number(e.target.value) })} aria-label="Number of classes">
             {[3, 4, 5, 6, 7, 8, 9].map((n) => (
               <option key={n} value={n}>
-                {n}
+                {n} classes
               </option>
             ))}
           </select>

@@ -137,8 +137,6 @@ export type LayersButtonProps = {
   attributes?: Record<'node' | 'link' | 'subcatchment', AttrOption[]>
   /** The classes of each layer coloured by an attribute, for the tree. */
   graduatedLegend?: Partial<Record<StyleKey, LegendRow[]>>
-  /** Results colour the map, so graduated colours wait until Results is off. */
-  graduatedOff?: boolean
   /** Flow lines animated along the pipes. */
   flow?: { on: boolean; onToggle: (v: boolean) => void }
   /** Background GIS layers (DEMs and vector files), shown at the bottom. */
@@ -237,18 +235,20 @@ function LayersBody(p: LayersButtonProps) {
           onChange={(v) => p.onStyle(r.key, { opacity: v >= 0.999 ? undefined : v })}
         />
         <div className="space-y-2">
-          <div className="text-[11px] text-muted">Colour{p.resultsMode && r.key !== 'storage' && r.key !== 'outfall' ? ' (shows results here; applies in Edit)' : ''}</div>
+          <div className="text-[11px] text-muted">Colour</div>
           {canGrad && (
             <ColourModeSwitch
-              graduated={Boolean(st?.graduated)}
-              onSingle={() => p.onStyle(r.key, { graduated: undefined })}
+              mode={st?.graduated ? 'graduated' : st?.colourBy === 'single' ? 'single' : 'results'}
+              onResults={() => p.onStyle(r.key, { graduated: undefined, colourBy: undefined })}
+              onSingle={() => p.onStyle(r.key, { graduated: undefined, colourBy: 'single' })}
               onGraduated={() => {
                 const first = gradOpts[0]
-                if (first) p.onStyle(r.key, { graduated: defaultGraduated(first.key) })
+                if (first) p.onStyle(r.key, { graduated: defaultGraduated(first.key), colourBy: undefined })
               }}
               disabled={!gradOpts.length}
             />
           )}
+          {canGrad && !st?.graduated && st?.colourBy !== 'single' && <div className="text-[11px] text-muted">Without results:</div>}
           {st?.graduated && canGrad ? (
             <GraduatedEditor
               value={st.graduated}
@@ -272,7 +272,6 @@ function LayersBody(p: LayersButtonProps) {
               ))}
             </div>
           )}
-          {st?.graduated && p.graduatedOff && <p className="m-0 text-[11px] text-muted">While results show, the map is coloured by results. Turn Results off to see these colours.</p>}
         </div>
         {opts && (
           <label className="flex items-center gap-2 text-[11px] text-muted">
@@ -344,7 +343,7 @@ function LayersBody(p: LayersButtonProps) {
                   )}
                 </div>
                 {isOpen && props(r)}
-                {!isOpen && p.graduatedLegend?.[r.key] && !p.graduatedOff && (
+                {!isOpen && p.graduatedLegend?.[r.key] && (
                   <GradLegend rows={p.graduatedLegend[r.key]!} className="mb-1 ml-12 mt-0.5" />
                 )}
                 {listed === r.key && (
