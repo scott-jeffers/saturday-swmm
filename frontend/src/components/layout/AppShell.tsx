@@ -39,7 +39,7 @@ import { DesktopOnly } from '../DesktopOnly'
 import { useResolvedTheme } from '../../lib/theme'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useToast } from '../ui'
-import { api, ENGINE_LABELS } from '../../api/client'
+import { api, ENGINE_LABELS, type ProjectInfo } from '../../api/client'
 import { Tooltip, TooltipProvider } from '../ui/Tooltip'
 import { cn } from '../../lib/cn'
 import { HeaderRunControls } from '../HeaderRunControls'
@@ -51,7 +51,7 @@ import { useRunSummary } from '../RunSummaryCard'
 import { CommandPalette } from '../CommandPalette'
 import { useT } from '../../lib/i18n'
 import { useEditorDirty } from '../../lib/editorDirty'
-import { QuitNavButton, sideItemClass, UpdateNavButton, useVersionMismatchNotice } from '../AppLifecycle'
+import { QuitNavButton, sideItemClass, UpdateNavButton, useAppInfo, useVersionMismatchNotice } from '../AppLifecycle'
 import * as DM from '@radix-ui/react-dropdown-menu'
 import { BroadcastControls } from '../BroadcastControls'
 import { ProjectCrsControls } from '../ProjectCrsControls'
@@ -65,9 +65,9 @@ const NAV_GROUPS: { label: string; items: NavDef[] }[] = [
   {
     label: 'Model',
     items: [
-      { to: '/map', label: 'Map', icon: MapIcon, tone: 'text-ic-land' },
       { to: '/overview', label: 'Overview', icon: LayoutDashboard, tone: 'text-ic-water' },
-      { to: '/table', label: 'Elements', icon: Table2, tone: 'text-ic-data' },
+      { to: '/map', label: 'Map', icon: MapIcon, tone: 'text-ic-land' },
+          { to: '/table', label: 'Elements', icon: Table2, tone: 'text-ic-data' },
       { to: '/settings', label: 'Simulation options', icon: Settings2, tone: 'text-ic-tools' },
       { to: '/lid', label: 'LID controls', icon: Sprout, tone: 'text-ic-land' },
       { to: '/quality', label: 'Water quality', icon: FlaskConical, tone: 'text-ic-water' },
@@ -116,7 +116,6 @@ const SCENARIOS: Section = {
 }
 type TabDef = { to: string; label: string; icon: typeof MapIcon; tone: string; section?: Section; match?: string[] }
 const TABS: TabDef[] = [
-  { to: '/overview', label: 'Overview', icon: LayoutDashboard, tone: 'text-ic-water' },
   { to: '/map', label: 'Map', icon: MapIcon, tone: 'text-ic-land' },
   { to: '/settings', label: 'Model setup', icon: Settings2, tone: 'text-ic-tools', section: SETUP },
   { to: '/storm', label: 'Rainfall', icon: CloudRain, tone: 'text-ic-rain' },
@@ -136,14 +135,14 @@ function TopTab({ tab, active, badge, badgeTitle }: { tab: TabDef; active: boole
     <Link
       to={tab.to}
       aria-current={active ? 'page' : undefined}
-      title={badge ? `${t(tab.label)}: ${badgeTitle}` : undefined}
+      title={badge ? `${t(tab.label)}: ${badgeTitle}` : t(tab.label)}
       className={cn(
-        'relative inline-flex h-full shrink-0 items-center gap-2 border-b-2 px-3 text-[13px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/50',
+        'relative inline-flex h-full shrink-0 items-center gap-2 border-b-2 px-3 text-[13px] max-xl:px-2.5 font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/50',
         active ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg',
       )}
     >
       <Icon aria-hidden className={cn('h-4 w-4 shrink-0', tab.tone)} strokeWidth={active ? 2.2 : 1.9} />
-      {t(tab.label)}
+      <span className="max-xl:sr-only">{t(tab.label)}</span>
       {badge ? (
         <span className="rounded-full bg-warning/20 px-1.5 text-[11px] font-semibold tabular-nums text-warning" aria-label={badgeTitle}>
           {badge}
@@ -175,38 +174,6 @@ function SectionNav({ section, pathname }: { section: Section; pathname: string 
 }
 
 const helpItem = 'flex min-h-8 cursor-default items-center gap-2 rounded-md px-2 text-[13px] text-fg-soft outline-none data-[highlighted]:bg-fg/[0.06] data-[highlighted]:text-fg'
-
-/** Help, shortcuts, the SWMM manual and About, in one menu so the top bar stays short. */
-function HelpMenu() {
-  const t = useT()
-  const navigate = useNavigate()
-  return (
-    <DM.Root>
-      <Tooltip content={t('Help')} side="bottom">
-        <DM.Trigger aria-label={t('Help')} className={sideItemClass(false)}>
-          <CircleHelp className="h-4 w-4 shrink-0" />
-        </DM.Trigger>
-      </Tooltip>
-      <DM.Portal>
-        <DM.Content align="end" sideOffset={6} className="z-50 w-56 rounded-lg border border-border bg-elevated p-1 shadow-[var(--shadow-panel)]">
-          <DM.Item className={helpItem} onSelect={() => window.dispatchEvent(new Event('saturday-swmm-shortcuts'))}>
-            <Keyboard className="h-4 w-4 shrink-0" aria-hidden />
-            {t('Keyboard shortcuts')}
-            <kbd className="ml-auto rounded border border-border px-1 text-[11px] text-muted">?</kbd>
-          </DM.Item>
-          <DM.Item className={helpItem} onSelect={() => window.open(MANUAL.home, '_blank', 'noopener')}>
-            <BookOpen className="h-4 w-4 shrink-0" aria-hidden />
-            {t('SWMM manual')}
-          </DM.Item>
-          <DM.Item className={helpItem} onSelect={() => navigate('/about')}>
-            <CircleHelp className="h-4 w-4 shrink-0" aria-hidden />
-            {t('About and updates')}
-          </DM.Item>
-        </DM.Content>
-      </DM.Portal>
-    </DM.Root>
-  )
-}
 
 function NavItem({ to, label: raw, icon: Icon, tone, end, expanded, badge, badgeTitle, tipSide = 'right' }: NavDef & { end?: boolean; expanded: boolean; tipSide?: 'right' | 'top' | 'bottom' }) {
   const t = useT()
@@ -347,7 +314,7 @@ function BrowserRunButton() {
   )
 }
 
-function ViewerHeaderControls() {
+function ViewerHeaderControls({ compact = false }: { compact?: boolean } = {}) {
   const [open, setOpen] = useState(false)
   const check = useQuery({ queryKey: ['model-check'], queryFn: api.checkModel, enabled: open })
   useEffect(() => {
@@ -367,16 +334,18 @@ function ViewerHeaderControls() {
   }, [])
   return (
     <div className="flex items-center gap-2">
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-fg-soft hover:bg-fg/5"
-        title="Check the model for errors"
-      >
-        <ListChecks className="h-3.5 w-3.5" /> <span className="max-lg:hidden">Check model</span>
-      </button>
+      {!compact && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-fg-soft hover:bg-fg/5"
+          title="Check the model for errors"
+        >
+          <ListChecks className="h-3.5 w-3.5" /> <span className="max-lg:hidden">Check model</span>
+        </button>
+      )}
       <ModelCheckDialog open={open} onOpenChange={setOpen} check={check.data} />
-      <SaveButton />
+      {!compact && <SaveButton />}
       <BrowserRunButton />
     </div>
   )
@@ -384,6 +353,126 @@ function ViewerHeaderControls() {
 
 
 
+
+const menuItem = helpItem
+
+/** Everything that isn't modelling work, in one menu at the right of the top bar. */
+function AppMenu({ hasProject, theme, radio, audioOpen, onRadio }: { hasProject: boolean; theme: string; radio: boolean; audioOpen: boolean; onRadio: () => void }) {
+  const t = useT()
+  const navigate = useNavigate()
+  const info = useAppInfo()
+  const Sep = () => <DM.Separator className="my-1 h-px bg-border" />
+  return (
+    <DM.Root>
+      <Tooltip content={t('Menu')} side="bottom">
+        <DM.Trigger aria-label={t('Menu')} className={sideItemClass(false)}>
+          <Menu className="h-4 w-4 shrink-0" />
+        </DM.Trigger>
+      </Tooltip>
+      <DM.Portal>
+        <DM.Content align="end" sideOffset={6} className="z-50 w-60 rounded-lg border border-border bg-elevated p-1 shadow-[var(--shadow-panel)]">
+          <DM.Item className={menuItem} onSelect={() => navigate('/')}>
+            <FolderOpen className="h-4 w-4 shrink-0" aria-hidden />
+            {t('Projects')}
+          </DM.Item>
+          {hasProject && (
+            <>
+              <DM.Item className={menuItem} onSelect={() => navigate('/history')}>
+                <History className="h-4 w-4 shrink-0" aria-hidden />
+                {t('History')}
+              </DM.Item>
+              <DM.Item className={menuItem} onSelect={() => navigate('/console')}>
+                <SquareTerminal className="h-4 w-4 shrink-0" aria-hidden />
+                {t('Python console')}
+              </DM.Item>
+            </>
+          )}
+          <Sep />
+          <DM.Item className={menuItem} onSelect={() => setPref('theme', theme === 'light' ? 'dark' : 'light')}>
+            {theme === 'light' ? <Moon className="h-4 w-4 shrink-0" aria-hidden /> : <Sun className="h-4 w-4 shrink-0" aria-hidden />}
+            {t(theme === 'light' ? 'Dark theme' : 'Light theme')}
+          </DM.Item>
+          {radio && (
+            <DM.Item className={menuItem} onSelect={onRadio}>
+              <Radio className="h-4 w-4 shrink-0" aria-hidden />
+              {t(audioOpen ? 'Turn the radio off' : 'Radio')}
+            </DM.Item>
+          )}
+          <Sep />
+          <DM.Item className={menuItem} onSelect={() => window.dispatchEvent(new Event('saturday-swmm-shortcuts'))}>
+            <Keyboard className="h-4 w-4 shrink-0" aria-hidden />
+            {t('Keyboard shortcuts')}
+            <kbd className="ml-auto rounded border border-border px-1 text-[11px] text-muted">?</kbd>
+          </DM.Item>
+          <DM.Item className={menuItem} onSelect={() => window.open(MANUAL.home, '_blank', 'noopener')}>
+            <BookOpen className="h-4 w-4 shrink-0" aria-hidden />
+            {t('SWMM manual')}
+          </DM.Item>
+          <DM.Item className={menuItem} onSelect={() => navigate('/about')}>
+            <CircleHelp className="h-4 w-4 shrink-0" aria-hidden />
+            {t('About and updates')}
+          </DM.Item>
+          {!IS_VIEWER && info.data?.can_quit && (
+            <>
+              <Sep />
+              <DM.Item className={cn(menuItem, 'data-[highlighted]:text-danger')} onSelect={() => window.dispatchEvent(new Event('saturday-swmm-quit'))}>
+                <Power className="h-4 w-4 shrink-0" aria-hidden />
+                {t('Quit Saturday-SWMM')}
+              </DM.Item>
+            </>
+          )}
+        </DM.Content>
+      </DM.Portal>
+    </DM.Root>
+  )
+}
+
+const statusItem = 'inline-flex h-full shrink-0 items-center gap-1.5 px-2 text-[11.5px] text-muted outline-none hover:bg-fg/[0.06] hover:text-fg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/50'
+
+/** The thin bar along the bottom, as in desktop GIS: coordinate system, engine, model check and save state. */
+function StatusBar({ project, crsOpen, onCrs, editorDirty, audio }: { project?: ProjectInfo; crsOpen: boolean; onCrs: () => void; editorDirty: boolean; audio: ReactNode }) {
+  const t = useT()
+  return (
+    <footer className="print-hidden flex h-7 shrink-0 items-stretch border-t border-border bg-elevated px-1" aria-label={t('Status')}>
+      {project && (
+        <>
+          <button
+            type="button"
+            onClick={onCrs}
+            aria-pressed={crsOpen}
+            className={cn(statusItem, crsOpen && 'text-fg', project.crs_confirmed === false && 'text-warning')}
+            title={`Coordinate system: ${project.crs ?? 'not set'} (click to change)`}
+          >
+            <Compass className="h-3.5 w-3.5" aria-hidden />
+            {project.crs_confirmed === false ? t('No coordinate system') : (project.crs ?? 'CRS')}
+          </button>
+          <Link to="/settings" className={statusItem} title="Simulation engine (change in Simulation options)">
+            <Cpu className="h-3.5 w-3.5" aria-hidden />
+            {ENGINE_LABELS[project.simulation_engine ?? 'pyswmm']}
+          </Link>
+          {editorDirty && (
+            <Link to="/data?view=text" className={cn(statusItem, 'text-warning')} title="The INP text has changes that are not saved yet">
+              {t('Unsaved edits')}
+            </Link>
+          )}
+        </>
+      )}
+      <span className="flex-1" />
+      {audio && <span className="flex items-center px-2">{audio}</span>}
+      {project && (
+        <>
+          <button type="button" className={statusItem} onClick={() => window.dispatchEvent(new Event('saturday-swmm-check'))} title="Check the model input for errors (Ctrl+Shift+K)">
+            <ListChecks className="h-3.5 w-3.5" aria-hidden />
+            {t('Check model')}
+          </button>
+          <span className="flex items-center px-1 [&_button]:h-6 [&_button]:border-0">
+            <SaveButton />
+          </span>
+        </>
+      )}
+    </footer>
+  )
+}
 
 export function AppShell({
   projectPath,
@@ -575,12 +664,12 @@ export function AppShell({
 
         <div className="flex min-w-0 flex-1 flex-col">
           {!phone && (
-            <div className="print-hidden flex h-11 shrink-0 items-stretch gap-1 border-b border-border bg-elevated pl-3 pr-2">
-              <Link to="/" className="mr-2 flex shrink-0 items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent/50" aria-label="Saturday-SWMM: projects">
+            <HeaderFit.Provider value={Math.max(2, headerFit)}>
+            <div className="print-hidden relative flex h-12 shrink-0 items-stretch gap-1 border-b border-border bg-elevated pl-3 pr-2">
+              <Link to="/" className="mr-1 flex shrink-0 items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent/50" aria-label="Saturday-SWMM: projects" title="Projects">
                 <Logo size={24} className="shrink-0" />
-                <span className="text-[14px] font-semibold tracking-[-0.01em] max-xl:hidden">Saturday-SWMM</span>
               </Link>
-              <nav aria-label="Main" className="flex min-w-0 flex-1 items-stretch overflow-x-auto scrollbar-none">
+              <nav aria-label="Main" className="flex shrink-0 items-stretch">
                 {projectPath ? (
                   TABS.map((tab) => (
                     <TopTab
@@ -595,32 +684,36 @@ export function AppShell({
                   <TopTab tab={{ to: '/', label: 'Projects', icon: FolderOpen, tone: 'text-fg-soft' }} active={location.pathname === '/'} />
                 )}
               </nav>
-              <div className="flex shrink-0 items-center gap-0.5">
-                {!IS_VIEWER && <UpdateNavButton />}
+              <div ref={headerLeftRef} className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden pl-2">
+                {project.data ? (
+                  <>
+                    <span className="mr-1 h-5 w-px shrink-0 bg-border" aria-hidden />
+                    <PageErrorBoundary compact resetKey={location.pathname}>
+                      <ContextBar project={project.data} />
+                    </PageErrorBoundary>
+                  </>
+                ) : (
+                  IS_VIEWER && <span className="text-[13px] text-muted">Browser viewer</span>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
                 {projectPath && (
                   <>
-                    <NavItem to="/history" label="History" icon={History} expanded={false} tipSide="bottom" />
-                    <NavItem to="/console" label="Python console" icon={SquareTerminal} expanded={false} tipSide="bottom" />
-                    <span className="mx-1 h-4 w-px bg-border" aria-hidden />
+                    <UndoRedoControls />
+                    <span className="mx-1 h-5 w-px bg-border" aria-hidden />
+                    {IS_VIEWER ? <ViewerHeaderControls compact /> : <HeaderRunControls showCheck={false} />}
+                    <span className="mx-1 h-5 w-px bg-border" aria-hidden />
                   </>
                 )}
                 <SideButton label="Search" kbd="Ctrl K" onClick={() => window.dispatchEvent(new Event('saturday-swmm-palette'))} expanded={false} tipSide="bottom" icon={<Search className="h-4 w-4 shrink-0" />} />
-                <SideButton label={theme === 'light' ? 'Dark theme' : 'Light theme'} onClick={() => setPref('theme', theme === 'light' ? 'dark' : 'light')} expanded={false} tipSide="bottom" icon={theme === 'light' ? <Moon className="h-4 w-4 shrink-0" /> : <Sun className="h-4 w-4 shrink-0" />} />
-                {(showRadio || audioOpen) && (
-                  <SideButton label="Radio" onClick={toggleAudio} active={audioOpen} expanded={false} tipSide="bottom" icon={<Radio className="h-4 w-4 shrink-0" />} />
-                )}
-                <HelpMenu />
-                {projectPath && <NavItem to="/" label="Projects" icon={FolderOpen} end expanded={false} tipSide="bottom" />}
-                {IS_VIEWER ? (
-                  <DesktopOnly what="Quit">
-                    <SideButton label="Quit" onClick={() => undefined} expanded={false} tipSide="bottom" icon={<Power className="h-4 w-4 shrink-0" />} />
-                  </DesktopOnly>
-                ) : (
-                  <QuitNavButton expanded={false} />
-                )}
+                {!IS_VIEWER && <UpdateNavButton />}
+                <AppMenu hasProject={Boolean(projectPath)} theme={theme} radio={showRadio || audioOpen} audioOpen={audioOpen} onRadio={toggleAudio} />
+                {!IS_VIEWER && <QuitNavButton menu />}
               </div>
             </div>
+            </HeaderFit.Provider>
           )}
+          {phone && (
           <HeaderFit.Provider value={headerFit}>
           <header className="print-hidden relative flex h-12 shrink-0 items-center gap-3 border-b border-border bg-elevated px-4 max-md:gap-1.5 max-md:px-2">
             {phone && (
@@ -690,6 +783,7 @@ export function AppShell({
             )}
           </header>
           </HeaderFit.Provider>
+          )}
           <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-hidden outline-none">
             {!phone && projectPath && sectionFor(location.pathname) ? (
               <div className="flex h-full min-h-0">
@@ -700,6 +794,15 @@ export function AppShell({
               children
             )}
           </main>
+          {!phone && (project.data || audioOpen) && (
+            <StatusBar
+              project={project.data}
+              crsOpen={crsOpen}
+              onCrs={() => setCrsOpen((o) => !o)}
+              editorDirty={editorDirty}
+              audio={audioOpen ? <BroadcastControls audio={audio} /> : null}
+            />
+          )}
         </div>
       </div>
     </TooltipProvider>

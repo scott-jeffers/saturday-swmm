@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**One top bar and a status bar (desktop)**
+- The tabs, project, scenario, storm and comparison, undo and redo, Run, Search and a single menu now share one bar. The second header row is gone.
+- Overview leaves the tabs. Open it from the project menu.
+- The coordinate system, simulation engine, Check model and save state move to a thin status bar along the bottom.
+- History, Python console, Projects, theme, Radio, shortcuts, the SWMM manual, About and Quit are in the ☰ menu.
+
 **Workspace tabs instead of the sidebar (desktop)**
 - Six tabs across the top: Overview, Map, Model setup, Rainfall, Scenarios, Results. The flooded-node count sits on Results.
 - Model setup lists Simulation options, Elements, LID controls, Water quality, Control rules, Series & curves and INP text down the left; Scenarios lists Scenarios and Runs.
