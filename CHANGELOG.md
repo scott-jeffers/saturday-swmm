@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Quick graphs and profiles on the map**
+- Right-click an element, or anything in a selection, for **Quick graph**: a small card on the map with depth, flow or runoff for up to 8 elements. Drag it by its title bar; **Open in Graphs** puts the same series on the Current graph.
+- Click a node, then **Shift-click** another: the route between them (found as Profile finds it) is selected and drawn on the map. Shift-click more nodes to extend it. Ctrl-click still adds single elements, and Shift-drag still box-selects.
+- Right-click the path for **Quick profile**, a compact profile at the map's time step with **Open in Profile**, or Open in Profile directly.
+- Right-clicking part of a multi-selection now offers **Show N in Graphs** too.
+
 **Scenarios: delete, rename and more from the page**
 - Right-click a scenario in the Scenarios page's list, or use the **⋯** next to Open this scenario, for Open, New child, Duplicate, Add a parent above, Rename, Lock, Make this the Base and **Delete**. These are the same actions as the Scenarios dialog, which still has them.
 - Delete asks first and names what goes with it: the scenarios below it and how many runs' results. Its folders move to scenarios/.deleted, so they can be recovered. If it was open, its parent opens.
