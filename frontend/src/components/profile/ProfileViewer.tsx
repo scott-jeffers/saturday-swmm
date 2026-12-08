@@ -6,14 +6,15 @@
  * the table and CSV/PNG export give the numbers.
  */
 
-import { ArrowLeftRight, ChartLine, Rows3, Download, Flag, FlagTriangleRight, Info, MapPin, Maximize2, Minimize2, MousePointerClick, Mountain, MousePointer2, RotateCcw, Table2, X, ZoomIn } from 'lucide-react'
+import { ArrowLeftRight, ChartLine, ImageDown, Rows3, Download, Flag, FlagTriangleRight, Info, MapPin, Maximize2, Minimize2, MousePointerClick, Mountain, MousePointer2, RotateCcw, Table2, X, ZoomIn } from 'lucide-react'
+import { flushSync } from 'react-dom'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import type { ProfileLink, ProfileNode, ProfileResponse } from '../../api/client'
 import { cn } from '../../lib/cn'
 import { downloadText, safeName, toCsv } from '../../lib/exportFiles'
 import { useResolvedTheme } from '../../lib/theme'
 import { MapContextMenu, type MenuItem } from '../map/MapContextMenu'
-import { Button, Tooltip } from '../ui'
+import { Button, Dialog, DialogContent, Tooltip } from '../ui'
 
 type Sel = { object_type: 'node' | 'link'; id: string }
 
@@ -42,6 +43,8 @@ interface ProfileViewerProps {
   onSelect?: (sel: Sel) => void
   onShowOnMap?: (sel: Sel) => void
   onShowInGraphs?: (sel: Sel) => void
+  /** The shown scenario's name, for exported figures. */
+  scenarioLabel?: string | null
   /** Another scenario's water levels at the same nodes, drawn for comparison. */
   compare?: { label: string; currentLabel?: string; levels: Map<string, { hgl: number | null; max: number | null }> } | null
   /** The distance range zoomed to (null = the whole length), so the map can mark it. */
@@ -49,6 +52,11 @@ interface ProfileViewerProps {
 }
 
 const PAD = { top: 34, right: 18, bottom: 40, left: 62 }
+/** Room above and below the drawing in an exported figure, for the title and legend. */
+const FIG_TOP = 50
+const FIG_BOTTOM = 30
+const FIG_SIZES = { screen: null, slide: [1600, 900], page: [1400, 760], wide: [2000, 800] } as const
+type FigSize = keyof typeof FIG_SIZES
 const BAND_ROW = 15
 /** Rows of the data band under the drawing; node rows first, then pipe rows. */
 const NODE_ROWS = ['Rim', 'Invert'] as const
@@ -147,11 +155,18 @@ export function ProfileViewer({
   onShowOnMap,
   onShowInGraphs,
   compare = null,
+  scenarioLabel = null,
   onWindowChange,
 }: ProfileViewerProps) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const theme = useResolvedTheme()
-  const C = theme === 'light' ? LIGHT : DARK
+  // A figure being exported: drawn once at its own size, in the print style.
+  const [fig, setFig] = useState<{ w: number; h: number; title: string; sub: string; light: boolean } | null>(null)
+  const [figOpen, setFigOpen] = useState(false)
+  const [figTitle, setFigTitle] = useState('')
+  const [figSize, setFigSize] = useState<FigSize>('slide')
+  const [figLight, setFigLight] = useState(true)
+  const C = (fig ? fig.light || theme === 'light' : theme === 'light') ? LIGHT : DARK
   const wrapRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
   const [width, setWidth] = useState(800)
@@ -200,7 +215,11 @@ export function ProfileViewer({
     setCursor(null)
   }, [pathKey])
 
-  const height = fill ? Math.max(240, Math.floor(boxHeight)) : tall ? 460 : embedded ? 300 : 340
+  const screenH = fill ? Math.max(240, Math.floor(boxHeight)) : tall ? 460 : embedded ? 300 : 340
+  const svgW = fig ? fig.w : width
+  const svgH = fig ? fig.h : screenH
+  const height = fig ? fig.h - FIG_TOP - FIG_BOTTOM : screenH
+  const drawW = svgW
   const total = Math.max(profile?.total_length ?? 1, 1e-6)
   const [x0, x1] = xDomain ?? [0, total]
   const comparing = Boolean(compare && show.compare)
@@ -240,7 +259,7 @@ export function ProfileViewer({
     const pad = Math.max((hi - lo) * 0.1, unit === 'ft' ? 1 : 0.3)
     const yMin = lo - pad * 0.6
     const yMax = hi + pad
-    const iw = Math.max(width - PAD.left - PAD.right, 60)
+    const iw = Math.max(drawW - PAD.left - PAD.right, 60)
     const hasCap = links.some((l) => l.capacity != null)
     const pipeRows = PIPE_ROWS.filter((r) => r !== 'Full (%)' || hasCap)
     const bandH = band ? (NODE_ROWS.length + pipeRows.length) * BAND_ROW + 6 : 0
@@ -326,6 +345,8 @@ export function ProfileViewer({
       xTicks: ticks(x0, x1, xStep),
       yTicks: ticks(yMin, yMax, yStep),
       hasResults: withHgl.length > 0,
+      // Horizontal units per pixel over vertical units per pixel.
+      ve: ((x1 - x0) / iw) / ((yMax - yMin) / ih),
       bandTop: PAD.top + ih + 40,
       bandH,
       pipeRows,
@@ -333,7 +354,7 @@ export function ProfileViewer({
       anySurcharge: pipes.some((p) => p.surcharged),
       anyFlood: manholes.some((m) => m.flooded),
     }
-  }, [profile, width, height, x0, x1, unit, compare, comparing, show.max, show.egl, g, band])
+  }, [profile, drawW, height, x0, x1, unit, compare, comparing, show.max, show.egl, g, band])
 
   const distAt = useCallback(
     (clientX: number) => {
@@ -413,31 +434,53 @@ export function ProfileViewer({
     )
   }
 
-  const exportPng = () => {
-    const svg = svgRef.current
-    if (!svg || !profile) return
-    const xml = new XMLSerializer().serializeToString(svg)
+  const fileBase = profile ? `profile_${safeName(profile.start)}_${safeName(profile.end)}` : 'profile'
+  const download = (blob: Blob, name: string) => {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = name
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  }
+  const toPng = (xml: string, w: number, h: number, scale: number, name: string) => {
     const img = new Image()
     const url = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml' }))
     img.onload = () => {
-      const scale = 2
       const c = document.createElement('canvas')
-      c.width = svg.clientWidth * scale
-      c.height = svg.clientHeight * scale
+      c.width = w * scale
+      c.height = h * scale
       const ctx = c.getContext('2d')!
       ctx.scale(scale, scale)
-      ctx.drawImage(img, 0, 0)
+      ctx.drawImage(img, 0, 0, w, h)
       URL.revokeObjectURL(url)
-      c.toBlob((b) => {
-        if (!b) return
-        const a = document.createElement('a')
-        a.href = URL.createObjectURL(b)
-        a.download = `profile_${safeName(profile.start)}_${safeName(profile.end)}.png`
-        a.click()
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-      })
+      c.toBlob((b) => b && download(b, name))
     }
     img.src = url
+  }
+  /** The drawing as it is on screen. */
+  const exportPng = () => {
+    const svg = svgRef.current
+    if (!svg || !profile) return
+    toPng(new XMLSerializer().serializeToString(svg), svg.clientWidth, svg.clientHeight, 2, `${fileBase}.png`)
+  }
+  const defaultTitle = profile ? `Profile ${profile.start} to ${profile.end}` : 'Profile'
+  /** A report-ready figure: title, scenario and time, legend, own size and style. Drawn synchronously, so the screen never shows it. */
+  const exportFigure = (fmt: 'png' | 'svg') => {
+    if (!profile || !plot) return
+    const size = FIG_SIZES[figSize]
+    const w = size ? size[0] : width
+    const h = size ? size[1] : screenH + FIG_TOP + FIG_BOTTOM
+    const subParts = [scenarioLabel, timeLabel && plot.hasResults ? prettyTime(timeLabel) : null, `${profile.total_length.toFixed(unit === 'ft' ? 0 : 1)} ${unit}`]
+    setCursor(null)
+    flushSync(() => setFig({ w, h, title: figTitle.trim() || defaultTitle, sub: subParts.filter(Boolean).join(' · '), light: figLight }))
+    const svg = svgRef.current
+    const xml = svg ? new XMLSerializer().serializeToString(svg) : null
+    flushSync(() => setFig(null))
+    if (!xml) return
+    const name = `${safeName(figTitle.trim() || fileBase)}`
+    if (fmt === 'svg') download(new Blob([xml], { type: 'image/svg+xml' }), `${name}.svg`)
+    else toPng(xml, w, h, 2, `${name}.png`)
+    setFigOpen(false)
   }
 
   /** Zoom to a stretch with a little room either side. */
@@ -498,6 +541,7 @@ export function ProfileViewer({
     items.push({ label: showTable ? 'Hide the table' : 'Show the table', icon: <Table2 className="h-3.5 w-3.5" />, onSelect: () => setShowTable((s) => !s) })
     items.push({ label: 'Download CSV', icon: <Download className="h-3.5 w-3.5" />, onSelect: exportCsv })
     items.push({ label: 'Download PNG', icon: <Download className="h-3.5 w-3.5" />, onSelect: exportPng })
+    items.push({ label: 'Export figure…', icon: <ImageDown className="h-3.5 w-3.5" />, onSelect: () => setFigOpen(true) })
     return items
   }
   const openMenu = (e: ReactMouseEvent, target: Sel | null) => {
@@ -593,6 +637,11 @@ export function ProfileViewer({
             <Download className="h-3.5 w-3.5" /> PNG
           </Button>
         </Tooltip>
+        <Tooltip content="Export a figure for a report: title, legend, size and print style">
+          <Button size="sm" variant="ghost" disabled={!profile} onClick={() => setFigOpen(true)}>
+            <ImageDown className="h-3.5 w-3.5" /> Figure
+          </Button>
+        </Tooltip>
         {!fill && (
           <Tooltip content={tall ? 'Smaller' : 'Taller'}>
             <Button size="sm" variant="ghost" onClick={() => setTall((t) => !t)} aria-label={tall ? 'Make the drawing smaller' : 'Make the drawing taller'}>
@@ -638,6 +687,19 @@ export function ProfileViewer({
     </>
   )
 
+  const legendEntries: { color: string; label: string; kind: 'fill' | 'line' | 'dash' | 'dot' }[] = plot
+    ? [
+        { color: C.ground, label: 'Ground', kind: 'line' as const },
+        ...(plot.hasResults ? [{ color: C.water, label: 'Water', kind: 'fill' as const }] : []),
+        ...(plot.hasResults ? [{ color: C.hgl, label: compare?.currentLabel ? `HGL · ${compare.currentLabel}` : 'HGL', kind: 'dash' as const }] : []),
+        ...(comparing && plot.cmpHgl ? [{ color: C.compare, label: `HGL · ${compare?.label}`, kind: 'line' as const }] : []),
+        ...(show.max && plot.maxHgl ? [{ color: C.maxHgl, label: 'Max HGL', kind: 'dot' as const }] : []),
+        ...(show.egl && plot.egl ? [{ color: C.egl, label: 'EGL', kind: 'dash' as const }] : []),
+        ...(plot.anySurcharge ? [{ color: C.surcharge, label: 'Surcharged', kind: 'line' as const }] : []),
+        ...(plot.anyFlood ? [{ color: C.flood, label: 'Flooding', kind: 'fill' as const }] : []),
+      ]
+    : []
+
   const empty = !profile && !loading && !error
 
   const chart = (
@@ -658,8 +720,8 @@ export function ProfileViewer({
       {plot && profile && (
         <svg
           ref={svgRef}
-          width={width}
-          height={height}
+          width={svgW}
+          height={svgH}
           className="absolute inset-x-0 top-0 block max-w-full"
           style={fill ? undefined : { position: 'static' }}
           xmlns="http://www.w3.org/2000/svg"
@@ -710,7 +772,20 @@ export function ProfileViewer({
               <line x1="0" y1="0" x2="0" y2="12" stroke={C.soilLine} strokeWidth="2" />
             </pattern>
           </defs>
-          <rect x="0" y="0" width={width} height={height} fill={C.bg} />
+          <rect x="0" y="0" width={svgW} height={svgH} fill={fig ? (fig.light ? '#ffffff' : C.bg) : C.bg} />
+          {fig && (
+            <g>
+              <text x={PAD.left} y={24} fill={C.text} fontSize="17" fontWeight="650">
+                {fig.title}
+              </text>
+              {fig.sub && (
+                <text x={PAD.left} y={42} fill={C.muted} fontSize="11.5">
+                  {fig.sub}
+                </text>
+              )}
+            </g>
+          )}
+          <g transform={fig ? `translate(0 ${FIG_TOP})` : undefined}>
           {plot.yTicks.map((v) => (
             <g key={`y${v}`}>
               <line x1={PAD.left} x2={PAD.left + plot.iw} y1={plot.sy(v)} y2={plot.sy(v)} stroke={C.grid} strokeWidth="0.75" />
@@ -915,7 +990,7 @@ export function ProfileViewer({
               </text>
             )
           })}
-          {timeLabel && plot.hasResults && (
+          {timeLabel && plot.hasResults && !fig && (
             <text x={PAD.left + plot.iw - 6} y={PAD.top + 16} textAnchor="end" fill={C.text} fontSize="13" fontWeight="650">
               {prettyTime(timeLabel)}
             </text>
@@ -925,6 +1000,30 @@ export function ProfileViewer({
               No results yet. Run the model to see water levels.
             </text>
           )}
+          <text x={PAD.left + plot.iw} y={PAD.top + plot.ih + 32} textAnchor="end" fill={C.muted} fontSize="10">
+            V.E. {plot.ve >= 10 ? Math.round(plot.ve) : plot.ve.toFixed(1)}×
+          </text>
+          </g>
+          {fig && (() => {
+            let x = PAD.left
+            const y = svgH - 12
+            return legendEntries.map((e) => {
+              const gx = x
+              x += 26 + e.label.length * 6.2 + 14
+              return (
+                <g key={e.label} transform={`translate(${gx} ${y})`}>
+                  {e.kind === 'fill' ? (
+                    <rect x="0" y="-5" width="18" height="9" rx="1.5" fill={e.color} />
+                  ) : (
+                    <line x1="0" y1="0" x2="18" y2="0" stroke={e.color} strokeWidth="2" strokeDasharray={e.kind === 'dash' ? '5 3' : e.kind === 'dot' ? '2 2' : undefined} />
+                  )}
+                  <text x="24" y="0" dominantBaseline="middle" fill={C.text} fontSize="11">
+                    {e.label}
+                  </text>
+                </g>
+              )
+            })
+          })()}
         </svg>
       )}
       {/* Without fill the svg sits in the flow; with fill it is absolute, so the box needs no height of its own. */}
@@ -1046,6 +1145,41 @@ export function ProfileViewer({
     </div>
   )
 
+  const figDialog = (
+    <Dialog open={figOpen} onOpenChange={setFigOpen}>
+      <DialogContent title="Export figure" description="A titled figure with its legend, ready for a report or slide.">
+        <div className="flex flex-col gap-3">
+          <label className="flex flex-col gap-1 text-[12px] font-medium text-fg-soft">
+            Title
+            <input className="field text-[13px]" value={figTitle} placeholder={defaultTitle} onChange={(e) => setFigTitle(e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1 text-[12px] font-medium text-fg-soft">
+            Size
+            <select className="field text-[13px]" value={figSize} onChange={(e) => setFigSize(e.target.value as FigSize)}>
+              <option value="slide">Slide, 16:9 (1600 × 900)</option>
+              <option value="page">Report page, landscape (1400 × 760)</option>
+              <option value="wide">Long profile (2000 × 800)</option>
+              <option value="screen">As on screen</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-2 text-[12px] text-fg-soft">
+            <input type="checkbox" checked={figLight} onChange={(e) => setFigLight(e.target.checked)} />
+            Print style (white background)
+          </label>
+          <p className="m-0 text-[11.5px] text-muted">Uses the current zoom, time, lines and data band. PNG is saved at twice the size.</p>
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="outline" onClick={() => exportFigure('svg')}>
+              SVG
+            </Button>
+            <Button size="sm" variant="primary" onClick={() => exportFigure('png')}>
+              <Download className="h-3.5 w-3.5" /> Download PNG
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+
   if (fill) {
     // Full page: no card around it (the page is the frame), and the drawing takes the room left.
     return (
@@ -1054,6 +1188,7 @@ export function ProfileViewer({
         {chart}
         {legend}
         {table}
+        {figDialog}
       </div>
     )
   }
@@ -1063,6 +1198,7 @@ export function ProfileViewer({
       {chart}
       {legend}
       {table}
+      {figDialog}
     </div>
   )
 }
