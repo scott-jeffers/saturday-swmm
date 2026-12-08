@@ -28,7 +28,7 @@ import { Check, History, FlaskConical,
   Sprout,
   ChartSpline,
   BookOpen,
-  Workflow, Menu, X as XIcon, FolderOpen, LayoutGrid, Power, GitBranch } from 'lucide-react'
+  Workflow, Menu, X as XIcon, FolderOpen, LayoutGrid, Power, GitBranch, Mountain, ChartLine } from 'lucide-react'
 import { KeyboardShortcuts } from '../KeyboardShortcuts'
 import { ModelCheckDialog } from '../ModelCheckDialog'
 import { UndoRedoControls } from '../UndoRedo'
@@ -91,7 +91,7 @@ const NAV_GROUPS: { label: string; items: NavDef[] }[] = [
 
 /**
  * Desktop navigation: a few workspace tabs across the top instead of a long sidebar.
- * Model setup and Scenarios each hold several existing pages, listed in a sub-nav
+ * Model setup holds several existing pages (Rainfall and Scenarios too), listed in a sub-nav
  * on the left of the page. Every page keeps its URL.
  */
 type Section = { label: string; items: NavDef[] }
@@ -99,31 +99,34 @@ const SETUP: Section = {
   label: 'Model setup',
   items: [
     { to: '/settings', label: 'Simulation options', icon: Settings2, tone: 'text-ic-tools' },
-    { to: '/table', label: 'Elements', icon: Table2, tone: 'text-ic-data' },
+    { to: '/storm', label: 'Rainfall', icon: CloudRain, tone: 'text-ic-rain' },
     { to: '/lid', label: 'LID controls', icon: Sprout, tone: 'text-ic-land' },
     { to: '/quality', label: 'Water quality', icon: FlaskConical, tone: 'text-ic-water' },
     { to: '/controls', label: 'Control rules', icon: Workflow, tone: 'text-ic-scen' },
     { to: '/series', label: 'Series & curves', icon: ChartSpline, tone: 'text-ic-data' },
-    { to: '/data', label: 'INP text', icon: Code2, tone: 'text-ic-code' },
-  ],
-}
-const SCENARIOS: Section = {
-  label: 'Scenarios',
-  items: [
     { to: '/scenarios', label: 'Scenarios', icon: GitBranch, tone: 'text-ic-scen' },
     { to: '/runs', label: 'Runs', icon: LayoutGrid, tone: 'text-ic-scen' },
+    { to: '/data', label: 'INP text', icon: Code2, tone: 'text-ic-code' },
   ],
 }
 type TabDef = { to: string; label: string; icon: typeof MapIcon; tone: string; section?: Section; match?: string[] }
 const TABS: TabDef[] = [
   { to: '/map', label: 'Map', icon: MapIcon, tone: 'text-ic-land' },
   { to: '/settings', label: 'Model setup', icon: Settings2, tone: 'text-ic-tools', section: SETUP },
-  { to: '/storm', label: 'Rainfall', icon: CloudRain, tone: 'text-ic-rain' },
-  { to: '/scenarios', label: 'Scenarios', icon: GitBranch, tone: 'text-ic-scen', section: SCENARIOS },
+  { to: '/table', label: 'Table', icon: Table2, tone: 'text-ic-data' },
+  // Profile and Graphs are the map page's own views, full page.
+  { to: '/map?panel=profile', label: 'Profile', icon: Mountain, tone: 'text-ic-results' },
+  { to: '/map?panel=charts', label: 'Graphs', icon: ChartLine, tone: 'text-ic-water' },
   { to: '/results', label: 'Results', icon: ChartColumnIncreasing, tone: 'text-ic-results' },
 ]
 const tabPaths = (tab: TabDef) => tab.section ? tab.section.items.map((i) => i.to) : [tab.to]
 const onPath = (pathname: string, to: string) => pathname === to || pathname.startsWith(`${to}/`)
+/** Map, Profile and Graphs share /map: the panel in the query tells them apart. */
+function tabActive(tab: TabDef, pathname: string, search: string): boolean {
+  const [path, query] = tab.to.split('?')
+  if (path === '/map') return pathname === '/map' && (new URLSearchParams(search).get('panel') ?? '') === (new URLSearchParams(query ?? '').get('panel') ?? '')
+  return tabPaths(tab).some((p) => onPath(pathname, p))
+}
 export function sectionFor(pathname: string): Section | null {
   return TABS.find((tab) => tab.section && tabPaths(tab).some((p) => onPath(pathname, p)))?.section ?? null
 }
@@ -687,7 +690,7 @@ export function AppShell({
                     <TopTab
                       key={tab.to}
                       tab={tab}
-                      active={tabPaths(tab).some((p) => onPath(location.pathname, p))}
+                      active={tabActive(tab, location.pathname, location.search)}
                       badge={tab.to === '/results' && flooded ? flooded : undefined}
                       badgeTitle={`${flooded} flooded node${flooded === 1 ? '' : 's'} in the last run`}
                     />

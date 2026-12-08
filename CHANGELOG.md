@@ -5,6 +5,15 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Full-page tabs and a cleaner map**
+- The top bar now reads Map, Model setup, Table, Profile, Graphs and Results.
+  - Table, Profile and Graphs are full pages. Profile and Graphs have a **Show on map** button that keeps the selection, and the Table's "Show on map" does the same.
+  - Rainfall, Scenarios and Runs moved under Model setup. Elements is the Table tab.
+- The map has no tool row:
+  - **Edit** is a single toggle in a small group at the map's top right, next to Measure and ⋯. With Edit off, the map shows results.
+  - Run summary and Flow lines moved to the ⋯ menu.
+  - The bottom panel is gone.
+
 **Simpler layer colours, and a taller inspector**
 - A layer's colour is either **Single** or **Graduated**. Graduated can use any value: the results as they play with the time bar (depth, flow or runoff, the default), result summaries such as maximum flow or velocity, and inputs such as length, diameter or slope.
 - The inspector shows every property down the full height of the right side, without a small scrolling box.
