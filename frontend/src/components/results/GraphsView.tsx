@@ -97,6 +97,7 @@ export function GraphsView({
   hasResults,
   runStamp,
   onShowOnMap,
+  onSelectElement,
   height,
   stacked = false,
 }: {
@@ -109,13 +110,18 @@ export function GraphsView({
   /** Changes after each run so graphs refetch. */
   runStamp?: string
   onShowOnMap: (item: { object_type: GraphKind; id: string }) => void
+  /** Select it and show its properties in the inspector. */
+  onSelectElement?: (item: { object_type: GraphKind; id: string }) => void
   height: number
   /** A narrow space (a split-view pane): the element list sits above the graphs. */
   stacked?: boolean
 }) {
   const [filter, setFilter] = useState('')
   const [open, setOpen] = useState<Record<string, boolean>>({})
-  const elementMenu = useElementMenu({ onZoom: (t) => onShowOnMap({ object_type: t.object_type as GraphKind, id: t.id }) })
+  const elementMenu = useElementMenu({
+    onZoom: (t) => onShowOnMap({ object_type: t.object_type as GraphKind, id: t.id }),
+    onSelect: onSelectElement ? (t) => onSelectElement({ object_type: t.object_type as GraphKind, id: t.id }) : undefined,
+  })
   const [vars, setVars] = useState<Record<GraphKind, string> & { lid?: string }>(DEFAULT_VAR)
 
   const tsSection = useQuery({ queryKey: ['section', 'TIMESERIES'], queryFn: () => api.getSection('TIMESERIES'), retry: false })

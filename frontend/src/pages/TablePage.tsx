@@ -748,8 +748,9 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
         </TabsList>
 
         {tabMeta.map(({ value: kind }) => (
-          <TabsContent key={kind} value={kind} className="min-h-0 flex-1">
-            <div className="mt-3 flex h-[calc(100vh-210px)] min-h-[320px] flex-col overflow-hidden rounded-[var(--radius-panel)] border border-border bg-elevated">
+          <TabsContent key={kind} value={kind} className="min-h-0 flex-1 data-[state=active]:flex data-[state=active]:flex-col">
+            {/* Fills what is left of the page, so the grid's own scrollbars (both ways) stay in view. */}
+            <div className="mt-3 flex min-h-[320px] flex-1 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-border bg-elevated">
               {network.isLoading && <p className="p-4 text-sm text-muted">Loading network…</p>}
               {network.isError && <p className="p-4 text-sm text-danger">{(network.error as Error).message}</p>}
               {network.data && kind === tab && (onlyIds || selected.size > 0) && (
