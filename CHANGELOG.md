@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Graduated colours by attribute**
+- Any SWMM layer (conduits, junctions, subcatchments and more) and any GIS reference layer can be coloured by a value, the way QGIS does it. In Layers, open a layer's style and set Colour to Graduated.
+- Pick the value, a colour ramp (with Flip), and either Classes (3 to 9, with natural breaks, equal interval or quantile) or a smooth Gradient.
+- Links can also get wider lines for higher values.
+- A legend shows the classes in the style panel and under the layer in the tree.
+- Layer colours show in Edit and Review. Results mode keeps colouring by results.
+
 **One scenario menu and a clearer map bar**
 - The project, scenario, storm and compare dropdowns are now one button ("drexel · With LID · 100-yr storm"). It opens one menu with Project, Scenario, Storm (or Results, online) and Compare with, top to bottom. While comparing, a "vs …" chip with a ✕ stays in the bar.
 - Map bar:

@@ -7,11 +7,14 @@
  * read here (GeoJSON, zipped shapefiles, KML/KMZ) and kept with the model.
  */
 
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp, Compass, Eye, EyeOff, Globe, Maximize2, Mountain, Paintbrush, Plus, Trash2, Upload } from 'lucide-react'
 import { MapContextMenu, type MenuItem } from './MapContextMenu'
 import { ApiError, api, type GisLayer, type GisLayerStyle, type GisWebSource } from '../../api/client'
+import type { FeatureCollection } from 'geojson'
+import { defaultGraduated, gradLegend, gradScale, type Graduated, type GradScale } from '../../lib/graduated'
+import { ColourModeSwitch, GradLegend, GraduatedEditor } from './GraduatedEditor'
 import { CrsPicker } from '../CrsPicker'
 import { Button, Dialog, DialogContent, Switch, useToast } from '../ui'
 import { clearCamera } from '../../lib/mapViewStore'
@@ -333,23 +336,13 @@ export function BackgroundLayersPanel({
                 </div>
               </div>
 
+              {tree && !open && layer.style?.graduated?.scale ? (
+                <GradLegend rows={gradLegend(layer.style.graduated.scale as GradScale)} className="mb-1 ml-6 mt-0.5" />
+              ) : null}
               {open ? (
                 <div className={cn('space-y-2 text-[11px] text-muted', tree ? 'mx-1 mt-1 rounded-lg bg-fg/[0.035] p-2.5' : 'mt-2 border-t border-border pt-2')}>
                   {layer.type === 'vector' ? (
-                    <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Colour">
-                      {LAYER_COLORS.map((c) => (
-                        <button
-                          key={c}
-                          type="button"
-                          role="radio"
-                          aria-checked={color === c}
-                          aria-label={c}
-                          onClick={() => patch.mutate({ id: layer.id, style: { color: c } })}
-                          className={cn('h-5 w-5 rounded-full border-2', color === c ? 'border-fg' : 'border-transparent')}
-                          style={{ background: c }}
-                        />
-                      ))}
-                    </div>
+                    <GisColour layer={layer} color={color} onStyle={(st) => patch.mutate({ id: layer.id, style: st })} />
                   ) : null}
                   <Slider label="Opacity" value={layer.opacity} min={0} max={1} step={0.05} fmt={(v) => `${Math.round(v * 100)} %`} onChange={(v) => patch.mutate({ id: layer.id, opacity: v })} />
                   {layer.type === 'vector' && (layer.geometry_types ?? []).some((g) => /Polygon/.test(g)) ? (
@@ -585,5 +578,86 @@ function WebLayerDialog({
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** A vector layer's colour: one colour, or graduated by a numeric field. */
+function GisColour({ layer, color, onStyle }: { layer: GisLayer; color: string; onStyle: (st: GisLayerStyle) => void }) {
+  const g = layer.style?.graduated?.attr ? (layer.style.graduated as Graduated & { scale?: GradScale }) : null
+  const [want, setWant] = useState(false)
+  const features = useQuery({
+    queryKey: ['gis-features', layer.id, layer.feature_count],
+    enabled: want || Boolean(g),
+    staleTime: Infinity,
+    queryFn: async (): Promise<FeatureCollection> => {
+      if (layer.data) return layer.data
+      const r = await fetch(`/api/gis/preview/${encodeURIComponent(layer.id)}/vector.geojson`)
+      if (!r.ok) throw new Error(r.statusText)
+      return (await r.json()) as FeatureCollection
+    },
+  })
+  const numeric = useMemo(() => {
+    const out: Record<string, number[]> = {}
+    for (const f of features.data?.features ?? []) {
+      for (const [k, v] of Object.entries(f.properties ?? {})) {
+        const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN
+        if (Number.isFinite(n)) (out[k] ??= []).push(n)
+      }
+    }
+    return out
+  }, [features.data])
+  const fields = Object.keys(numeric).filter((k) => numeric[k]!.length > 0)
+  const apply = (next: Graduated) => {
+    const scale = gradScale(numeric[next.attr] ?? [], next)
+    if (scale) onStyle({ graduated: { ...next, scale } })
+  }
+  const scale = g?.scale
+  return (
+    <div className="space-y-2">
+      <ColourModeSwitch
+        graduated={Boolean(g)}
+        onSingle={() => {
+          setWant(false)
+          onStyle({ graduated: {} })
+        }}
+        onGraduated={() => setWant(true)}
+      />
+      {g || want ? (
+        features.isLoading ? (
+          <p className="m-0">Reading the layer’s fields…</p>
+        ) : !fields.length ? (
+          <p className="m-0">This layer has no numeric fields to colour by.</p>
+        ) : g ? (
+          <GraduatedEditor value={g} options={fields.map((f) => ({ key: f, label: f }))} onChange={apply} legend={scale ? gradLegend(scale) : undefined} />
+        ) : (
+          <label className="flex items-center gap-2">
+            <span className="w-14 shrink-0">Value</span>
+            <select className="field h-7 min-w-0 flex-1 py-0 text-[12px]" defaultValue="" onChange={(e) => e.target.value && apply(defaultGraduated(e.target.value))} aria-label="Colour by field">
+              <option value="">Choose a field…</option>
+              {fields.map((f) => (
+                <option key={f} value={f}>
+                  {f}
+                </option>
+              ))}
+            </select>
+          </label>
+        )
+      ) : (
+        <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Colour">
+          {LAYER_COLORS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              role="radio"
+              aria-checked={color === c}
+              aria-label={c}
+              onClick={() => onStyle({ color: c })}
+              className={cn('h-5 w-5 rounded-full border-2', color === c ? 'border-fg' : 'border-transparent')}
+              style={{ background: c }}
+            />
+          ))}
+        </div>
+      )}
+    </div>
   )
 }

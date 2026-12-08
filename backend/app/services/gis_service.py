@@ -172,6 +172,9 @@ class GisService:
             # an empty label field turns labels off
             if style.get("label_field") == "":
                 style.pop("label_field")
+            # an empty graduated style turns graduated colours off
+            if "graduated" in style and not (isinstance(style["graduated"], dict) and style["graduated"].get("attr")):
+                style.pop("graduated")
             found["style"] = style
         self._write_manifest(man)
         return self._layer_to_api(found)

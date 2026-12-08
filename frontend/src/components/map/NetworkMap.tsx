@@ -84,7 +84,8 @@ interface NetworkMapProps {
   /** XYZ / WMS tile URL template for the `custom` basemap ({z}/{x}/{y} or {bbox-epsg-3857}). */
   customTilesUrl?: string
   /** Colour elements by a chosen property or check result (overrides the default colours). */
-  thematic?: ThematicStyle | null
+  /** One colouring, or several (one per element type: nodes, links, subcatchments). */
+  thematic?: ThematicStyle | ThematicStyle[] | null
   network: ModelNetwork
   basemap: BasemapMode
   showSubcatchments: boolean
@@ -1308,8 +1309,12 @@ export type ThematicStyle = {
   widthById?: Record<string, number>
 }
 
-function applyThematic(map: MapLibreMap, t: ThematicStyle | null | undefined) {
-  if (!t) return
+function applyThematic(map: MapLibreMap, th: ThematicStyle | ThematicStyle[] | null | undefined) {
+  if (!th) return
+  for (const t of Array.isArray(th) ? th : [th]) applyOneThematic(map, t)
+}
+
+function applyOneThematic(map: MapLibreMap, t: ThematicStyle) {
   const pairs: string[] = []
   for (const [id, c] of Object.entries(t.colorById)) pairs.push(id, c)
   const expr = (pairs.length ? ['match', ['to-string', ['get', 'id']], ...pairs, t.fallback] : t.fallback) as maplibregl.ExpressionSpecification

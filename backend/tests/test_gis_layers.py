@@ -58,6 +58,11 @@ def test_style_patch_web_and_geojson_layers(project: Path) -> None:
     assert styled["style"] == {"color": "#ff0000", "label_field": "name"}
     cleared = gis_service.patch_layer(a["id"], {"style": {"label_field": ""}})
     assert cleared["style"] == {"color": "#ff0000"}
+    grad = {"attr": "area", "palette": "Viridis", "mode": "classes", "classes": 3, "method": "jenks", "scale": {"mode": "classes", "edges": [0, 1, 2, 3], "colors": ["#000000", "#555555", "#ffffff"]}}
+    graded = gis_service.patch_layer(a["id"], {"style": {"graduated": grad}})
+    assert graded["style"]["graduated"]["attr"] == "area"
+    ungraded = gis_service.patch_layer(a["id"], {"style": {"graduated": {}}})
+    assert "graduated" not in ungraded["style"]
 
     w = gis_service.add_web_layer("Imagery", {"kind": "xyz", "url": "https://tiles.example.com/{z}/{x}/{y}.png"})
     assert w["type"] == "tiles" and w["web"]["kind"] == "xyz" and w["preview_url"] is None
