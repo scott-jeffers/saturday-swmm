@@ -1,14 +1,19 @@
 /**
- * LID controls: each design as a cross-section of its layers with labelled
- * parameters, and where it is placed ([LID_USAGE]).
+ * LID controls, laid out like Water quality: a section list on the left
+ * (Designs and Pollutant removal; Placements and Coverage) and one section at
+ * a time. Designs are [LID_CONTROLS], drawn as a cross-section of their layers;
+ * placements are [LID_USAGE].
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, CopyPlus, LineChart, MoreHorizontal, Pencil, Plus, Save, Trash2, Undo2, ZoomIn } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Copy, CopyPlus, Filter, LineChart, MapPin, MoreHorizontal, PieChart, Plus, Save, Sprout, Trash2, Undo2, ZoomIn, type LucideIcon } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
-import { AlertDialog, Button, PageHeader, useToast } from '../components/ui'
+import { AlertDialog, Button, useToast } from '../components/ui'
 import { MapContextMenu, type MenuItem } from '../components/map/MapContextMenu'
+import { sideItemClass } from '../components/AppLifecycle'
+import { FormSection, ViewHeader } from '../components/storm/RainParts'
+import { EmptyBox, FilterBox, ItemList, SubGrid } from '../components/quality/QualityParts'
 import { cn } from '../lib/cn'
 import {
   LAYER_LABEL,
@@ -39,11 +44,64 @@ import { MANUAL } from '../lib/manual'
 
 type Menu = { x: number; y: number; items: MenuItem[] }
 const ic = 'h-3.5 w-3.5'
+const plural = (n: number, w: string) => `${n.toLocaleString('en-US')} ${w}${n === 1 ? '' : 's'}`
+
+/* ------------------------------------------------------------- section nav */
+
+type LidView = 'designs' | 'removal' | 'placements' | 'coverage'
+const VIEWS: { id: LidView; label: string; icon: LucideIcon; group: 'designs' | 'placement' }[] = [
+  { id: 'designs', label: 'Designs', icon: Sprout, group: 'designs' },
+  { id: 'removal', label: 'Pollutant removal', icon: Filter, group: 'designs' },
+  { id: 'placements', label: 'Placements', icon: MapPin, group: 'placement' },
+  { id: 'coverage', label: 'Coverage', icon: PieChart, group: 'placement' },
+]
+const lidViewOf = (tab: string | null): LidView => (VIEWS.some((v) => v.id === tab) ? (tab as LidView) : 'designs')
+
+/** The page's section list, styled like Water quality's: a column on wide screens, a row of tabs on narrow ones. */
+function LidNav({ view, onChange, counts, alerts }: { view: LidView; onChange: (v: LidView) => void; counts: Partial<Record<LidView, number>>; alerts: Partial<Record<LidView, boolean>> }) {
+  const item = (v: (typeof VIEWS)[number], compact = false) => {
+    const Icon = v.icon
+    const on = v.id === view
+    return (
+      <button key={v.id} type="button" aria-current={on ? 'page' : undefined} onClick={() => onChange(v.id)} className={cn(sideItemClass(true, on), compact && 'w-auto shrink-0')}>
+        {on && !compact && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent" aria-hidden />}
+        <Icon className="h-4 w-4 shrink-0 text-ic-land" strokeWidth={on ? 2.2 : 1.9} aria-hidden />
+        <span className="min-w-0 flex-1 truncate text-left">{v.label}</span>
+        {alerts[v.id] && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-danger" aria-label="Needs fixing" />}
+        {counts[v.id] != null && <span className="text-[11.5px] tabular-nums text-muted">{counts[v.id]}</span>}
+      </button>
+    )
+  }
+  return (
+    <>
+      <nav aria-label="LID controls" className="print-hidden hidden w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border bg-elevated px-2 py-3 md:flex">
+        <div className="px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Designs</div>
+        {VIEWS.filter((v) => v.group === 'designs').map((v) => item(v))}
+        <div className="px-2.5 pb-1 pt-4 text-[11px] font-medium uppercase tracking-wide text-muted">Placement</div>
+        {VIEWS.filter((v) => v.group === 'placement').map((v) => item(v))}
+      </nav>
+      <nav aria-label="LID controls" className="print-hidden flex gap-1 overflow-x-auto border-b border-border bg-elevated px-3 py-1.5 md:hidden">
+        {VIEWS.map((v) => item(v, true))}
+      </nav>
+    </>
+  )
+}
+
+/* -------------------------------------------------------------------- page */
 
 export function LidPage() {
   const qc = useQueryClient()
   const { toast } = useToast()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const view = lidViewOf(searchParams.get('tab'))
+  const setView = (v: LidView) => {
+    const next = new URLSearchParams(searchParams)
+    if (v === 'designs') next.delete('tab')
+    else next.set('tab', v)
+    setSearchParams(next, { replace: true })
+  }
+
   // The section's own text, so the comment lines that describe each design survive a save.
   const inp = useQuery({ queryKey: ['inp'], queryFn: api.getInp, retry: false })
   const usage = useQuery({ queryKey: ['section', 'LID_USAGE'], queryFn: () => api.getSection('LID_USAGE'), retry: false })
@@ -64,6 +122,8 @@ export function LidPage() {
   const [layer, setLayer] = useState<LidLayer | null>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  const [subFilter, setSubFilter] = useState('')
+  const [lidFilter, setLidFilter] = useState('')
   const nameRef = useRef<HTMLInputElement>(null)
 
   const reset = () => {
@@ -78,7 +138,7 @@ export function LidPage() {
   const subs = useMemo(
     () =>
       (subsSec.data?.rows ?? [])
-        .map((r) => ({ id: r.values[0] ?? '', area: Number(r.values[3]) }))
+        .map((r) => ({ id: r.values[0] ?? '', area: Number(r.values[3]), pctImp: Number(r.values[4]) }))
         .filter((s) => s.id)
         .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true })),
     [subsSec.data],
@@ -89,7 +149,6 @@ export function LidPage() {
   const reportKeys = useMemo(() => new Set(parseLidReports((lidRuns.data?.reports ?? []).map((r) => r.text)).map((r) => r.key)), [lidRuns.data])
 
   const design = designs.find((d) => d.name === sel) ?? null
-  const designUses = uses.map((u, i) => ({ u, i })).filter(({ u }) => u.lid === sel)
 
   const save = useMutation({
     mutationFn: async () => {
@@ -110,12 +169,20 @@ export function LidPage() {
     setDesigns((all) => all.map((d) => (d.name === design.name ? fn(d) : d)))
     setDirtyControls(true)
   }
+  const editNamed = (name: string, fn: (d: LidDesign) => LidDesign) => {
+    setDesigns((all) => all.map((d) => (d.name === name ? fn(d) : d)))
+    setDirtyControls(true)
+  }
   const editUse = (i: number, patch: Partial<LidUse>) => {
     setUses((all) => all.map((u, j) => (j === i ? { ...u, ...patch } : u)))
     setDirtyUsage(true)
   }
   const removeUse = (i: number) => {
     setUses((all) => all.filter((_, j) => j !== i))
+    setDirtyUsage(true)
+  }
+  const addUse = (sub: string, lid: string) => {
+    setUses((all) => [...all, { subcatchment: sub, lid, number: '1', area: us ? '100' : '10', width: '0', initSat: '0', fromImp: '25', toPerv: '0', rptFile: '', drainTo: '', fromPerv: '' }])
     setDirtyUsage(true)
   }
 
@@ -130,6 +197,7 @@ export function LidPage() {
     setSel(d.name)
     setLayer(null)
     setDirtyControls(true)
+    setView('designs')
   }
   const duplicateDesign = (name: string) => {
     const src = designs.find((d) => d.name === name)
@@ -171,29 +239,27 @@ export function LidPage() {
   const designMenu = (name: string): MenuItem[] => [
     { kind: 'header', label: name },
     {
-      label: 'Rename',
-      icon: <Pencil className={ic} />,
+      label: 'Show placements',
+      icon: <MapPin className={ic} />,
       onSelect: () => {
-        setSel(name)
-        window.setTimeout(() => nameRef.current?.select(), 0)
+        setLidFilter(name)
+        setSubFilter('')
+        setView('placements')
       },
     },
     { label: 'Duplicate', icon: <CopyPlus className={ic} />, onSelect: () => duplicateDesign(name) },
     { kind: 'separator' },
     { label: 'Delete', icon: <Trash2 className={ic} />, danger: true, onSelect: () => askDelete(name) },
   ]
+  const zoomTo = (id: string) => {
+    focusOnMap({ object_type: 'subcatchment', id })
+    navigate('/map')
+  }
   const useMenu = (u: LidUse, i: number): MenuItem[] => {
     const key = `${u.subcatchment} · ${u.lid}`
     return [
       { kind: 'header', label: key },
-      {
-        label: 'Zoom to on the map',
-        icon: <ZoomIn className={ic} />,
-        onSelect: () => {
-          focusOnMap({ object_type: 'subcatchment', id: u.subcatchment })
-          navigate('/map')
-        },
-      },
+      { label: 'Zoom to on the map', icon: <ZoomIn className={ic} />, onSelect: () => zoomTo(u.subcatchment) },
       {
         label: 'Show in Graphs',
         hint: reportKeys.has(key) ? undefined : 'after a run',
@@ -205,191 +271,281 @@ export function LidPage() {
         },
       },
       {
+        label: `Open ${u.lid}`,
+        icon: <Sprout className={ic} />,
+        onSelect: () => {
+          setSel(u.lid)
+          setView('designs')
+        },
+      },
+      {
         label: 'Copy subcatchment ID',
         icon: <Copy className={ic} />,
         onSelect: () => void navigator.clipboard?.writeText(u.subcatchment).then(() => toast({ title: `Copied ${u.subcatchment}`, tone: 'success' })),
       },
       { kind: 'separator' },
-      { label: 'Remove from this subcatchment', icon: <Trash2 className={ic} />, danger: true, onSelect: () => removeUse(i) },
+      { label: 'Remove this placement', icon: <Trash2 className={ic} />, danger: true, onSelect: () => removeUse(i) },
     ]
   }
   const openMenu = (e: ReactMouseEvent, items: MenuItem[]) => {
     e.preventDefault()
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-    setMenu({ x: e.type === 'contextmenu' ? e.clientX : r.right - 4, y: e.type === 'contextmenu' ? e.clientY : r.bottom + 2, items })
+    setMenu({ x: e.type === 'contextmenu' ? e.clientX : r.right - 8, y: e.type === 'contextmenu' ? e.clientY : r.bottom + 4, items })
   }
 
-  // Everything an LID takes up in each subcatchment, to flag one filled past 100 %.
+  // What the LIDs in each subcatchment add up to: SWMM rejects more than 100 % of its area or runoff.
   const perSubUnit = us ? 43560 : 10000 // subcatchment area is in ac or ha
-  const coverBySub = useMemo(() => {
-    const m = new Map<string, number>()
-    for (const u of uses) m.set(u.subcatchment, (m.get(u.subcatchment) ?? 0) + Number(u.number) * Number(u.area))
-    return m
-  }, [uses])
+  const coverage = useMemo(() => {
+    const m = new Map<string, { n: number; lidArea: number; imp: number; perv: number; lids: string[] }>()
+    for (const u of uses) {
+      const c = m.get(u.subcatchment) ?? { n: 0, lidArea: 0, imp: 0, perv: 0, lids: [] }
+      c.n++
+      c.lidArea += Number(u.number) * Number(u.area) || 0
+      c.imp += Number(u.fromImp) || 0
+      c.perv += Number(u.fromPerv) || 0
+      c.lids.push(u.lid)
+      m.set(u.subcatchment, c)
+    }
+    return [...m.entries()]
+      .map(([id, c]) => {
+        const sa = subArea.get(id)
+        const pct = sa && sa > 0 ? (c.lidArea / (sa * perSubUnit)) * 100 : null
+        return { id, ...c, pct, missing: sa == null, bad: (pct != null && pct > 100) || c.imp > 100 || c.perv > 100 }
+      })
+      .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
+  }, [uses, subArea, perSubUnit])
+  const coverBySub = useMemo(() => new Map(coverage.map((c) => [c.id, c.pct])), [coverage])
+  const badCoverage = coverage.filter((c) => c.bad)
+  const withRemoval = designs.filter((d) => (d.layers.REMOVALS?.length ?? 0) > 0).length
+  const designProblems = designs.filter((d) => Object.keys(designIssues(d)).length > 0).length
 
   const loading = inp.isLoading || usage.isLoading
 
-  return (
-    <div className="h-full overflow-auto px-6 py-5">
-      <div className="mx-auto max-w-6xl">
-        <PageHeader
-          title="LID controls"
-          description="Green infrastructure designs and the subcatchments they treat."
-          actions={
-            <>
-              <ManualLink href={MANUAL.lid}>In the manual</ManualLink>
-              {dirty && (
-                <Button variant="ghost" size="sm" onClick={reset}>
-                  <Undo2 className={ic} /> Discard
-                </Button>
-              )}
-              {(dirty || designs.length > 0) && (
-                <Button variant="primary" size="sm" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
-                  <Save className={ic} /> {save.isPending ? 'Saving…' : 'Save'}
-                </Button>
-              )}
-            </>
-          }
-        />
+  /* ------------------------------------------------------------ frame */
+  const actions = (
+    <>
+      <ManualLink href={MANUAL.lid}>In the manual</ManualLink>
+      {dirty && (
+        <Button variant="ghost" size="sm" onClick={reset}>
+          <Undo2 className={ic} /> Discard
+        </Button>
+      )}
+      <Button variant="primary" size="sm" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
+        <Save className={ic} /> {save.isPending ? 'Saving…' : 'Save'}
+      </Button>
+    </>
+  )
+  const header = (title: string, line: ReactNode) => (
+    <ViewHeader title={title} actions={actions}>
+      {line}
+    </ViewHeader>
+  )
+  const noDesigns = (
+    <EmptyBox title="This model has no LID controls yet. Pick a type to start a design, then place it in subcatchments.">
+      <div className="grid max-w-2xl gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        {(Object.keys(LID_TYPES) as LidType[]).map((t) => (
+          <button key={t} type="button" onClick={() => addDesign(t)} title={LID_TYPES[t].blurb} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-left hover:border-border-strong hover:bg-fg/[0.03]">
+            <TypeMark type={t} />
+            <span className="text-[12px] text-fg-soft">{LID_TYPES[t].label}</span>
+          </button>
+        ))}
+      </div>
+    </EmptyBox>
+  )
 
-        {!loading && designs.length === 0 ? (
-          <EmptyState onAdd={addDesign} />
+  const filteredUses = uses
+    .map((u, i) => ({ u, i }))
+    .filter(({ u }) => (!lidFilter || u.lid === lidFilter) && (!subFilter || u.subcatchment.toLowerCase().includes(subFilter.toLowerCase())))
+
+  const views: Record<LidView, ReactNode> = {
+    designs: (
+      <>
+        {header('Designs', 'Each green infrastructure design and its layers. Place a design in subcatchments under Placements.')}
+        {designs.length === 0 ? (
+          noDesigns
         ) : (
-          <div className="grid gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
-            <aside>
-              <ul className="m-0 list-none space-y-0.5 p-0">
-                {designs.map((d) => {
-                  const n = uses.filter((u) => u.lid === d.name).length
-                  return (
-                    <li key={d.name}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSel(d.name)
-                          setLayer(null)
-                        }}
-                        onContextMenu={(e) => openMenu(e, designMenu(d.name))}
-                        className={cn(
-                          'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors',
-                          sel === d.name ? 'bg-fg/[0.07]' : 'hover:bg-fg/[0.04]',
-                        )}
-                      >
-                        <TypeMark type={d.type} />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13px] font-medium text-fg">{d.name}</span>
-                          <span className="block truncate text-[11px] text-muted">{LID_TYPES[d.type].label}</span>
-                        </span>
-                        <span className={cn('text-[11.5px] tabular-nums', n ? 'text-fg-soft' : 'text-muted')} title={n ? `Placed in ${n} subcatchment${n === 1 ? '' : 's'}` : 'Not placed in any subcatchment'}>
-                          {n || 'unused'}
-                        </span>
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-              <NewDesignMenu onPick={addDesign} />
-            </aside>
-
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(14rem,17rem)_minmax(0,1fr)]">
+            <ItemList
+              label="Designs"
+              items={designs.map((d) => {
+                const n = uses.filter((u) => u.lid === d.name).length
+                return { name: d.name, sub: `${LID_TYPES[d.type].label} · ${n ? `in ${plural(n, 'subcatchment')}` : 'not placed'}` }
+              })}
+              selected={design?.name}
+              onSelect={(n) => {
+                setSel(n)
+                setLayer(null)
+              }}
+              onMenu={(e, n) => openMenu(e, designMenu(n))}
+              footer={<NewDesignMenu onPick={addDesign} />}
+            />
             {design && (
-              <section className="min-w-0 space-y-5">
-                <div className="flex items-start gap-3">
-                  <TypeMark type={design.type} large />
-                  <div className="min-w-0 flex-1">
-                    <input
-                      ref={nameRef}
-                      key={design.name}
-                      defaultValue={design.name}
-                      aria-label="Design name"
-                      title="Rename"
-                      onBlur={(e) => renameDesign(e.target.value.trim())}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
-                        if (e.key === 'Escape') {
-                          ;(e.target as HTMLInputElement).value = design.name
-                          ;(e.target as HTMLInputElement).blur()
-                        }
-                      }}
-                      className="-ml-1 w-full rounded-md border border-transparent bg-transparent px-1 text-[16px] font-semibold text-fg hover:border-border focus:border-accent focus:outline-none"
-                    />
-                    <div className="flex items-baseline gap-1.5 text-[12px] text-muted">
-                      <span className="shrink-0" title={LID_TYPES[design.type].blurb}>
-                        {LID_TYPES[design.type].label} ·
-                      </span>
+              <div className="min-w-0 rounded-[var(--radius-panel)] border border-border bg-elevated">
+                <FormSection title="Design">
+                  <div className="flex items-start gap-3">
+                    <TypeMark type={design.type} large />
+                    <div className="min-w-0 flex-1">
                       <input
-                        key={`${design.name}-note`}
-                        defaultValue={designNote(design)}
-                        placeholder="Add a description"
-                        aria-label="Description"
-                        onBlur={(e) => {
-                          const v = e.target.value.trim()
-                          if (v !== designNote(design)) editDesign((d) => ({ ...d, notes: noteLines(v) }))
+                        ref={nameRef}
+                        key={design.name}
+                        defaultValue={design.name}
+                        aria-label="Design name"
+                        title="Rename"
+                        onBlur={(e) => renameDesign(e.target.value.trim())}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+                          if (e.key === 'Escape') {
+                            ;(e.target as HTMLInputElement).value = design.name
+                            ;(e.target as HTMLInputElement).blur()
+                          }
                         }}
-                        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-                        className="-ml-1 min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 text-[12px] text-muted placeholder:text-muted/60 hover:border-border focus:border-accent focus:text-fg focus:outline-none"
+                        className="-ml-1 w-full rounded-md border border-transparent bg-transparent px-1 text-[15px] font-semibold text-fg hover:border-border focus:border-accent focus:outline-none"
                       />
+                      <div className="flex items-baseline gap-1.5 text-[12px] text-muted">
+                        <span className="shrink-0" title={LID_TYPES[design.type].blurb}>
+                          {LID_TYPES[design.type].label} ·
+                        </span>
+                        <input
+                          key={`${design.name}-note`}
+                          defaultValue={designNote(design)}
+                          placeholder="Add a description"
+                          aria-label="Description"
+                          onBlur={(e) => {
+                            const v = e.target.value.trim()
+                            if (v !== designNote(design)) editDesign((d) => ({ ...d, notes: noteLines(v) }))
+                          }}
+                          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                          className="-ml-1 min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 text-[12px] text-muted placeholder:text-muted/60 hover:border-border focus:border-accent focus:text-fg focus:outline-none"
+                        />
+                      </div>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={(e) => openMenu(e, designMenu(design.name))}
-                    className="rounded-md p-1.5 text-muted hover:bg-fg/[0.06] hover:text-fg"
-                    aria-label={`More for ${design.name}`}
-                    title="More"
-                  >
-                    <MoreHorizontal className="h-4 w-4" />
-                  </button>
-                </div>
-
-                <div className="grid gap-5 xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-                  <CrossSection design={design} us={us} active={layer} onPick={setLayer} />
-                  <LayerForm
-                    design={design}
-                    us={us}
-                    pollutants={pollutants}
-                    curves={curves}
-                    active={layer ?? presentLayers(design)[0] ?? null}
-                    onPick={setLayer}
-                    onChange={editDesign}
-                  />
-                </div>
-
-                <div>
-                  <div className="mb-2 flex items-baseline gap-3">
-                    <h3 className="m-0 text-[13px] font-semibold text-fg">Where it’s used</h3>
-                    <span className="text-[12px] text-muted">
-                      {designUses.length ? `${designUses.length} subcatchment${designUses.length === 1 ? '' : 's'}` : 'Not placed in any subcatchment yet'}
-                    </span>
+                </FormSection>
+                <FormSection title="Layers">
+                  <div className="grid gap-5 xl:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+                    <CrossSection design={design} us={us} active={layer} onPick={setLayer} />
+                    <LayerForm design={design} us={us} curves={curves} active={layer ?? presentLayers(design)[0] ?? null} onPick={setLayer} onChange={editDesign} />
                   </div>
-                  <UsageTable
-                    rows={designUses}
-                    subArea={subArea}
-                    coverBySub={coverBySub}
-                    perSubUnit={perSubUnit}
-                    us={us}
-                    onChange={editUse}
-                    onMenu={(e, u, i) => openMenu(e, useMenu(u, i))}
-                    onShow={(id) => {
-                      focusOnMap({ object_type: 'subcatchment', id })
-                      navigate('/map')
-                    }}
-                  />
-                  {subs.length > 0 && (
-                    <AddUse
-                      subs={subs.filter((s) => !designUses.some(({ u }) => u.subcatchment === s.id))}
-                      onAdd={(sub) => {
-                        setUses((all) => [
-                          ...all,
-                          { subcatchment: sub, lid: design.name, number: '1', area: us ? '100' : '10', width: '0', initSat: '0', fromImp: '25', toPerv: '0', rptFile: '', drainTo: '', fromPerv: '' },
-                        ])
-                        setDirtyUsage(true)
-                      }}
-                    />
-                  )}
-                </div>
-              </section>
+                </FormSection>
+                <FormSection title="Used in">
+                  {(() => {
+                    const n = uses.filter((u) => u.lid === design.name).length
+                    return (
+                      <button
+                        type="button"
+                        className="text-[12.5px] text-accent-soft hover:underline"
+                        onClick={() => {
+                          setLidFilter(design.name)
+                          setSubFilter('')
+                          setView('placements')
+                        }}
+                      >
+                        {n ? `${plural(n, 'subcatchment')} →` : 'Not placed yet. Place it →'}
+                      </button>
+                    )
+                  })()}
+                </FormSection>
+              </div>
             )}
           </div>
         )}
+      </>
+    ),
+
+    removal: (
+      <>
+        {header('Pollutant removal', 'Share of each pollutant taken out of the water leaving a design through its underdrain.')}
+        {pollutants.length === 0 ? (
+          <EmptyBox title="This model has no pollutants, so there is nothing for LIDs to remove. Add pollutants under Water quality.">
+            <Button size="sm" variant="primary" onClick={() => navigate('/quality')}>
+              Go to Water quality
+            </Button>
+          </EmptyBox>
+        ) : designs.length === 0 ? (
+          noDesigns
+        ) : (
+          <RemovalGrid designs={designs} pollutants={pollutants} onChange={editNamed} onRowMenu={(e, n) => openMenu(e, designMenu(n))} />
+        )}
+      </>
+    ),
+
+    placements: (
+      <>
+        {header('Placements', 'Which subcatchments hold each design, how many units and how much of their runoff the units take.')}
+        {designs.length === 0 ? (
+          noDesigns
+        ) : (
+          <>
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <FilterBox value={subFilter} onChange={setSubFilter} placeholder="Find subcatchment" />
+              <select className="field h-8 w-48 text-[12.5px]" value={lidFilter} onChange={(e) => setLidFilter(e.target.value)} aria-label="Design">
+                <option value="">All designs</option>
+                {designs.map((d) => (
+                  <option key={d.name} value={d.name}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+              <span className="text-[12px] text-muted">{filteredUses.length === uses.length ? plural(uses.length, 'placement') : `${filteredUses.length} of ${plural(uses.length, 'placement')}`}</span>
+            </div>
+            {filteredUses.length > 0 ? (
+              <UsageTable
+                rows={filteredUses}
+                showLid={!lidFilter}
+                subArea={subArea}
+                coverBySub={coverBySub}
+                perSubUnit={perSubUnit}
+                us={us}
+                onChange={editUse}
+                onMenu={(e, u, i) => openMenu(e, useMenu(u, i))}
+                onShow={zoomTo}
+              />
+            ) : (
+              <p className="m-0 text-[12.5px] text-muted">{uses.length ? 'No placements match.' : 'No design is placed in a subcatchment yet.'}</p>
+            )}
+            {subs.length > 0 && <AddUse subs={subs} designs={designs.map((d) => d.name)} lid={lidFilter} taken={uses} onAdd={addUse} />}
+          </>
+        )}
+      </>
+    ),
+
+    coverage: (
+      <>
+        {header('Coverage', 'Each subcatchment with LIDs, all designs together. SWMM allows 100 % at most in each column.')}
+        {coverage.length === 0 ? (
+          <EmptyBox title="No subcatchment has an LID yet. Place designs under Placements." />
+        ) : (
+          <>
+            {badCoverage.length > 0 && (
+              <p className="m-0 mb-3 text-[12px] text-danger">
+                {plural(badCoverage.length, 'subcatchment')} over 100 %: SWMM stops with an error until they’re fixed.
+              </p>
+            )}
+            <CoverageTable
+              rows={coverage}
+              onShow={zoomTo}
+              onPick={(id) => {
+                setSubFilter(id)
+                setLidFilter('')
+                setView('placements')
+              }}
+            />
+          </>
+        )}
+      </>
+    ),
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col md:flex-row">
+      <LidNav
+        view={view}
+        onChange={setView}
+        counts={loading ? {} : { designs: designs.length, removal: withRemoval, placements: uses.length, coverage: coverage.length }}
+        alerts={{ coverage: badCoverage.length > 0, designs: designProblems > 0 }}
+      />
+      <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+        <div className="mx-auto max-w-6xl px-5 pb-10 pt-5 sm:px-6">{loading ? <p className="text-[13px] text-muted">Loading…</p> : views[view]}</div>
       </div>
       {menu && <MapContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       <AlertDialog
@@ -426,23 +582,6 @@ function TypeMark({ type, large }: { type: LidType; large?: boolean }) {
   )
 }
 
-function EmptyState({ onAdd }: { onAdd: (t: LidType) => void }) {
-  return (
-    <div className="rounded-xl border border-dashed border-border px-6 py-10 text-center">
-      <p className="m-0 text-[14px] font-medium text-fg">No LID controls in this model</p>
-      <p className="mx-auto mb-5 mt-1 max-w-md text-[12px] text-muted">Pick a type to start a design, then place it in subcatchments.</p>
-      <div className="mx-auto grid max-w-2xl gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        {(Object.keys(LID_TYPES) as LidType[]).map((t) => (
-          <button key={t} type="button" onClick={() => onAdd(t)} title={LID_TYPES[t].blurb} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-left hover:border-border-strong hover:bg-fg/[0.03]">
-            <TypeMark type={t} />
-            <span className="text-[12px] text-fg-soft">{LID_TYPES[t].label}</span>
-          </button>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 function NewDesignMenu({ onPick }: { onPick: (t: LidType) => void }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -453,8 +592,8 @@ function NewDesignMenu({ onPick }: { onPick: (t: LidType) => void }) {
     return () => document.removeEventListener('mousedown', down)
   }, [open])
   return (
-    <div ref={ref} className="relative mt-2">
-      <Button variant="outline" size="sm" className="w-full" onClick={() => setOpen((v) => !v)}>
+    <div ref={ref} className="relative">
+      <Button variant="ghost" size="sm" className="w-full justify-start" onClick={() => setOpen((v) => !v)}>
         <Plus className="h-3.5 w-3.5" /> New design
       </Button>
       {open && (
@@ -608,7 +747,6 @@ function CrossSection({ design, us, active, onPick }: { design: LidDesign; us: b
 function LayerForm({
   design,
   us,
-  pollutants,
   curves,
   active,
   onPick,
@@ -616,7 +754,6 @@ function LayerForm({
 }: {
   design: LidDesign
   us: boolean
-  pollutants: string[]
   curves: string[]
   active: LidLayer | null
   onPick: (l: LidLayer) => void
@@ -625,17 +762,13 @@ function LayerForm({
   const layers = presentLayers(design)
   const t = LID_TYPES[design.type]
   const optional = (t.optional ?? []).filter((l) => !design.layers[l])
-  // Pollutant removal is its own tab once the model has pollutants (or the design already lists some).
-  const removals = pollutants.length > 0 || (design.layers.REMOVALS?.length ?? 0) > 0
   const issues = designIssues(design)
-  if (!active || (active !== 'REMOVALS' && !design.layers[active])) return null
-  const tabs: LidLayer[] = [...layers, ...(removals ? (['REMOVALS'] as const) : [])]
-  const tabIssue = (l: LidLayer) => Object.keys(issues[l] ?? {}).length > 0
+  if (!active || active === 'REMOVALS' || !design.layers[active]) return null
 
   return (
     <div>
       <div className="mb-3 flex flex-wrap gap-1" role="tablist">
-        {tabs.map((l) => (
+        {layers.map((l) => (
           <button
             key={l}
             role="tab"
@@ -645,7 +778,7 @@ function LayerForm({
             className={cn('rounded-md px-2.5 py-1 text-[12px]', l === active ? 'bg-accent/15 font-medium text-fg' : 'text-muted hover:bg-fg/[0.05] hover:text-fg')}
           >
             {LAYER_LABEL[l]}
-            {tabIssue(l) && <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-danger align-middle" aria-label="has a problem" />}
+            {Object.keys(issues[l] ?? {}).length > 0 && <span className="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-danger align-middle" aria-label="has a problem" />}
           </button>
         ))}
         {optional.map((l) => (
@@ -663,19 +796,15 @@ function LayerForm({
           </button>
         ))}
       </div>
-      {active === 'REMOVALS' ? (
-        <RemovalForm design={design} pollutants={pollutants} onChange={onChange} />
-      ) : (
-        <ParamForm design={design} layer={active} us={us} curves={curves} issues={issues[active] ?? {}} onChange={onChange} />
-      )}
+      <ParamForm design={design} layer={active} us={us} curves={curves} issues={issues[active] ?? {}} onChange={onChange} />
       {(t.optional ?? []).includes(active) && (
         <button
           type="button"
           onClick={() => {
             onChange((d) => {
-              const layers = { ...d.layers }
-              delete layers[active]
-              return { ...d, layers }
+              const next = { ...d.layers }
+              delete next[active]
+              return { ...d, layers: next }
             })
             onPick(layers[0] ?? 'SURFACE')
           }}
@@ -755,44 +884,53 @@ function ParamForm({
   )
 }
 
+/* -------------------------------------------------------- pollutant removal */
+
 const pairs = (v: string[]) => v.reduce<[string, string][]>((a, x, i) => (i % 2 ? (a[a.length - 1]![1] = x, a) : [...a, [x, '']]), [])
 
-function RemovalForm({ design, pollutants, onChange }: { design: LidDesign; pollutants: string[]; onChange: (fn: (d: LidDesign) => LidDesign) => void }) {
-  const cur = new Map(pairs(design.layers.REMOVALS ?? []))
-  const names = [...pollutants, ...[...cur.keys()].filter((p) => !pollutants.includes(p))]
-  const set = (p: string, v: string) =>
-    onChange((d) => {
-      const m = new Map(pairs(d.layers.REMOVALS ?? []))
-      if (v === '') m.delete(p)
-      else m.set(p, v)
-      return { ...d, layers: { ...d.layers, REMOVALS: [...m].flat() } }
-    })
+/** Designs down, pollutants across, % removed in each cell (paste from a spreadsheet works). */
+function RemovalGrid({
+  designs,
+  pollutants,
+  onChange,
+  onRowMenu,
+}: {
+  designs: LidDesign[]
+  pollutants: string[]
+  onChange: (name: string, fn: (d: LidDesign) => LidDesign) => void
+  onRowMenu: (e: ReactMouseEvent, name: string) => void
+}) {
+  const byName = new Map(designs.map((d) => [d.name, new Map(pairs(d.layers.REMOVALS ?? []))]))
+  // Pollutants a design lists that the model doesn't have stay visible, so they can be cleared.
+  const extra = [...new Set(designs.flatMap((d) => pairs(d.layers.REMOVALS ?? []).map(([p]) => p)))].filter((p) => !pollutants.includes(p))
+  const cols = [...pollutants, ...extra]
+  const set = (cells: { row: string; col: string; value: string }[]) => {
+    const rows = new Set(cells.map((c) => c.row))
+    for (const row of rows)
+      onChange(row, (d) => {
+        const m = new Map(pairs(d.layers.REMOVALS ?? []))
+        for (const c of cells.filter((x) => x.row === row)) {
+          const v = c.value.trim()
+          if (v === '' || v === '0') m.delete(c.col)
+          else m.set(c.col, v)
+        }
+        return { ...d, layers: { ...d.layers, REMOVALS: [...m].flat() } }
+      })
+  }
+  const bad = designs.filter((d) => pairs(d.layers.REMOVALS ?? []).some(([, v]) => !(Number(v) >= 0 && Number(v) <= 100)))
   return (
-    <div>
-      <p className="m-0 mb-3 text-[12px] text-muted">Share of each pollutant taken out of the water leaving through the underdrain.</p>
-      <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
-        {names.map((p) => {
-          const v = cur.get(p) ?? ''
-          const n = Number(v)
-          const bad = v !== '' && (!Number.isFinite(n) || n < 0 || n > 100)
-          const unknown = !pollutants.includes(p)
-          return (
-            <label key={p} className="block">
-              <span className="mb-1 flex items-baseline justify-between gap-2 text-[12px] text-fg-soft">
-                <span className="font-mono">{p}</span>
-                <span className="text-[11px] text-muted">% removed</span>
-              </span>
-              <input className={cn('field h-8 text-[12px] tabular-nums', bad && 'border-danger')} inputMode="decimal" value={v} placeholder="0" onChange={(e) => set(p, e.target.value.trim())} />
-              {bad ? (
-                <span className="mt-0.5 block text-[11px] text-danger">0 to 100</span>
-              ) : (
-                unknown && <span className="mt-0.5 block text-[11px] text-warning">Not a pollutant in this model</span>
-              )}
-            </label>
-          )
-        })}
-      </div>
-    </div>
+    <>
+      {bad.length > 0 && <p className="m-0 mb-3 text-[12px] text-danger">Removal is a percentage, 0 to 100: check {bad.map((d) => d.name).join(', ')}.</p>}
+      <SubGrid
+        rows={designs.map((d) => d.name)}
+        cols={cols}
+        colLabel={(c) => `${c} %${extra.includes(c) ? ' (not in model)' : ''}`}
+        get={(r, c) => byName.get(r)?.get(c) ?? ''}
+        set={set}
+        onColMenu={(e) => e.preventDefault()}
+        onRowMenu={onRowMenu}
+      />
+    </>
   )
 }
 
@@ -800,6 +938,7 @@ function RemovalForm({ design, pollutants, onChange }: { design: LidDesign; poll
 
 function UsageTable({
   rows,
+  showLid,
   subArea,
   coverBySub,
   perSubUnit,
@@ -809,25 +948,27 @@ function UsageTable({
   onShow,
 }: {
   rows: { u: LidUse; i: number }[]
+  showLid: boolean
   subArea: Map<string, number>
-  coverBySub: Map<string, number>
+  coverBySub: Map<string, number | null>
   perSubUnit: number
   us: boolean
   onChange: (i: number, patch: Partial<LidUse>) => void
   onMenu: (e: ReactMouseEvent, u: LidUse, i: number) => void
   onShow: (id: string) => void
 }) {
-  if (!rows.length) return null
   const a = us ? 'ft²' : 'm²'
   const len = us ? 'ft' : 'm'
-  const cell = 'field h-7 w-full min-w-0 px-1.5 text-right text-[12px] tabular-nums'
+  const cell = 'h-7 w-full min-w-0 rounded border border-transparent bg-transparent px-1.5 text-right text-[12px] tabular-nums text-fg placeholder:text-muted/60 hover:border-border focus:border-accent focus:bg-surface focus:outline-none'
   const th = 'whitespace-nowrap px-2 py-2 text-right font-medium'
+  const fmt = (v: number) => `${v < 1 ? v.toFixed(2) : v.toFixed(1)} %`
   return (
-    <div className="overflow-x-auto rounded-xl border border-border">
-      <table className="w-full border-collapse text-[12px]">
+    <div className="overflow-x-auto rounded-[var(--radius-panel)] border border-border bg-elevated">
+      <table className="w-full border-collapse text-[12.5px]">
         <thead>
-          <tr className="border-b border-border bg-fg/[0.02] text-left text-[11px] text-muted">
+          <tr className="border-b border-border text-left text-[11.5px] text-muted">
             <th className="px-3 py-2 font-medium">Subcatchment</th>
+            {showLid && <th className="px-2 py-2 font-medium">Design</th>}
             <th className={th} title="Number of identical units">Units</th>
             <th className={th} title="Area of each unit">Area each ({a})</th>
             <th className={th} title="Share of the subcatchment the units cover">Covers</th>
@@ -837,7 +978,7 @@ function UsageTable({
             <th className={th} title="How full the soil and storage layers are when the run starts">Initially full %</th>
             <th className="whitespace-nowrap px-2 py-2 text-center font-medium" title="Send the units’ surface and drain outflow onto the subcatchment’s pervious area instead of its outlet">To pervious</th>
             <th className="px-2 py-2 font-medium" title="Node or subcatchment the underdrain flow goes to (blank = the subcatchment’s outlet)">Drain to</th>
-            <th className="w-14" />
+            <th className="w-9" />
           </tr>
         </thead>
         <tbody>
@@ -845,36 +986,36 @@ function UsageTable({
             const total = Number(u.number) * Number(u.area)
             const sa = subArea.get(u.subcatchment)
             const pct = sa && sa > 0 ? (total / (sa * perSubUnit)) * 100 : null
-            const all = sa && sa > 0 ? ((coverBySub.get(u.subcatchment) ?? 0) / (sa * perSubUnit)) * 100 : null
+            const all = coverBySub.get(u.subcatchment)
             const over = all != null && all > 100
-            const fmt = (v: number) => `${v < 1 ? v.toFixed(2) : v.toFixed(1)} %`
             return (
-              <tr key={i} className="border-b border-border last:border-0 hover:bg-fg/[0.02]" onContextMenu={(e) => onMenu(e, u, i)}>
-                <td className="px-3 py-1.5">
-                  <button type="button" onClick={() => onShow(u.subcatchment)} className="font-mono text-[12px] text-fg hover:text-accent hover:underline" title="Show on the map">
+              <tr key={i} className="group border-b border-border/60 last:border-0" onContextMenu={(e) => onMenu(e, u, i)}>
+                <td className="px-3 py-0.5">
+                  <button type="button" onClick={() => onShow(u.subcatchment)} className="font-medium text-fg hover:text-accent hover:underline" title="Show on the map">
                     {u.subcatchment}
                   </button>
                   {sa == null && <span className="ml-1.5 text-[11px] text-danger">not in model</span>}
                 </td>
-                <td className="px-2 py-1.5"><input className={cn(cell, 'w-12')} aria-label="Units" value={u.number} onChange={(e) => onChange(i, { number: e.target.value.trim() })} /></td>
-                <td className="px-2 py-1.5"><input className={cn(cell, 'w-20')} aria-label="Area each" value={u.area} onChange={(e) => onChange(i, { area: e.target.value.trim() })} /></td>
+                {showLid && <td className="whitespace-nowrap px-2 py-0.5 text-fg-soft">{u.lid}</td>}
+                <td className="px-1 py-0.5"><input className={cn(cell, 'w-12')} aria-label="Units" value={u.number} onChange={(e) => onChange(i, { number: e.target.value.trim() })} /></td>
+                <td className="px-1 py-0.5"><input className={cn(cell, 'w-20')} aria-label="Area each" value={u.area} onChange={(e) => onChange(i, { area: e.target.value.trim() })} /></td>
                 <td
-                  className={cn('whitespace-nowrap px-2 py-1.5 text-right tabular-nums', over ? 'text-danger' : 'text-fg-soft')}
+                  className={cn('whitespace-nowrap px-2 py-0.5 text-right tabular-nums', over ? 'font-medium text-danger' : 'text-fg-soft')}
                   title={over ? `All LIDs in ${u.subcatchment} add up to ${fmt(all!)} of it; SWMM stops at 100 %` : undefined}
                 >
                   {pct == null ? '—' : fmt(pct)}
                 </td>
-                <td className="px-2 py-1.5"><input className={cn(cell, 'w-16')} aria-label="Width" value={u.width} onChange={(e) => onChange(i, { width: e.target.value.trim() })} /></td>
-                <td className="px-2 py-1.5"><input className={cn(cell, 'w-14')} aria-label="From impervious %" value={u.fromImp} onChange={(e) => onChange(i, { fromImp: e.target.value.trim() })} /></td>
-                <td className="px-2 py-1.5"><input className={cn(cell, 'w-14')} aria-label="From pervious %" value={u.fromPerv} placeholder="0" onChange={(e) => onChange(i, { fromPerv: e.target.value.trim() })} /></td>
-                <td className="px-2 py-1.5"><input className={cn(cell, 'w-14')} aria-label="Initially full %" value={u.initSat} onChange={(e) => onChange(i, { initSat: e.target.value.trim() })} /></td>
-                <td className="px-2 py-1.5 text-center">
+                <td className="px-1 py-0.5"><input className={cn(cell, 'w-16')} aria-label="Width" value={u.width} onChange={(e) => onChange(i, { width: e.target.value.trim() })} /></td>
+                <td className="px-1 py-0.5"><input className={cn(cell, 'w-16')} aria-label="From impervious %" value={u.fromImp} onChange={(e) => onChange(i, { fromImp: e.target.value.trim() })} /></td>
+                <td className="px-1 py-0.5"><input className={cn(cell, 'w-16')} aria-label="From pervious %" value={u.fromPerv} placeholder="0" onChange={(e) => onChange(i, { fromPerv: e.target.value.trim() })} /></td>
+                <td className="px-1 py-0.5"><input className={cn(cell, 'w-16')} aria-label="Initially full %" value={u.initSat} onChange={(e) => onChange(i, { initSat: e.target.value.trim() })} /></td>
+                <td className="px-2 py-0.5 text-center">
                   <input type="checkbox" className="accent-[var(--color-accent)]" aria-label="Outflow to pervious area" checked={u.toPerv === '1'} onChange={(e) => onChange(i, { toPerv: e.target.checked ? '1' : '0' })} />
                 </td>
-                <td className="px-2 py-1.5"><input className={cn(cell, 'w-24 text-left font-mono')} aria-label="Drain to" value={u.drainTo === '*' ? '' : u.drainTo} placeholder="outlet" onChange={(e) => onChange(i, { drainTo: e.target.value.trim() })} /></td>
-                <td className="whitespace-nowrap px-2 py-1.5 text-right">
-                  <button type="button" onClick={(e) => onMenu(e, u, i)} className="rounded p-1 text-muted hover:bg-fg/[0.06] hover:text-fg" title="More" aria-label={`More for ${u.subcatchment}`}>
-                    <MoreHorizontal className="h-3.5 w-3.5" />
+                <td className="px-1 py-0.5"><input className={cn(cell, 'w-24 text-left')} aria-label="Drain to" value={u.drainTo === '*' ? '' : u.drainTo} placeholder="outlet" onChange={(e) => onChange(i, { drainTo: e.target.value.trim() })} /></td>
+                <td className="px-1 py-0.5 text-right">
+                  <button type="button" onClick={(e) => onMenu(e, u, i)} className="grid h-6 w-6 place-items-center rounded text-muted opacity-0 hover:bg-fg/[0.08] hover:text-fg focus-visible:opacity-100 group-hover:opacity-100" aria-label={`More for ${u.subcatchment}`}>
+                    <MoreHorizontal className={ic} />
                   </button>
                 </td>
               </tr>
@@ -886,14 +1027,24 @@ function UsageTable({
   )
 }
 
-function AddUse({ subs, onAdd }: { subs: { id: string }[]; onAdd: (sub: string) => void }) {
-  const [v, setV] = useState('')
-  if (!subs.length) return null
+function AddUse({ subs, designs, lid, taken, onAdd }: { subs: { id: string }[]; designs: string[]; lid: string; taken: LidUse[]; onAdd: (sub: string, lid: string) => void }) {
+  const [sub, setSub] = useState('')
+  const [pick, setPick] = useState(lid || designs[0] || '')
+  useEffect(() => setPick((p) => lid || (designs.includes(p) ? p : designs[0] || '')), [lid, designs])
+  const free = subs.filter((s) => !taken.some((u) => u.subcatchment === s.id && u.lid === pick))
   return (
-    <div className="mt-2 flex items-center gap-2">
-      <select className="field h-8 w-56 font-mono text-[12px]" value={v} onChange={(e) => setV(e.target.value)} aria-label="Subcatchment to add">
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      <select className="field h-8 w-44 text-[12.5px]" value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Design to place">
+        {designs.map((d) => (
+          <option key={d} value={d}>
+            {d}
+          </option>
+        ))}
+      </select>
+      <span className="text-[12px] text-muted">in</span>
+      <select className="field h-8 w-48 text-[12.5px]" value={sub} onChange={(e) => setSub(e.target.value)} aria-label="Subcatchment to add">
         <option value="">Choose a subcatchment…</option>
-        {subs.map((s) => (
+        {free.map((s) => (
           <option key={s.id} value={s.id}>
             {s.id}
           </option>
@@ -902,14 +1053,69 @@ function AddUse({ subs, onAdd }: { subs: { id: string }[]; onAdd: (sub: string) 
       <Button
         variant="outline"
         size="sm"
-        disabled={!v}
+        disabled={!sub || !pick}
         onClick={() => {
-          onAdd(v)
-          setV('')
+          onAdd(sub, pick)
+          setSub('')
         }}
       >
-        <Plus className={ic} /> Place here
+        <Plus className={ic} /> Place
       </Button>
+    </div>
+  )
+}
+
+/* ---------------------------------------------------------------- coverage */
+
+function CoverageTable({
+  rows,
+  onShow,
+  onPick,
+}: {
+  rows: { id: string; n: number; pct: number | null; imp: number; perv: number; lids: string[]; missing: boolean; bad: boolean }[]
+  onShow: (id: string) => void
+  onPick: (id: string) => void
+}) {
+  const pctCell = (v: number | null, over: boolean) => (
+    <td className={cn('px-3 py-1.5 text-right tabular-nums', over ? 'font-medium text-danger' : 'text-fg-soft')}>{v == null ? '—' : `${v < 1 && v > 0 ? v.toFixed(2) : v.toFixed(1)} %`}</td>
+  )
+  return (
+    <div className="overflow-x-auto rounded-[var(--radius-panel)] border border-border bg-elevated">
+      <table className="w-full border-collapse text-[12.5px]">
+        <thead>
+          <tr className="border-b border-border text-left text-[11.5px] text-muted">
+            <th className="px-3 py-2 font-medium">Subcatchment</th>
+            <th className="px-3 py-2 font-medium">Designs</th>
+            <th className="px-3 py-2 text-right font-medium" title="Share of the subcatchment the LIDs cover, all designs together (100 % at most)">Area covered</th>
+            <th className="px-3 py-2 text-right font-medium" title="Impervious runoff sent to LIDs, all designs together (100 % at most)">Impervious runoff treated</th>
+            <th className="px-3 py-2 text-right font-medium" title="Pervious runoff sent to LIDs, all designs together (100 % at most)">Pervious runoff treated</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} className="cursor-pointer border-b border-border/60 last:border-0 hover:bg-fg/[0.03]" onClick={() => onPick(r.id)} title="Show its placements">
+              <td className="px-3 py-1.5">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onShow(r.id)
+                  }}
+                  className="font-medium text-fg hover:text-accent hover:underline"
+                  title="Show on the map"
+                >
+                  {r.id}
+                </button>
+                {r.missing && <span className="ml-1.5 text-[11px] text-danger">not in model</span>}
+              </td>
+              <td className="px-3 py-1.5 text-fg-soft">{r.lids.join(', ')}</td>
+              {pctCell(r.pct, r.pct != null && r.pct > 100)}
+              {pctCell(r.imp, r.imp > 100)}
+              {pctCell(r.perv, r.perv > 100)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }
