@@ -1195,11 +1195,10 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                                 className="align-middle accent-[var(--color-accent)]"
                                 checked={isSel}
                                 aria-label={`Select ${id}`}
-                                onClick={(e) => {
-                                  e.preventDefault()
-                                  toggleRow(id, e)
-                                }}
-                                onChange={() => {}}
+                                // Not onClick + preventDefault: the browser undoes the tick after the
+                                // handler, so the box stayed empty while the row was selected.
+                                // A checkbox's change comes from its click, which carries Shift.
+                                onChange={(e) => toggleRow(id, e.nativeEvent as MouseEvent)}
                               />
                             </td>
                             {cols.map((c) => {
