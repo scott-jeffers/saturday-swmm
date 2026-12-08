@@ -34,6 +34,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 **SWMM manual on saturday-swmm.com**
 - The EPA SWMM 5.2 User's Manual and the three-volume Reference Manual now live at [saturday-swmm.com/manual](https://saturday-swmm.com/manual/), in the site's own design: every chapter, figure, table and equation, a sidebar that follows your place, and search across all five manuals (press <kbd>/</kbd>).
+- The manual is set for long reading: Source Serif text at a comfortable size and line length, Inter for headings and tables, JetBrains Mono for code and input-file lines.
 - Every manual link in the app points there, and the Control rules link now opens the control rule format itself (Appendix C).
 
 **Design pass on Model setup, Table, Profile, Graphs and Results**
