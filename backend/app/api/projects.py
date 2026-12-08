@@ -232,6 +232,17 @@ def get_inp(request: Request):
     return Response(content=entry[0], media_type="application/json", headers=headers)
 
 
+@inp_router.get("/inp/scenario/{sid}")
+def get_scenario_inp(sid: str) -> dict[str, str]:
+    """Another scenario's model text, for comparing the open one with its parent."""
+    from app.services.scenario_service import scenario_service
+
+    path = scenario_service.inp_path(sid)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail=f"The scenario's model file is missing: {path.name}")
+    return {"id": sid, "text": path.read_text(encoding="utf-8", errors="replace")}
+
+
 @inp_router.put("/inp", response_model=InpContent)
 def save_inp(body: SaveInpRequest) -> InpContent:
     from app.services.inp_model_service import inp_model_service

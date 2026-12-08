@@ -2,12 +2,15 @@
 import { useSyncExternalStore } from 'react'
 
 let dirty = false
-/** Draft text kept while the user visits other pages. */
-export const editorDraft: { text: string | null } = { text: null }
+/** Draft text kept while the user visits other pages, and the .inp it was typed in. */
+export const editorDraft: { text: string | null; path: string | null } = { text: null, path: null }
 const subs = new Set<() => void>()
 
 export function setEditorDirty(v: boolean) {
-  if (!v) editorDraft.text = null
+  if (!v) {
+    editorDraft.text = null
+    editorDraft.path = null
+  }
   if (dirty === v) return
   dirty = v
   subs.forEach((f) => f())

@@ -5,94 +5,27 @@
  * column on selected rows, add and delete rows.
  */
 
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { EditorPage } from './EditorPage'
 import { ManualLink } from '../components/ManualLink'
 import { MANUAL } from '../lib/manual'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileText, Plus, Save, Trash2, Undo2 } from 'lucide-react'
+import { Copy, FileCode2, FileText, Plus, Save, Table2, Trash2, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react'
 import { api, type SectionData } from '../api/client'
 import { Button, useToast } from '../components/ui'
 import { parseReport, ReportNav, scrollToReportSection, StatusReportView } from '../components/StatusReport'
 import { useRunStatus } from '../hooks/useRunStatus'
 import { IS_VIEWER } from '../lib/mode'
+import { sideItemClass } from '../components/AppLifecycle'
+import { MapContextMenu, type MenuItem } from '../components/map/MapContextMenu'
+import { ViewHeader } from '../components/storm/RainParts'
+import { cn } from '../lib/cn'
+import type { InpAnalysis } from '../lib/inpLint'
+import { GROUPS, prettySection, SECTION_INFO } from '../lib/inpSections'
 
 type Row = { values: string[]; comment: string }
 
-const SECTION_INFO: Record<string, string> = {
-  TITLE: 'Free text describing the model.',
-  OPTIONS: 'Analysis options: units, routing method, dates and time steps.',
-  REPORT: 'What goes into the text report.',
-  FILES: 'Interface files to use or save (hotstart, rainfall, runoff).',
-  EVAPORATION: 'How evaporation rates are supplied.',
-  TEMPERATURE: 'Air temperature, wind speed and snowmelt data.',
-  ADJUSTMENTS: 'Monthly adjustments to temperature, evaporation, rain and conductivity.',
-  RAINGAGES: 'Rain gages and the rainfall time series or file each one reads.',
-  SUBCATCHMENTS: 'Subcatchment area, width, slope, imperviousness and outlet.',
-  SUBAREAS: 'Roughness and depression storage of the pervious and impervious parts.',
-  INFILTRATION: 'Infiltration parameters for each subcatchment.',
-  LID_CONTROLS: 'Low-impact development designs (rain gardens, permeable paving…).',
-  LID_USAGE: 'Where LID controls are placed and how much area they take.',
-  AQUIFERS: 'Groundwater aquifer properties.',
-  GROUNDWATER: 'Which aquifer sits under each subcatchment.',
-  GWF: 'Custom groundwater flow equations.',
-  SNOWPACKS: 'Snow accumulation and melt parameters.',
-  JUNCTIONS: 'Manholes and other junction nodes.',
-  OUTFALLS: 'Where water leaves the system, and the boundary condition there.',
-  DIVIDERS: 'Nodes that split flow between two links.',
-  STORAGE: 'Ponds, tanks and other storage nodes with their depth–area relation.',
-  CONDUITS: 'Pipes and channels between nodes.',
-  PUMPS: 'Pumps and the curve each one follows.',
-  ORIFICES: 'Orifices between nodes.',
-  WEIRS: 'Weirs between nodes.',
-  OUTLETS: 'Outlets whose flow follows a rating curve or formula.',
-  XSECTIONS: 'Cross-section shape and size of every link.',
-  TRANSECTS: 'Irregular channel cross-sections.',
-  STREETS: 'Street cross-sections for dual-drainage models.',
-  INLETS: 'Street inlet designs.',
-  INLET_USAGE: 'Where inlets are placed.',
-  LOSSES: 'Entrance, exit and average losses, and flap gates, per conduit.',
-  CONTROLS: 'Rules that operate pumps, orifices and weirs.',
-  INFLOWS: 'External time-series inflows at nodes.',
-  DWF: 'Dry-weather (base) flow at nodes.',
-  RDII: 'Rainfall-dependent infiltration and inflow at nodes.',
-  HYDROGRAPHS: 'Unit hydrographs used by RDII.',
-  POLLUTANTS: 'Pollutants to simulate.',
-  LANDUSES: 'Land uses and street sweeping.',
-  COVERAGES: 'Share of each subcatchment per land use.',
-  LOADINGS: 'Initial pollutant buildup.',
-  BUILDUP: 'How pollutants build up on each land use.',
-  WASHOFF: 'How pollutants wash off each land use.',
-  TREATMENT: 'Pollutant removal at nodes.',
-  CURVES: 'Curves used by pumps, storage, rating and tidal boundaries.',
-  TIMESERIES: 'Time series of rainfall, inflows and other values.',
-  PATTERNS: 'Monthly, daily and hourly patterns for dry-weather flow.',
-}
-const PRETTY: Record<string, string> = {
-  DWF: 'Dry-weather flow',
-  RDII: 'RDII',
-  GWF: 'Groundwater flow',
-  LID_CONTROLS: 'LID controls',
-  LID_USAGE: 'LID usage',
-  XSECTIONS: 'Cross-sections',
-  TIMESERIES: 'Time series',
-  RAINGAGES: 'Rain gauges',
-  INLET_USAGE: 'Inlet usage',
-  '2D_OPTIONS': '2D options',
-  '2D_MESH_FILE': '2D mesh file',
-}
-const prettySection = (n: string) => PRETTY[n] ?? n.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase())
-
-const GROUPS: [string, string[]][] = [
-  ['Simulation', ['TITLE', 'OPTIONS', 'REPORT', 'FILES', 'EVAPORATION', 'TEMPERATURE', 'ADJUSTMENTS']],
-  ['Hydrology', ['RAINGAGES', 'SUBCATCHMENTS', 'SUBAREAS', 'INFILTRATION', 'LID_CONTROLS', 'LID_USAGE', 'AQUIFERS', 'GROUNDWATER', 'GWF', 'SNOWPACKS']],
-  ['Hydraulics', ['JUNCTIONS', 'OUTFALLS', 'DIVIDERS', 'STORAGE', 'CONDUITS', 'PUMPS', 'ORIFICES', 'WEIRS', 'OUTLETS', 'XSECTIONS', 'TRANSECTS', 'STREETS', 'INLETS', 'INLET_USAGE', 'LOSSES', 'CONTROLS']],
-  ['Inflows', ['INFLOWS', 'DWF', 'RDII', 'HYDROGRAPHS']],
-  ['Water quality', ['POLLUTANTS', 'LANDUSES', 'COVERAGES', 'LOADINGS', 'BUILDUP', 'WASHOFF', 'TREATMENT']],
-  ['Curves & series', ['CURVES', 'TIMESERIES', 'PATTERNS']],
-  ['Map', ['MAP', 'COORDINATES', 'VERTICES', 'POLYGONS', 'SYMBOLS', 'LABELS', 'BACKDROP', 'TAGS']],
-]
 const MAX_ROWS_SHOWN = 1000
 
 function SectionGrid({ name, data, onSaved }: { name: string; data: SectionData; onSaved: (d: SectionData) => void }) {
@@ -347,15 +280,22 @@ function SectionGrid({ name, data, onSaved }: { name: string; data: SectionData;
   )
 }
 
+type View = 'sections' | 'text' | 'report'
+const VIEWS: [View, string, string][] = [
+  ['sections', 'Sections', 'Edit the model section by section, in tables'],
+  ['text', 'Text', 'The whole .inp as text'],
+  ['report', 'Report', 'SWMM’s status report (.rpt) from the last run'],
+]
+
 export function ModelDataPage() {
   const qc = useQueryClient()
+  const navigate = useNavigate()
+  const { toast } = useToast()
   const [params, setParams] = useSearchParams()
-  type View = 'sections' | 'text' | 'report'
   const view: View = params.get('view') === 'text' ? 'text' : params.get('view') === 'report' ? 'report' : 'sections'
   const textView = view === 'text'
   const reportView = view === 'report'
-  const setView = (v: View | boolean) => {
-    const to: View = v === true ? 'text' : v === false ? 'sections' : v
+  const setView = (to: View) => {
     const next = new URLSearchParams(params)
     if (to === 'sections') next.delete('view')
     else next.set('view', to)
@@ -373,167 +313,236 @@ export function ModelDataPage() {
   const [activeRpt, setActiveRpt] = useState<string | null>(null)
   const list = useQuery({ queryKey: ['sections'], queryFn: api.listSections })
   const [current, setCurrent] = useState(() => params.get('section')?.toUpperCase() || 'TITLE')
+  // A pick in the list jumps the text editor there, even to the section it is already in.
+  const [jumpNonce, setJumpNonce] = useState(0)
+  const pick = (n: string) => {
+    setCurrent(n)
+    setJumpNonce((k) => k + 1)
+  }
   const [showEmpty, setShowEmpty] = useState(false)
-  const sec = useQuery({ queryKey: ['section', current], queryFn: () => api.getSection(current) })
-  const present = new Map((list.data?.sections ?? []).map((s) => [s.name.toUpperCase(), s]))
+  const [live, setLive] = useState<InpAnalysis | null>(null)
+  const sec = useQuery({ queryKey: ['section', current], queryFn: () => api.getSection(current), enabled: !textView && !reportView })
+  const saved = new Map((list.data?.sections ?? []).map((s) => [s.name.toUpperCase(), s.rows]))
+  // The text view lists the sections in the text as typed; the tables list what is saved.
+  const present: Map<string, number> = textView && live ? new Map(live.sections.map((s) => [s.name, s.rows])) : saved
+  const problemsIn = useMemo(() => {
+    const m = new Map<string, { errors: number; warnings: number }>()
+    if (!textView || !live) return m
+    for (const p of live.problems) {
+      if (!p.section) continue
+      const c = m.get(p.section) ?? { errors: 0, warnings: 0 }
+      if (p.severity === 'error') c.errors++
+      else c.warnings++
+      m.set(p.section, c)
+    }
+    return m
+  }, [textView, live])
+
+  const known = new Set(GROUPS.flatMap(([, n]) => n))
+  const other = [...present.keys()].filter((n) => !known.has(n))
+  const groups: [string, string[]][] = [...GROUPS, ...(other.length ? ([['Other', other]] as [string, string[]][]) : [])]
+  const shown = (n: string) => (textView ? present.has(n) : showEmpty || present.has(n) || n === current)
+  const emptyCount = GROUPS.flatMap(([, n]) => n).filter((n) => !saved.has(n)).length
+
+  const [menu, setMenu] = useState<{ x: number; y: number; name: string } | null>(null)
+  const menuItems = (n: string): MenuItem[] => [
+    { kind: 'header', label: `[${n}]` },
+    { label: 'Open as a table', icon: <Table2 className="h-3.5 w-3.5" />, disabled: view === 'sections' && current === n, onSelect: () => (setView('sections'), pick(n)) },
+    { label: 'Open in the text', icon: <FileCode2 className="h-3.5 w-3.5" />, disabled: !saved.has(n) && !present.has(n), onSelect: () => (setView('text'), pick(n)) },
+    { kind: 'separator' },
+    {
+      label: 'Copy section name',
+      icon: <Copy className="h-3.5 w-3.5" />,
+      onSelect: () => void navigator.clipboard?.writeText(`[${n}]`).then(() => toast({ title: `Copied [${n}]`, tone: 'success' })),
+    },
+  ]
+
+  const viewSwitch = (
+    <div className="flex rounded-lg bg-fg/[0.06] p-0.5" role="tablist" aria-label="View">
+      {VIEWS.map(([v, l, tip]) => (
+        <button
+          key={v}
+          type="button"
+          role="tab"
+          title={tip}
+          aria-selected={view === v}
+          onClick={() => setView(v)}
+          className={`flex-1 rounded-md px-2 py-1 text-[12px] transition-colors ${view === v ? 'bg-elevated font-medium text-fg shadow-sm' : 'text-muted hover:text-fg'}`}
+        >
+          {l}
+        </button>
+      ))}
+    </div>
+  )
 
   return (
     <div className="flex h-full min-h-0 max-md:flex-col">
-      <nav className="w-60 shrink-0 overflow-y-auto border-r border-border bg-elevated p-3 max-md:flex max-md:w-full max-md:flex-none max-md:items-center max-md:gap-2 max-md:overflow-visible max-md:border-b max-md:border-r-0 max-md:p-2" aria-label="Sections">
-        <h1 className="m-0 mb-3 px-2 pt-1 text-[15px] font-semibold text-fg max-md:hidden">INP text</h1>
-        {/* Phones: the section list is a dropdown above the content. */}
-        <select
-          className={`field h-8 min-w-0 flex-1 text-[13px] md:hidden ${reportView ? 'hidden' : ''}`}
-          aria-label="Section"
-          value={current}
-          onChange={(e) => setCurrent(e.target.value)}
-        >
-          {GROUPS.map(([g, names]) => (
-            <optgroup key={g} label={g}>
-              {names
-                .filter((n) => present.has(n) || n === current)
-                .map((n) => (
-                  <option key={n} value={n}>
-                    {prettySection(n)}
-                    {present.get(n) ? ` (${present.get(n)!.rows})` : ''}
-                  </option>
-                ))}
-            </optgroup>
-          ))}
-        </select>
-        <div className="mb-4 flex rounded-lg bg-fg/[0.06] p-0.5 max-md:mb-0 max-md:w-56 max-md:shrink-0" role="tablist" aria-label="View">
-          {(
-            [
-              ['sections', 'Sections', 'Edit the model section by section, in tables'],
-              ['text', 'Text', 'The .inp as text'],
-              ['report', 'Report', 'SWMM’s status report (.rpt) from the last run'],
-            ] as const
-          ).map(([v, l, tip]) => (
-            <button
-              key={v}
-              type="button"
-              role="tab"
-              title={tip}
-              aria-selected={view === v}
-              onClick={() => setView(v)}
-              className={`flex-1 rounded-md px-2 py-1 text-[12px] transition-colors ${view === v ? 'bg-elevated font-medium text-fg shadow-sm' : 'text-muted hover:text-fg'}`}
-            >
-              {l}
-            </button>
-          ))}
-        </div>
-        {reportView && report && (
-          <div className="max-md:hidden">
-            <div className="mb-1 px-2 text-[11px] font-medium text-muted">Report sections</div>
-            <ReportNav
-              report={report}
-              active={activeRpt}
-              onPick={(id) => {
-                setActiveRpt(id)
-                scrollToReportSection(id)
-              }}
-            />
-          </div>
-        )}
-        {!reportView && GROUPS.filter(([, names]) => !textView || names.some((n) => present.has(n))).map(([g, names]) => (
-          <div key={g} className="mb-3 max-md:hidden">
-            <div className="mb-1 px-2 text-[11px] font-medium text-muted">{g}</div>
-            {names.filter((n) => (textView ? present.has(n) : showEmpty || present.has(n) || n === current)).map((n) => {
-              const p = present.get(n)
+      <nav aria-label="INP sections" className="print-hidden hidden w-52 shrink-0 flex-col overflow-y-auto border-r border-border bg-elevated px-2 py-3 md:flex">
+        <div className="mb-3 px-0.5">{viewSwitch}</div>
+        {reportView ? (
+          report && (
+            <>
+              <div className="px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Report sections</div>
+              <ReportNav
+                report={report}
+                active={activeRpt}
+                onPick={(id) => {
+                  setActiveRpt(id)
+                  scrollToReportSection(id)
+                }}
+              />
+            </>
+          )
+        ) : (
+          <>
+            {groups.map(([g, names]) => {
+              const items = names.filter(shown)
+              if (!items.length) return null
               return (
-                <button
-                  key={n}
-                  type="button"
-                  onClick={() => setCurrent(n)}
-                  className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-xs ${
-                    current === n ? 'bg-accent/15 text-fg' : p ? 'text-fg-soft hover:bg-fg/5' : 'text-muted hover:bg-fg/5'
-                  }`}
-                >
-                  <span>{prettySection(n)}</span>
-                  {p && <span className="tabular-nums text-[10px] text-muted">{p.rows}</span>}
-                </button>
+                <div key={g} className="mb-2">
+                  <div className="px-2.5 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted">{g}</div>
+                  {items.map((n) => {
+                    const rows = present.get(n)
+                    const on = current === n
+                    const prob = problemsIn.get(n)
+                    return (
+                      <button
+                        key={n}
+                        type="button"
+                        aria-current={on ? 'true' : undefined}
+                        onClick={() => pick(n)}
+                        onContextMenu={(e) => {
+                          e.preventDefault()
+                          setMenu({ x: e.clientX, y: e.clientY, name: n })
+                        }}
+                        title={SECTION_INFO[n]}
+                        className={cn(sideItemClass(true, on), rows == null && !on && 'text-muted/70')}
+                      >
+                        {on && <span className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r bg-accent" aria-hidden />}
+                        <span className="min-w-0 flex-1 truncate text-left">{prettySection(n)}</span>
+                        {prob ? (
+                          <span
+                            className={cn('rounded px-1 text-[11px] font-medium tabular-nums', prob.errors ? 'bg-danger/15 text-danger' : 'bg-warning/15 text-warning')}
+                            title={`${prob.errors} errors, ${prob.warnings} warnings`}
+                          >
+                            {prob.errors || prob.warnings}
+                          </span>
+                        ) : (
+                          rows != null && <span className="text-[11.5px] tabular-nums text-muted">{rows.toLocaleString()}</span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
               )
             })}
-          </div>
-        ))}
-        {(() => {
-          const empty = GROUPS.flatMap(([, n]) => n).filter((n) => !present.has(n)).length
-          return empty > 0 && view === 'sections' ? (
-            <button
-              type="button"
-              onClick={() => setShowEmpty((v) => !v)}
-              className="mt-1 w-full rounded-md px-2 py-1 text-left text-[12px] text-accent-soft hover:bg-fg/5 max-md:hidden"
-            >
-              {showEmpty ? 'Hide empty sections' : `Show empty sections (${empty})`}
-            </button>
-          ) : null
-        })()}
+            {view === 'sections' && emptyCount > 0 && (
+              <button type="button" onClick={() => setShowEmpty((v) => !v)} className="mt-1 rounded-md px-2.5 py-1 text-left text-[12px] text-accent-soft hover:bg-fg/5">
+                {showEmpty ? 'Hide empty sections' : `Show empty sections (${emptyCount})`}
+              </button>
+            )}
+          </>
+        )}
       </nav>
+      {/* Narrow screens: the view switch and a section dropdown above the content. */}
+      <div className="print-hidden flex items-center gap-2 border-b border-border bg-elevated px-3 py-1.5 md:hidden">
+        <div className="w-56 shrink-0">{viewSwitch}</div>
+        {!reportView && (
+          <select className="field h-8 min-w-0 flex-1 text-[13px]" aria-label="Section" value={current} onChange={(e) => pick(e.target.value)}>
+            {groups.map(([g, names]) => {
+              const items = names.filter((n) => present.has(n) || n === current)
+              return items.length ? (
+                <optgroup key={g} label={g}>
+                  {items.map((n) => (
+                    <option key={n} value={n}>
+                      {prettySection(n)}
+                      {present.has(n) ? ` (${present.get(n)})` : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null
+            })}
+          </select>
+        )}
+      </div>
+      {menu && <MapContextMenu x={menu.x} y={menu.y} items={menuItems(menu.name)} onClose={() => setMenu(null)} />}
+
       {reportView ? (
         <main className="flex min-h-0 min-w-0 flex-1 flex-col px-6 py-5 max-md:px-2 max-md:py-2">
           {report && rpt.data ? (
             <StatusReportView text={rpt.data.text} fileName={rpt.data.path.split(/[\\/]/).pop() || 'report.rpt'} report={report} onActive={setActiveRpt} />
+          ) : rpt.isLoading ? (
+            <p className="m-0 text-[13px] text-muted">Loading…</p>
           ) : (
-            <div className="m-auto flex max-w-md flex-col items-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center">
-              <FileText className="h-7 w-7 text-muted" aria-hidden />
-              <h2 className="m-0 text-[15px] font-semibold text-fg">{rpt.isLoading ? 'Loading the report…' : 'No status report yet'}</h2>
-              {!rpt.isLoading && (
-                <p className="m-0 text-[12.5px] leading-relaxed text-muted">
-                  {IS_VIEWER
-                    ? 'Run the model, or add the .rpt from a run elsewhere, and SWMM’s status report shows here: warnings, errors, continuity and every summary table.'
-                    : 'Run the model and SWMM’s status report shows here: warnings, errors, continuity and every summary table.'}
-                </p>
-              )}
+            <div className="m-auto flex max-w-md flex-col items-center gap-3 rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center">
+              <FileText className="h-7 w-7 text-ic-report" aria-hidden />
+              <p className="m-0 text-[13px] text-fg-soft">
+                {rpt.isError && project.data?.has_rpt
+                  ? `Couldn’t read the status report: ${(rpt.error as Error).message}`
+                  : IS_VIEWER
+                    ? 'No status report yet. Run the model, or add the .rpt from a run elsewhere.'
+                    : 'No status report yet. Run the model to get one.'}
+              </p>
+              <Button variant="primary" size="sm" onClick={() => navigate('/runs')}>
+                Go to Runs
+              </Button>
             </div>
           )}
         </main>
       ) : textView ? (
         <main className="flex min-h-0 min-w-0 flex-1 flex-col px-6 py-5 max-md:px-2 max-md:py-2">
-          <EditorPage projectPath="" onClose={() => setView(false)} embedded section={current} />
-        </main>
-      ) : (
-      <main className="flex min-w-0 flex-1 flex-col gap-3 overflow-auto px-6 py-5 max-md:px-3 max-md:py-3">
-        <header>
-          <div className="flex items-baseline gap-3">
-            <h2 className="m-0 text-[19px] font-semibold tracking-[-0.01em] text-fg">
-              {prettySection(current)}
-              <span className="ml-2 font-mono text-[12px] font-normal text-muted">[{current}]</span>
-            </h2>
-            <ManualLink href={MANUAL.inputFormat} className="ml-auto">
-              Input format
-            </ManualLink>
-            {present.has(current) && (
-              <button type="button" onClick={() => setView(true)} className="text-xs text-accent-soft hover:underline">
-                Edit as text
-              </button>
-            )}
-          </div>
-          <p className="m-0 mt-1 text-[13px] text-muted">
-            {SECTION_INFO[current] ?? ''}
-            {!present.has(current) && ' This section isn’t in the model yet. Add rows and save to create it.'}
-          </p>
-        </header>
-        {current === 'OPTIONS' ? (
-          <div className="rounded-lg border border-border bg-elevated p-4 text-sm text-fg-soft">
-            Simulation options have their own page, with plain-language fields, checks on dates and time steps and the
-            full option list for anything else.{' '}
-            <Link to="/settings" className="font-medium text-accent-soft hover:underline">
-              Open Simulation options
-            </Link>
-          </div>
-        ) : sec.data ? (
-          <SectionGrid
-            name={current}
-            data={sec.data}
-            onSaved={(d) => {
-              qc.setQueryData(['section', current], { ...d })
-              void qc.invalidateQueries({ queryKey: ['sections'] })
+          <EditorPage
+            section={current}
+            jumpNonce={jumpNonce}
+            onSection={setCurrent}
+            onAnalysis={setLive}
+            onShowTable={(n) => {
+              setView('sections')
+              pick(n)
             }}
           />
-        ) : (
-          <p className="text-sm text-muted">{sec.isError ? (sec.error as Error).message : 'Loading…'}</p>
-        )}
-      </main>
+        </main>
+      ) : (
+        <main className="flex min-w-0 flex-1 flex-col overflow-auto px-6 py-5 max-md:px-3 max-md:py-3">
+          <ViewHeader
+            title={`${prettySection(current)}`}
+            actions={
+              <>
+                <ManualLink href={MANUAL.inputFormat}>Input format</ManualLink>
+                {saved.has(current) && (
+                  <Button variant="outline" size="sm" onClick={() => setView('text')}>
+                    <FileCode2 className="h-3.5 w-3.5" /> Edit as text
+                  </Button>
+                )}
+              </>
+            }
+          >
+            <span className="mr-2 font-mono text-[11.5px]">[{current}]</span>
+            {SECTION_INFO[current] ?? ''}
+            {!saved.has(current) && current !== 'OPTIONS' && ' Not in the model yet: add rows and save to create it.'}
+          </ViewHeader>
+          {current === 'OPTIONS' ? (
+            <div className="rounded-[var(--radius-panel)] border border-border bg-elevated p-4 text-[13px] text-fg-soft">
+              Simulation options have their own page, with plain-language fields and checks on dates and time steps.{' '}
+              <Link to="/settings" className="font-medium text-accent-soft hover:underline">
+                Open Simulation options
+              </Link>
+            </div>
+          ) : sec.data ? (
+            <SectionGrid
+              name={current}
+              data={sec.data}
+              onSaved={(d) => {
+                qc.setQueryData(['section', current], { ...d })
+                void qc.invalidateQueries({ queryKey: ['sections'] })
+              }}
+            />
+          ) : sec.isError ? (
+            <p className="m-0 text-[13px] text-danger">{(sec.error as Error).message}</p>
+          ) : (
+            <p className="m-0 text-[13px] text-muted">Loading…</p>
+          )}
+        </main>
       )}
     </div>
   )
