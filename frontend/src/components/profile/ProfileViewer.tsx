@@ -51,7 +51,7 @@ interface ProfileViewerProps {
   /** The shown scenario's name, for exported figures. */
   scenarioLabel?: string | null
   /** Another scenario's water levels at the same nodes, drawn for comparison. */
-  compare?: { label: string; currentLabel?: string; levels: Map<string, { hgl: number | null; max: number | null }> } | null
+  compare?: { label: string; currentLabel?: string; note?: string | null; levels: Map<string, { hgl: number | null; max: number | null }> } | null
   /** The distance range zoomed to (null = the whole length), so the map can mark it. */
   onWindowChange?: (window: [number, number] | null) => void
 }
@@ -84,19 +84,20 @@ type Palette = Record<
   string
 >
 
-// Same drawing language as the animated profile on saturday-swmm.com:
-// hatched soil, a bold ground line, open manhole shafts, water that fills
-// only the pipes and shafts, a dashed grade line, and orange ponding.
+// An engineering-figure look: a plain background, a quiet soil tint with a
+// faint hatch, thin even strokes for pipes and shafts, water that fills only
+// the pipes and shafts, one solid grade line and a light dashed envelope.
 const LIGHT: Palette = {
-  bg: '#E7ECEE', grid: '#D3DBDF', axis: '#B8C3C8', text: '#18252D', muted: '#4E5E67', soil: '#CFC7B4', soilLine: '#A89C83',
-  ground: '#18252D', interior: '#F4F7F8', outline: '#18252D', water: '#2F80C8', hgl: '#0B4F8A', egl: '#0f766e', surcharge: '#C0392B',
-  maxHgl: '#8E8169', flood: '#D9861A', hover: '#0B4F8A', receiving: '#2F80C8', compare: '#7c3aed',
+  bg: '#FFFFFF', grid: '#E9EEF1', axis: '#A9B5BC', text: '#1D2A31', muted: '#5F6E77', soil: '#F1ECE2', soilLine: '#E2D9C8',
+  ground: '#6B5E4B', interior: '#FFFFFF', outline: '#46525A', water: '#4A90D2', hgl: '#0B4F8A', egl: '#0F766E', surcharge: '#C0392B',
+  maxHgl: '#7D8B94', flood: '#D9730D', hover: '#0B4F8A', receiving: '#4A90D2', compare: '#8B5CF6',
 }
 const DARK: Palette = {
-  bg: '#111c23', grid: '#1d2a32', axis: '#2c3b44', text: '#E7ECEE', muted: '#93a3ab', soil: '#2e2a22', soilLine: '#4d4536',
-  ground: '#E7ECEE', interior: '#172229', outline: '#C9D3D8', water: '#3B8FE0', hgl: '#9fd0ff', egl: '#5eead4', surcharge: '#ef6b5b',
-  maxHgl: '#B9AE98', flood: '#E39A35', hover: '#9fd0ff', receiving: '#3B8FE0', compare: '#c4a4ff',
+  bg: '#0F171D', grid: '#1A252C', axis: '#33424B', text: '#E3E9EC', muted: '#8C9BA3', soil: '#1D1F1E', soilLine: '#26282A',
+  ground: '#B9AC97', interior: '#0F171D', outline: '#9DAEB7', water: '#3D8FE0', hgl: '#A9D4FF', egl: '#5EEAD4', surcharge: '#EF6B5B',
+  maxHgl: '#7E8E97', flood: '#F0A030', hover: '#A9D4FF', receiving: '#3D8FE0', compare: '#B794F6',
 }
+const FONT = 'Inter, ui-sans-serif, system-ui, sans-serif'
 
 function niceStep(span: number, target = 6) {
   if (!(span > 0)) return 1
@@ -365,10 +366,29 @@ export function ProfileViewer({
     let minGap = Infinity
     for (let i = 1; i < manholes.length; i++) minGap = Math.min(minGap, manholes[i].cx - manholes[i - 1].cx)
     const labelEvery = minGap < 18 ? Math.ceil(18 / Math.max(minGap, 1)) : 1
+    // Greedy two-row placement: each label goes in the first row where it clears the last one.
+    const labels: { id: string; x: number; row: number }[] = []
+    const order = manholes.map((_, i) => i)
+    // The route's ends first, so they always get a label.
+    if (order.length > 1) order.splice(order.length - 1, 1), order.splice(1, 0, manholes.length - 1)
+    const placed: { a: number; b: number; row: number }[] = []
+    for (const i of order) {
+      const m = manholes[i]
+      if (m.cx < PAD.left - 1 || m.cx > PAD.left + iw + 1) continue
+      const w = m.n.id.length * 6 + 8
+      const a = Math.max(m.cx - w / 2, 2)
+      const b = a + w
+      for (const row of [0, 1]) {
+        if (placed.some((q) => q.row === row && a < q.b && b > q.a)) continue
+        placed.push({ a, b, row })
+        labels.push({ id: m.n.id, x: a + w / 2, row })
+        break
+      }
+    }
     const xStep = niceStep(x1 - x0, Math.max(3, Math.round(iw / 110)))
     const yStep = niceStep(yMax - yMin, Math.max(3, Math.round(ih / 45)))
     return {
-      iw, ih, sx, sy, yMin, yMax, ground, soil, pipes, manholes, hgl, maxHgl, egl, eglOf, water, labelEvery, rotate: minGap < 46, bottom,
+      iw, ih, sx, sy, yMin, yMax, ground, soil, pipes, manholes, hgl, maxHgl, egl, eglOf, water, labelEvery, labels, bottom,
       cmpHgl: cmpLine((c) => c.hgl),
       cmpMax: cmpLine((c) => c.max),
       xStep, yStep,
@@ -790,7 +810,13 @@ export function ProfileViewer({
     </Tooltip>
   )
 
-  const shortCmp = compare?.label ?? ''
+  // Run labels read "Scenario · Storm"; when both runs share the storm, name only the scenarios.
+  const [curName, shortCmp] = (() => {
+    const a = (compare?.currentLabel ?? '').split(' · ')
+    const b = (compare?.label ?? '').split(' · ')
+    if (a.length > 1 && b.length > 1 && a[a.length - 1] === b[b.length - 1]) return [a.slice(0, -1).join(' · '), b.slice(0, -1).join(' · ')]
+    return [compare?.currentLabel ?? '', compare?.label ?? '']
+  })()
   const row = (label: ReactNode, value: ReactNode, cls?: string) => (
     <>
       <dt className={cn('min-w-0 truncate', cls)}>{label}</dt>
@@ -802,11 +828,10 @@ export function ProfileViewer({
     ? [
         { color: C.ground, label: 'Ground', kind: 'line' as const },
         ...(plot.hasResults ? [{ color: C.water, label: 'Water', kind: 'fill' as const }] : []),
-        ...(plot.hasResults ? [{ color: C.hgl, label: compare?.currentLabel ? `HGL · ${compare.currentLabel}` : 'HGL', kind: 'dash' as const }] : []),
-        ...(comparing && plot.cmpHgl ? [{ color: C.compare, label: `HGL · ${compare?.label}`, kind: 'line' as const }] : []),
-        ...(show.max && plot.maxHgl ? [{ color: C.maxHgl, label: 'Max HGL', kind: 'dot' as const }] : []),
+        ...(plot.hasResults ? [{ color: C.hgl, label: curName ? `HGL · ${curName}` : 'HGL', kind: 'line' as const }] : []),
+        ...(comparing && plot.cmpHgl ? [{ color: C.compare, label: `HGL · ${shortCmp}`, kind: 'line' as const }] : []),
+        ...(show.max && plot.maxHgl ? [{ color: C.maxHgl, label: 'Max HGL', kind: 'dash' as const }] : []),
         ...(show.egl && plot.egl ? [{ color: C.egl, label: 'EGL', kind: 'dash' as const }] : []),
-        ...(plot.anySurcharge ? [{ color: C.surcharge, label: 'Surcharged', kind: 'line' as const }] : []),
         ...(plot.anyFlood ? [{ color: C.flood, label: 'Flooding', kind: 'fill' as const }] : []),
       ]
     : []
@@ -838,7 +863,7 @@ export function ProfileViewer({
           xmlns="http://www.w3.org/2000/svg"
           role="img"
           aria-label={`Profile from ${profile.start} to ${profile.end}`}
-          fontFamily="ui-sans-serif, system-ui, sans-serif"
+          fontFamily={FONT}
           onContextMenu={(e) => openMenu(e, null)}
           onMouseDown={(e) => {
             if (e.button !== 0 || (e.target as Element).closest?.('[data-el]')) return
@@ -878,9 +903,9 @@ export function ProfileViewer({
                 m.outfall ? null : <rect key={m.n.id} x={m.x} y={m.yRim - plot.ih} width={m.w} height={Math.max(m.yInv - m.yRim, 1) + plot.ih} />,
               )}
             </clipPath>
-            <pattern id={`${uid}-soil`} width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-              <rect width="12" height="12" fill={C.soil} />
-              <line x1="0" y1="0" x2="0" y2="12" stroke={C.soilLine} strokeWidth="2" />
+            <pattern id={`${uid}-soil`} width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <rect width="9" height="9" fill={C.soil} />
+              <line x1="0" y1="0" x2="0" y2="9" stroke={C.soilLine} strokeWidth="1" />
             </pattern>
           </defs>
           <rect x="0" y="0" width={svgW} height={svgH} fill={fig ? (fig.light ? '#ffffff' : C.bg) : C.bg} />
@@ -899,7 +924,7 @@ export function ProfileViewer({
           <g transform={fig ? `translate(0 ${FIG_TOP})` : undefined}>
           {plot.yTicks.map((v) => (
             <g key={`y${v}`}>
-              <line x1={PAD.left} x2={PAD.left + plot.iw} y1={plot.sy(v)} y2={plot.sy(v)} stroke={C.grid} strokeWidth="0.75" />
+              <line x1={PAD.left} x2={PAD.left + plot.iw} y1={plot.sy(v)} y2={plot.sy(v)} stroke={C.grid} strokeWidth="1" shapeRendering="crispEdges" />
               <text x={PAD.left - 7} y={plot.sy(v)} textAnchor="end" dominantBaseline="middle" fill={C.muted} fontSize="10">
                 {tickText(v, plot.yStep)}
               </text>
@@ -921,7 +946,7 @@ export function ProfileViewer({
           </text>
 
           <g clipPath={`url(#${uid}-clip)`}>
-            <path d={plot.soil} fill={`url(#${uid}-soil)`} opacity="0.6" />
+            <path d={plot.soil} fill={`url(#${uid}-soil)`} />
             {/* empty conduit interiors, cut out of the soil */}
             {plot.pipes.map((p) => (
               <path key={`bg${p.l.id}`} d={p.shell} fill={C.interior} />
@@ -933,13 +958,13 @@ export function ProfileViewer({
             )}
             {/* water: one body under the grade line, only inside pipes and shafts */}
             {plot.water && (
-              <path d={plot.water} fill={C.water} opacity="0.88" clipPath={`url(#${uid}-conduits)`} pointerEvents="none" />
+              <path d={plot.water} fill={C.water} opacity="0.82" clipPath={`url(#${uid}-conduits)`} pointerEvents="none" />
             )}
             {/* receiving water past the outfall */}
             {plot.manholes.length > 0 && plot.manholes[plot.manholes.length - 1].outfall && (() => {
               const o = plot.manholes[plot.manholes.length - 1]
               const top = plot.hgl ? Math.min(o.yInv - 2, o.yRim) : o.yInv - 2
-              return <rect x={o.cx} y={top} width={Math.max(PAD.left + plot.iw - o.cx, 0)} height={Math.max(plot.bottom - top, 0)} fill={C.receiving} opacity="0.3" />
+              return <rect x={o.cx} y={top} width={Math.max(PAD.left + plot.iw - o.cx, 0)} height={Math.max(plot.bottom - top, 0)} fill={C.receiving} opacity="0.16" />
             })()}
             {/* pipe outlines, drawn over the water */}
             {plot.pipes.map((p) => (
@@ -950,13 +975,13 @@ export function ProfileViewer({
                 onClick={() => onSelect?.({ object_type: 'link', id: p.l.id })}
                 onContextMenu={(e) => openMenu(e, { object_type: 'link', id: p.l.id })}
               >
-                <path d={p.shell} fill="transparent" stroke={p.surcharged ? C.surcharge : C.outline} strokeWidth={p.surcharged ? 2 : 1.6} strokeLinejoin="round" />
+                <path d={p.shell} fill="transparent" stroke={C.outline} strokeWidth="1" strokeLinejoin="round" />
                 <title>{p.l.id}{p.surcharged ? ' (surcharged)' : ''}</title>
               </g>
             ))}
             {/* flow direction at the shown time */}
-            {plot.pipes.map((p) => p.arrow && <path key={`fd${p.l.id}`} d={p.arrow} stroke={C.ground} strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" opacity="0.85" pointerEvents="none" />)}
-            <path d={plot.ground} stroke={C.ground} strokeWidth="2.5" fill="none" strokeLinejoin="round" />
+            {plot.pipes.map((p) => p.arrow && <path key={`fd${p.l.id}`} d={p.arrow} stroke={(p.l.capacity ?? 0) > 0.45 ? '#FFFFFF' : C.outline} strokeWidth="1.1" fill="none" strokeLinecap="round" strokeLinejoin="round" opacity="0.8" pointerEvents="none" />)}
+            <path d={plot.ground} stroke={C.ground} strokeWidth="1.5" fill="none" strokeLinejoin="round" />
             {plot.manholes.map((m) => (
               <g
                 key={m.n.id}
@@ -966,31 +991,31 @@ export function ProfileViewer({
                 onContextMenu={(e) => openMenu(e, { object_type: 'node', id: m.n.id })}
               >
                 {m.outfall ? (
-                  <path d={`M${m.cx} ${m.yInv - 16} V${m.yInv + 5} M${m.cx - 5} ${m.yInv + 5} H${m.cx + 9}`} stroke={C.outline} strokeWidth="2.5" fill="none" />
+                  <path d={`M${m.cx} ${m.yInv - 14} V${m.yInv + 3} M${m.cx - 4} ${m.yInv + 3} H${m.cx + 6}`} stroke={C.outline} strokeWidth="1.5" fill="none" />
                 ) : (
                   <>
                     <rect x={m.x} y={m.yRim} width={m.w} height={Math.max(m.yInv - m.yRim + 3, 1)} fill="transparent" />
-                    <path d={`M${m.x} ${m.yRim} V${m.yInv + 3} H${m.x + m.w} V${m.yRim}`} stroke={m.storage ? C.maxHgl : C.outline} strokeWidth="1.6" fill="none" />
-                    <path d={`M${m.x - 3} ${m.yRim} H${m.x + m.w + 3}`} stroke={C.outline} strokeWidth="2.5" />
+                    <path d={`M${m.x} ${m.yRim} V${m.yInv + 2} H${m.x + m.w} V${m.yRim}`} stroke={m.storage ? C.maxHgl : C.outline} strokeWidth="1" fill="none" />
+                    <path d={`M${m.x - 2} ${m.yRim} H${m.x + m.w + 2}`} stroke={C.outline} strokeWidth="1.75" />
                   </>
                 )}
                 {m.flooded && (
                   <g pointerEvents="none">
-                    <path d={`M${m.cx - m.w * 3} ${m.yRim + 1.5} Q${m.cx} ${m.yRim - 7} ${m.cx + m.w * 3} ${m.yRim + 2.5} Z`} fill={C.flood} opacity="0.92" />
+                    <path d={`M${m.cx - 4} ${m.yRim - 10} H${m.cx + 4} L${m.cx} ${m.yRim - 3} Z`} fill={C.flood} />
                     <title>Flooding at {m.n.id}</title>
                   </g>
                 )}
               </g>
             ))}
-            {show.max && plot.maxHgl && <path d={plot.maxHgl} stroke={C.maxHgl} strokeWidth="1.4" strokeDasharray="2 3" fill="none" pointerEvents="none" />}
-            {comparing && show.max && plot.cmpMax && <path d={plot.cmpMax} stroke={C.compare} strokeWidth="1.3" strokeDasharray="2 3" strokeOpacity="0.8" fill="none" pointerEvents="none" />}
-            {comparing && plot.cmpHgl && <path d={plot.cmpHgl} stroke={C.compare} strokeWidth="2.2" fill="none" pointerEvents="none" />}
-            {show.egl && plot.egl && <path d={plot.egl} stroke={C.egl} strokeWidth="1.6" strokeDasharray="10 3 2 3" fill="none" pointerEvents="none" />}
-            {plot.hgl && <path d={plot.hgl} stroke={C.hgl} strokeWidth="2" strokeDasharray="7 5" fill="none" pointerEvents="none" />}
+            {show.max && plot.maxHgl && <path d={plot.maxHgl} stroke={C.maxHgl} strokeWidth="1" strokeDasharray="4 3" fill="none" pointerEvents="none" />}
+            {comparing && show.max && plot.cmpMax && <path d={plot.cmpMax} stroke={C.compare} strokeWidth="1" strokeDasharray="4 3" strokeOpacity="0.45" fill="none" pointerEvents="none" />}
+            {comparing && plot.cmpHgl && <path d={plot.cmpHgl} stroke={C.compare} strokeWidth="1.25" strokeOpacity="0.85" fill="none" pointerEvents="none" />}
+            {show.egl && plot.egl && <path d={plot.egl} stroke={C.egl} strokeWidth="1" strokeDasharray="6 2 1 2" fill="none" pointerEvents="none" />}
+            {plot.hgl && <path d={plot.hgl} stroke={C.hgl} strokeWidth="1.6" strokeLinejoin="round" fill="none" pointerEvents="none" />}
             {drag && (
               <rect x={plot.sx(Math.min(...drag))} y={PAD.top} width={Math.abs(plot.sx(drag[1]) - plot.sx(drag[0]))} height={plot.ih} fill={C.hover} opacity="0.12" />
             )}
-            {cursor != null && !drag && <line x1={plot.sx(cursor)} x2={plot.sx(cursor)} y1={PAD.top} y2={PAD.top + plot.ih} stroke={C.hover} strokeWidth="1" strokeDasharray="3 3" pointerEvents="none" />}
+            {cursor != null && !drag && <line x1={plot.sx(cursor)} x2={plot.sx(cursor)} y1={PAD.top} y2={PAD.top + plot.ih} stroke={C.hover} strokeWidth="1" strokeOpacity="0.6" pointerEvents="none" />}
           </g>
           <path d={`M${PAD.left} ${PAD.top} V${PAD.top + plot.ih} H${PAD.left + plot.iw}`} fill="none" stroke={C.axis} />
           {plot.strip && (() => {
@@ -1019,7 +1044,7 @@ export function ProfileViewer({
                   {cursor != null && <line x1={plot.sx(cursor)} x2={plot.sx(cursor)} y1={st.top} y2={st.top + st.h} stroke={C.hover} strokeDasharray="3 3" />}
                 </g>
                 <text x={PAD.left + 6} y={st.top + 11} fill={C.muted} fontSize="9.5">
-                  Δ = {compare?.currentLabel ?? 'this run'} − {compare?.label} ({unit}). Green is lower.
+                  Δ = {curName || 'this run'} − {shortCmp} ({unit}). Green is lower.
                 </text>
               </g>
             )
@@ -1110,30 +1135,17 @@ export function ProfileViewer({
               </g>
             )
           })()}
-          {/* node labels: on leader lines above each rim when there is room, else along the top */}
-          {plot.manholes.map((m, i) => {
-            if (!(i % plot.labelEvery === 0 || i === plot.manholes.length - 1)) return null
-            if (m.cx < PAD.left - 1 || m.cx > PAD.left + plot.iw + 1) return null
-            if (!plot.rotate) {
-              const y0 = Math.max(m.yRim - 6, PAD.top + 14)
-              const y1 = Math.max(y0 - 14, PAD.top + 2)
-              return (
-                <g key={`l${m.n.id}`} pointerEvents="none">
-                  <line x1={m.cx} y1={y0} x2={m.cx} y2={y1} stroke={C.text} strokeWidth="1" />
-                  <text x={m.cx} y={y1 - 4} fill={C.text} fontSize="11" fontWeight="600" textAnchor="middle">
-                    {m.n.id}
-                  </text>
-                </g>
-              )
-            }
-            return (
-              <text key={`l${m.n.id}`} x={m.cx} y={PAD.top - 6} fill={C.text} fontSize="9.5" fontWeight="600" textAnchor="start" transform={`rotate(-35 ${m.cx} ${PAD.top - 6})`}>
-                {m.n.id}
+          {/* node labels: two rows above the drawing, placed left to right without overlaps */}
+          {plot.labels.map((lb) => (
+            <g key={`l${lb.id}`} pointerEvents="none">
+              <line x1={lb.x} x2={lb.x} y1={PAD.top - 3} y2={PAD.top} stroke={C.axis} />
+              <text x={lb.x} y={lb.row ? PAD.top - 7 : PAD.top - 19} fill={C.text} fontSize="10" fontWeight="500" textAnchor="middle">
+                {lb.id}
               </text>
-            )
-          })}
+            </g>
+          ))}
           {timeLabel && plot.hasResults && !fig && (
-            <text x={PAD.left + plot.iw - 6} y={PAD.top + 16} textAnchor="end" fill={C.text} fontSize="13" fontWeight="650">
+            <text x={PAD.left + plot.iw - 8} y={PAD.top + 16} textAnchor="end" fill={C.muted} fontSize="11.5" fontWeight="600">
               {prettyTime(timeLabel)}
             </text>
           )}
@@ -1170,38 +1182,59 @@ export function ProfileViewer({
       )}
       {/* Without fill the svg sits in the flow; with fill it is absolute, so the box needs no height of its own. */}
 
-      {readout && plot && cursor != null && (
-        <div
-          className="pointer-events-none absolute z-10 w-60 rounded-lg border border-border bg-elevated/95 px-2.5 py-2 text-[11px] shadow-[var(--shadow-panel)] backdrop-blur"
-          style={{ left: plot.sx(cursor) + 252 > width ? plot.sx(cursor) - 252 : plot.sx(cursor) + 12, top: PAD.top + 6 }}
-        >
-          <div className="mb-1 flex items-baseline justify-between gap-2 font-medium text-fg">
-            <span>
-              {readout.l ? <span className="font-mono">{readout.l.id}</span> : <span className="font-mono">{readout.near.id}</span>}
-              <span className="ml-1.5 font-normal text-muted">at {cursor.toFixed(unit === 'ft' ? 0 : 1)} {unit}</span>
-            </span>
-            <span className="text-[10px] font-normal text-muted">elevations in {unit}</span>
+      {readout && plot && cursor != null && (() => {
+        const sw = (color: string, dash?: string) => (
+          <svg width="12" height="6" className="mr-1.5 inline-block align-middle" aria-hidden>
+            <line x1="0" y1="3" x2="12" y2="3" stroke={color} strokeWidth="2" strokeDasharray={dash} />
+          </svg>
+        )
+        const signed = (v: number) => (
+          <span style={{ color: v < -0.005 ? LOWER : v > 0.005 ? C.surcharge : undefined }}>
+            {v > 0 ? '+' : v < 0 ? '−' : ''}
+            {f(Math.abs(v))}
+          </span>
+        )
+        const l = readout.l
+        const head = (t: string) => <div className="col-span-2 mt-1.5 border-t border-border/60 pt-1.5 truncate text-[10.5px] font-medium text-fg-soft first:mt-0 first:border-0 first:pt-0">{t}</div>
+        return (
+          <div
+            className="pointer-events-none absolute z-10 w-56 rounded-lg border border-border bg-elevated/95 px-3 py-2.5 text-[11px] shadow-[var(--shadow-panel)] backdrop-blur"
+            style={{ left: plot.sx(cursor) + 240 > width ? plot.sx(cursor) - 240 : plot.sx(cursor) + 14, top: PAD.top + 8 }}
+          >
+            <div className="mb-1.5 flex items-baseline justify-between gap-2">
+              <span className="font-mono text-[12px] font-semibold text-fg">{l ? l.id : readout.near.id}</span>
+              <span className="text-[10.5px] text-muted">
+                {cursor.toFixed(unit === 'ft' ? 0 : 1)} {unit}
+              </span>
+            </div>
+            {l && (
+              <div className="mb-1 text-[10.5px] text-muted">
+                {diaText(l.diameter)}
+                {l.shape && l.shape !== 'CIRCULAR' ? ` ${l.shape.toLowerCase()}` : ''} · {slopePct(l) != null ? `${slopePct(l)!.toFixed(2)} %` : '—'} slope
+              </div>
+            )}
+            <dl className="m-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-[3px] tabular-nums text-muted">
+              {head(`Elevations (${unit})`)}
+              {row('Ground', f(readout.ground))}
+              {row('Invert', f(readout.invert))}
+              {readout.ground != null && readout.crown != null && row('Cover', f(readout.ground - readout.crown))}
+              {readout.hgl != null && row(<>{sw(C.hgl)}HGL</>, f(readout.hgl))}
+              {readout.hgl != null && readout.invert != null && row('Depth', f(readout.hgl - readout.invert))}
+              {show.max && readout.maxHgl != null && row(<>{sw(C.maxHgl, '3 2')}Max HGL</>, f(readout.maxHgl))}
+              {show.egl && readout.egl != null && row(<>{sw(C.egl, '4 1 1 1')}EGL</>, f(readout.egl))}
+              {comparing && (readout.cmpHgl != null || readout.cmpMax != null) && head(`vs ${shortCmp}`)}
+              {comparing && readout.cmpHgl != null && row(<>{sw(C.compare)}HGL</>, f(readout.cmpHgl))}
+              {comparing && readout.dHgl != null && row('Difference', signed(readout.dHgl))}
+              {comparing && show.max && readout.dMax != null && row('Max difference', signed(readout.dMax))}
+              {l && (l.flow != null || l.max_flow != null || l.capacity != null) && head('Flow')}
+              {l?.flow != null && row('Now', `${f(l.flow, 2)} ${flowUnit}`)}
+              {l?.max_flow != null && row('Peak', `${f(l.max_flow, 2)} ${flowUnit}`)}
+              {l?.velocity != null && row('Velocity', `${f(l.velocity, 2)} ${velUnit}`)}
+              {l?.capacity != null && row('Full', `${pct(l.capacity)} %${l.max_capacity != null ? ` (max ${pct(l.max_capacity)})` : ''}`)}
+            </dl>
           </div>
-          <dl className="m-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 tabular-nums text-muted">
-            {readout.l && row('Size · slope', `${diaText(readout.l.diameter)}${readout.l.shape && readout.l.shape !== 'CIRCULAR' ? ` ${readout.l.shape.toLowerCase()}` : ''} · ${slopePct(readout.l) != null ? `${slopePct(readout.l)!.toFixed(2)} %` : '—'}`)}
-            {row('Ground', f(readout.ground))}
-            {row('Invert', f(readout.invert))}
-            {readout.ground != null && readout.crown != null && row('Cover', f(readout.ground - readout.crown))}
-            {readout.hgl != null && row(<span style={{ color: C.hgl }}>HGL</span>, f(readout.hgl))}
-            {readout.hgl != null && readout.invert != null && row('Depth', f(readout.hgl - readout.invert))}
-            {show.egl && readout.egl != null && row(<span style={{ color: C.egl }}>EGL</span>, f(readout.egl))}
-            {show.max && readout.maxHgl != null && row(<span style={{ color: C.maxHgl }}>Max HGL</span>, f(readout.maxHgl))}
-            {comparing && readout.cmpHgl != null && row(<span style={{ color: C.compare }} title={shortCmp}>HGL · {shortCmp}</span>, f(readout.cmpHgl))}
-            {comparing && show.max && readout.cmpMax != null && row(<span style={{ color: C.compare }} title={shortCmp}>Max · {shortCmp}</span>, f(readout.cmpMax))}
-            {comparing && readout.dHgl != null && row('Δ HGL', <span style={{ color: readout.dHgl < -0.005 ? LOWER : readout.dHgl > 0.005 ? C.surcharge : undefined }}>{readout.dHgl > 0 ? '+' : ''}{f(readout.dHgl)}</span>)}
-            {comparing && show.max && readout.dMax != null && row('Δ max HGL', <span style={{ color: readout.dMax < -0.005 ? LOWER : readout.dMax > 0.005 ? C.surcharge : undefined }}>{readout.dMax > 0 ? '+' : ''}{f(readout.dMax)}</span>)}
-            {readout.l?.flow != null && row('Flow', `${f(readout.l.flow, 2)} ${flowUnit}`)}
-            {readout.l?.velocity != null && row('Velocity', `${f(readout.l.velocity, 2)} ${velUnit}`)}
-            {readout.l?.max_flow != null && row('Peak flow', `${f(readout.l.max_flow, 2)} ${flowUnit}`)}
-            {readout.l?.capacity != null && row('Full', `${pct(readout.l.capacity)} %${readout.l.max_capacity != null ? ` · max ${pct(readout.l.max_capacity)} %` : ''}`)}
-          </dl>
-        </div>
-      )}
+        )
+      })()}
       {menu && <MapContextMenu x={menu.x} y={menu.y} items={menuItems(menu.target)} onClose={() => setMenu(null)} />}
       {savedMenu && <MapContextMenu x={savedMenu.x} y={savedMenu.y} items={savedItems()} onClose={() => setSavedMenu(null)} />}
     </div>
@@ -1211,12 +1244,17 @@ export function ProfileViewer({
     <div className="mt-1.5 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
       {legendItem(C.ground, 'Ground')}
       {plot.hasResults && legendItem(C.water, 'Water', 'fill')}
-      {plot.hasResults && legendItem(C.hgl, compare?.currentLabel ? `HGL · ${compare.currentLabel}` : 'HGL', 'dash')}
+      {plot.hasResults && legendItem(C.hgl, curName ? `HGL · ${curName}` : 'HGL')}
       {compare && (plot.cmpHgl || plot.cmpMax) && legendToggle('compare', C.compare, `HGL · ${shortCmp}`, 'line', `The water level in ${shortCmp} at the same time`)}
-      {plot.maxHgl && legendToggle('max', C.maxHgl, 'Max HGL', 'dot', 'The highest water level over the run')}
+      {plot.maxHgl && legendToggle('max', C.maxHgl, 'Max HGL', 'dash', 'The highest water level over the run')}
       {plot.egl && legendToggle('egl', C.egl, 'EGL', 'dash', 'Energy grade line: the HGL plus the velocity head v²/2g')}
-      {plot.anySurcharge && legendItem(C.surcharge, 'Surcharged')}
-      {plot.anyFlood && legendItem(C.flood, 'Flooding', 'fill')}
+      {comparing && compare?.note && <span className="text-warning">{compare.note}</span>}
+      {plot.anyFlood && (
+        <span className="inline-flex items-center gap-1">
+          <svg width="10" height="8" aria-hidden><path d="M1 0 H9 L5 7 Z" fill={C.flood} /></svg>
+          Flooding
+        </span>
+      )}
       <Tooltip content="Scroll or drag to zoom, double-click to reset. Click a pipe or manhole to select it; right-click for more.">
         <span className="ml-auto inline-flex cursor-help items-center gap-1" tabIndex={0}>
           <Info className="h-3.5 w-3.5" aria-hidden /> <span className="sr-only">How to use the profile</span>
