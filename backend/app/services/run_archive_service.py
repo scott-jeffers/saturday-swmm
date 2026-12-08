@@ -269,8 +269,8 @@ class RunArchiveService:
         active = m["active"]
         sname = {s["id"]: s["name"] for s in m["scenarios"]}
         kname = {s["id"]: s["name"] for s in m["storms"]}
-        many_storms = len(m["storms"]) > 1
-        label = lambda c: f"{sname.get(c['scenario'], c['scenario'])} · {kname.get(c['storm'], c['storm'])}" if many_storms else sname.get(c["scenario"], c["scenario"])  # noqa: E731
+        # A run is one scenario under one storm, and is named for both.
+        label = lambda c: f"{sname.get(c['scenario'], c['scenario'])} · {kname.get(c['storm'], c['storm'])}"  # noqa: E731
         out = []
         for c in m["cells"]:
             if c["scenario"] == active["scenario"] and c["storm"] == active["storm"]:

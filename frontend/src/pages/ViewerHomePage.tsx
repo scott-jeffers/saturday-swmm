@@ -137,6 +137,8 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
       // Bellinge, Odense (Denmark): ETRS89 / UTM 32N; the Philadelphia examples are in Pennsylvania South (ft)
       const pair = PAIRS[kind]
       const opened = await take(files, pair ? 'EPSG:2272' : 'EPSG:25832')
+      // An example's results are runs of its model (the base, under its own rain), not imported files.
+      if (opened && !pair) for (const r of getProject()?.results ?? []) if (r.imported) await updateResult(r.id, { scenarioId: 'base', scenarioName: 'Base' })
       // The two runs, named, and ready to compare.
       if (opened && pair) {
         const p = getProject()

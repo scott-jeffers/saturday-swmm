@@ -31,6 +31,8 @@ export type ResultSet = {
   /** The storm it ran under (the model's own rainfall when not set). */
   stormId?: string
   stormName?: string
+  /** Loaded from .rpt/.out files rather than run here: kept apart from the scenario × storm runs. */
+  imported?: boolean
 }
 
 export type ViewerProject = {
@@ -151,7 +153,7 @@ export async function addFiles(files: File[]): Promise<{ added: string[]; ignore
   for (const [s, g] of groups) {
     // fill the newest set with the same name that is missing this half, else start a new set
     let set = project.results.find((r) => (r.rptName ? stem(r.rptName) : stem(r.outName ?? '')) === s && (g.rpt ? !r.rptName : !r.outName))
-    if (!set || (g.rpt && g.out)) set = { id: newId(), label: '', added: now() }
+    if (!set || (g.rpt && g.out)) set = { id: newId(), label: '', added: now(), imported: true }
     if (g.out) {
       const buf = await g.out.arrayBuffer()
       try {
@@ -197,13 +199,14 @@ export async function addRunResult(
 ) {
   if (!project) return
   const base = project.inpName.replace(/\.[^.]+$/, '')
-  const sc = ran?.scenario ?? project.scenario
-  const st = ran?.storm ?? project.storm
+  const sc = ran?.scenario ?? project.scenario ?? { id: 'base', name: 'Base' }
+  const st = ran?.storm ?? project.storm ?? { id: 'model', name: 'Model rainfall' }
   const set: ResultSet = {
     id: newId(), label, added: now(), rptName: `${base}.rpt`, rptText, lidReports, inpPrint: fingerprint(inpText ?? project.inpText),
-    ...(sc && sc.id !== 'base' ? { scenarioId: sc.id, scenarioName: sc.name } : {}),
-    ...(st && st.id !== 'model' ? { stormId: st.id, stormName: st.name } : {}),
+    scenarioId: sc.id, scenarioName: sc.name, stormId: st.id, stormName: st.name,
   }
+  // One run per scenario and storm: running again replaces it.
+  project.results = project.results.filter((r) => r.imported || (r.scenarioId ?? 'base') !== sc.id || (r.stormId ?? 'model') !== st.id)
   if (outBuf) {
     set.outBuf = outBuf
     set.outName = `${base}.out`
@@ -240,6 +243,7 @@ export async function updateResult(id: string, patch: { label?: string; scenario
   if (r && patch.scenarioId !== undefined) {
     r.scenarioId = patch.scenarioId
     r.scenarioName = patch.scenarioName
+    r.imported = false
   }
   if (r && patch.inpPrint !== undefined) r.inpPrint = patch.inpPrint
   await save()
