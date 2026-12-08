@@ -1,16 +1,21 @@
 /**
- * Hydraulic profile between two nodes, optionally through via
- * nodes: ground, manholes, pipes, water at the shown time, the highest water
- * level over the run, surcharge and flooding. A crosshair reads values at any
- * chainage; the table and CSV/PNG export give the numbers.
+ * Hydraulic profile between two nodes, optionally through via nodes:
+ * ground, manholes, pipes, water at the shown time, the hydraulic and energy
+ * grade lines, the highest water level over the run, another scenario's
+ * levels, surcharge and flooding. A crosshair reads values at any distance;
+ * the table and CSV/PNG export give the numbers.
  */
 
-import { ArrowLeftRight, Crosshair, Download, Maximize2, Minimize2, MousePointerClick, RotateCcw, Table2, X } from 'lucide-react'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { ArrowLeftRight, ChartLine, Download, Flag, FlagTriangleRight, Info, MapPin, Maximize2, Minimize2, MousePointerClick, Mountain, MousePointer2, RotateCcw, Table2, X, ZoomIn } from 'lucide-react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import type { ProfileLink, ProfileNode, ProfileResponse } from '../../api/client'
+import { cn } from '../../lib/cn'
 import { downloadText, safeName, toCsv } from '../../lib/exportFiles'
 import { useResolvedTheme } from '../../lib/theme'
-import { Button } from '../ui'
+import { MapContextMenu, type MenuItem } from '../map/MapContextMenu'
+import { Button, Tooltip } from '../ui'
+
+type Sel = { object_type: 'node' | 'link'; id: string }
 
 interface ProfileViewerProps {
   profile: ProfileResponse | undefined
@@ -26,16 +31,20 @@ interface ProfileViewerProps {
   nodeIds?: string[]
   /** Fill in the end as the outfall downstream of the start. */
   onToOutfall?: () => void
+  /** The outfall downstream of a node, for "Profile to outfall from here". */
+  outfallOf?: (id: string) => string | null
   loading?: boolean
   error?: string | null
-  /** Fill this many pixels (full-size Profile tab). */
-  fillHeight?: number
+  /** Fill the parent's height (full-size Profile tab). The parent must be a sized flex item. */
+  fill?: boolean
   embedded?: boolean
   timeLabel?: string | null
-  onSelect?: (sel: { object_type: 'node' | 'link'; id: string }) => void
+  onSelect?: (sel: Sel) => void
+  onShowOnMap?: (sel: Sel) => void
+  onShowInGraphs?: (sel: Sel) => void
   /** Another scenario's water levels at the same nodes, drawn for comparison. */
   compare?: { label: string; currentLabel?: string; levels: Map<string, { hgl: number | null; max: number | null }> } | null
-  /** The chainage range zoomed to (null = the whole length), so the map can mark it. */
+  /** The distance range zoomed to (null = the whole length), so the map can mark it. */
   onWindowChange?: (window: [number, number] | null) => void
 }
 
@@ -51,7 +60,7 @@ function prettyTime(t: string): string {
 
 type Palette = Record<
   'bg' | 'grid' | 'axis' | 'text' | 'muted' | 'soil' | 'soilLine' | 'ground' | 'interior' | 'outline' | 'water' | 'hgl' |
-  'surcharge' | 'maxHgl' | 'flood' | 'hover' | 'select' | 'receiving' | 'compare',
+  'egl' | 'surcharge' | 'maxHgl' | 'flood' | 'hover' | 'receiving' | 'compare',
   string
 >
 
@@ -60,13 +69,13 @@ type Palette = Record<
 // only the pipes and shafts, a dashed grade line, and orange ponding.
 const LIGHT: Palette = {
   bg: '#E7ECEE', grid: '#D3DBDF', axis: '#B8C3C8', text: '#18252D', muted: '#4E5E67', soil: '#CFC7B4', soilLine: '#A89C83',
-  ground: '#18252D', interior: '#F4F7F8', outline: '#18252D', water: '#2F80C8', hgl: '#0B4F8A', surcharge: '#C0392B',
-  maxHgl: '#8E8169', flood: '#D9861A', hover: '#0B4F8A', select: '#db2777', receiving: '#2F80C8', compare: '#7c3aed',
+  ground: '#18252D', interior: '#F4F7F8', outline: '#18252D', water: '#2F80C8', hgl: '#0B4F8A', egl: '#0f766e', surcharge: '#C0392B',
+  maxHgl: '#8E8169', flood: '#D9861A', hover: '#0B4F8A', receiving: '#2F80C8', compare: '#7c3aed',
 }
 const DARK: Palette = {
   bg: '#111c23', grid: '#1d2a32', axis: '#2c3b44', text: '#E7ECEE', muted: '#93a3ab', soil: '#2e2a22', soilLine: '#4d4536',
-  ground: '#E7ECEE', interior: '#172229', outline: '#C9D3D8', water: '#3B8FE0', hgl: '#9fd0ff', surcharge: '#ef6b5b',
-  maxHgl: '#B9AE98', flood: '#E39A35', hover: '#9fd0ff', select: '#f472b6', receiving: '#3B8FE0', compare: '#c4a4ff',
+  ground: '#E7ECEE', interior: '#172229', outline: '#C9D3D8', water: '#3B8FE0', hgl: '#9fd0ff', egl: '#5eead4', surcharge: '#ef6b5b',
+  maxHgl: '#B9AE98', flood: '#E39A35', hover: '#9fd0ff', receiving: '#3B8FE0', compare: '#c4a4ff',
 }
 
 function niceStep(span: number, target = 6) {
@@ -81,10 +90,15 @@ function ticks(min: number, max: number, step: number) {
   for (let v = Math.ceil(min / step) * step; v <= max + step * 1e-9; v += step) out.push(Number(v.toFixed(10)))
   return out
 }
+/** Tick text with as many decimals as the step needs: 0, 500, 1000 or 0.5, 1.0. */
+function tickText(v: number, step: number) {
+  const d = step >= 1 ? 0 : Math.min(3, Math.ceil(-Math.log10(step)))
+  return v.toFixed(d)
+}
 const f = (v: number | null | undefined, d = 2) =>
   v == null || !Number.isFinite(v) ? '—' : (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toFixed(d)
 
-/** Value of a piecewise-linear node series at chainage x. */
+/** Value of a piecewise-linear node series at distance x. */
 function interpNodes(nodes: ProfileNode[], x: number, pick: (n: ProfileNode) => number | null | undefined) {
   for (let i = 0; i + 1 < nodes.length; i++) {
     const a = nodes[i]
@@ -102,6 +116,7 @@ function interpNodes(nodes: ProfileNode[], x: number, pick: (n: ProfileNode) => 
 function linkAt(links: ProfileLink[], x: number) {
   return links.find((l) => x >= l.start_distance - 1e-9 && x <= l.end_distance + 1e-9) ?? null
 }
+const slopePct = (l: ProfileLink) => (l.length > 0 ? ((l.invert_us - l.invert_ds) / l.length) * 100 : null)
 
 export function ProfileViewer({
   profile,
@@ -115,12 +130,15 @@ export function ProfileViewer({
   pickMode,
   nodeIds = [],
   onToOutfall,
+  outfallOf,
   loading,
   error,
-  fillHeight,
+  fill = false,
   embedded = false,
   timeLabel,
   onSelect,
+  onShowOnMap,
+  onShowInGraphs,
   compare = null,
   onWindowChange,
 }: ProfileViewerProps) {
@@ -130,11 +148,14 @@ export function ProfileViewer({
   const wrapRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
   const [width, setWidth] = useState(800)
+  const [boxHeight, setBoxHeight] = useState(0)
   const [tall, setTall] = useState(false)
   const [showTable, setShowTable] = useState(false)
+  const [show, setShow] = useState({ max: true, egl: false, compare: true })
   const [xDomain, setXDomain] = useState<[number, number] | null>(null)
   const [drag, setDrag] = useState<[number, number] | null>(null)
   const [cursor, setCursor] = useState<number | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; target: Sel | null } | null>(null)
   const dragging = useRef(false)
   const windowCb = useRef(onWindowChange)
   windowCb.current = onWindowChange
@@ -147,6 +168,8 @@ export function ProfileViewer({
   useEffect(() => () => windowCb.current?.(null), [])
   const unit = profile?.length_unit ?? 'm'
   const flowUnit = profile?.flow_unit ?? ''
+  const velUnit = unit === 'ft' ? 'ft/s' : 'm/s'
+  const g = unit === 'ft' ? 32.174 : 9.80665
   const diaText = (d: number | null | undefined) =>
     d == null ? '' : unit === 'ft' ? `${Math.round(d * 12)} in` : `${Math.round(d * 1000)} mm`
 
@@ -154,8 +177,9 @@ export function ProfileViewer({
     const el = wrapRef.current
     if (!el) return
     const ro = new ResizeObserver((e) => {
-      const w = e[0]?.contentRect.width
-      if (w && w > 120) setWidth(w)
+      const r = e[0]?.contentRect
+      if (r?.width && r.width > 120) setWidth(r.width)
+      if (r?.height) setBoxHeight(r.height)
     })
     ro.observe(el)
     return () => ro.disconnect()
@@ -167,28 +191,40 @@ export function ProfileViewer({
     setCursor(null)
   }, [pathKey])
 
-  const height = fillHeight ? Math.max(240, fillHeight) : tall ? 460 : embedded ? 300 : 340
+  const height = fill ? Math.max(240, Math.floor(boxHeight)) : tall ? 460 : embedded ? 300 : 340
   const total = Math.max(profile?.total_length ?? 1, 1e-6)
   const [x0, x1] = xDomain ?? [0, total]
+  const comparing = Boolean(compare && show.compare)
 
   const plot = useMemo(() => {
     if (!profile || !profile.nodes.length) return null
     const { nodes, links } = profile
+    const nodeById = new Map(nodes.map((n) => [n.id, n]))
+    // Energy grade line per link: the head at each end plus v²/2g.
+    const eglOf = links.map((l) => {
+      const a = nodeById.get(l.from_node)?.hgl
+      const b = nodeById.get(l.to_node)?.hgl
+      if (l.velocity == null || a == null || b == null) return null
+      const hv = (l.velocity * l.velocity) / (2 * g)
+      return { us: a + hv, ds: b + hv, hv }
+    })
     const vis = (d: number) => d >= x0 - 1e-6 && d <= x1 + 1e-6
     const ys: number[] = []
     for (const n of nodes) {
       if (!vis(n.distance)) continue
       ys.push(n.elevation, n.ground ?? n.elevation)
       if (n.hgl != null) ys.push(n.hgl)
-      if (n.max_hgl != null) ys.push(n.max_hgl)
-      const c = compare?.levels.get(n.id)
+      if (show.max && n.max_hgl != null) ys.push(n.max_hgl)
+      const c = comparing ? compare?.levels.get(n.id) : undefined
       if (c?.hgl != null) ys.push(c.hgl)
-      if (c?.max != null) ys.push(c.max)
+      if (show.max && c?.max != null) ys.push(c.max)
     }
-    for (const l of links) {
-      if (l.end_distance < x0 || l.start_distance > x1) continue
+    links.forEach((l, i) => {
+      if (l.end_distance < x0 || l.start_distance > x1) return
       ys.push(l.invert_us, l.invert_ds, l.crown_us ?? l.invert_us, l.crown_ds ?? l.invert_ds)
-    }
+      const e = eglOf[i]
+      if (show.egl && e) ys.push(Math.min(e.us, (nodeById.get(l.from_node)?.ground ?? e.us) + 3), e.ds)
+    })
     if (!ys.length) nodes.forEach((n) => ys.push(n.elevation, n.ground ?? n.elevation))
     const lo = Math.min(...ys)
     const hi = Math.max(...ys)
@@ -200,6 +236,7 @@ export function ProfileViewer({
     const sx = (d: number) => PAD.left + ((d - x0) / Math.max(x1 - x0, 1e-9)) * iw
     const sy = (e: number) => PAD.top + ((yMax - e) / (yMax - yMin || 1)) * ih
     const path = (pts: [number, number][]) => pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ')
+    const cap = (v: number, n: ProfileNode) => Math.min(v, (n.ground ?? n.elevation) + (yMax - yMin) * 0.02)
 
     const ground = path(nodes.map((n) => [sx(n.distance), sy(n.ground ?? n.elevation)]))
     const soil = `${ground} L${sx(nodes[nodes.length - 1].distance)} ${PAD.top + ih} L${sx(nodes[0].distance)} ${PAD.top + ih} Z`
@@ -209,38 +246,24 @@ export function ProfileViewer({
       const cd = l.crown_ds ?? l.invert_ds + (l.diameter ?? 0.3)
       const a = sx(l.start_distance)
       const b = sx(l.end_distance)
-      const n0 = nodes.find((n) => n.distance === l.start_distance)
-      const n1 = nodes.find((n) => n.distance === l.end_distance)
-      // water inside the pipe: from invert up to min(HGL, crown)
-      let water: string | null = null
-      let surcharged = false
-      if (n0?.hgl != null && n1?.hgl != null) {
-        const w0 = Math.min(Math.max(n0.hgl, l.invert_us), cu)
-        const w1 = Math.min(Math.max(n1.hgl, l.invert_ds), cd)
-        surcharged = n0.hgl > cu + 1e-6 || n1.hgl > cd + 1e-6
-        if (w0 > l.invert_us + 1e-6 || w1 > l.invert_ds + 1e-6)
-          water = `M${a} ${sy(l.invert_us)} L${b} ${sy(l.invert_ds)} L${b} ${sy(w1)} L${a} ${sy(w0)} Z`
-      }
-      const slope = l.length > 0 ? ((l.invert_us - l.invert_ds) / l.length) * 100 : null
+      const n0 = nodeById.get(l.from_node)
+      const n1 = nodeById.get(l.to_node)
+      const surcharged = n0?.hgl != null && n1?.hgl != null && (n0.hgl > cu + 1e-6 || n1.hgl > cd + 1e-6)
       return {
-        l, a, b, surcharged, water, slope,
+        l, a, b, surcharged,
         shell: `M${a} ${sy(l.invert_us)} L${b} ${sy(l.invert_ds)} L${b} ${sy(cd)} L${a} ${sy(cu)} Z`,
-        invert: `M${a} ${sy(l.invert_us)} L${b} ${sy(l.invert_ds)}`,
-        crown: `M${a} ${sy(cu)} L${b} ${sy(cd)}`,
-        mid: [(a + b) / 2, (sy(l.invert_us) + sy(l.invert_ds)) / 2] as [number, number],
       }
     })
     const mhW = Math.max(5, Math.min(12, iw / Math.max(nodes.length * 4, 1)))
     const manholes = nodes.map((n) => {
-      const g = n.ground ?? n.elevation
+      const gr = n.ground ?? n.elevation
       const cx = sx(n.distance)
-      const flooded = (n.flooding ?? 0) > 1e-6 || (n.hgl != null && n.hgl >= g - 1e-3 && (n.max_depth ?? 0) > 0)
-      const waterTop = n.hgl != null && n.hgl > n.elevation ? sy(Math.min(n.hgl, g)) : null
-      return { n, cx, g, flooded, waterTop, w: mhW, x: cx - mhW / 2, yInv: sy(n.elevation), yRim: sy(g), outfall: n.node_kind === 'outfall', storage: n.node_kind === 'storage' }
+      const flooded = (n.flooding ?? 0) > 1e-6 || (n.hgl != null && n.hgl >= gr - 1e-3 && (n.max_depth ?? 0) > 0)
+      return { n, cx, w: mhW, x: cx - mhW / 2, yInv: sy(n.elevation), yRim: sy(gr), flooded, outfall: n.node_kind === 'outfall', storage: n.node_kind === 'storage' }
     })
     const withHgl = nodes.filter((n) => n.hgl != null)
     // The grade line can't sit far above the street: cap it just over the rim.
-    const hglPts: [number, number][] = withHgl.map((n) => [sx(n.distance), sy(Math.min(n.hgl!, (n.ground ?? n.elevation) + (yMax - yMin) * 0.02))])
+    const hglPts: [number, number][] = withHgl.map((n) => [sx(n.distance), sy(cap(n.hgl!, n))])
     const hgl = hglPts.length > 1 ? path(hglPts) : null
     const bottom = PAD.top + ih
     // One water body under the grade line, clipped to pipes + shafts below.
@@ -249,31 +272,44 @@ export function ProfileViewer({
       : null
     const withMax = nodes.filter((n) => n.max_hgl != null)
     const maxHgl = withMax.length > 1 ? path(withMax.map((n) => [sx(n.distance), sy(n.max_hgl!)])) : null
+    const egl = eglOf.some(Boolean)
+      ? links
+          .map((l, i) => {
+            const e = eglOf[i]
+            const n0 = nodeById.get(l.from_node)
+            const n1 = nodeById.get(l.to_node)
+            return e && n0 && n1 ? path([[sx(l.start_distance), sy(cap(e.us, n0))], [sx(l.end_distance), sy(cap(e.ds, n1))]]) : ''
+          })
+          .join(' ')
+      : null
     // The compared scenario's levels, capped like the grade line.
     const cmpLine = (pick: (c: { hgl: number | null; max: number | null }) => number | null) => {
       if (!compare) return null
       const pts = nodes
         .map((n) => {
           const v = pick(compare.levels.get(n.id) ?? { hgl: null, max: null })
-          return v == null ? null : ([sx(n.distance), sy(Math.min(v, (n.ground ?? n.elevation) + (yMax - yMin) * 0.02))] as [number, number])
+          return v == null ? null : ([sx(n.distance), sy(cap(v, n))] as [number, number])
         })
         .filter((p): p is [number, number] => p != null)
       return pts.length > 1 ? path(pts) : null
     }
-    const cmpHgl = cmpLine((c) => c.hgl)
-    const cmpMax = cmpLine((c) => c.max)
     let minGap = Infinity
     for (let i = 1; i < manholes.length; i++) minGap = Math.min(minGap, manholes[i].cx - manholes[i - 1].cx)
     const labelEvery = minGap < 18 ? Math.ceil(18 / Math.max(minGap, 1)) : 1
-    const rotate = minGap < 46
+    const xStep = niceStep(x1 - x0, Math.max(3, Math.round(iw / 110)))
+    const yStep = niceStep(yMax - yMin, Math.max(3, Math.round(ih / 45)))
     return {
-      iw, ih, sx, sy, yMin, yMax, ground, soil, pipes, manholes, hgl, maxHgl, cmpHgl, cmpMax, water, labelEvery, rotate, bottom,
-      xTicks: ticks(x0, x1, niceStep(x1 - x0, Math.max(3, Math.round(iw / 110)))),
-      yTicks: ticks(yMin, yMax, niceStep(yMax - yMin, Math.max(3, Math.round(ih / 45)))),
+      iw, ih, sx, sy, yMin, yMax, ground, soil, pipes, manholes, hgl, maxHgl, egl, eglOf, water, labelEvery, rotate: minGap < 46, bottom,
+      cmpHgl: cmpLine((c) => c.hgl),
+      cmpMax: cmpLine((c) => c.max),
+      xStep, yStep,
+      xTicks: ticks(x0, x1, xStep),
+      yTicks: ticks(yMin, yMax, yStep),
       hasResults: withHgl.length > 0,
-      hasMax: withMax.length > 0,
+      anySurcharge: pipes.some((p) => p.surcharged),
+      anyFlood: manholes.some((m) => m.flooded),
     }
-  }, [profile, width, height, x0, x1, unit, compare])
+  }, [profile, width, height, x0, x1, unit, compare, comparing, show.max, show.egl, g])
 
   const distAt = useCallback(
     (clientX: number) => {
@@ -309,7 +345,7 @@ export function ProfileViewer({
   }, [distAt, x0, x1, total])
 
   const readout = useMemo(() => {
-    if (cursor == null || !profile) return null
+    if (cursor == null || !profile || !plot) return null
     const { nodes, links } = profile
     const l = linkAt(links, cursor)
     const t = l && l.end_distance > l.start_distance ? (cursor - l.start_distance) / (l.end_distance - l.start_distance) : 0
@@ -318,22 +354,24 @@ export function ProfileViewer({
     const ground = interpNodes(nodes, cursor, (n) => n.ground ?? n.elevation)
     const hgl = interpNodes(nodes, cursor, (n) => n.hgl)
     const maxHgl = interpNodes(nodes, cursor, (n) => n.max_hgl)
+    const e = l ? plot.eglOf[links.indexOf(l)] : null
+    const egl = e ? e.us + (e.ds - e.us) * t : null
     const cmpHgl = compare ? interpNodes(nodes, cursor, (n) => compare.levels.get(n.id)?.hgl ?? null) : null
     const cmpMax = compare ? interpNodes(nodes, cursor, (n) => compare.levels.get(n.id)?.max ?? null) : null
     const near = nodes.reduce((b, n) => (Math.abs(n.distance - cursor) < Math.abs(b.distance - cursor) ? n : b), nodes[0])
-    return { l, invert, crown, ground, hgl, maxHgl, cmpHgl, cmpMax, near }
-  }, [cursor, profile, compare])
+    return { l, invert, crown, ground, hgl, maxHgl, egl, cmpHgl, cmpMax, near }
+  }, [cursor, profile, compare, plot])
 
   const exportCsv = () => {
     if (!profile) return
     const rows = [
-      ...profile.nodes.map((n) => ['node', n.id, n.node_kind ?? '', n.distance, n.elevation, n.ground, n.hgl, n.max_hgl, n.hgl != null && n.ground != null ? n.ground - n.hgl : null, '', '', '', '']),
-      ...profile.links.map((l) => ['link', l.id, l.link_kind ?? '', l.start_distance, l.invert_us, '', '', '', '', l.length, l.diameter, l.length > 0 ? ((l.invert_us - l.invert_ds) / l.length) * 100 : '', l.max_flow ?? '']),
+      ...profile.nodes.map((n) => ['node', n.id, n.node_kind ?? '', n.distance, n.elevation, n.ground, n.hgl, n.max_hgl, n.max_hgl != null && n.ground != null ? n.ground - n.max_hgl : null, '', '', '', '', '', '']),
+      ...profile.links.map((l) => ['link', l.id, l.link_kind ?? '', l.start_distance, l.invert_us, '', '', '', '', l.length, l.diameter, slopePct(l) ?? '', l.flow ?? '', l.velocity ?? '', l.max_flow ?? '']),
     ]
     downloadText(
       `profile_${safeName(profile.start)}_${safeName(profile.end)}.csv`,
       toCsv(
-        ['Type', 'ID', 'Kind', `Chainage (${unit})`, `Invert (${unit})`, `Rim (${unit})`, `Water level (${unit})`, `Max water level (${unit})`, `Freeboard (${unit})`, `Length (${unit})`, `Diameter (${unit})`, 'Slope (%)', `Peak flow (${flowUnit})`],
+        ['Type', 'ID', 'Kind', `Distance (${unit})`, `Invert (${unit})`, `Rim (${unit})`, `HGL (${unit})`, `Max HGL (${unit})`, `Freeboard at max (${unit})`, `Length (${unit})`, `Diameter (${unit})`, 'Slope (%)', `Flow (${flowUnit})`, `Velocity (${velUnit})`, `Peak flow (${flowUnit})`],
         rows,
       ),
     )
@@ -366,8 +404,75 @@ export function ProfileViewer({
     img.src = url
   }
 
-  const listId = 'profile-node-ids'
-  const input = 'h-7 w-28 rounded-md border border-border-strong bg-surface px-2 font-mono text-xs text-fg outline-none focus:border-accent'
+  /** Zoom to a stretch with a little room either side. */
+  const zoomTo = (lo: number, hi: number) => {
+    const m = Math.max((hi - lo) * 0.25, total * 0.01)
+    const a = Math.max(0, lo - m)
+    const b = Math.min(total, hi + m)
+    setXDomain(a <= 0 && b >= total ? null : [a, b])
+  }
+
+  const menuItems = (target: Sel | null): MenuItem[] => {
+    const items: MenuItem[] = []
+    if (target && profile) {
+      const node = target.object_type === 'node' ? profile.nodes.find((n) => n.id === target.id) : undefined
+      const link = target.object_type === 'link' ? profile.links.find((l) => l.id === target.id) : undefined
+      items.push({ kind: 'header', label: `${node ? (node.node_kind ?? 'node') : (link?.link_kind ?? 'link')} ${target.id}`.replace(/^./, (c) => c.toUpperCase()) })
+      if (onSelect) items.push({ label: 'Select', icon: <MousePointer2 className="h-3.5 w-3.5" />, onSelect: () => onSelect(target) })
+      if (onShowOnMap) items.push({ label: 'Show on map', icon: <MapPin className="h-3.5 w-3.5" />, onSelect: () => onShowOnMap(target) })
+      if (onShowInGraphs) items.push({ label: 'Show in Graphs', icon: <ChartLine className="h-3.5 w-3.5" />, onSelect: () => onShowInGraphs(target) })
+      if (link) items.push({ label: 'Zoom to this link', icon: <ZoomIn className="h-3.5 w-3.5" />, onSelect: () => zoomTo(link.start_distance, link.end_distance) })
+      if (node) {
+        items.push({ kind: 'separator' })
+        items.push({
+          label: 'Start the profile here',
+          icon: <Flag className="h-3.5 w-3.5" />,
+          disabled: node.id === start || node.id === end,
+          onSelect: () => {
+            onViaChange?.([])
+            onStartChange(node.id)
+          },
+        })
+        items.push({
+          label: 'End the profile here',
+          icon: <FlagTriangleRight className="h-3.5 w-3.5" />,
+          disabled: node.id === start || node.id === end,
+          onSelect: () => {
+            onViaChange?.([])
+            onEndChange(node.id)
+          },
+        })
+        const of = outfallOf?.(node.id)
+        if (outfallOf)
+          items.push({
+            label: of ? `Profile from here to ${of}` : 'Profile from here to outfall',
+            icon: <Mountain className="h-3.5 w-3.5" />,
+            disabled: !of,
+            onSelect: () => {
+              if (!of) return
+              onViaChange?.([])
+              onStartChange(node.id)
+              onEndChange(of)
+            },
+          })
+      }
+      items.push({ kind: 'separator' })
+    }
+    if (xDomain) items.push({ label: 'Show the whole length', icon: <RotateCcw className="h-3.5 w-3.5" />, onSelect: () => setXDomain(null) })
+    items.push({ label: showTable ? 'Hide the table' : 'Show the table', icon: <Table2 className="h-3.5 w-3.5" />, onSelect: () => setShowTable((s) => !s) })
+    items.push({ label: 'Download CSV', icon: <Download className="h-3.5 w-3.5" />, onSelect: exportCsv })
+    items.push({ label: 'Download PNG', icon: <Download className="h-3.5 w-3.5" />, onSelect: exportPng })
+    return items
+  }
+  const openMenu = (e: ReactMouseEvent, target: Sel | null) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setCursor(null)
+    setMenu({ x: e.clientX, y: e.clientY, target })
+  }
+
+  const listId = `${uid}-node-ids`
+  const input = 'field h-8 w-28 font-mono text-xs'
   const controls = (
     <div className="flex flex-wrap items-center gap-1.5 text-xs">
       <datalist id={listId}>
@@ -375,100 +480,138 @@ export function ProfileViewer({
           <option key={id} value={id} />
         ))}
       </datalist>
-      <label className="inline-flex items-center gap-1 text-muted">
+      <label className="inline-flex items-center gap-1.5 text-[12px] font-medium text-fg-soft">
         From
         <input value={start} list={listId} onChange={(e) => onStartChange(e.target.value.trim())} className={input} aria-label="Start node" />
       </label>
       {via.map((v, i) => (
-        <span key={`${v}-${i}`} className="inline-flex items-center gap-0.5 rounded-md border border-border bg-elevated px-1.5 py-0.5 font-mono text-[11px] text-fg-soft">
+        <span key={`${v}-${i}`} className="inline-flex h-7 items-center gap-0.5 rounded-md border border-border bg-elevated px-1.5 font-mono text-[11px] text-fg-soft">
           via {v}
           <button type="button" aria-label={`Remove via ${v}`} className="text-muted hover:text-fg" onClick={() => onViaChange?.(via.filter((_, j) => j !== i))}>
             <X className="h-3 w-3" />
           </button>
         </span>
       ))}
-      <label className="inline-flex items-center gap-1 text-muted">
+      <label className="inline-flex items-center gap-1.5 text-[12px] font-medium text-fg-soft">
         To
         <input value={end} list={listId} onChange={(e) => onEndChange(e.target.value.trim())} className={input} aria-label="End node" />
       </label>
-      <Button
-        size="sm"
-        variant={pickMode ? 'primary' : 'outline'}
-        onClick={() => onPickMode(pickMode ? null : 'start')}
-        title="Click the start node and then the end node on the map. Shift-click nodes in between to route through them."
-      >
-        <MousePointerClick className="h-3.5 w-3.5" /> {pickMode ? `Click the ${pickMode} node…` : 'Pick on map'}
-      </Button>
+      <Tooltip content="Swap start and end">
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={!start || !end}
+          onClick={() => {
+            onStartChange(end)
+            onEndChange(start)
+            onViaChange?.([...via].reverse())
+          }}
+          aria-label="Swap start and end"
+        >
+          <ArrowLeftRight className="h-3.5 w-3.5" />
+        </Button>
+      </Tooltip>
+      <Tooltip content="Click the start node, then the end node. Shift-click nodes in between to route through them.">
+        <Button size="sm" variant={pickMode ? 'primary' : 'outline'} onClick={() => onPickMode(pickMode ? null : 'start')}>
+          <MousePointerClick className="h-3.5 w-3.5" /> {pickMode ? `Click the ${pickMode} node…` : 'Pick on map'}
+        </Button>
+      </Tooltip>
       {onToOutfall && (
-        <Button size="sm" variant="ghost" disabled={!start} onClick={onToOutfall} title="End at the outfall downstream of the start node">
-          To outfall
-        </Button>
-      )}
-      <Button
-        size="sm"
-        variant="ghost"
-        disabled={!start || !end}
-        onClick={() => {
-          onStartChange(end)
-          onEndChange(start)
-          onViaChange?.([...via].reverse())
-        }}
-        title="Swap start and end"
-        aria-label="Swap start and end"
-      >
-        <ArrowLeftRight className="h-3.5 w-3.5" />
-      </Button>
-      {loading && !profile && <span className="text-[11px] text-muted">Loading…</span>}
-      <span className="ml-auto inline-flex items-center gap-1">
-        {xDomain && (
-          <Button size="sm" variant="ghost" onClick={() => setXDomain(null)} title="Show the whole length">
-            <RotateCcw className="h-3.5 w-3.5" />
+        <Tooltip content="End at the outfall downstream of the start node">
+          <Button size="sm" variant="outline" disabled={!start} onClick={onToOutfall}>
+            To outfall
           </Button>
+        </Tooltip>
+      )}
+      {profile && (
+        <span className="ml-1 text-[12px] text-muted">
+          {profile.total_length.toFixed(unit === 'ft' ? 0 : 1)} {unit} · {profile.links.length} links
+          {profile.links.some((l) => l.reversed) && <span className="text-warning"> · runs against the flow on some links</span>}
+        </span>
+      )}
+      <span className="ml-auto inline-flex items-center gap-0.5">
+        {xDomain && (
+          <Tooltip content="Show the whole length">
+            <Button size="sm" variant="ghost" onClick={() => setXDomain(null)} aria-label="Show the whole length">
+              <RotateCcw className="h-3.5 w-3.5" />
+            </Button>
+          </Tooltip>
         )}
-        <Button size="sm" variant={showTable ? 'primary' : 'ghost'} disabled={!profile} onClick={() => setShowTable((s) => !s)} title="Show the values in a table">
-          <Table2 className="h-3.5 w-3.5" />
-        </Button>
-        <Button size="sm" variant="ghost" disabled={!profile} onClick={exportCsv} title="Download the profile as CSV">
-          <Download className="h-3.5 w-3.5" /> CSV
-        </Button>
-        <Button size="sm" variant="ghost" disabled={!profile} onClick={exportPng} title="Download the drawing as PNG">
-          PNG
-        </Button>
-        {!fillHeight && <Button size="sm" variant="ghost" onClick={() => setTall((t) => !t)} title={tall ? 'Smaller' : 'Taller'} aria-label={tall ? 'Make the drawing smaller' : 'Make the drawing taller'}>
-          {tall ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-        </Button>}
+        <Tooltip content={showTable ? 'Hide the table' : 'Show the values in a table'}>
+          <Button size="sm" variant="ghost" active={showTable} className={cn(showTable && 'bg-fg/[0.08] text-fg')} disabled={!profile} onClick={() => setShowTable((s) => !s)} aria-label="Table" aria-pressed={showTable}>
+            <Table2 className="h-3.5 w-3.5" />
+          </Button>
+        </Tooltip>
+        <Tooltip content="Download the profile as CSV">
+          <Button size="sm" variant="ghost" disabled={!profile} onClick={exportCsv}>
+            <Download className="h-3.5 w-3.5" /> CSV
+          </Button>
+        </Tooltip>
+        <Tooltip content="Download the drawing as PNG">
+          <Button size="sm" variant="ghost" disabled={!profile} onClick={exportPng}>
+            <Download className="h-3.5 w-3.5" /> PNG
+          </Button>
+        </Tooltip>
+        {!fill && (
+          <Tooltip content={tall ? 'Smaller' : 'Taller'}>
+            <Button size="sm" variant="ghost" onClick={() => setTall((t) => !t)} aria-label={tall ? 'Make the drawing smaller' : 'Make the drawing taller'}>
+              {tall ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            </Button>
+          </Tooltip>
+        )}
       </span>
     </div>
   )
 
-  const summary = profile && (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
-      <span className="font-mono text-fg-soft">
-        {profile.nodes[0]?.id} → {profile.nodes[profile.nodes.length - 1]?.id}
-      </span>
-      <span>
-        {profile.total_length.toFixed(unit === 'ft' ? 0 : 1)} {unit} · {profile.links.length} links · {profile.nodes.length} nodes
-      </span>
-      {profile.links.some((l) => l.reversed) && <span className="text-amber-300">Path runs against the flow direction on some links</span>}
-    </div>
+  const swatch = (color: string, kind: 'fill' | 'line' | 'dash' | 'dot') => (
+    <svg width="16" height="8" aria-hidden>
+      {kind === 'fill' ? <rect width="16" height="8" rx="1.5" fill={color} /> : <line x1="0" y1="4" x2="16" y2="4" stroke={color} strokeWidth="2" strokeDasharray={kind === 'dash' ? '5 3' : kind === 'dot' ? '2 2' : undefined} />}
+    </svg>
   )
-
   const legendItem = (color: string, label: string, kind: 'fill' | 'line' | 'dash' | 'dot' = 'line') => (
-    <span className="inline-flex items-center gap-1">
-      <svg width="16" height="8" aria-hidden>
-        {kind === 'fill' ? <rect width="16" height="8" rx="1.5" fill={color} /> : <line x1="0" y1="4" x2="16" y2="4" stroke={color} strokeWidth="2" strokeDasharray={kind === 'dash' ? '5 3' : kind === 'dot' ? '2 2' : undefined} />}
-      </svg>
+    <span key={label} className="inline-flex items-center gap-1">
+      {swatch(color, kind)}
       {label}
     </span>
   )
+  /** A legend entry that turns its line on and off. */
+  const legendToggle = (key: keyof typeof show, color: string, label: string, kind: 'line' | 'dash' | 'dot', hint: string) => (
+    <Tooltip key={key} content={hint}>
+      <button
+        type="button"
+        aria-pressed={show[key]}
+        onClick={() => setShow((s) => ({ ...s, [key]: !s[key] }))}
+        className={cn('inline-flex items-center gap-1 rounded px-1 -mx-1 hover:bg-fg/[0.06] hover:text-fg', !show[key] && 'opacity-45 line-through')}
+      >
+        {swatch(color, kind)}
+        {label}
+      </button>
+    </Tooltip>
+  )
+
+  const shortCmp = compare?.label ?? ''
+  const row = (label: ReactNode, value: ReactNode, cls?: string) => (
+    <>
+      <dt className={cn('min-w-0 truncate', cls)}>{label}</dt>
+      <dd className="m-0 whitespace-nowrap text-right text-fg-soft">{value}</dd>
+    </>
+  )
+
+  const empty = !profile && !loading && !error
 
   const chart = (
-    <div ref={wrapRef} className="relative w-full select-none">
-      {error && <p className="m-0 py-2 text-sm text-danger">{error}</p>}
-      {!profile && !loading && !error && (
-        <div className="flex flex-col items-center gap-1 py-8 text-center text-sm text-muted">
-          <Crosshair className="h-5 w-5" />
-          <span>Choose a start and end node, or right-click a node on the map for “Profile to outfall”.</span>
+    <div ref={wrapRef} className={cn('relative w-full select-none', fill && 'min-h-0 flex-1')}>
+      {error && (
+        <div className="rounded-[var(--radius-panel)] border border-danger/40 bg-danger-bg/40 px-4 py-3 text-[13px] text-danger">{error}</div>
+      )}
+      {loading && !profile && !error && <p className="m-0 py-3 text-[13px] text-muted">Loading…</p>}
+      {empty && (
+        <div className="flex flex-col items-center gap-3 rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center">
+          <Mountain className="h-6 w-6 text-ic-results" aria-hidden />
+          <p className="m-0 text-[13px] text-muted">Pick a start and end node to draw the profile, or right-click a node on the map.</p>
+          <Button size="sm" variant="primary" onClick={() => onPickMode('start')}>
+            <MousePointerClick className="h-3.5 w-3.5" /> Pick on map
+          </Button>
         </div>
       )}
       {plot && profile && (
@@ -476,11 +619,13 @@ export function ProfileViewer({
           ref={svgRef}
           width={width}
           height={height}
-          className="block max-w-full"
+          className="absolute inset-x-0 top-0 block max-w-full"
+          style={fill ? undefined : { position: 'static' }}
           xmlns="http://www.w3.org/2000/svg"
           role="img"
           aria-label={`Profile from ${profile.start} to ${profile.end}`}
           fontFamily="ui-sans-serif, system-ui, sans-serif"
+          onContextMenu={(e) => openMenu(e, null)}
           onMouseDown={(e) => {
             if (e.button !== 0 || (e.target as Element).closest?.('[data-el]')) return
             const d = distAt(e.clientX)
@@ -489,9 +634,10 @@ export function ProfileViewer({
             setDrag([d, d])
           }}
           onMouseMove={(e) => {
+            if (menu) return
             const d = distAt(e.clientX)
             setCursor(d)
-            if (dragging.current && d != null) setDrag((g) => (g ? [g[0], d] : g))
+            if (dragging.current && d != null) setDrag((gg) => (gg ? [gg[0], d] : gg))
           }}
           onMouseUp={() => {
             if (!dragging.current) return
@@ -528,7 +674,7 @@ export function ProfileViewer({
             <g key={`y${v}`}>
               <line x1={PAD.left} x2={PAD.left + plot.iw} y1={plot.sy(v)} y2={plot.sy(v)} stroke={C.grid} strokeWidth="0.75" />
               <text x={PAD.left - 7} y={plot.sy(v)} textAnchor="end" dominantBaseline="middle" fill={C.muted} fontSize="10">
-                {Number.isInteger(v) ? v : v.toFixed(1)}
+                {tickText(v, plot.yStep)}
               </text>
             </g>
           ))}
@@ -536,7 +682,7 @@ export function ProfileViewer({
             <g key={`x${v}`}>
               <line x1={plot.sx(v)} x2={plot.sx(v)} y1={PAD.top + plot.ih} y2={PAD.top + plot.ih + 4} stroke={C.axis} />
               <text x={plot.sx(v)} y={PAD.top + plot.ih + 14} textAnchor="middle" fill={C.muted} fontSize="10">
-                {v >= 100 ? v.toFixed(0) : v.toFixed(1)}
+                {tickText(v, plot.xStep)}
               </text>
             </g>
           ))}
@@ -544,7 +690,7 @@ export function ProfileViewer({
             Elevation ({unit})
           </text>
           <text x={PAD.left + plot.iw / 2} y={height - 6} textAnchor="middle" fill={C.muted} fontSize="10.5">
-            Chainage ({unit})
+            Distance ({unit})
           </text>
 
           <g clipPath={`url(#${uid}-clip)`}>
@@ -575,6 +721,7 @@ export function ProfileViewer({
                 data-el="link"
                 style={{ cursor: onSelect ? 'pointer' : undefined }}
                 onClick={() => onSelect?.({ object_type: 'link', id: p.l.id })}
+                onContextMenu={(e) => openMenu(e, { object_type: 'link', id: p.l.id })}
               >
                 <path d={p.shell} fill="transparent" stroke={p.surcharged ? C.surcharge : C.outline} strokeWidth={p.surcharged ? 2 : 1.6} strokeLinejoin="round" />
                 <title>{p.l.id}{p.surcharged ? ' (surcharged)' : ''}</title>
@@ -582,36 +729,34 @@ export function ProfileViewer({
             ))}
             <path d={plot.ground} stroke={C.ground} strokeWidth="2.5" fill="none" strokeLinejoin="round" />
             {plot.manholes.map((m) => (
-              <g key={m.n.id} data-el="node" style={{ cursor: onSelect ? 'pointer' : undefined }} onClick={() => onSelect?.({ object_type: 'node', id: m.n.id })}>
+              <g
+                key={m.n.id}
+                data-el="node"
+                style={{ cursor: onSelect ? 'pointer' : undefined }}
+                onClick={() => onSelect?.({ object_type: 'node', id: m.n.id })}
+                onContextMenu={(e) => openMenu(e, { object_type: 'node', id: m.n.id })}
+              >
                 {m.outfall ? (
                   <path d={`M${m.cx} ${m.yInv - 16} V${m.yInv + 5} M${m.cx - 5} ${m.yInv + 5} H${m.cx + 9}`} stroke={C.outline} strokeWidth="2.5" fill="none" />
                 ) : (
                   <>
                     <rect x={m.x} y={m.yRim} width={m.w} height={Math.max(m.yInv - m.yRim + 3, 1)} fill="transparent" />
-                    <path
-                      d={`M${m.x} ${m.yRim} V${m.yInv + 3} H${m.x + m.w} V${m.yRim}`}
-                      stroke={m.storage ? C.maxHgl : C.outline}
-                      strokeWidth="1.6"
-                      fill="none"
-                    />
+                    <path d={`M${m.x} ${m.yRim} V${m.yInv + 3} H${m.x + m.w} V${m.yRim}`} stroke={m.storage ? C.maxHgl : C.outline} strokeWidth="1.6" fill="none" />
                     <path d={`M${m.x - 3} ${m.yRim} H${m.x + m.w + 3}`} stroke={C.outline} strokeWidth="2.5" />
                   </>
                 )}
                 {m.flooded && (
                   <g pointerEvents="none">
-                    <path
-                      d={`M${m.cx - m.w * 3} ${m.yRim + 1.5} Q${m.cx} ${m.yRim - 7} ${m.cx + m.w * 3} ${m.yRim + 2.5} Z`}
-                      fill={C.flood}
-                      opacity="0.92"
-                    />
+                    <path d={`M${m.cx - m.w * 3} ${m.yRim + 1.5} Q${m.cx} ${m.yRim - 7} ${m.cx + m.w * 3} ${m.yRim + 2.5} Z`} fill={C.flood} opacity="0.92" />
                     <title>Flooding at {m.n.id}</title>
                   </g>
                 )}
               </g>
             ))}
-            {plot.maxHgl && <path d={plot.maxHgl} stroke={C.maxHgl} strokeWidth="1.4" strokeDasharray="2 3" fill="none" pointerEvents="none" />}
-            {plot.cmpMax && <path d={plot.cmpMax} stroke={C.compare} strokeWidth="1.3" strokeDasharray="2 3" strokeOpacity="0.8" fill="none" pointerEvents="none" />}
-            {plot.cmpHgl && <path d={plot.cmpHgl} stroke={C.compare} strokeWidth="2.2" fill="none" pointerEvents="none" />}
+            {show.max && plot.maxHgl && <path d={plot.maxHgl} stroke={C.maxHgl} strokeWidth="1.4" strokeDasharray="2 3" fill="none" pointerEvents="none" />}
+            {comparing && show.max && plot.cmpMax && <path d={plot.cmpMax} stroke={C.compare} strokeWidth="1.3" strokeDasharray="2 3" strokeOpacity="0.8" fill="none" pointerEvents="none" />}
+            {comparing && plot.cmpHgl && <path d={plot.cmpHgl} stroke={C.compare} strokeWidth="2.2" fill="none" pointerEvents="none" />}
+            {show.egl && plot.egl && <path d={plot.egl} stroke={C.egl} strokeWidth="1.6" strokeDasharray="10 3 2 3" fill="none" pointerEvents="none" />}
             {plot.hgl && <path d={plot.hgl} stroke={C.hgl} strokeWidth="2" strokeDasharray="7 5" fill="none" pointerEvents="none" />}
             {drag && (
               <rect x={plot.sx(Math.min(...drag))} y={PAD.top} width={Math.abs(plot.sx(drag[1]) - plot.sx(drag[0]))} height={plot.ih} fill={C.hover} opacity="0.12" />
@@ -636,16 +781,7 @@ export function ProfileViewer({
               )
             }
             return (
-              <text
-                key={`l${m.n.id}`}
-                x={m.cx}
-                y={PAD.top - 6}
-                fill={C.text}
-                fontSize="9.5"
-                fontWeight="600"
-                textAnchor="start"
-                transform={`rotate(-35 ${m.cx} ${PAD.top - 6})`}
-              >
+              <text key={`l${m.n.id}`} x={m.cx} y={PAD.top - 6} fill={C.text} fontSize="9.5" fontWeight="600" textAnchor="start" transform={`rotate(-35 ${m.cx} ${PAD.top - 6})`}>
                 {m.n.id}
               </text>
             )
@@ -657,162 +793,129 @@ export function ProfileViewer({
           )}
           {!plot.hasResults && (
             <text x={PAD.left + 8} y={PAD.top + 16} fill={C.muted} fontSize="10.5">
-              Geometry only. Run the model (or pick a time) to see water levels.
+              No results yet. Run the model to see water levels.
             </text>
           )}
         </svg>
       )}
+      {/* Without fill the svg sits in the flow; with fill it is absolute, so the box needs no height of its own. */}
 
       {readout && plot && cursor != null && (
         <div
-          className="pointer-events-none absolute z-10 w-52 rounded-lg border border-border bg-elevated/95 px-2.5 py-2 text-[11px] shadow-[var(--shadow-panel)] backdrop-blur"
-          style={{ left: Math.min(plot.sx(cursor) + 12, width - 220), top: PAD.top + 6 }}
+          className="pointer-events-none absolute z-10 w-60 rounded-lg border border-border bg-elevated/95 px-2.5 py-2 text-[11px] shadow-[var(--shadow-panel)] backdrop-blur"
+          style={{ left: plot.sx(cursor) + 252 > width ? plot.sx(cursor) - 252 : plot.sx(cursor) + 12, top: PAD.top + 6 }}
         >
-          <div className="mb-1 flex justify-between font-medium text-fg">
-            <span>Chainage {cursor.toFixed(unit === 'ft' ? 0 : 1)} {unit}</span>
+          <div className="mb-1 flex items-baseline justify-between gap-2 font-medium text-fg">
+            <span>
+              {readout.l ? <span className="font-mono">{readout.l.id}</span> : <span className="font-mono">{readout.near.id}</span>}
+              <span className="ml-1.5 font-normal text-muted">at {cursor.toFixed(unit === 'ft' ? 0 : 1)} {unit}</span>
+            </span>
+            <span className="text-[10px] font-normal text-muted">elevations in {unit}</span>
           </div>
-          <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 tabular-nums text-muted">
-            {readout.l && (
-              <>
-                <dt>Link</dt>
-                <dd className="m-0 text-right font-mono text-fg-soft">{readout.l.id}</dd>
-                <dt>Size</dt>
-                <dd className="m-0 text-right">{diaText(readout.l.diameter)}{readout.l.shape && readout.l.shape !== 'CIRCULAR' ? ` ${readout.l.shape.toLowerCase()}` : ''}</dd>
-                <dt>Slope</dt>
-                <dd className="m-0 text-right">{readout.l.length > 0 ? `${(((readout.l.invert_us - readout.l.invert_ds) / readout.l.length) * 100).toFixed(2)} %` : '—'}</dd>
-              </>
-            )}
-            <dt>Ground</dt>
-            <dd className="m-0 text-right">{f(readout.ground)}</dd>
-            <dt>Invert</dt>
-            <dd className="m-0 text-right">{f(readout.invert)}</dd>
-            {readout.ground != null && readout.crown != null && (
-              <>
-                <dt>Cover</dt>
-                <dd className="m-0 text-right">{f(readout.ground - readout.crown)}</dd>
-              </>
-            )}
-            {readout.hgl != null && (
-              <>
-                <dt className="text-sky-300">Water level</dt>
-                <dd className="m-0 text-right text-fg-soft">{f(readout.hgl)}</dd>
-                {readout.invert != null && (
-                  <>
-                    <dt>Depth</dt>
-                    <dd className="m-0 text-right">{f(readout.hgl - readout.invert)}</dd>
-                  </>
-                )}
-              </>
-            )}
-            {readout.maxHgl != null && (
-              <>
-                <dt className="text-amber-300">Max level</dt>
-                <dd className="m-0 text-right">{f(readout.maxHgl)}</dd>
-              </>
-            )}
-            {compare && readout.cmpHgl != null && (
-              <>
-                <dt style={{ color: C.compare }}>Level · {compare.label}</dt>
-                <dd className="m-0 text-right">{f(readout.cmpHgl)}</dd>
-              </>
-            )}
-            {compare && readout.cmpMax != null && (
-              <>
-                <dt style={{ color: C.compare }}>Max · {compare.label}</dt>
-                <dd className="m-0 text-right">{f(readout.cmpMax)}</dd>
-              </>
-            )}
-            {readout.l?.flow != null && (
-              <>
-                <dt>Flow</dt>
-                <dd className="m-0 text-right">{f(readout.l.flow, 3)} {flowUnit}</dd>
-              </>
-            )}
-            {readout.l?.max_flow != null && (
-              <>
-                <dt>Peak flow</dt>
-                <dd className="m-0 text-right">{f(readout.l.max_flow, 3)} {flowUnit}</dd>
-              </>
-            )}
-            <dt>Nearest node</dt>
-            <dd className="m-0 text-right font-mono text-fg-soft">{readout.near.id}</dd>
+          <dl className="m-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 tabular-nums text-muted">
+            {readout.l && row('Size · slope', `${diaText(readout.l.diameter)}${readout.l.shape && readout.l.shape !== 'CIRCULAR' ? ` ${readout.l.shape.toLowerCase()}` : ''} · ${slopePct(readout.l) != null ? `${slopePct(readout.l)!.toFixed(2)} %` : '—'}`)}
+            {row('Ground', f(readout.ground))}
+            {row('Invert', f(readout.invert))}
+            {readout.ground != null && readout.crown != null && row('Cover', f(readout.ground - readout.crown))}
+            {readout.hgl != null && row(<span style={{ color: C.hgl }}>HGL</span>, f(readout.hgl))}
+            {readout.hgl != null && readout.invert != null && row('Depth', f(readout.hgl - readout.invert))}
+            {show.egl && readout.egl != null && row(<span style={{ color: C.egl }}>EGL</span>, f(readout.egl))}
+            {show.max && readout.maxHgl != null && row(<span style={{ color: C.maxHgl }}>Max HGL</span>, f(readout.maxHgl))}
+            {comparing && readout.cmpHgl != null && row(<span style={{ color: C.compare }} title={shortCmp}>HGL · {shortCmp}</span>, f(readout.cmpHgl))}
+            {comparing && show.max && readout.cmpMax != null && row(<span style={{ color: C.compare }} title={shortCmp}>Max · {shortCmp}</span>, f(readout.cmpMax))}
+            {readout.l?.flow != null && row('Flow', `${f(readout.l.flow, 2)} ${flowUnit}`)}
+            {readout.l?.velocity != null && row('Velocity', `${f(readout.l.velocity, 2)} ${velUnit}`)}
+            {readout.l?.max_flow != null && row('Peak flow', `${f(readout.l.max_flow, 2)} ${flowUnit}`)}
           </dl>
         </div>
       )}
-
-      {plot && profile && (
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted">
-          {legendItem(C.ground, 'Ground')}
-          {legendItem(C.outline, 'Pipe and manhole')}
-          {plot.hasResults && legendItem(C.water, 'Water', 'fill')}
-          {plot.hasResults && legendItem(C.hgl, compare?.currentLabel ? `Grade line · ${compare.currentLabel}` : 'Hydraulic grade line', 'dash')}
-          {plot.hasMax && legendItem(C.maxHgl, 'Highest level in the run', 'dot')}
-          {plot.cmpHgl && legendItem(C.compare, `Water level · ${compare?.label}`)}
-          {plot.cmpMax && legendItem(C.compare, `Highest level · ${compare?.label}`, 'dot')}
-          {plot.hasResults && legendItem(C.surcharge, 'Surcharged pipe')}
-          {plot.hasResults && legendItem(C.flood, 'Flooding', 'fill')}
-          <span className="ml-auto">Scroll or drag to zoom · double-click to reset · click a pipe or manhole to select it</span>
-        </div>
-      )}
-
-      {showTable && profile && (
-        <div className="mt-2 max-h-64 overflow-auto rounded-lg border border-border">
-          <table className="w-full text-[11px] tabular-nums">
-            <thead className="sticky top-0 bg-elevated text-left text-muted">
-              <tr>
-                {['Node', 'Chainage', 'Invert', 'Rim', 'Water level', 'Max level', 'Freeboard (max)', 'Next link', 'Size', 'Slope %', 'Peak flow'].map((h) => (
-                  <th key={h} className="whitespace-nowrap px-2 py-1 font-medium">
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {profile.nodes.map((n, i) => {
-                const l = profile.links[i]
-                const fb = n.max_hgl != null && n.ground != null ? n.ground - n.max_hgl : null
-                return (
-                  <tr key={n.id} className="border-t border-border/50">
-                    <td className="px-2 py-1 font-mono">
-                      <button type="button" className="text-accent-soft hover:underline" onClick={() => onSelect?.({ object_type: 'node', id: n.id })}>
-                        {n.id}
-                      </button>
-                    </td>
-                    <td className="px-2 py-1">{f(n.distance, 1)}</td>
-                    <td className="px-2 py-1">{f(n.elevation)}</td>
-                    <td className="px-2 py-1">{f(n.ground)}</td>
-                    <td className="px-2 py-1">{f(n.hgl)}</td>
-                    <td className="px-2 py-1">{f(n.max_hgl)}</td>
-                    <td className={`px-2 py-1 ${fb != null && fb < 0.001 ? 'text-orange-400' : ''}`}>{f(fb)}</td>
-                    <td className="px-2 py-1 font-mono">
-                      {l && (
-                        <button type="button" className="text-accent-soft hover:underline" onClick={() => onSelect?.({ object_type: 'link', id: l.id })}>
-                          {l.id}
-                        </button>
-                      )}
-                    </td>
-                    <td className="px-2 py-1">{l ? diaText(l.diameter) : ''}</td>
-                    <td className="px-2 py-1">{l && l.length > 0 ? (((l.invert_us - l.invert_ds) / l.length) * 100).toFixed(2) : ''}</td>
-                    <td className="px-2 py-1">{l?.max_flow != null ? f(l.max_flow, 3) : ''}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {menu && <MapContextMenu x={menu.x} y={menu.y} items={menuItems(menu.target)} onClose={() => setMenu(null)} />}
     </div>
   )
 
-  return (
-    <div className="rounded-xl border border-border bg-surface/40 p-2.5">
-      <div className="mb-2 flex flex-col gap-1.5">
-        <div className="flex items-center gap-2">
-          {summary}
-        </div>
+  const legend = plot && profile && (
+    <div className="mt-1.5 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
+      {legendItem(C.ground, 'Ground')}
+      {plot.hasResults && legendItem(C.water, 'Water', 'fill')}
+      {plot.hasResults && legendItem(C.hgl, compare?.currentLabel ? `HGL · ${compare.currentLabel}` : 'HGL', 'dash')}
+      {compare && (plot.cmpHgl || plot.cmpMax) && legendToggle('compare', C.compare, `HGL · ${shortCmp}`, 'line', `The water level in ${shortCmp} at the same time`)}
+      {plot.maxHgl && legendToggle('max', C.maxHgl, 'Max HGL', 'dot', 'The highest water level over the run')}
+      {plot.egl && legendToggle('egl', C.egl, 'EGL', 'dash', 'Energy grade line: the HGL plus the velocity head v²/2g')}
+      {plot.anySurcharge && legendItem(C.surcharge, 'Surcharged')}
+      {plot.anyFlood && legendItem(C.flood, 'Flooding', 'fill')}
+      <Tooltip content="Scroll or drag to zoom, double-click to reset. Click a pipe or manhole to select it; right-click for more.">
+        <span className="ml-auto inline-flex cursor-help items-center gap-1" tabIndex={0}>
+          <Info className="h-3.5 w-3.5" aria-hidden /> <span className="sr-only">How to use the profile</span>
+        </span>
+      </Tooltip>
+    </div>
+  )
+
+  const table = showTable && profile && (
+    <div className={cn('mt-2 overflow-auto rounded-lg border border-border', fill ? 'max-h-[38%] shrink-0' : 'max-h-64')}>
+      <table className="w-full text-[11px] tabular-nums">
+        <thead className="sticky top-0 bg-elevated text-left text-muted">
+          <tr>
+            {['Node', `Distance (${unit})`, `Invert (${unit})`, `Rim (${unit})`, `HGL (${unit})`, `Max HGL (${unit})`, `Freeboard at max (${unit})`, 'Next link', 'Size', 'Slope (%)', `Flow (${flowUnit})`, `Peak flow (${flowUnit})`].map((h) => (
+              <th key={h} className="whitespace-nowrap px-2 py-1 font-medium">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {profile.nodes.map((n, i) => {
+            const l = profile.links[i]
+            const fb = n.max_hgl != null && n.ground != null ? n.ground - n.max_hgl : null
+            return (
+              <tr key={n.id} className="border-t border-border/50">
+                <td className="px-2 py-1 font-mono">
+                  <button type="button" className="text-accent-soft hover:underline" onClick={() => onSelect?.({ object_type: 'node', id: n.id })}>
+                    {n.id}
+                  </button>
+                </td>
+                <td className="px-2 py-1">{f(n.distance, 1)}</td>
+                <td className="px-2 py-1">{f(n.elevation)}</td>
+                <td className="px-2 py-1">{f(n.ground)}</td>
+                <td className="px-2 py-1">{f(n.hgl)}</td>
+                <td className="px-2 py-1">{f(n.max_hgl)}</td>
+                <td className={cn('px-2 py-1', fb != null && fb < 0.001 && n.node_kind !== 'outfall' && 'text-danger')}>{f(fb)}</td>
+                <td className="px-2 py-1 font-mono">
+                  {l && (
+                    <button type="button" className="text-accent-soft hover:underline" onClick={() => onSelect?.({ object_type: 'link', id: l.id })}>
+                      {l.id}
+                    </button>
+                  )}
+                </td>
+                <td className="px-2 py-1">{l ? diaText(l.diameter) : ''}</td>
+                <td className="px-2 py-1">{l && slopePct(l) != null ? slopePct(l)!.toFixed(2) : ''}</td>
+                <td className="px-2 py-1">{l?.flow != null ? f(l.flow, 2) : ''}</td>
+                <td className="px-2 py-1">{l?.max_flow != null ? f(l.max_flow, 2) : ''}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+
+  if (fill) {
+    // Full page: no card around it (the page is the frame), and the drawing takes the room left.
+    return (
+      <div className="flex h-full min-h-0 flex-col gap-2">
         {controls}
+        {chart}
+        {legend}
+        {table}
       </div>
+    )
+  }
+  return (
+    <div className={cn(!embedded && 'rounded-xl border border-border bg-surface/40 p-2.5')}>
+      <div className="mb-2">{controls}</div>
       {chart}
+      {legend}
+      {table}
     </div>
   )
 }
