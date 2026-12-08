@@ -58,15 +58,14 @@ export function DwfTab({
     return (
       <EmptyEditor
         icon={<Droplets className="h-5 w-5 text-ic-water" />}
-        title="No dry-weather flow yet"
-        body="Dry-weather flow is the steady flow a sewer carries without rain: sanitary flow from homes and businesses, and groundwater infiltration. Give nodes an average flow, from a number or from population, then shape it over the day with time patterns."
+        body="No dry-weather flow yet. Give nodes an average sanitary or groundwater flow, from a number or from population."
         actions={
           <>
-            <Button variant="primary" onClick={() => setDialog('add')}>
+            <Button variant="primary" size="sm" onClick={() => setDialog('add')}>
               <Plus className="h-3.5 w-3.5" /> Add nodes
             </Button>
-            <Button variant="outline" onClick={onOpenPatterns}>
-              <CalendarClock className="h-3.5 w-3.5" /> Set up time patterns first
+            <Button variant="outline" size="sm" onClick={onOpenPatterns}>
+              <CalendarClock className="h-3.5 w-3.5" /> Make time patterns first
             </Button>
           </>
         }

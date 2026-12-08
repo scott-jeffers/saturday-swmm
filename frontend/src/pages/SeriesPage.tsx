@@ -27,7 +27,9 @@ import {
   parsePatternList,
   parseRdiiRows,
   parseTimeSeries,
+  readSectionNotes,
   renameRefs,
+  sectionText,
   serializeCurves,
   serializeDwf,
   serializeHydrographs,
@@ -43,6 +45,7 @@ import {
   type TimePattern,
   type TimeSeries,
   type UnitHydrograph,
+  withDescs,
 } from '../lib/seriesData'
 
 const OWN = ['TIMESERIES', 'CURVES', 'PATTERNS', 'DWF', 'HYDROGRAPHS', 'RDII'] as const
@@ -81,13 +84,16 @@ export function SeriesPage() {
   const loading = results.some((r) => r.isLoading)
   const base: Sections = useMemo(() => Object.fromEntries(ALL.map((s, i) => [s, (results[i]?.data?.rows as Row[] | undefined) ?? []])), [results.map((r) => r.dataUpdatedAt).join()]) // eslint-disable-line react-hooks/exhaustive-deps
   const project = useQuery({ queryKey: ['project'], queryFn: api.currentProject })
+  // Descriptions and column headers live in comment lines, which the section rows leave out.
+  const inp = useQuery({ queryKey: ['inp'], queryFn: api.getInp })
+  const notes = useMemo(() => Object.fromEntries((['TIMESERIES', 'CURVES', 'PATTERNS'] as const).map((s) => [s, readSectionNotes(inp.data?.text ?? '', s)])), [inp.data?.text])
   const flow = String(project.data?.flow_units ?? 'CFS').toUpperCase()
   const us = ['CFS', 'GPM', 'MGD'].includes(flow)
 
   const fresh = (): Draft => ({
-    series: parseTimeSeries(base.TIMESERIES ?? []),
-    curves: parseCurveList(base.CURVES ?? []),
-    patterns: parsePatternList(base.PATTERNS ?? []),
+    series: withDescs(parseTimeSeries(base.TIMESERIES ?? []), notes.TIMESERIES!.descs),
+    curves: withDescs(parseCurveList(base.CURVES ?? []), notes.CURVES!.descs),
+    patterns: withDescs(parsePatternList(base.PATTERNS ?? []), notes.PATTERNS!.descs),
     dwf: parseDwfRows(base.DWF ?? []),
     uhs: parseHydrographs(base.HYDROGRAPHS ?? []),
     rdii: parseRdiiRows(base.RDII ?? []),
@@ -97,9 +103,9 @@ export function SeriesPage() {
   const [dirty, setDirty] = useState<Set<string>>(new Set())
   const [picks, setPicks] = useState<Record<TabId, string | null>>({ series: null, curves: null, patterns: null, dwf: null, rdii: null })
   useEffect(() => {
-    if (!loading && !dirty.size) setDraft(fresh())
+    if (!loading && !inp.isLoading && !dirty.size) setDraft(fresh())
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, base])
+  }, [loading, inp.isLoading, base, notes])
 
   const change = <K extends keyof Draft>(key: K, section: string, value: Draft[K]) => {
     setDraft((d) => ({ ...d, [key]: value }))
@@ -171,7 +177,13 @@ export function SeriesPage() {
       }
       // Definitions first, then what uses them.
       const order = ['PATTERNS', 'TIMESERIES', 'CURVES', 'HYDROGRAPHS', 'DWF', 'RDII', ...Object.keys(draft.refs)]
-      for (const s of order) if (dirty.has(s) && rows[s]) await api.putSection(s, { rows: rows[s]!.map((r) => ({ values: r.values, comment: r.comment ?? '' })) })
+      // These three go as text so each item's description stays above it, as EPA SWMM writes them.
+      const items: Record<string, { name: string; desc?: string }[]> = { TIMESERIES: draft.series, CURVES: draft.curves, PATTERNS: draft.patterns }
+      for (const s of order) {
+        if (!dirty.has(s) || !rows[s]) continue
+        if (items[s]) await api.putSection(s, { text: sectionText(s, rows[s]!, items[s]!, notes[s]?.header) })
+        else await api.putSection(s, { rows: rows[s]!.map((r) => ({ values: r.values, comment: r.comment ?? '' })) })
+      }
     },
     onSuccess: () => {
       setDirty(new Set())
@@ -195,10 +207,10 @@ export function SeriesPage() {
     <div className="flex h-full min-h-0 flex-col px-6 pt-5 max-md:px-3">
       <PageHeader
         title="Series & curves"
-        description="The data the model shares between elements: values over time, curves, the patterns that shape dry-weather flow, and the unit hydrographs that add rainfall-derived infiltration and inflow."
+        description="Values over time, curves, patterns and flows that the model’s elements share."
         actions={
           <>
-            <ManualLink href={MANUAL.inputFormat}>Input sections in the manual</ManualLink>
+            <ManualLink href={MANUAL.inputFormat}>In the manual</ManualLink>
             {dirty.size > 0 && (
               <Button
                 variant="ghost"
@@ -237,10 +249,10 @@ export function SeriesPage() {
         ))}
       </div>
       <div className="mb-4 mt-3 flex min-h-0 flex-1 overflow-hidden rounded-[var(--radius-panel)] border border-border bg-elevated">
-        {loading ? (
-          <p className="m-auto text-[13px] text-muted">Reading the model…</p>
+        {loading || inp.isLoading ? (
+          <p className="m-auto text-[13px] text-muted">Loading…</p>
         ) : tab === 'series' ? (
-          <TimeSeriesTab list={draft.series} setList={(l) => change('series', 'TIMESERIES', l)} secs={merged} missing={missing('timeseries', draft.series.map((s) => s.name))} onRename={(a, b) => rename('timeseries', a, b)} {...pickFor('series')} />
+          <TimeSeriesTab list={draft.series} setList={(l) => change('series', 'TIMESERIES', l)} secs={merged} missing={missing('timeseries', draft.series.map((s) => s.name))} onRename={(a, b) => rename('timeseries', a, b)} us={us} {...pickFor('series')} />
         ) : tab === 'curves' ? (
           <CurvesTab list={draft.curves} setList={(l) => change('curves', 'CURVES', l)} secs={merged} missing={missing('curve', draft.curves.map((c) => c.name))} onRename={(a, b) => rename('curve', a, b)} us={us} flow={flow} {...pickFor('curves')} />
         ) : tab === 'patterns' ? (

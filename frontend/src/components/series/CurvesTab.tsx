@@ -7,7 +7,7 @@ import { useMemo } from 'react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { CURVE_TYPES, curveMeaning, freeName, usedBy, type Curve, type Sections } from '../../lib/seriesData'
 import { Button } from '../ui'
-import { EmptyEditor, Grid, ItemHeader, ItemList, Stat, axisTick, fmt, tooltipStyle } from './shared'
+import { EmptyEditor, Grid, ItemHeader, ItemList, Stat, axisTick, fmt, focusName, itemMenu, tooltipStyle, useConfirmDelete } from './shared'
 
 export function CurvesTab({
   list,
@@ -31,6 +31,7 @@ export function CurvesTab({
   flow: string
 }) {
   const current = list.find((c) => c.name === pick) ?? list[0] ?? null
+  const [confirmDelete, deleteDialog] = useConfirmDelete('curve')
   const label = (t: string) => curveMeaning(t, us, flow).label
   const items = useMemo(
     () =>
@@ -50,10 +51,22 @@ export function CurvesTab({
     setPick(n)
   }
   const update = (patch: Partial<Curve>) => current && setList(list.map((c) => (c.name === current.name ? { ...c, ...patch } : c)))
+  const duplicate = (name: string) => {
+    const src = list.find((c) => c.name === name)
+    if (!src) return
+    const n = freeName(`${name}_copy`, list.map((c) => c.name))
+    setList([...list, { ...src, name: n, points: src.points.map((p) => [...p] as [string, string]) }])
+    setPick(n)
+  }
+  const remove = (name: string) =>
+    confirmDelete(name, usedBy('curve', name, secs), () => {
+      setList(list.filter((c) => c.name !== name))
+      setPick(null)
+    })
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 max-md:flex-col">
-      <ItemList noun="curves" items={items} current={current?.name ?? null} onPick={setPick} onAdd={() => add()} addLabel="New curve" missing={missing} onCreateMissing={(n) => add(guessType(n, secs), n)} />
+      <ItemList noun="curves" items={items} current={current?.name ?? null} onPick={setPick} onAdd={() => add()} addLabel="New curve" missing={missing} onCreateMissing={(n) => add(guessType(n, secs), n)} menu={(n) => itemMenu({ onRename: focusName, onDuplicate: () => duplicate(n), onDelete: () => remove(n) })} />
       {current ? (
         <CurveEditor
           c={current}
@@ -66,28 +79,21 @@ export function CurvesTab({
             onRename(current.name, to)
             setPick(to)
           }}
-          onDuplicate={() => {
-            const n = freeName(`${current.name}_copy`, list.map((c) => c.name))
-            setList([...list, { ...current, name: n, points: current.points.map((p) => [...p] as [string, string]) }])
-            setPick(n)
-          }}
-          onDelete={() => {
-            setList(list.filter((c) => c.name !== current.name))
-            setPick(null)
-          }}
+          onDuplicate={() => duplicate(current.name)}
+          onDelete={() => remove(current.name)}
         />
       ) : (
         <EmptyEditor
           icon={<Spline className="h-5 w-5 text-ic-data" />}
-          title="No curves yet"
-          body="Curves describe relationships rather than changes over time: a storage unit’s area at each depth, a pump’s flow, an outlet’s rating, a tide over a day. Pick what kind to start with."
-          actions={['STORAGE', 'PUMP3', 'RATING', 'TIDAL'].map((t) => (
-            <Button key={t} variant="outline" onClick={() => add(t)}>
-              {label(t)}
+          body="No curves yet. They give storage areas, pump flows, outlet ratings, tides and custom shapes."
+          actions={
+            <Button variant="primary" size="sm" onClick={() => add('STORAGE')}>
+              New curve
             </Button>
-          ))}
+          }
         />
       )}
+      {deleteDialog}
     </div>
   )
 }
@@ -147,8 +153,8 @@ function CurveEditor({
   const ys = data.map((d) => d.y)
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
-      <ItemHeader name={c.name} taken={list.map((x) => x.name)} usedBy={usedBy('curve', c.name, secs)} onRename={onRename} onDuplicate={onDuplicate} onDelete={onDelete}>
-        <select value={c.type} onChange={(e) => update({ type: e.target.value })} aria-label="Curve type" className="field h-8 w-auto text-[12.5px]">
+      <ItemHeader name={c.name} taken={list.map((x) => x.name)} usedBy={usedBy('curve', c.name, secs)} onRename={onRename} onDuplicate={onDuplicate} onDelete={onDelete} desc={c.desc} onDesc={(desc) => update({ desc })}>
+        <select value={c.type} onChange={(e) => update({ type: e.target.value })} aria-label="Curve type" title={m.hint} className="field h-8 w-auto text-[12.5px]">
           {CURVE_TYPES.map((t) => (
             <option key={t} value={t}>
               {curveMeaning(t, us, flow).label}
@@ -157,7 +163,6 @@ function CurveEditor({
         </select>
       </ItemHeader>
       <div className="space-y-4 px-5 py-4">
-        {m.hint && <p className="m-0 max-w-2xl text-[12.5px] leading-relaxed text-fg-soft">{m.hint}</p>}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-3">
           <Stat label="Points" value={c.points.length} />
           <Stat label={`${m.x} range`} value={data.length ? `${fmt(data[0]!.x)} – ${fmt(data[data.length - 1]!.x)}` : '–'} />

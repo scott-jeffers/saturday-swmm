@@ -17,7 +17,8 @@ const toks = (r: Row) => r.values.map(unq).filter((v) => v !== '')
 // ---------------------------------------------------------------- time series
 
 export type TsPoint = { date: string; time: string; value: string }
-export type TimeSeries = { name: string; file?: string; points: TsPoint[] }
+/** desc: the description EPA SWMM keeps as `;` comment lines above the item's first line. */
+export type TimeSeries = { name: string; file?: string; points: TsPoint[]; desc?: string }
 
 const isDate = (t: string) => /^\d{1,4}[/-]\d{1,2}[/-]\d{1,4}$/.test(t)
 
@@ -121,7 +122,7 @@ export function seriesStats(s: TimeSeries) {
 
 export const CURVE_TYPES = ['STORAGE', 'SHAPE', 'DIVERSION', 'TIDAL', 'PUMP1', 'PUMP2', 'PUMP3', 'PUMP4', 'PUMP5', 'RATING', 'CONTROL', 'WEIR'] as const
 export type CurveType = (typeof CURVE_TYPES)[number] | string
-export type Curve = { name: string; type: CurveType; points: [string, string][] }
+export type Curve = { name: string; type: CurveType; points: [string, string][]; desc?: string }
 
 export function parseCurveList(rows: Row[]): Curve[] {
   const out = new Map<string, Curve>()
@@ -194,7 +195,7 @@ export function curveMeaning(type: string, us: boolean, flow: string): { x: stri
 
 export const PATTERN_TYPES = ['MONTHLY', 'DAILY', 'HOURLY', 'WEEKEND'] as const
 export type PatternType = (typeof PATTERN_TYPES)[number]
-export type TimePattern = { name: string; type: PatternType; factors: string[] }
+export type TimePattern = { name: string; type: PatternType; factors: string[]; desc?: string }
 
 export const PATTERN_SLOTS: Record<PatternType, string[]> = {
   MONTHLY: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
@@ -215,7 +216,7 @@ export function parsePatternList(rows: Row[]): TimePattern[] {
     let rest = t.slice(1)
     let p = out.get(name)
     if ((PATTERN_TYPES as readonly string[]).includes(up(rest[0]))) {
-      p = { name, type: up(rest[0]) as PatternType, factors: [] }
+      p = { name, type: up(rest[0]) as PatternType, factors: [], desc: p?.desc }
       out.set(name, p)
       rest = rest.slice(1)
     }
@@ -660,3 +661,100 @@ export function freeName(base: string, taken: Iterable<string>): string {
 }
 
 export const validName = (n: string) => /^[^\s;"[\]]+$/.test(n)
+
+// ------------------------------------------------- descriptions and section text
+
+/**
+ * The `;` comment lines EPA SWMM and PCSWMM write above an item's first line
+ * as its description, and the section's own `;;` column header. The section
+ * API drops whole-line comments, so these are read from the .inp text.
+ */
+export function readSectionNotes(inp: string, section: string): { header: string[]; descs: Map<string, string> } {
+  const lines = inp.split(/\r?\n/)
+  const head = `[${section.toUpperCase()}]`
+  const descs = new Map<string, string>()
+  const header: string[] = []
+  let i = lines.findIndex((l) => l.trim().toUpperCase() === head)
+  if (i < 0) return { header, descs }
+  let pending: string[] = []
+  let seenData = false
+  for (i++; i < lines.length; i++) {
+    const t = lines[i]!.trim()
+    if (t.startsWith('[')) break
+    if (!t) continue
+    if (t.startsWith(';;')) {
+      if (!seenData) header.push(lines[i]!.trimEnd())
+      pending = []
+      continue
+    }
+    if (t.startsWith(';')) {
+      pending.push(t.slice(1).trim())
+      continue
+    }
+    seenData = true
+    const name = unq(/^("[^"]*"|\S+)/.exec(t)?.[1])
+    if (pending.length && !descs.has(name)) descs.set(name, pending.join('\n'))
+    pending = []
+  }
+  return { header, descs }
+}
+
+export function withDescs<T extends { name: string; desc?: string }>(list: T[], descs: Map<string, string>): T[] {
+  return list.map((x) => (descs.has(x.name) ? { ...x, desc: descs.get(x.name) } : x))
+}
+
+const SECTION_HEADERS: Record<string, string> = {
+  TIMESERIES: ';;Name           Date       Time       Value',
+  CURVES: ';;Name           Type       X-Value    Y-Value',
+  PATTERNS: ';;Name           Type       Multipliers',
+}
+
+const quoted = (v: string) => (/\s/.test(v) && !/^".*"$/.test(v) ? `"${v}"` : v)
+
+/**
+ * A section's text with each item's description above its first line, as
+ * EPA SWMM writes it, so saving keeps the descriptions.
+ */
+export function sectionText(section: string, rows: Row[], items: { name: string; desc?: string }[], header?: string[]): string {
+  const descs = new Map(items.filter((x) => x.desc?.trim()).map((x) => [x.name, x.desc!.trim()]))
+  const vals = rows.map((r) => r.values.map((v) => quoted(String(v))))
+  const widths: number[] = []
+  for (const v of vals) v.forEach((x, i) => (widths[i] = Math.max(widths[i] ?? 0, x.length + 2)))
+  const out = [...(header?.length ? header : SECTION_HEADERS[section] ? [SECTION_HEADERS[section]!] : [])]
+  let last: string | null = null
+  vals.forEach((v) => {
+    const name = unq(v[0])
+    if (name !== last) {
+      const d = descs.get(name)
+      if (d) for (const ln of d.split(/\r?\n/)) out.push(`;${ln}`)
+      last = name
+    }
+    out.push(v.map((x, i) => (i === v.length - 1 ? x : x.padEnd(widths[i]!))).join('').trimEnd())
+  })
+  return out.join('\n')
+}
+
+// ------------------------------------------------------------ rainfall depth
+
+/**
+ * The rain depth a time series gives a gage, from the gage's format and
+ * recording interval: intensities count for one interval each, volumes add up,
+ * and a cumulative record ends at its total. Scaled by the gage's snow catch factor.
+ */
+export function rainDepth(s: TimeSeries, gage: string[] | undefined): number | null {
+  if (!gage) return null
+  const { y } = seriesXY(s)
+  if (!y.length) return null
+  const fmt = up(unq(gage[1]))
+  const scf = Number(unq(gage[3]) || 1)
+  const k = Number.isFinite(scf) ? scf : 1
+  if (fmt === 'VOLUME') return y.reduce((a, b) => a + b, 0) * k
+  if (fmt === 'CUMULATIVE') {
+    let d = 0
+    for (let i = 1; i < y.length; i++) d += Math.max(0, y[i]! - y[i - 1]!)
+    return (d + Math.max(0, y[0]!)) * k
+  }
+  const h = hoursOf(unq(gage[2]))
+  if (h == null || !(h > 0)) return null
+  return y.reduce((a, b) => a + b, 0) * h * k
+}

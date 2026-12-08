@@ -14,6 +14,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Ctrl+S saves the text (it used to open the browser's save dialog), and saving or discarding keeps your place.
 - The section list follows the cursor, shows problem counts, works again when you pick the section you're already in, and lists sections it didn't know about under "Other". The page follows the Rainfall layout: one header with Save and a ⋯ menu in place of the Find, Replace and Go to line buttons.
 - Unsaved text typed in one scenario is flagged if you switch to another, so it isn't saved into the wrong one by accident.
+**Simulation options, laid out like EPA SWMM**
+- A section list on the left like Rainfall: General, Dates, Time steps, Dynamic wave, Reporting and files, Climate (and Engine and 2D in the desktop app). The duplicate Run tab is gone; every option has one home and one Save bar.
+- Plain names instead of raw keywords (Dynamic wave, Hazen-Williams, Dampen), SWMM's default shown in each empty field, process models as switches, and an Apply defaults button for Dynamic wave.
+- New: report file options ([REPORT]: input summary, control actions, averages, which elements) and hotstart and interface files ([FILES]).
+- Fixed: saving the run window always reset the report start to the start; now it only follows the start when it was the same.
+
 **Water quality page**
 - Laid out like Rainfall: a section list on the left (Pollutants, Treatment, Land uses, Coverage, Initial buildup) with one section at a time, and a list-and-details view for pollutants and land uses.
 - New: **Treatment** edits node treatment expressions ([TREATMENT]), checking each one and the names it uses before saving. **Initial buildup** edits the pollutant already on each subcatchment at the start ([LOADINGS]).
@@ -37,6 +43,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 **SWMM manual on saturday-swmm.com**
 - The EPA SWMM 5.2 User's Manual and the three-volume Reference Manual now live at [saturday-swmm.com/manual](https://saturday-swmm.com/manual/), in the site's own design: every chapter, figure, table and equation, a sidebar that follows your place, and search across all five manuals (press <kbd>/</kbd>).
+- The manual is set for long reading: Source Serif text at a comfortable size and line length, Inter for headings and tables, JetBrains Mono for code and input-file lines.
 - Every manual link in the app points there, and the Control rules link now opens the control rule format itself (Appendix C).
 
 **Design pass on Model setup, Table, Profile, Graphs and Results**
