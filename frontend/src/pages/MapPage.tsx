@@ -849,7 +849,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const cmpPeaks = useCompareSnapshot(comparing ? cmp.target!.id : null, null, true)
   const cmpMapMode = comparing ? cmp.mapMode : 'current'
   const changeSnap = useMemo(() => (cmpMapMode === 'change' ? changeSnapshot(displaySnapshot, cmpSnap.data) : null), [cmpMapMode, displaySnapshot, cmpSnap.data])
-  const mapSnapshot = cmpMapMode === 'other' ? (cmpSnap.data ?? displaySnapshot) : cmpMapMode === 'change' ? (changeSnap ?? displaySnapshot) : displaySnapshot
+  const mapSnapshot = cmpMapMode === 'change' ? (changeSnap ?? displaySnapshot) : displaySnapshot
   const changeExtents = useMapSymbologyExtents(changeSnap)
 
   // A recording ends when playback reaches the last time step.
@@ -2008,63 +2008,6 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       )}
     </div>
   )
-  // While comparing (picked in the header's "vs …"), what the map colours by:
-  // this run, the other one, or the change between them.
-  /** Drop the trailing parts two run labels share (" · Model rainfall"). */
-  const shortLabel = (label: string, other: string) => {
-    const a = label.split(' · ')
-    const b = other.split(' · ')
-    while (a.length > 1 && b.length > 1 && a[a.length - 1] === b[b.length - 1]) {
-      a.pop()
-      b.pop()
-    }
-    return a.join(' · ')
-  }
-  const compareShow = cmp.target ? (
-    <div role="group" aria-label="The map shows" className="mr-1 flex shrink-0 items-center gap-1.5">
-      <span className="text-[12px] text-muted">Show</span>
-      <div className="flex items-center gap-0.5 rounded-md bg-fg/[0.05] p-0.5">
-      {(
-        [
-          ['current', `Map shows ${shortLabel(cmp.current?.label ?? 'this run', cmp.target.label)} (solid lines)`],
-          ['other', `Map shows ${shortLabel(cmp.target.label, cmp.current?.label ?? '')} (dashed lines)`],
-          ['change', `Map shows the change: blue where ${shortLabel(cmp.current?.label ?? 'this run', cmp.target.label)} is lower, red where higher`],
-        ] as const
-      ).map(([k, title]) => (
-        <Tooltip key={k} content={title}>
-          <button
-            type="button"
-            aria-pressed={cmp.mapMode === k}
-            aria-label={title}
-            onClick={() => {
-              cmp.setMapMode(k)
-              // The change that matters most is in the peaks.
-              if (k === 'change') setShowAllPeaks(true)
-            }}
-            className={cn(
-              'inline-flex h-6 max-w-[9rem] items-center gap-1.5 rounded px-2 text-[12px]',
-              cmp.mapMode === k ? 'bg-elevated font-medium text-fg shadow-sm' : 'text-muted hover:text-fg',
-            )}
-          >
-            {k !== 'change' && (
-              <svg width="12" height="4" className={cn('shrink-0', k === 'other' ? 'text-ic-scen' : '')} aria-hidden>
-                <line x1="0" y1="2" x2="12" y2="2" stroke="currentColor" strokeWidth="2.2" strokeDasharray={k === 'other' ? '3 2' : undefined} />
-              </svg>
-            )}
-            <span className="truncate">
-              {k === 'current'
-                ? shortLabel(cmp.current?.label ?? 'This run', cmp.target?.label ?? '')
-                : k === 'other'
-                  ? shortLabel(cmp.target?.label ?? '', cmp.current?.label ?? '')
-                  : 'Difference'}
-            </span>
-          </button>
-        </Tooltip>
-      ))}
-      </div>
-    </div>
-  ) : null
-
   // One set of props for the toolbar button and the docked panel.
   const layerProps: Omit<LayersButtonProps, 'toolbar' | 'compact' | 'dock' | 'onOpenTable'> = {
     basemap,
@@ -2237,7 +2180,6 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 )}
                 {mapMode === 'results' && (
                   <>
-                    {compareShow}
                     <TabTool active={summaryOpen} icon={<ChartLine className="h-3.5 w-3.5" />} label="Run summary" disabled={!project.data?.has_out} onClick={() => setSummaryOpen((o) => !o)} />
                     <TabTool active={showFlowAnim} icon={<Waves className="h-3.5 w-3.5" />} label="Flow lines" title="Animate flow along the pipes" onClick={() => setShowFlowAnim((v) => !v)} />
                     {bottomCollapsed && (

@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Compare shows the difference**
+- While comparing with "vs …", the map shows only the change between the two runs. The Show switch is gone; to look at either run on its own, switch scenarios in the scenario menu.
+
 **Graduated colours by attribute**
 - Any SWMM layer (conduits, junctions, subcatchments and more) and any GIS reference layer can be coloured by a value, the way QGIS does it. In Layers, open a layer's style and set Colour to Graduated.
 - Pick the value, a colour ramp (with Flip), and either Classes (3 to 9, with natural breaks, equal interval or quantile) or a smooth Gradient.
