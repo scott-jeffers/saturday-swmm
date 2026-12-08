@@ -1,15 +1,19 @@
 import { ELEMENT_COLOR } from '../lib/elementColors'
-import { networkCounts } from '../lib/units'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowDownToLine,
   Calculator,
   Circle,
+  ArrowDown,
+  ArrowUp,
   ClipboardPaste,
   Columns3,
+  Download,
+  EyeOff,
   Filter,
+  HelpCircle,
   GitBranch,
   Hexagon,
   MapPin,
@@ -36,6 +40,11 @@ import { cellProblem, columnsFor, unitLabel, type ColDef, type TabKind } from '.
 import { cellToValue, compileExpr, ExprError, truthy, valueToCell, type Compiled } from '../lib/tableExpr'
 import { planPaste, type PasteEdit } from '../lib/tablePaste'
 import { requestMapSelection, useMapSelection } from '../lib/mapSelection'
+import { extraColumns } from '../lib/tableResults'
+import { downloadText, safeName, toCsv } from '../lib/exportFiles'
+import { MapContextMenu, type MenuItem } from '../components/map/MapContextMenu'
+import { ManualLink } from '../components/ManualLink'
+import { MANUAL } from '../lib/manual'
 
 const TAB_KINDS = ['junctions', 'outfalls', 'storage', 'conduits', 'pumps', 'orifices', 'weirs', 'outlets', 'subcatchments'] as const
 export type { TabKind }
@@ -99,6 +108,9 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
   const compact = usePref('table-density', '') === 'compact'
   const hiddenPref = usePref(`table-hidden-${tab}`, '')
   const hidden = useMemo(() => new Set(hiddenPref.split(',').filter(Boolean)), [hiddenPref])
+  /** Optional columns (most report columns) the person ticked. */
+  const shownPref = usePref(`table-shown-${tab}`, '')
+  const shownOpt = useMemo(() => new Set(shownPref.split(',').filter(Boolean)), [shownPref])
   const [showFilters, setShowFilters] = useState(false)
   const showTools = usePref('table-edit-tools', '') === 'on'
   const [colFilters, setColFilters] = useState<Record<string, string>>({})
@@ -128,6 +140,9 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
   })
   const project = useQuery({ queryKey: ['project'], queryFn: api.currentProject, retry: false })
   const elementMenu = useElementMenu({ graphs: Boolean(project.data?.has_out) })
+  // The last run's report tables (the map's colouring reads the same query).
+  const rpt = useQuery({ queryKey: ['rpt-summary', 'review', project.data?.has_out], queryFn: api.getRptSummary, retry: false, enabled: Boolean(project.data?.has_out) })
+  const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number; col: ColDef } | null>(null)
 
   const grouped = useMemo(() => {
     if (!network.data) {
@@ -147,15 +162,31 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
     }
   }, [network.data])
 
-  const allCols = useMemo(() => columnsFor(tab, project.data?.infiltration), [tab, project.data?.infiltration])
+  const us = !['CMS', 'LPS', 'MLD'].includes(String(project.data?.flow_units ?? 'CFS').toUpperCase())
+  const extra = useMemo(
+    () => extraColumns(tab, (network.data?.geojson.features ?? []) as Feature[], rpt.data?.available ? rpt.data.tables : undefined, us),
+    [tab, network.data, rpt.data, us],
+  )
+  const allCols = useMemo(() => [...columnsFor(tab, project.data?.infiltration), ...extra.cols], [tab, project.data?.infiltration, extra])
+  const isShown = (c: ColDef) => c.key === 'id' || (hidden.has(c.key) ? false : c.optional ? shownOpt.has(c.key) : true)
   const allKeys = useMemo(() => allCols.map((c) => c.key), [allCols])
   const def = useMemo(() => new Map(allCols.map((c) => [c.key, c])), [allCols])
   const isNum = (k: string) => Boolean(def.get(k)?.num)
-  const cols = allCols.filter((c) => c.key === 'id' || !hidden.has(c.key))
+  const cols = allCols.filter(isShown)
   const colKeys = cols.map((c) => c.key)
   const editableAll = allCols.filter((c) => !c.readOnly)
   const editableCols = cols.filter((c) => !c.readOnly)
-  const fieldNames = useMemo(() => Object.fromEntries(allCols.map((c) => [c.key, c.label])), [allCols])
+  // Expressions read [Label] too: a results column named like an input ("Max depth") answers to "Max depth (result)".
+  const fieldNames = useMemo(() => {
+    const taken = new Set<string>()
+    return Object.fromEntries(
+      allCols.map((c) => {
+        const label = c.source && taken.has(c.label.toLowerCase()) ? `${c.label} (${c.source === 'result' ? 'result' : 'computed'})` : c.label
+        taken.add(label.toLowerCase())
+        return [c.key, label]
+      }),
+    )
+  }, [allCols])
 
   const rows: Feature[] = tab === 'subcatchments' ? grouped.subs : grouped[tab]
   const rowById = useMemo(() => new Map(rows.map((f) => [idOf(f), f])), [rows])
@@ -165,13 +196,14 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
   const inh = useInheritance(project.data?.scenario_id)
   const [onlyChanged, setOnlyChanged] = useState(false)
   const tabObject: 'node' | 'link' | 'subcatchment' = LINK_KIND_TABS.has(tab) ? 'link' : tab === 'subcatchments' ? 'subcatchment' : 'node'
-  const us = !['CMS', 'LPS', 'MLD'].includes(String(project.data?.flow_units ?? 'CFS').toUpperCase())
   const nodeIds = useMemo(
     () => new Set([...grouped.junctions, ...grouped.outfalls, ...grouped.storage].map(idOf)),
     [grouped],
   )
 
-  const getRow = (id: string, props: Record<string, unknown> | null | undefined) => drafts[id] ?? rowValues(props, allKeys)
+  /** A row's saved values: inputs, then computed and results columns. */
+  const baseRow = (id: string, props: Record<string, unknown> | null | undefined) => ({ ...rowValues(props, allKeys), ...extra.values.get(id) })
+  const getRow = (id: string, props: Record<string, unknown> | null | undefined) => drafts[id] ?? baseRow(id, props)
   /** One row as expression values: numeric columns are numbers. */
   const rowGetter = (f: Feature) => {
     const v = getRow(idOf(f), f.properties as Record<string, unknown>)
@@ -188,23 +220,28 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
       if (onlyChanged && inh && !inh.byObject.has(`${tabObject}:${id}`)) return false
       if (q && !id.toLowerCase().includes(q)) return false
       for (const [c, e] of active) {
-        const v = drafts[id]?.[c] ?? String(f.properties?.[c] ?? '')
+        const v = getRow(id, f.properties as Record<string, unknown>)[c] ?? ''
         if (!matchFilter(v, e, isNum(c))) return false
       }
       return true
     })
     if (sort) {
       const num = isNum(sort.col)
+      const val = (f: Feature) => getRow(idOf(f), f.properties as Record<string, unknown>)[sort.col] ?? ''
       out.sort((a, b) => {
-        const av = a.properties?.[sort.col]
-        const bv = b.properties?.[sort.col]
-        if (num) return ((Number(av) || 0) - (Number(bv) || 0)) * sort.dir
-        return String(av ?? '').localeCompare(String(bv ?? ''), undefined, { numeric: true }) * sort.dir
+        const av = val(a)
+        const bv = val(b)
+        if (num) {
+          // Blanks (no result for that element) sort last either way.
+          if (av === '' || bv === '') return av === bv ? 0 : av === '' ? 1 : -1
+          return ((Number(av) || 0) - (Number(bv) || 0)) * sort.dir
+        }
+        return av.localeCompare(bv, undefined, { numeric: true }) * sort.dir
       })
     }
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, filter, sort, colFilters, onlyIds, colKeys.join(','), onlyChanged, inh, tabObject, onlySelected, selected, def])
+  }, [rows, filter, sort, colFilters, onlyIds, colKeys.join(','), onlyChanged, inh, tabObject, onlySelected, selected, def, extra, drafts])
   const activeFilterCount = Object.entries(colFilters).filter(([c, e]) => colKeys.includes(c) && filterReady(e, isNum(c))).length
 
   /** What the mass-edit tools change: the selected rows shown, or every row shown. */
@@ -293,7 +330,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
   // ------------------------------------------------------------------ editing
   const setCell = (id: string, props: Record<string, unknown> | null | undefined, key: string, value: string) => {
     setDrafts((prev) => {
-      const base = prev[id] ?? rowValues(props, allKeys)
+      const base = prev[id] ?? baseRow(id, props)
       return { ...prev, [id]: { ...base, [key]: value } }
     })
     setDirtyIds((prev) => new Set(prev).add(id))
@@ -304,7 +341,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
     setDrafts((prev) => {
       const next = { ...prev }
       for (const e of edits) {
-        const base = next[e.id] ?? rowValues(rowById.get(e.id)?.properties as Record<string, unknown>, allKeys)
+        const base = next[e.id] ?? baseRow(e.id, rowById.get(e.id)?.properties as Record<string, unknown>)
         next[e.id] = { ...base, [e.key]: e.value }
       }
       return next
@@ -544,7 +581,6 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
     { value: 'subcatchments', mapColor: ELEMENT_COLOR.subcatchment, label: 'Subcatchments', count: grouped.subs.length, icon: Pentagon },
   ]
 
-  const linkTotal = grouped.conduits.length + grouped.pumps.length + grouped.orifices.length + grouped.weirs.length + grouped.outlets.length
 
   // Column groups: one header cell spanning each run of columns in the same group.
   const groupSpans: { group: string; span: number }[] = []
@@ -564,8 +600,74 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
     for (const c of allCols) if (c.key !== 'id') m.set(c.group, [...(m.get(c.group) ?? []), c])
     return [...m.entries()]
   }, [allCols])
-  const setHidden = (next: Set<string>) => setPref(`table-hidden-${tab}`, [...next].join(','))
-  const hiddenHere = allCols.filter((c) => c.key !== 'id' && hidden.has(c.key)).length
+  /** Show or hide columns; remembered per tab. */
+  const setShown = (keys: string[], on: boolean) => {
+    const h = new Set(hidden)
+    const o = new Set(shownOpt)
+    for (const k of keys) {
+      if (on) {
+        h.delete(k)
+        if (def.get(k)?.optional) o.add(k)
+      } else {
+        h.add(k)
+        o.delete(k)
+      }
+    }
+    setPref(`table-hidden-${tab}`, [...h].join(','))
+    setPref(`table-shown-${tab}`, [...o].join(','))
+  }
+  const hiddenHere = allCols.filter((c) => c.key !== 'id' && !isShown(c)).length
+
+  /** The rows shown, with the columns shown, as a CSV file (units in the headers). */
+  const exportCsv = () => {
+    const header = cols.map((c) => {
+      const u = unitLabel(c.unit, us) || c.unitText
+      const name = c.source === 'result' ? `Result: ${c.label}` : c.label
+      return u ? `${name} (${u})` : name
+    })
+    const body = filtered.map((f) => {
+      const v = getRow(idOf(f), f.properties as Record<string, unknown>)
+      return cols.map((c) => v[c.key] ?? '')
+    })
+    const label = tabMeta.find((m) => m.value === tab)?.label ?? tab
+    downloadText(`${safeName(`${project.data?.inp_name?.replace(/\.inp$/i, '') ?? 'model'}-${label.toLowerCase()}`)}.csv`, toCsv(header, body))
+    toast({ title: `Exported ${plural(body.length, 'row')} of ${label.toLowerCase()}`, description: `${plural(cols.length, 'column')}, as shown.`, tone: 'success', key: 'table-export' })
+  }
+
+  /** Right-click on a column header. */
+  const headerItems = (c: ColDef): MenuItem[] => {
+    const items: MenuItem[] = [
+      { kind: 'header', label: c.label },
+      { label: 'Sort ascending', icon: <ArrowUp className="h-3.5 w-3.5" />, onSelect: () => setSort({ col: c.key, dir: 1 }) },
+      { label: 'Sort descending', icon: <ArrowDown className="h-3.5 w-3.5" />, onSelect: () => setSort({ col: c.key, dir: -1 }) },
+    ]
+    if (sort) items.push({ label: 'Original order', onSelect: () => setSort(null) })
+    items.push({ kind: 'separator' })
+    if (c.key !== 'id') {
+      items.push({
+        label: `Filter ${c.label}`,
+        icon: <Filter className="h-3.5 w-3.5" />,
+        onSelect: () => {
+          setShowFilters(true)
+          window.setTimeout(() => document.querySelector<HTMLInputElement>(`input[aria-label="Filter ${CSS.escape(c.label)}"]`)?.focus(), 50)
+        },
+      })
+    }
+    if (!c.readOnly) {
+      items.push({
+        label: `Set ${c.label} for ${selected.size ? 'the selected rows' : 'all rows shown'}…`,
+        icon: <Calculator className="h-3.5 w-3.5" />,
+        onSelect: () => {
+          setCalcCol(c.key)
+          setPref('table-edit-tools', 'on')
+          window.setTimeout(() => document.querySelector<HTMLInputElement>('input[aria-label="Value or =expression"]')?.focus(), 50)
+        },
+      })
+    }
+    if (c.key !== 'id') items.push({ label: 'Hide column', icon: <EyeOff className="h-3.5 w-3.5" />, onSelect: () => setShown([c.key], false) })
+    if (hiddenHere) items.push({ label: `Show all ${allCols.length - 1} columns`, icon: <Columns3 className="h-3.5 w-3.5" />, onSelect: () => setShown(allCols.map((x) => x.key), true) })
+    return items
+  }
 
   const resetForTab = () => {
     setSort(null)
@@ -586,17 +688,11 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
   const pasteStart = def.get(calcCol || editableAll[0]?.key || '')
 
   return (
-    <div className={cn('flex h-full min-h-0 flex-col', embedded ? 'gap-2 px-3 pb-2 pt-2' : 'gap-3 p-4')}>
+    <div className={cn('flex h-full min-h-0 flex-col', embedded ? 'gap-2 px-3 pb-2 pt-2' : 'gap-3 px-6 py-5')}>
       <PageHeader
         className={docked ? 'pb-0' : 'pb-1'}
         title={docked ? <span className="sr-only">Attribute table</span> : embedded ? 'Attribute table' : 'Elements'}
-        description={
-          embedded
-            ? undefined
-            : network.data
-              ? `${networkCounts({ junctions: grouped.junctions.length, outfalls: grouped.outfalls.length, storage: grouped.storage.length, links: linkTotal, subcatchments: grouped.subs.length })}. Click a value to edit it.${problemCount ? ` ${problemCount} value${problemCount === 1 ? ' looks' : 's look'} wrong on this tab (red).` : ''}`
-              : undefined
-        }
+        description={embedded ? undefined : `Every element's SWMM inputs${rpt.data?.available ? ' and last-run results' : ''}. Click a value to edit it.`}
         actions={
           <>
             {failed.size > 0 && (
@@ -617,108 +713,11 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                 </Button>
               </>
             )}
-            <label className="relative block w-56 max-sm:w-full">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-              <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter by ID" aria-label="Filter by ID" className="field h-8 w-full pl-8" />
-            </label>
-            <Button size="md" variant={showFilters ? 'primary' : 'outline'} aria-pressed={showFilters} onClick={() => setShowFilters((v) => !v)} title="Filter any column: > 5, 0.1-0.5, != 0, or words">
-              <Filter className="h-3.5 w-3.5" /> Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}
-            </Button>
-            <Button
-              size="md"
-              variant={showTools ? 'primary' : 'outline'}
-              aria-pressed={showTools}
-              onClick={() => setPref('table-edit-tools', showTools ? '' : 'on')}
-              title="Select by expression or from the map, calculate a field, fill down, paste from a spreadsheet"
-            >
-              <Wand2 className="h-3.5 w-3.5" /> Edit tools
-            </Button>
-            <DM.Root>
-              <DM.Trigger asChild>
-                <Button size="md" variant="outline" title="Show or hide columns">
-                  <Columns3 className="h-3.5 w-3.5" /> Columns{hiddenHere ? ` (${allCols.length - 1 - hiddenHere}/${allCols.length - 1})` : ''}
-                </Button>
-              </DM.Trigger>
-              <DM.Portal>
-                <DM.Content
-                  align="end"
-                  sideOffset={6}
-                  className="z-[70] max-h-[min(560px,calc(100vh-6rem))] w-64 overflow-y-auto rounded-xl border border-border bg-elevated p-1.5 text-[13px] shadow-[var(--shadow-panel)]"
-                >
-                  <div className="flex items-center justify-between px-2 pb-1 pt-0.5 text-[11.5px]">
-                    <span className="text-muted">
-                      {allCols.length - 1 - hiddenHere} of {allCols.length - 1} shown
-                    </span>
-                    <button type="button" className="text-accent-soft hover:underline disabled:opacity-40" disabled={!hiddenHere} onClick={() => setHidden(new Set())}>
-                      Show all
-                    </button>
-                  </div>
-                  {colGroups.map(([group, gcols]) => {
-                    const shown = gcols.filter((c) => !hidden.has(c.key)).length
-                    return (
-                      <Fragment key={group}>
-                        <DM.CheckboxItem
-                          checked={shown === gcols.length ? true : shown === 0 ? false : 'indeterminate'}
-                          onSelect={(e) => e.preventDefault()}
-                          onCheckedChange={() => {
-                            const next = new Set(hidden)
-                            if (shown === gcols.length) gcols.forEach((c) => next.add(c.key))
-                            else gcols.forEach((c) => next.delete(c.key))
-                            setHidden(next)
-                          }}
-                          className="mt-1 flex h-7 cursor-default items-center gap-2 rounded-md px-2 text-[11.5px] font-semibold uppercase tracking-wide text-muted outline-none data-[highlighted]:bg-fg/[0.06]"
-                        >
-                          <span className={cn('flex h-3.5 w-3.5 items-center justify-center rounded border text-[10px]', shown ? 'border-accent bg-accent text-white' : 'border-border-strong')}>
-                            {shown === gcols.length ? '✓' : shown ? '–' : ''}
-                          </span>
-                          {group}
-                        </DM.CheckboxItem>
-                        {gcols.map((c) => (
-                          <DM.CheckboxItem
-                            key={c.key}
-                            checked={!hidden.has(c.key)}
-                            onSelect={(e) => e.preventDefault()}
-                            onCheckedChange={(on) => {
-                              const next = new Set(hidden)
-                              if (on) next.delete(c.key)
-                              else next.add(c.key)
-                              setHidden(next)
-                            }}
-                            className="flex h-7 cursor-default items-center gap-2 rounded-md pl-5 pr-2 outline-none data-[highlighted]:bg-fg/[0.06]"
-                          >
-                            <span className={cn('flex h-4 w-4 items-center justify-center rounded border', !hidden.has(c.key) ? 'border-accent bg-accent text-white' : 'border-border-strong')}>
-                              {!hidden.has(c.key) && '✓'}
-                            </span>
-                            {c.label}
-                          </DM.CheckboxItem>
-                        ))}
-                      </Fragment>
-                    )
-                  })}
-                </DM.Content>
-              </DM.Portal>
-            </DM.Root>
-            {inh && (
-              <Button
-                size="md"
-                variant={onlyChanged ? 'primary' : 'outline'}
-                aria-pressed={onlyChanged}
-                onClick={() => setOnlyChanged((v) => !v)}
-                title={`Show only the rows this scenario changed from ${inh.parentName}`}
-              >
-                <GitBranch className="h-3.5 w-3.5" /> Changed here
-                <span className="tabular-nums opacity-80">{rows.filter((r) => inh.byObject.has(`${tabObject}:${idOf(r)}`)).length}</span>
-              </Button>
+            {!embedded && (
+              <ManualLink href={`${MANUAL.home}users-manual/appendix-b/`} className="self-center">
+                Element properties
+              </ManualLink>
             )}
-            <Button
-              size="md"
-              variant="outline"
-              aria-pressed={compact}
-              onClick={() => setPref('table-density', compact ? '' : 'compact')}
-              title={compact ? 'Roomier rows' : 'Compact rows: about twice as many on screen'}
-            >
-              <Rows3 className="h-3.5 w-3.5" /> {compact ? 'Compact' : 'Comfortable'}
-            </Button>
             {embedded && onClose && (
               <Button size="md" variant="ghost" onClick={onClose} aria-label="Close the attribute table">
                 <X className="h-3.5 w-3.5" /> Close
@@ -751,8 +750,116 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
           <TabsContent key={kind} value={kind} className="min-h-0 flex-1 data-[state=active]:flex data-[state=active]:flex-col">
             {/* Fills what is left of the page, so the grid's own scrollbars (both ways) stay in view. */}
             <div className="mt-3 flex min-h-[320px] flex-1 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-border bg-elevated">
-              {network.isLoading && <p className="p-4 text-sm text-muted">Loading network…</p>}
+              {network.isLoading && <p className="p-4 text-[13px] text-muted">Loading…</p>}
               {network.isError && <p className="p-4 text-sm text-danger">{(network.error as Error).message}</p>}
+              {network.data && kind === tab && rows.length > 0 && (
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-3 py-2">
+            <label className="relative block w-52 max-sm:w-full">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+              <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter by ID" aria-label="Filter by ID" className="field h-7 w-full pl-8 text-[12.5px]" />
+            </label>
+            <Button size="sm" variant={showFilters ? 'primary' : 'outline'} aria-pressed={showFilters} onClick={() => setShowFilters((v) => !v)} title="Filter any column: > 5, 0.1-0.5, != 0, or words">
+              <Filter className="h-3.5 w-3.5" /> Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}
+            </Button>
+            <Button
+              size="sm"
+              variant={showTools ? 'primary' : 'outline'}
+              aria-pressed={showTools}
+              onClick={() => setPref('table-edit-tools', showTools ? '' : 'on')}
+              title="Select by expression or from the map, calculate a field, fill down, paste from a spreadsheet"
+            >
+              <Wand2 className="h-3.5 w-3.5" /> Edit tools
+            </Button>
+            <DM.Root>
+              <DM.Trigger asChild>
+                <Button size="sm" variant="outline" title="Show or hide columns">
+                  <Columns3 className="h-3.5 w-3.5" /> Columns{hiddenHere ? ` (${allCols.length - 1 - hiddenHere}/${allCols.length - 1})` : ''}
+                </Button>
+              </DM.Trigger>
+              <DM.Portal>
+                <DM.Content
+                  align="end"
+                  sideOffset={6}
+                  className="z-[70] max-h-[min(560px,calc(100vh-6rem))] w-64 overflow-y-auto rounded-xl border border-border bg-elevated p-1.5 text-[13px] shadow-[var(--shadow-panel)]"
+                >
+                  <div className="flex items-center justify-between px-2 pb-1 pt-0.5 text-[11.5px]">
+                    <span className="text-muted">
+                      {allCols.length - 1 - hiddenHere} of {allCols.length - 1} shown
+                    </span>
+                    <button type="button" className="text-accent-soft hover:underline disabled:opacity-40" disabled={!hiddenHere} onClick={() => setShown(allCols.map((c) => c.key), true)}>
+                      Show all
+                    </button>
+                  </div>
+                  {colGroups.map(([group, gcols]) => {
+                    const shown = gcols.filter(isShown).length
+                    return (
+                      <Fragment key={group}>
+                        <DM.CheckboxItem
+                          checked={shown === gcols.length ? true : shown === 0 ? false : 'indeterminate'}
+                          onSelect={(e) => e.preventDefault()}
+                          onCheckedChange={() => setShown(gcols.map((c) => c.key), shown !== gcols.length)}
+                          className="mt-1 flex h-7 cursor-default items-center gap-2 rounded-md px-2 text-[11.5px] font-semibold uppercase tracking-wide text-muted outline-none data-[highlighted]:bg-fg/[0.06]"
+                        >
+                          <span className={cn('flex h-3.5 w-3.5 items-center justify-center rounded border text-[10px]', shown ? 'border-accent bg-accent text-white' : 'border-border-strong')}>
+                            {shown === gcols.length ? '✓' : shown ? '–' : ''}
+                          </span>
+                          {group}
+                        </DM.CheckboxItem>
+                        {gcols.map((c) => (
+                          <DM.CheckboxItem
+                            key={c.key}
+                            checked={isShown(c)}
+                            onSelect={(e) => e.preventDefault()}
+                            onCheckedChange={(on) => setShown([c.key], on === true)}
+                            className="flex h-7 cursor-default items-center gap-2 rounded-md pl-5 pr-2 outline-none data-[highlighted]:bg-fg/[0.06]"
+                          >
+                            <span className={cn('flex h-4 w-4 items-center justify-center rounded border', isShown(c) ? 'border-accent bg-accent text-white' : 'border-border-strong')}>
+                              {isShown(c) && '✓'}
+                            </span>
+                            {c.label}
+                          </DM.CheckboxItem>
+                        ))}
+                      </Fragment>
+                    )
+                  })}
+                  <DM.Separator className="my-1.5 h-px bg-border" />
+                  <DM.CheckboxItem
+                    checked={compact}
+                    onSelect={(e) => e.preventDefault()}
+                    onCheckedChange={(on) => setPref('table-density', on ? 'compact' : '')}
+                    className="flex h-7 cursor-default items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-fg/[0.06]"
+                  >
+                    <Rows3 className="h-3.5 w-3.5 text-muted" />
+                    <span className="flex-1">Compact rows</span>
+                    <span className={cn('flex h-4 w-4 items-center justify-center rounded border', compact ? 'border-accent bg-accent text-white' : 'border-border-strong')}>{compact && '✓'}</span>
+                  </DM.CheckboxItem>
+                </DM.Content>
+              </DM.Portal>
+            </DM.Root>
+            {inh && (
+              <Button
+                size="sm"
+                variant={onlyChanged ? 'primary' : 'outline'}
+                aria-pressed={onlyChanged}
+                onClick={() => setOnlyChanged((v) => !v)}
+                title={`Show only the rows this scenario changed from ${inh.parentName}`}
+              >
+                <GitBranch className="h-3.5 w-3.5" /> Changed here
+                <span className="tabular-nums opacity-80">{rows.filter((r) => inh.byObject.has(`${tabObject}:${idOf(r)}`)).length}</span>
+              </Button>
+            )}
+
+            {problemCount > 0 && (
+              <span className="text-[12px] text-danger" title="Hover a red value to see what's wrong with it">
+                {plural(problemCount, 'value')} look{problemCount === 1 ? 's' : ''} wrong
+              </span>
+            )}
+            <span className="flex-1" />
+            <Button size="sm" variant="outline" onClick={exportCsv} disabled={!filtered.length} title="Download the rows and columns shown as a CSV file (opens in Excel)">
+              <Download className="h-3.5 w-3.5" /> Export CSV
+            </Button>
+                </div>
+              )}
               {network.data && kind === tab && (onlyIds || selected.size > 0) && (
                 <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border bg-surface/60 px-3 py-1.5 text-[12px]">
                   {onlyIds && (
@@ -865,7 +972,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                         </optgroup>
                       ))}
                     </select>
-                    <span>of {targetText} to</span>
+                    <span>for {targetText} to</span>
                     <input
                       className={cn('field h-7 min-w-[12rem] flex-1 font-mono text-[12px]', calc.error && calcInput.trim() && 'border-warning')}
                       value={calcInput}
@@ -895,28 +1002,70 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                     <Button size="sm" variant="outline" onClick={() => setPasteOpen(true)} title="Paste a block from Excel or Google Sheets, matched by ID or by position">
                       <ClipboardPaste className="h-3 w-3" /> Paste…
                     </Button>
+                    <DM.Root>
+                      <DM.Trigger asChild>
+                        <button type="button" className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-muted hover:bg-fg/[0.06] hover:text-fg" aria-label="How expressions and shortcuts work">
+                          <HelpCircle className="h-3.5 w-3.5" /> Help
+                        </button>
+                      </DM.Trigger>
+                      <DM.Portal>
+                        <DM.Content
+                          align="end"
+                          sideOffset={6}
+                          className="z-[70] w-80 space-y-2 rounded-xl border border-border bg-elevated p-3 text-[12px] leading-relaxed text-fg-soft shadow-[var(--shadow-panel)]"
+                        >
+                          <p className="font-medium text-fg">Expressions</p>
+                          <p>
+                            Use column names (
+                            <code className="font-mono text-fg">
+                              {allCols
+                                .filter((c) => c.num)
+                                .slice(0, 2)
+                                .map((c) => c.key)
+                                .join(', ')}
+                            </code>
+                            ) or labels in brackets (<code className="font-mono text-fg">[{allCols.find((c) => c.num)?.label ?? 'Label'}]</code>), with + − * / ^ and, or, not.
+                          </p>
+                          <p>
+                            Functions: <code className="font-mono text-fg">round(x, 2)</code>, min, max, abs, sqrt, <code className="font-mono text-fg">if(test, a, b)</code>,{' '}
+                            <code className="font-mono text-fg">contains(text, "x")</code>.
+                          </p>
+                          <p className="font-medium text-fg">In the table</p>
+                          <p>Ctrl+D copies the value above, or fills the selection. Paste a block from Excel into any cell. Every change is one undo step.</p>
+                        </DM.Content>
+                      </DM.Portal>
+                    </DM.Root>
                   </div>
                   {(calc.error || calc.preview) && calcInput.trim() && (
                     <p className={cn('pl-[5.25rem]', calc.error ? 'text-warning' : 'text-muted')}>{calc.error ?? `Preview: ${calc.preview}`}</p>
                   )}
-                  <p className="pl-[5.25rem] text-[11.5px] text-muted">
-                    Expressions use column names (
-                    {allCols
-                      .filter((c) => c.num)
-                      .slice(0, 3)
-                      .map((c) => c.key)
-                      .join(', ')}
-                    … or [Label]), + − * / ^, and / or / not, and functions like round(x, 2), min, max, abs, sqrt, if(test, a, b), contains(text, "x"). Ctrl+D in a cell copies the value above (or fills the selection); paste a block from Excel into any cell. Each change is one undo step.
-                  </p>
+
                 </div>
               )}
-              {network.data && kind === tab && (
+              {network.data && kind === tab && rows.length === 0 && (
+                <div className="m-4 flex flex-col items-center gap-3 rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center">
+                  {(() => {
+                    const m = tabMeta.find((x) => x.value === kind)!
+                    const Icon = m.icon
+                    return (
+                      <>
+                        <Icon className="h-6 w-6 text-ic-data" />
+                        <p className="m-0 text-[13px] text-fg-soft">This model has no {kind === 'storage' ? 'storage units' : m.label.toLowerCase()}.</p>
+                        <Button size="sm" variant="primary" onClick={() => navigate('/map')}>
+                          Draw on the map
+                        </Button>
+                      </>
+                    )
+                  })()}
+                </div>
+              )}
+              {network.data && kind === tab && rows.length > 0 && (
                 <div className="min-h-0 flex-1 overflow-auto">
                   <table className={cn('w-full min-w-[720px] border-separate border-spacing-0 text-left', compact ? 'text-[12px]' : 'text-[13px]')}>
                     <thead className="sticky top-0 z-10 bg-elevated">
                       {showGroups && (
                         <tr className="text-[11px] uppercase tracking-wide text-muted">
-                          <th className="sticky left-0 z-20 w-8 border-b border-border bg-elevated" />
+                          <th className="sticky left-0 z-20 w-8 min-w-8 max-w-8 border-b border-border bg-elevated" />
                           <th className="sticky left-8 z-20 border-b border-border bg-elevated" />
                           {groupSpans.map((g, i) => (
                             <th key={`${g.group}-${i}`} colSpan={g.span} className="whitespace-nowrap border-b border-l border-border px-3 pb-0.5 pt-1.5 font-semibold">
@@ -927,7 +1076,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                         </tr>
                       )}
                       <tr className="text-[12px] text-muted">
-                        <th className="sticky left-0 z-20 w-8 border-b border-border bg-elevated px-2">
+                        <th className="sticky left-0 z-20 w-8 min-w-8 max-w-8 border-b border-border bg-elevated px-2">
                           <input
                             type="checkbox"
                             className="align-middle accent-[var(--color-accent)]"
@@ -949,6 +1098,10 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                             key={c.key}
                             aria-sort={sort?.col === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}
                             title={c.hint}
+                            onContextMenu={(e) => {
+                              e.preventDefault()
+                              setHeaderMenu({ x: e.clientX, y: e.clientY, col: c })
+                            }}
                             className={cn(
                               'whitespace-nowrap border-b border-border px-3 font-medium',
                               compact ? 'py-1.5' : 'py-2',
@@ -963,7 +1116,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                               onClick={() => setSort((p) => (p?.col === c.key ? (p.dir === 1 ? { col: c.key, dir: -1 } : null) : { col: c.key, dir: 1 }))}
                             >
                               {c.label}
-                              {unitLabel(c.unit, us) && <span className="font-normal text-muted/70">{unitLabel(c.unit, us)}</span>}
+                              {(unitLabel(c.unit, us) || c.unitText) && <span className="font-normal text-muted/70">{unitLabel(c.unit, us) || c.unitText}</span>}
                               {sort?.col === c.key && <span aria-hidden>{sort.dir === 1 ? '↑' : '↓'}</span>}
                             </button>
                           </th>
@@ -972,7 +1125,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                       </tr>
                       {showFilters && (
                         <tr>
-                          <th className="sticky left-0 z-20 border-b border-border bg-elevated" />
+                          <th className="sticky left-0 z-20 w-8 min-w-8 max-w-8 border-b border-border bg-elevated" />
                           {cols.map((c) => {
                             const e = colFilters[c.key] ?? ''
                             const bad = e.trim() !== '' && !filterReady(e, Boolean(c.num))
@@ -1028,7 +1181,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                               elementMenu.open(e, { object_type: t, id, label: `${kindName.charAt(0).toUpperCase()}${kindName.slice(1)} ${id}` })
                             }}
                           >
-                            <td className={cn('sticky left-0 z-10 w-8 border-b border-border/60 px-2', stickyBg)}>
+                            <td className={cn('sticky left-0 z-10 w-8 min-w-8 max-w-8 border-b border-border/60 px-2', stickyBg)}>
                               <input
                                 type="checkbox"
                                 className="align-middle accent-[var(--color-accent)]"
@@ -1117,32 +1270,20 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                       })}
                       {filtered.length === 0 && (
                         <tr>
-                          <td colSpan={cols.length + 2} className="px-3 py-8 text-center text-sm text-muted">
-                            {rows.length > 0 ? (
-                              <>
-                                Nothing matches {filter.trim() ? `“${filter.trim()}”` : onlySelected ? 'the selection' : 'the filters'}.{' '}
-                                <button
-                                  type="button"
-                                  className="text-accent-soft hover:underline"
-                                  onClick={() => {
-                                    setFilter('')
-                                    setColFilters({})
-                                    setOnlySelected(false)
-                                    if (onlyIds) clearOnly()
-                                  }}
-                                >
-                                  Show all {rows.length}
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                No {tabMeta.find((m) => m.value === kind)?.label.toLowerCase()} in this model yet.{' '}
-                                <Link to="/map" className="text-accent-soft hover:underline">
-                                  Draw one on the map
-                                </Link>
-                                .
-                              </>
-                            )}
+                          <td colSpan={cols.length + 2} className="px-3 py-8 text-center text-[13px] text-muted">
+                            Nothing matches {filter.trim() ? `“${filter.trim()}”` : onlySelected ? 'the selection' : 'the filters'}.{' '}
+                            <button
+                              type="button"
+                              className="text-accent-soft hover:underline"
+                              onClick={() => {
+                                setFilter('')
+                                setColFilters({})
+                                setOnlySelected(false)
+                                if (onlyIds) clearOnly()
+                              }}
+                            >
+                              Show all {rows.length}
+                            </button>
                           </td>
                         </tr>
                       )}
@@ -1155,6 +1296,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
         ))}
       </Tabs>
       {elementMenu.element}
+      {headerMenu && <MapContextMenu x={headerMenu.x} y={headerMenu.y} items={headerItems(headerMenu.col)} onClose={() => setHeaderMenu(null)} />}
       <Dialog
         open={pasteOpen}
         onOpenChange={(o) => {
