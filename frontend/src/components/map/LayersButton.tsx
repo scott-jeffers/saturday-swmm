@@ -18,7 +18,10 @@ import { LABEL_OPTIONS, labelPrefKey, type LabelKind } from '../../lib/labelText
 import { useLabelChoices } from '../../lib/labelPrefs'
 import type { BasemapMode } from './MapCanvas'
 import { MapContextMenu, type MenuItem } from './MapContextMenu'
-import { ColourModeSwitch, defaultGraduated, GradLegend, GraduatedEditor, type AttrOption } from './GraduatedEditor'
+import { ColourModeSwitch, defaultGraduated, GradLegend, GraduatedEditor, LIVE_ATTR, type AttrOption } from './GraduatedEditor'
+
+/** What the time bar colours each element type by. */
+const LIVE_LABEL: Record<'node' | 'link' | 'subcatchment', string> = { node: 'Depth', link: 'Flow', subcatchment: 'Runoff' }
 import type { LegendRow } from '../../lib/graduated'
 
 /** Little painted previews, so the choice reads at a glance without loading tiles. */
@@ -238,27 +241,24 @@ function LayersBody(p: LayersButtonProps) {
           <div className="text-[11px] text-muted">Colour</div>
           {canGrad && (
             <ColourModeSwitch
-              mode={st?.graduated ? 'graduated' : st?.colourBy === 'single' ? 'single' : 'results'}
-              onResults={() => p.onStyle(r.key, { graduated: undefined, colourBy: undefined })}
+              mode={st?.colourBy === 'single' ? 'single' : 'graduated'}
               onSingle={() => p.onStyle(r.key, { graduated: undefined, colourBy: 'single' })}
-              onGraduated={() => {
-                const first = gradOpts[0]
-                if (first) p.onStyle(r.key, { graduated: defaultGraduated(first.key), colourBy: undefined })
-              }}
-              disabled={!gradOpts.length}
+              onGraduated={() => p.onStyle(r.key, { graduated: undefined, colourBy: undefined })}
             />
           )}
-          {canGrad && !st?.graduated && st?.colourBy !== 'single' && <div className="text-[11px] text-muted">Without results:</div>}
-          {st?.graduated && canGrad ? (
+          {canGrad && st?.colourBy !== 'single' && (
             <GraduatedEditor
-              value={st.graduated}
+              value={st?.graduated ?? defaultGraduated(LIVE_ATTR)}
               options={gradOpts}
-              onChange={(g) => p.onStyle(r.key, { graduated: g })}
+              live={LIVE_LABEL[target]}
+              onChange={(g) => p.onStyle(r.key, { graduated: g.attr === LIVE_ATTR ? undefined : g })}
               widths={r.shape === 'line'}
               legend={p.graduatedLegend?.[r.key]}
-              unit={gradOpts.find((o) => o.key === st.graduated?.attr)?.unit}
+              unit={gradOpts.find((o) => o.key === st?.graduated?.attr)?.unit}
             />
-          ) : (
+          )}
+          {canGrad && st?.colourBy !== 'single' && !st?.graduated && <div className="text-[11px] text-muted">Colour without results</div>}
+          {canGrad && st?.graduated ? null : (
             <div className="flex flex-wrap gap-1.5">
               {STYLE_SWATCHES.map((c) => (
                 <button
