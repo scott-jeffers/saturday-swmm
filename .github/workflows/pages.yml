@@ -1,13 +1,14 @@
 name: Website
 
 # Publishes site/ to GitHub Pages (https://saturday-swmm.com) whenever it
-# changes on main, with the browser viewer built from frontend/ at /viewer/.
+# changes on main, with the browser viewer built from frontend/ at /viewer/
+# and the SWMM manual built from manual/ at /manual/.
 # Repository setting required once:
 #   Settings -> Pages -> Build and deployment -> Source: GitHub Actions
 on:
   push:
     branches: [main]
-    paths: ["site/**", "frontend/**", "VERSION", ".github/workflows/pages.yml"]
+    paths: ["site/**", "frontend/**", "manual/**", "VERSION", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -41,6 +42,11 @@ jobs:
           pins=$(grep -E '^(pyswmm|swmm-toolkit)==' backend/requirements-windows.lock | sed 's/ .*//')
           python -m pip install --quiet $pins
           python scripts/build_viewer_example.py frontend/public/examples
+      - name: Build the SWMM manual
+        working-directory: manual
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
       - name: Build the browser viewer
         working-directory: frontend
         run: |
