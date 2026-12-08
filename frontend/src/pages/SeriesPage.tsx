@@ -5,8 +5,8 @@
  * Edits are drafts until Save, which writes only the sections that changed.
  */
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, CalendarClock, Droplets, Save, Spline, Undo2, Waves } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Save, Undo2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { ManualLink } from '../components/ManualLink'
@@ -15,8 +15,9 @@ import { DwfTab } from '../components/series/DwfTab'
 import { PatternsTab } from '../components/series/PatternsTab'
 import { TimeSeriesTab } from '../components/series/TimeSeriesTab'
 import { UnitHydrographsTab } from '../components/series/UnitHydrographsTab'
-import { Button, PageHeader, useToast } from '../components/ui'
-import { cn } from '../lib/cn'
+import { Button, useToast } from '../components/ui'
+import { ViewHeader } from '../components/storm/RainParts'
+import { CURVE_KINDS, SeriesNav, VIEW_LABEL, curveKindOf, isView, type CurveKind, type SeriesView } from '../components/series/SeriesNav'
 import { MANUAL } from '../lib/manual'
 import {
   REF_SECTIONS,
@@ -63,14 +64,13 @@ type Draft = {
   refs: Sections
 }
 
-type TabId = 'series' | 'curves' | 'patterns' | 'dwf' | 'rdii'
-const TABS: { id: TabId; label: string; icon: ReactNode }[] = [
-  { id: 'series', label: 'Time series', icon: <Activity className="h-3.5 w-3.5 text-ic-rain" /> },
-  { id: 'curves', label: 'Curves', icon: <Spline className="h-3.5 w-3.5 text-ic-data" /> },
-  { id: 'patterns', label: 'Time patterns', icon: <CalendarClock className="h-3.5 w-3.5 text-ic-scen" /> },
-  { id: 'dwf', label: 'Dry-weather flow', icon: <Droplets className="h-3.5 w-3.5 text-ic-water" /> },
-  { id: 'rdii', label: 'Unit hydrographs (RDII)', icon: <Waves className="h-3.5 w-3.5 text-ic-land" /> },
-]
+const BLURB: Partial<Record<SeriesView, string>> = {
+  series: 'Values over time: rainfall, inflows, outfall stages and climate.',
+  patterns: 'Factors that vary a steady flow by hour, day of the week or month.',
+  dwf: 'The steady sanitary and groundwater flow at nodes, shaped by time patterns.',
+  rdii: 'Rainfall-derived infiltration and inflow to sewers, by the RTK method.',
+  ...Object.fromEntries(CURVE_KINDS.map((k) => [k.id, k.blurb])),
+}
 
 const firstCol = (rows: Row[] | undefined) => [...new Set((rows ?? []).map((r) => (r.values[0] ?? '').replace(/^"|"$/g, '')).filter(Boolean))]
 
@@ -78,8 +78,7 @@ export function SeriesPage() {
   const qc = useQueryClient()
   const { toast } = useToast()
   const [params, setParams] = useSearchParams()
-  const tab = (TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'series') as TabId
-  const setTab = (t: TabId) => setParams((p) => (p.set('tab', t), p), { replace: true })
+  const setTab = (t: SeriesView) => setParams((p) => (p.set('tab', t), p), { replace: true })
   const results = useQueries({ queries: ALL.map((s) => ({ queryKey: ['section', s], queryFn: () => api.getSection(s).catch(() => null), retry: false })) })
   const loading = results.some((r) => r.isLoading)
   const base: Sections = useMemo(() => Object.fromEntries(ALL.map((s, i) => [s, (results[i]?.data?.rows as Row[] | undefined) ?? []])), [results.map((r) => r.dataUpdatedAt).join()]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -101,7 +100,7 @@ export function SeriesPage() {
   })
   const [draft, setDraft] = useState<Draft>(fresh)
   const [dirty, setDirty] = useState<Set<string>>(new Set())
-  const [picks, setPicks] = useState<Record<TabId, string | null>>({ series: null, curves: null, patterns: null, dwf: null, rdii: null })
+  const [picks, setPicks] = useState<Record<string, string | null>>({})
   useEffect(() => {
     if (!loading && !inp.isLoading && !dirty.size) setDraft(fresh())
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -193,21 +192,27 @@ export function SeriesPage() {
     onError: (e: Error) => toast({ title: 'Couldn’t save', description: e.message, tone: 'danger' }),
   })
 
-  const counts: Record<TabId, number> = {
+  const curveCount = (k: CurveKind) => draft.curves.filter((c) => curveKindOf(c.type) === k).length
+  const counts = {
     series: draft.series.length,
-    curves: draft.curves.length,
     patterns: draft.patterns.length,
-    dwf: draft.dwf.length,
+    dwf: new Set(draft.dwf.map((r) => r.node.toUpperCase())).size,
     rdii: draft.uhs.length,
-  }
-  const pickFor = (t: TabId) => ({ pick: picks[t], setPick: (n: string | null) => setPicks((p) => ({ ...p, [t]: n })) })
+    ...Object.fromEntries(CURVE_KINDS.map((k) => [k.id, curveCount(k.id)])),
+  } as Record<SeriesView, number>
+  // ?tab=curves (older links) opens the first kind of curve the model has.
+  const asked = params.get('tab')
+  const tab: SeriesView = isView(asked) ? asked : asked === 'curves' ? (CURVE_KINDS.find((k) => counts[k.id] > 0)?.id ?? 'storage') : 'series'
+  const kind = CURVE_KINDS.find((k) => k.id === tab)
+  const pickFor = (t: string) => ({ pick: picks[t] ?? null, setPick: (n: string | null) => setPicks((p) => ({ ...p, [t]: n })) })
   const nodes = useMemo(() => [...firstCol(base.JUNCTIONS), ...firstCol(base.OUTFALLS), ...firstCol(base.STORAGE), ...firstCol(base.DIVIDERS)], [base])
 
   return (
-    <div className="flex h-full min-h-0 flex-col px-6 pt-5 max-md:px-3">
-      <PageHeader
-        title="Series & curves"
-        description="Values over time, curves, patterns and flows that the model’s elements share."
+    <div className="flex h-full min-h-0 flex-col md:flex-row">
+      <SeriesNav view={tab} onChange={setTab} counts={counts} />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col px-6 pt-5 max-md:px-3">
+      <ViewHeader
+        title={VIEW_LABEL[tab]}
         actions={
           <>
             <ManualLink href={MANUAL.inputFormat}>In the manual</ManualLink>
@@ -228,33 +233,27 @@ export function SeriesPage() {
             </Button>
           </>
         }
-      />
-      <div className="flex gap-1 overflow-x-auto border-b border-border scrollbar-none" role="tablist" aria-label="Kind of data">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            className={cn(
-              '-mb-px inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-[13px]',
-              tab === t.id ? 'border-accent font-medium text-fg' : 'border-transparent text-fg-soft hover:text-fg',
-            )}
-          >
-            {t.icon}
-            {t.label}
-            <span className="text-[11px] tabular-nums text-muted">{counts[t.id]}</span>
-          </button>
-        ))}
-      </div>
+      >
+        {BLURB[tab]}
+      </ViewHeader>
       <div className="mb-4 mt-3 flex min-h-0 flex-1 overflow-hidden rounded-[var(--radius-panel)] border border-border bg-elevated">
         {loading || inp.isLoading ? (
           <p className="m-auto text-[13px] text-muted">Loading…</p>
         ) : tab === 'series' ? (
           <TimeSeriesTab list={draft.series} setList={(l) => change('series', 'TIMESERIES', l)} secs={merged} missing={missing('timeseries', draft.series.map((s) => s.name))} onRename={(a, b) => rename('timeseries', a, b)} us={us} {...pickFor('series')} />
-        ) : tab === 'curves' ? (
-          <CurvesTab list={draft.curves} setList={(l) => change('curves', 'CURVES', l)} secs={merged} missing={missing('curve', draft.curves.map((c) => c.name))} onRename={(a, b) => rename('curve', a, b)} us={us} flow={flow} {...pickFor('curves')} />
+        ) : kind ? (
+          <CurvesTab
+            kind={kind.id}
+            onKind={setTab}
+            list={draft.curves}
+            setList={(l) => change('curves', 'CURVES', l)}
+            secs={merged}
+            missing={missing('curve', draft.curves.map((c) => c.name))}
+            onRename={(a, b) => rename('curve', a, b)}
+            us={us}
+            flow={flow}
+            {...pickFor('curves')}
+          />
         ) : tab === 'patterns' ? (
           <PatternsTab list={draft.patterns} setList={(l) => change('patterns', 'PATTERNS', l)} secs={merged} missing={missing('pattern', draft.patterns.map((p) => p.name))} onRename={(a, b) => rename('pattern', a, b)} {...pickFor('patterns')} />
         ) : tab === 'dwf' ? (
@@ -274,6 +273,7 @@ export function SeriesPage() {
             {...pickFor('rdii')}
           />
         )}
+      </div>
       </div>
     </div>
   )
