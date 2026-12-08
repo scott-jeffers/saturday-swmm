@@ -19,7 +19,7 @@ import { invalidateProjectQueries } from '../lib/projectQueries'
 import { ClimatePanel, type AdjustmentRow, type ModelAdjustment } from '../components/storm/ClimatePanel'
 import { LocationPicker } from '../components/storm/LocationPicker'
 import { Button, Panel, Switch, useToast } from '../components/ui'
-import { FormSection, guessInterval, Hyetograph, RainNav, rainSummary, rainViewOf, StormsView, toRainPoints, TwoPane, ViewHeader, type RainPoint, type RainView } from '../components/storm/RainParts'
+import { DEFAULT_RAIN_VIEW, FormSection, guessInterval, Hyetograph, RainNav, rainSummary, rainViewOf, StormsView, toRainPoints, TwoPane, ViewHeader, type RainPoint, type RainView } from '../components/storm/RainParts'
 import { cn } from '../lib/cn'
 import { RainGageList, type GageInfo, type GageSave } from '../components/storm/RainGageList'
 import { SaveToModel } from '../components/storm/SaveToModel'
@@ -48,15 +48,23 @@ export function StormPage({ projectPath }: { projectPath: string }) {
   const { toast } = useToast()
   const queryClient = useQueryClient()
 
-  // ?tab=storms|design|record|climate opens that view (links from Simulation options → Climate); no tab is Rain gages.
+  // ?tab=gages|design|record|climate opens that view (links from Simulation options → Climate); no tab is Storms.
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
   const tabParam = searchParams.get('tab')
   const view = rainViewOf(tabParam)
   const setView = (v: RainView) => {
     const next = new URLSearchParams(searchParams)
-    if (v === 'gages') next.delete('tab')
+    if (v === DEFAULT_RAIN_VIEW) next.delete('tab')
     else next.set('tab', v)
+    next.delete('storm')
+    setSearchParams(next, { replace: true })
+  }
+  /** Storms, with one storm picked (after adding it). */
+  const showStorm = (id: string) => {
+    const next = new URLSearchParams(searchParams)
+    next.delete('tab')
+    next.set('storm', id)
     setSearchParams(next, { replace: true })
   }
 
@@ -95,6 +103,9 @@ export function StormPage({ projectPath }: { projectPath: string }) {
   const [noaaData, setNoaaData] = useState<NoaaReturnPeriodData[] | null>(null)
   const [noaaSeries, setNoaaSeries] = useState<'pds' | 'ams'>('pds')
   const [returnPeriod, setReturnPeriod] = useState(10)
+  /** The NOAA depth picked in the table, until the depth or duration is typed over. */
+  const [noaaPick, setNoaaPick] = useState<{ rp: number; hr: number } | null>(null)
+  const depthTyped = useRef(false)
 
   const [category, setCategory] = useState<StormCategory>('SCS')
   const subTypes = listStormSubTypes[category]
@@ -293,29 +304,26 @@ export function StormPage({ projectPath }: { projectPath: string }) {
         return
       }
       setNoaaData(parsed)
-      if (!parsed.some((p) => p.returnPeriod === returnPeriod)) {
-        setReturnPeriod(parsed[0].returnPeriod)
+      const rp = parsed.some((p) => p.returnPeriod === returnPeriod) ? returnPeriod : parsed[0].returnPeriod
+      setReturnPeriod(rp)
+      // Start on the 10-year 24-hour depth unless a depth was typed.
+      const pt = parsed.find((p) => p.returnPeriod === rp)?.dataPoints.find((d) => d.durationLabel === '24-hr')
+      if (pt && !depthTyped.current) {
+        setTotalDepth(Number((depthUnits === 'metric' ? pt.depth * 25.4 : pt.depth).toFixed(4)))
+        setDurationHr(24)
+        setNoaaPick({ rp, hr: 24 })
       }
     } catch (err) {
       setNoaaData(null)
       setNoaaError((err as Error).message)
-      toast({
-        title: 'NOAA fetch failed',
-        description: (err as Error).message,
-        tone: 'danger',
-      })
     } finally {
       setNoaaLoading(false)
     }
   }
 
-  const selectedRp = useMemo(
-    () => noaaData?.find((p) => p.returnPeriod === returnPeriod) ?? null,
-    [noaaData, returnPeriod],
-  )
-
-  const applyNoaaDepth = (durationLabel: string) => {
-    const pt = selectedRp?.dataPoints.find((d) => d.durationLabel === durationLabel)
+  const applyNoaaDepth = (durationLabel: string, rp = returnPeriod) => {
+    setReturnPeriod(rp)
+    const pt = noaaData?.find((p) => p.returnPeriod === rp)?.dataPoints.find((d) => d.durationLabel === durationLabel)
     if (!pt) return
     let depth = pt.depth // inches from NOAA
     if (depthUnits === 'metric') depth = depth * 25.4
@@ -329,11 +337,6 @@ export function StormPage({ projectPath }: { projectPath: string }) {
     } else if (durationLabel === '6-hr') {
       setDurationHr(6)
     }
-    toast({
-      title: 'Depth applied',
-      description: `${returnPeriod}-yr ${durationLabel}`,
-      tone: 'success',
-    })
   }
 
 
@@ -350,6 +353,16 @@ export function StormPage({ projectPath }: { projectPath: string }) {
     })
     setResult(calc.detailedData.length ? calc : null)
   }, [totalDepth, uplift, durationHr, category, subType, timeStepMin, depthUnits])
+
+  // Depths load by themselves on Design storm, once the pin is at the model (or the model has no location).
+  const autoFetched = useRef(false)
+  useEffect(() => {
+    if (autoFetched.current || view !== 'design' || noaaData || noaaLoading || !project.data) return
+    if (!locatedRef.current && project.data.crs_confirmed && stormNetwork.isFetching) return
+    autoFetched.current = true
+    void fetchNoaa()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, project.data, stormNetwork.isFetching, lat, lon])
 
   // NOAA depths follow the pin: fetch shortly after the location stops changing.
   const pinMoved = useRef(false)
@@ -686,7 +699,8 @@ export function StormPage({ projectPath }: { projectPath: string }) {
     },
     onSuccess: (s) => {
       invalidateProjectQueries(queryClient)
-      toast({ title: `Added “${s.name}” to the storms`, description: 'Pick it in the storm menu, or run scenarios under it on the Runs page.', tone: 'success' })
+      toast({ title: `Added “${s.name}”`, description: 'Run every scenario under it with Run scenarios × storms.', tone: 'success' })
+      showStorm(s.id)
     },
     onError: (err) => toast({ title: 'Couldn’t add the record', description: (err as Error).message, tone: 'danger' }),
   })
@@ -880,7 +894,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
             </Button>
           }
         >
-          What each rain gage reads, and how. Changes save to the model as you make them.
+          Where the .inp reads rain. Running under a storm points every gage at it for you.
         </ViewHeader>
         <RainGageList
           bare
@@ -931,27 +945,29 @@ export function StormPage({ projectPath }: { projectPath: string }) {
       </>
     ),
 
-    storms: <StormsView onMake={setView} />,
+    storms: <StormsView onMake={setView} select={searchParams.get('storm')} />,
 
     design: (
       <>
         <ViewHeader title="Design storm">
-          A synthetic storm from NOAA Atlas 14 depths at the model’s location.
+          A synthetic storm from NOAA Atlas 14 depths at the model’s location. Add it, then run under it.
         </ViewHeader>
         <TwoPane
           form={
             <>
-              <FormSection title="Location">{locationBlock}</FormSection>
+              <FormSection title="1 · Where">{locationBlock}</FormSection>
               <FormSection
-                title="NOAA Atlas 14"
+                title="2 · How much rain"
                 aside={
                   <select
                     aria-label="NOAA Atlas 14 series"
+                    title="NOAA Atlas 14 series"
                     className="field h-7 py-0 text-[12px]"
                     value={noaaSeries}
                     onChange={(e) => {
                       setNoaaSeries(e.target.value as 'pds' | 'ams')
                       setNoaaData(null)
+                      autoFetched.current = false
                     }}
                   >
                     <option value="pds">Partial duration</option>
@@ -960,48 +976,118 @@ export function StormPage({ projectPath }: { projectPath: string }) {
                 }
               >
                 {noaaLoading ? (
-                  <p className="m-0 text-[12px] text-muted">Loading depths for this point…</p>
-                ) : !noaaData ? (
-                  <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
-                    <Button size="sm" variant="outline" onClick={() => void fetchNoaa()}>
-                      Load depths for this point
-                    </Button>
-                    <span>or move the pin.</span>
+                  <p className="m-0 mb-2.5 text-[13px] text-muted">Loading NOAA Atlas 14 depths for the pin…</p>
+                ) : noaaError ? (
+                  <div className="mb-2.5 flex flex-wrap items-center gap-2 text-[12px]">
+                    <span className="text-danger">{noaaError}</span>
+                    <Button size="sm" variant="outline" onClick={() => void fetchNoaa()}>Try again</Button>
                   </div>
-                ) : null}
-                {noaaError && <p className="m-0 mt-2 text-[12px] text-danger">{noaaError}</p>}
-                {noaaData && selectedRp && (
-                  <>
-                    <label className={labelCls}>
-                      Return period
-                      <select className={fieldCls} value={returnPeriod} onChange={(e) => setReturnPeriod(Number(e.target.value))}>
+                ) : noaaData ? (
+                  <div className="mb-2.5">
+                    <table className="w-full text-[12px] tabular-nums" aria-label="NOAA Atlas 14 depths: pick one">
+                      <thead>
+                        <tr className="text-muted">
+                          <th className="pb-1 text-left font-medium">Return period</th>
+                          {durationOptions.map((d) => (
+                            <th key={d} className="pb-1 text-right font-medium">{d} hr</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
                         {noaaData.map((p) => (
-                          <option key={p.returnPeriod} value={p.returnPeriod}>
-                            {p.returnPeriod}-year
-                          </option>
+                          <tr key={p.returnPeriod} className="border-t border-border/70">
+                            <td className="py-0.5 text-fg-soft">{p.returnPeriod}-year</td>
+                            {durationOptions.map((d) => {
+                              const pt = p.dataPoints.find((x) => x.durationLabel === `${d}-hr`)
+                              const on = noaaPick?.rp === p.returnPeriod && noaaPick.hr === d
+                              return (
+                                <td key={d} className="py-0.5 pl-1 text-right">
+                                  {pt ? (
+                                    <button
+                                      type="button"
+                                      aria-pressed={on}
+                                      title={`Use the ${p.returnPeriod}-year ${d}-hour depth`}
+                                      onClick={() => {
+                                        applyNoaaDepth(`${d}-hr`, p.returnPeriod)
+                                        setNoaaPick({ rp: p.returnPeriod, hr: d })
+                                      }}
+                                      className={cn('rounded px-1.5 py-0.5', on ? 'bg-accent font-medium text-white' : 'text-fg hover:bg-accent/15')}
+                                    >
+                                      {depthUnits === 'metric' ? `${(pt.depth * 25.4).toFixed(0)} mm` : `${pt.depth.toFixed(2)} in`}
+                                    </button>
+                                  ) : (
+                                    <span className="text-muted">–</span>
+                                  )}
+                                </td>
+                              )
+                            })}
+                          </tr>
                         ))}
-                      </select>
-                    </label>
-                    <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Use a NOAA depth">
-                      {selectedRp.dataPoints
-                        .filter((d) => ['60-min', '6-hr', '12-hr', '24-hr'].includes(d.durationLabel))
-                        .map((d) => (
-                          <button
-                            key={d.durationLabel}
-                            type="button"
-                            title={`Use the ${returnPeriod}-year ${d.durationLabel} depth`}
-                            onClick={() => applyNoaaDepth(d.durationLabel)}
-                            className="flex flex-col items-start rounded-md border border-border px-2 py-1 text-left hover:border-accent hover:bg-accent/10"
-                          >
-                            <span className="text-[10.5px] text-muted">{d.durationLabel}</span>
-                            <span className="text-[12.5px] font-medium tabular-nums text-fg">{depthUnits === 'metric' ? `${(d.depth * 25.4).toFixed(0)} mm` : `${d.depth.toFixed(2)} in`}</span>
-                          </button>
-                        ))}
-                    </div>
-                  </>
+                      </tbody>
+                    </table>
+                    <p className="m-0 mt-1.5 text-[11.5px] text-muted">Pick a depth, or type your own below.</p>
+                  </div>
+                ) : (
+                  <div className="mb-2.5 flex flex-wrap items-center gap-2 text-[12px] text-muted">
+                    <Button size="sm" variant="outline" onClick={() => void fetchNoaa()}>Load NOAA depths</Button>
+                    <span>for the pin, or type a depth.</span>
+                  </div>
                 )}
+                <div className="grid grid-cols-2 gap-x-2 gap-y-2.5">
+                  <label className={labelCls}>
+                    Total depth
+                    <span className="relative mt-1 block">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        className={cn(fieldCls, 'mt-0 pr-10')}
+                        value={totalDepth}
+                        onChange={(e) => {
+                          setNoaaPick(null)
+                          depthTyped.current = true
+                          setTotalDepth(Number(e.target.value))
+                        }}
+                      />
+                      <select
+                        aria-label="Units"
+                        className="absolute inset-y-0 right-0 rounded-r-md border-0 bg-transparent pl-1 pr-1 text-[12px] text-muted"
+                        value={depthUnits}
+                        onChange={(e) => {
+                          const u = e.target.value as 'us' | 'metric'
+                          if (u !== depthUnits) setTotalDepth((d) => Number((u === 'metric' ? d * 25.4 : d / 25.4).toFixed(u === 'metric' ? 1 : 3)))
+                          setDepthUnits(u)
+                        }}
+                      >
+                        <option value="us">in</option>
+                        <option value="metric">mm</option>
+                      </select>
+                    </span>
+                  </label>
+                  <label className={labelCls}>
+                    Duration
+                    <select
+                      className={fieldCls}
+                      value={durationHr}
+                      onChange={(e) => {
+                        setNoaaPick(null)
+                        setDurationHr(Number(e.target.value))
+                      }}
+                    >
+                      {durationOptions.map((d) => (
+                        <option key={d} value={d}>
+                          {d} hr
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className={cn(labelCls, 'col-span-2')} title="Adds this much to the depth for a future climate. Climate change suggests a value for the pin.">
+                    Climate uplift (%)
+                    <input type="number" step="1" min={0} max={200} className={fieldCls} value={uplift} onChange={(e) => setUplift(Number(e.target.value))} />
+                  </label>
+                </div>
               </FormSection>
-              <FormSection title="Storm">
+              <FormSection title="3 · Shape">
                 <div className="grid grid-cols-2 gap-x-2 gap-y-2.5">
                   <label className={labelCls}>
                     Distribution
@@ -1022,39 +1108,10 @@ export function StormPage({ projectPath }: { projectPath: string }) {
                     </select>
                   </label>
                   <label className={labelCls}>
-                    Total depth
-                    <span className="relative mt-1 block">
-                      <input type="number" step="0.01" min={0} className={cn(fieldCls, 'mt-0 pr-10')} value={totalDepth} onChange={(e) => setTotalDepth(Number(e.target.value))} />
-                      <select
-                        aria-label="Units"
-                        className="absolute inset-y-0 right-0 rounded-r-md border-0 bg-transparent pl-1 pr-1 text-[12px] text-muted"
-                        value={depthUnits}
-                        onChange={(e) => setDepthUnits(e.target.value as 'us' | 'metric')}
-                      >
-                        <option value="us">in</option>
-                        <option value="metric">mm</option>
-                      </select>
-                    </span>
-                  </label>
-                  <label className={labelCls}>
-                    Duration
-                    <select className={fieldCls} value={durationHr} onChange={(e) => setDurationHr(Number(e.target.value))}>
-                      {durationOptions.map((d) => (
-                        <option key={d} value={d}>
-                          {d} hr
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className={labelCls}>
                     Time step (min)
                     <input type="number" min={1} className={fieldCls} value={timeStepMin} onChange={(e) => setTimeStepMin(Number(e.target.value))} />
                   </label>
-                  <label className={labelCls} title="Increase the rainfall depth for a future climate, e.g. 20 %. Applies to the saved storm and to storm sets.">
-                    Climate uplift (%)
-                    <input type="number" step="1" min={0} max={200} className={fieldCls} value={uplift} onChange={(e) => setUplift(Number(e.target.value))} />
-                  </label>
-                  <label className={cn(labelCls, 'col-span-2')}>
+                  <label className={labelCls}>
                     Starts
                     <input
                       type="datetime-local"
@@ -1099,8 +1156,10 @@ export function StormPage({ projectPath }: { projectPath: string }) {
             depthUnits={depthUnits}
             startLocal={startLocal}
             uplift={uplift}
+            fromNoaa={noaaPick != null}
+            onAdded={showStorm}
           />
-          <Disclosure title="Save into the model instead" hint="The model then carries this storm on its own, for example to hand the .inp to someone.">
+          <Disclosure title="Write it into the .inp instead" hint="For handing the .inp to someone: a rain file plus a gage that reads it.">
             <SaveToModel
               gages={gageNames}
               gage={gageName}
@@ -1130,8 +1189,8 @@ export function StormPage({ projectPath }: { projectPath: string }) {
         <TwoPane
           form={
             <>
-              <FormSection title="Location">{locationBlock}</FormSection>
-              <FormSection title="Period">
+              <FormSection title="1 · Where">{locationBlock}</FormSection>
+              <FormSection title="2 · When">
                 <div className="flex gap-0.5 rounded-lg border border-border p-0.5" role="radiogroup" aria-label="Period">
                   {(
                     [
@@ -1252,10 +1311,9 @@ export function StormPage({ projectPath }: { projectPath: string }) {
               </ResponsiveContainer>
             )}
           </Panel>
-          <Panel title={<span className="inline-flex items-center gap-2"><CloudRain className="h-4 w-4 text-ic-rain" />Add to storms</span>}>
-            <p className="m-0 text-[12px] text-muted">Keeps the record with the project, apart from the model, so any scenario can run under it.</p>
-            <Button className="mt-3" variant="primary" onClick={() => addRecordStorm.mutate()} disabled={!climate || addRecordStorm.isPending}>
-              {addRecordStorm.isPending ? 'Adding…' : 'Add this record'}
+          <Panel title={<span className="inline-flex items-center gap-2"><CloudRain className="h-4 w-4 text-ic-rain" />3 · Add it as a storm</span>}>
+            <Button variant="primary" onClick={() => addRecordStorm.mutate()} disabled={!climate || addRecordStorm.isPending} title={climate ? undefined : 'Load the record first'}>
+              {addRecordStorm.isPending ? 'Adding…' : 'Add storm'}
             </Button>
           </Panel>
           <Disclosure title="Use its temperatures for evaporation" hint="The record’s daily highs and lows go to climate.dat, and Simulation options → Climate reads them (Hargreaves evaporation and snowmelt) at this latitude.">
@@ -1268,7 +1326,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
             </Button>
             {!climate && <p className="m-0 mt-2 text-[11.5px] text-muted">Load a record first.</p>}
           </Disclosure>
-          <Disclosure title="Save into the model instead" hint="A rain gage in the model reads the record, and the simulation dates are set to it.">
+          <Disclosure title="Write it into the .inp instead" hint="A rain gage in the .inp reads the record, and the simulation dates are set to it.">
             <SaveToModel
               gages={gageNames}
               gage={contGageName}

@@ -6,6 +6,8 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 ## [Unreleased]
 
 **Rainfall**
+- The page now starts on **Storms**: the model's own rain first, then each storm, with which scenarios have run under each and whether those results are out of date. **Run scenarios × storms** is the one main button. Making a storm (design storm, rain record) comes next, and the rain gages and climate adjustments sit under "Model rain (advanced)".
+- Design storm is laid out as steps: where, how much rain, shape, add. NOAA Atlas 14 depths load by themselves into a table; click a depth to use it. **Add storm** takes you to the new storm. Writing a storm into the .inp is still there, as "Write it into the .inp instead".
 - Rain gages: set a gage's snow catch factor and, for a rain file holding several stations, which station it reads (the fields EPA SWMM's gage editor has). Right-click a gage or a rain file for its actions.
 - Fixed: saving a gage that reads a rain file in a subfolder dropped the folder from its path. Removing or renaming a gage now also removes or renames its map symbol and tag.
 - The rain preview reads intervals written in decimal hours, cumulative rain files and dry gaps in a file correctly, and shows the station the gage reads.
