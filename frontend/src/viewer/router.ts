@@ -87,6 +87,12 @@ function requireOut(r: ResultSet | undefined) {
   return o
 }
 
+/** The open scenario's name: as the editor reported it, else as the project's scenarios.json names it. */
+function scenarioName(id: string, known?: string): string {
+  if (known && !(known === 'Base' && id === 'base')) return known
+  return localScenarios()?.scenarios.find((s) => s.id === id)?.name ?? known ?? 'Base'
+}
+
 function projectInfo() {
   const p = getProject()
   if (!p) return null
@@ -94,7 +100,7 @@ function projectInfo() {
   const r = current()
   return {
     path: 'This browser', inp_name: p.inpName, inp_path: p.activeInp ?? p.inpName,
-    scenario_id: p.scenario?.id ?? 'base', scenario_name: p.scenario?.name ?? 'Base',
+    scenario_id: p.scenario?.id ?? 'base', scenario_name: scenarioName(p.scenario?.id ?? 'base', p.scenario?.name),
     storm_id: p.storm?.id ?? 'model', storm_name: p.storm?.name ?? 'Model rainfall',
     flow_units: o.FLOW_UNITS ?? null, infiltration: o.INFILTRATION ?? null,
     files: [p.inpName, ...(r?.rptName ? [r.rptName] : []), ...(r?.outName ? [r.outName] : []), ...(p.rainFiles ?? []).map((f) => f.name)],
