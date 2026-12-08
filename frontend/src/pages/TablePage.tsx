@@ -594,7 +594,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
           embedded
             ? undefined
             : network.data
-              ? `${networkCounts({ junctions: grouped.junctions.length, outfalls: grouped.outfalls.length, storage: grouped.storage.length, links: linkTotal, subcatchments: grouped.subs.length })}. Click a value to edit it; it saves when you leave the cell or press Enter. Tick rows and open Edit tools to change many at once.${problemCount ? ` ${problemCount} value${problemCount === 1 ? ' looks' : 's look'} wrong on this tab (red).` : ''}`
+              ? `${networkCounts({ junctions: grouped.junctions.length, outfalls: grouped.outfalls.length, storage: grouped.storage.length, links: linkTotal, subcatchments: grouped.subs.length })}. Click a value to edit it.${problemCount ? ` ${problemCount} value${problemCount === 1 ? ' looks' : 's look'} wrong on this tab (red).` : ''}`
               : undefined
         }
         actions={

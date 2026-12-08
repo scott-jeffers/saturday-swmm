@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Design pass on Model setup, Table, Profile, Graphs and Results**
+- Simulation options shows one section at a time under tabs (Run, All options, Climate, Appearance) instead of one long scroll; online, the greyed desktop-only engine and 2D cards are gone.
+- Shorter helper text on Simulation options, Runs, Table and Graphs; duplicate titles removed inside Simulation options and Profile.
+
 **Saving the project (.zip) in the browser**
 - Fixed: saving while a scenario was open wrote that scenario's model in place of the base model, so the base was lost from the .zip (and from this browser after a reload). The base model is now always kept, and a project that already lost it gets it back from its scenarios where it can.
 - The .zip now keeps the project's coordinate system and map colours, so both come back when it's opened again.
