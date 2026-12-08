@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**One bottom panel for Table, Profile and Graphs**
+- Table, Profile and Graphs share one panel under the map, with one set of tabs. When it's collapsed, the tabs stay as a thin strip; click a tab to open it, and click it again to collapse.
+- ⤢ fills the window with the panel. This replaces the full-page views and the beside-the-map option.
+- The Table, Profile and Graphs buttons leave the map bar. Pop out moves to the panel's header, and the time bar's ✕ is gone.
+
 **Compare shows the difference**
 - While comparing with "vs …", the map shows only the change between the two runs. The Show switch is gone; to look at either run on its own, switch scenarios in the scenario menu.
 
