@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "id": "base",
+      "name": "Existing system",
+      "parent": null,
+      "inp": "exton.inp",
+      "created": "2026-12-02T00:00:00+00:00",
+      "description": "The storm sewers, creeks and culverts as they are, with the 10-year 24-hour storm."
+    },
+    {
+      "id": "s-culverts",
+      "name": "Upsized culverts",
+      "parent": "base",
+      "inp": "scenarios/culverts/exton.inp",
+      "created": "2026-12-02T00:00:00+00:00",
+      "description": "The 15 culverts whose roads overtop in the 10-year storm rebuilt 2.5 times as wide."
+    }
+  ]
+}

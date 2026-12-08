@@ -10,7 +10,9 @@ import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } fro
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, useToast } from '../components/ui'
 import { DOWNLOAD_URL } from '../lib/mode'
-import { addGisVectorLayer, addGisWebLayer, closeProject, getProject, setLidReports, subscribe, updateResult } from '../viewer/store'
+import { addGisVectorLayer, addGisWebLayer, closeProject, getProject, setLidReports, setProjectFiles, subscribe, updateResult } from '../viewer/store'
+import { fingerprint } from '../lib/fingerprint'
+import { loadExampleScenarios } from '../viewer/exampleScenarios'
 import { setCompareTarget } from '../lib/compare'
 import { useViewerOpen } from '../hooks/useViewerOpen'
 import type { GisLayerStyle, GisWebSource } from '../api/client'
@@ -157,6 +159,19 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
         if (nolid) {
           await updateResult(nolid.id, { label: pair.otherLabel })
           setCompareTarget(nolid.id, 'This browser')
+        }
+        // The alternative is a scenario of the model, as in the desktop example, with its run attached.
+        try {
+          const sc = p ? await loadExampleScenarios(pair.dir, p.inpText) : null
+          if (sc) {
+            await setProjectFiles(sc.files)
+            ;(await import('../viewer/py/backend')).forgetSync()
+            const child = sc.index.scenarios.find((x) => x.parent)
+            if (lid) await updateResult(lid.id, { scenarioId: 'base', scenarioName: sc.index.scenarios.find((x) => x.id === 'base')?.name })
+            if (nolid && child) await updateResult(nolid.id, { scenarioId: child.id, scenarioName: child.name, inpPrint: fingerprint(sc.texts.get(child.id)!) })
+          }
+        } catch {
+          /* the example still opens, as two runs */
         }
         for (const g of EXAMPLE_GIS[kind] ?? []) {
           try {

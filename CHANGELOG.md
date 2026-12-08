@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Scenarios**
+- Online, the example models open with their alternative as a real scenario (for example drexel's "No LID (campus today)"), with its run attached, instead of only as a second set of results. The Scenarios and Runs pages now list it.
+- The Scenarios page lists the scenario tree with each one's run results. Pick one to see its runs under every storm and what differs from its parent or any other scenario. The page no longer says "0 differences" when the comparison fails.
+- Online, the scenario list appears without waiting for the editor to load.
+- Model setup: Scenarios is now listed above Rainfall.
+
 **SWMM manual on saturday-swmm.com**
 - The EPA SWMM 5.2 User's Manual and the three-volume Reference Manual now live at [saturday-swmm.com/manual](https://saturday-swmm.com/manual/), in the site's own design: every chapter, figure, table and equation, a sidebar that follows your place, and search across all five manuals (press <kbd>/</kbd>).
 - Every manual link in the app points there, and the Control rules link now opens the control rule format itself (Appendix C).

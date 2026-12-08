@@ -17,6 +17,11 @@ let seq = 0
 const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
 const progress = new Set<(text: string | null) => void>()
 let synced: { name: string; text: string; rain: string } | null = null
+
+/** The project's other files changed outside the editor: write them again on the next call. */
+export function forgetSync() {
+  synced = null
+}
 const ROOT = '/project'
 const rel = (abs: string) => (abs.startsWith(`${ROOT}/`) ? abs.slice(ROOT.length + 1) : abs)
 const isRain = (path: string) => !path.includes('/') && RAIN_FILE.test(path)
