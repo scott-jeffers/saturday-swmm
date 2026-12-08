@@ -4,7 +4,7 @@
  */
 import { useState, type MouseEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Copy, LineChart, ZoomIn } from 'lucide-react'
+import { Copy, LineChart, MousePointerClick, ZoomIn } from 'lucide-react'
 import { MapContextMenu, type MenuItem } from './map/MapContextMenu'
 import { useToast } from './ui'
 import { focusOnMap, type FocusTarget } from '../lib/mapFocus'
@@ -17,6 +17,8 @@ export function useElementMenu(opts: {
   onZoom?: (t: ElementTarget) => void
   /** Offer "Show in Graphs" (the run has results). */
   graphs?: boolean
+  /** Offer "Select in inspector": select it and show its properties. */
+  onSelect?: (t: ElementTarget) => void
 }) {
   const navigate = useNavigate()
   const { toast } = useToast()
@@ -37,6 +39,7 @@ export function useElementMenu(opts: {
     }
     const list: MenuItem[] = [
       { kind: 'header', label: t.label ?? t.id },
+      ...(opts.onSelect ? [{ label: 'Select in inspector', icon: <MousePointerClick className="h-3.5 w-3.5" />, onSelect: () => opts.onSelect!(t) }] : []),
       { label: 'Zoom to on the map', icon: <ZoomIn className="h-3.5 w-3.5" />, onSelect: zoom },
     ]
     if (opts.graphs) {
@@ -45,7 +48,7 @@ export function useElementMenu(opts: {
         icon: <LineChart className="h-3.5 w-3.5" />,
         onSelect: () => {
           requestGraph(`${t.object_type}:${t.id}`)
-          navigate('/map')
+          navigate('/map?panel=charts')
         },
       })
     }

@@ -1888,6 +1888,10 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
           mapSelection={multiSel.length ? multiSel : selection ? [selection] : []}
           hasResults={Boolean(project.data?.has_out)}
           runStamp={`${runStatus?.status ?? ''}-${runStatus?.out_path ?? ''}`}
+          onSelectElement={(it) => {
+            selectItems([it])
+            setInspectorCollapsed(false)
+          }}
           onShowOnMap={(it) => {
             selectItems([it])
             setInspectorCollapsed(false)
@@ -2772,9 +2776,6 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-elevated pl-1 pr-2">{viewSwitcher}</div>
               )}
               {/* In split view the time bar under the map drives the pane too. */}
-              {view === 'charts' && project.data?.has_out && hasResultPeriods && (!paneOpen || dockHidden) && (
-                <div className="shrink-0 border-b border-border bg-elevated px-4 py-2">{workspaceSlider}</div>
-              )}
               <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
                 {view === 'profile' && (profilePopped ? (
                   <p className="text-sm text-muted">The profile is open in its own window.</p>

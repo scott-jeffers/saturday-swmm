@@ -83,7 +83,7 @@ const NAV_GROUPS: { label: string; items: NavDef[] }[] = [
     items: [
       { to: '/scenarios', label: 'Scenarios', icon: GitBranch, tone: 'text-ic-scen' },
       { to: '/runs', label: 'Runs', icon: LayoutGrid, tone: 'text-ic-scen' },
-      { to: '/results', label: 'Results', icon: ChartColumnIncreasing, tone: 'text-ic-results' },
+      { to: '/results', label: 'Results', icon: ChartColumnIncreasing, tone: 'text-ic-report' },
       { to: '/console', label: 'Python console', icon: SquareTerminal, tone: 'text-ic-code' },
     ],
   },
@@ -117,7 +117,7 @@ const TABS: TabDef[] = [
   // Profile and Graphs are the map page's own views, full page.
   { to: '/map?panel=profile', label: 'Profile', icon: Mountain, tone: 'text-ic-results' },
   { to: '/map?panel=charts', label: 'Graphs', icon: ChartLine, tone: 'text-ic-water' },
-  { to: '/results', label: 'Results', icon: ChartColumnIncreasing, tone: 'text-ic-results' },
+  { to: '/results', label: 'Results', icon: ChartColumnIncreasing, tone: 'text-ic-report' },
 ]
 const tabPaths = (tab: TabDef) => tab.section ? tab.section.items.map((i) => i.to) : [tab.to]
 const onPath = (pathname: string, to: string) => pathname === to || pathname.startsWith(`${to}/`)
