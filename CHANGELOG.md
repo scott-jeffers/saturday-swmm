@@ -5,6 +5,15 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Saving the project (.zip) in the browser**
+- Fixed: saving while a scenario was open wrote that scenario's model in place of the base model, so the base was lost from the .zip (and from this browser after a reload). The base model is now always kept, and a project that already lost it gets it back from its scenarios where it can.
+- The .zip now keeps the project's coordinate system and map colours, so both come back when it's opened again.
+- Background layers are saved in the .zip (in the desktop app's `gis/` layout) and come back when it's opened, here or in the desktop app. Untick **Include background layers** in the Save menu to leave them out.
+- Opening a desktop project .zip now shows its vector and web background layers too.
+- Save warns when a model reads a rain or time-series file that isn't in the project, which SWMM would fail to find.
+- Saving a scenario's model on its own (.inp, or in a review package) points its rain files at the same folder instead of two folders up.
+- Desktop: empty values in background-layer attributes are written as `null` instead of `NaN`, which isn't valid JSON.
+
 **Simpler layer colours, and a taller inspector**
 - A layer's colour is either **Single** or **Graduated**. Graduated can use any value: the results as they play with the time bar (depth, flow or runoff, the default), result summaries such as maximum flow or velocity, and inputs such as length, diameter or slope.
 - The inspector shows every property down the full height of the right side, without a small scrolling box.

@@ -17,7 +17,8 @@ import { api } from '../api/client'
 import { cn } from '../lib/cn'
 import { IS_VIEWER } from '../lib/mode'
 import { getProject, getVersion, subscribe, type ViewerProject } from '../viewer/store'
-import { downloadProjectZip, isFolderProject, projectFingerprint, PROJECT_SAVED_KEY } from '../viewer/projectZip'
+import { downloadProjectZip, isFolderProject, projectFingerprint, PROJECT_SAVED_KEY, standaloneInp, ZIP_GIS_PREF } from '../viewer/projectZip'
+import { setPref, usePref } from '../lib/prefs'
 import { Tooltip, useToast } from './ui'
 
 import { fingerprint } from '../lib/fingerprint'
@@ -90,10 +91,10 @@ function ViewerSave() {
             handle.current = { name: file, h: await picker({ suggestedName: file, types: [{ description: 'SWMM input file', accept: { 'text/plain': ['.inp'] } }] }) }
           }
           const w = await handle.current.h.createWritable()
-          await w.write(cur.inpText)
+          await w.write(standaloneInp(cur))
           await w.close()
           where = handle.current.h.name
-        } else downloadInp(file, cur.inpText)
+        } else downloadInp(file, standaloneInp(cur))
       } catch (e) {
         if ((e as DOMException)?.name === 'AbortError') return
         toast({ title: 'The model wasn’t saved', error: e, description: (e as Error).message, tone: 'danger' })
@@ -111,10 +112,23 @@ function ViewerSave() {
   )
 
   const saveZip = useCallback(() => {
-    downloadProjectZip()
+    const { missing, gisLayers } = downloadProjectZip()
     setSavedMark((n) => n + 1)
-    toast({ title: 'Saved the project to your computer', description: 'A .zip with every scenario, storm and saved version is in your Downloads folder. Open it here again, or in the desktop app.', tone: 'success', key: 'save' })
+    if (missing.length) {
+      const list = [...new Set(missing.map((m) => m.file))]
+      toast({
+        title: 'Saved, but SWMM will be missing files',
+        description: `The model reads ${list.join(', ')}, which ${list.length === 1 ? 'isn’t' : 'aren’t'} in this project. Add ${list.length === 1 ? 'it' : 'them'} (drop the file onto the map), then save again.`,
+        tone: 'danger',
+        key: 'save',
+      })
+      return
+    }
+    const layers = gisLayers ? `, ${gisLayers} background layer${gisLayers === 1 ? '' : 's'}` : ''
+    toast({ title: 'Saved the project to your computer', description: `A .zip with every scenario, storm, rain file${layers} and saved version is in your Downloads folder. Open it here again, or in the desktop app.`, tone: 'success', key: 'save' })
   }, [toast])
+  const zipGis = usePref(ZIP_GIS_PREF, '1') !== '0'
+  const gisCount = p?.gisLayers?.length ?? 0
 
   // A .zip saved from elsewhere (History) counts too.
   useEffect(() => {
@@ -183,7 +197,22 @@ function ViewerSave() {
               <Download className="h-3.5 w-3.5 text-muted" /> Save the project (.zip)
               {folder && <span className="ml-auto text-[11px] text-muted">Ctrl+S</span>}
             </DM.Item>
-            <p className="m-0 px-2 pb-1 pl-7 text-[11px] leading-snug text-muted">Every scenario, storm and saved version.</p>
+            <p className="m-0 px-2 pb-1 pl-7 text-[11px] leading-snug text-muted">Every scenario, storm, rain file and saved version, ready to run in SWMM.</p>
+            {gisCount > 0 && (
+              <DM.CheckboxItem
+                className={cn(menuItem, 'pl-7 text-[12px]')}
+                checked={zipGis}
+                onCheckedChange={(v) => setPref(ZIP_GIS_PREF, v ? '1' : '0')}
+                onSelect={(e) => e.preventDefault()}
+              >
+                <span className={cn('inline-flex h-3.5 w-3.5 items-center justify-center rounded border', zipGis ? 'border-accent bg-accent text-white' : 'border-border')}>
+                  <DM.ItemIndicator>
+                    <Check className="h-3 w-3" />
+                  </DM.ItemIndicator>
+                </span>
+                Include background layers ({gisCount})
+              </DM.CheckboxItem>
+            )}
             <DM.Item className={menuItem} onSelect={() => void saveInp()}>
               <Save className="h-3.5 w-3.5 text-muted" /> Save this model (.inp)
               {!folder && <span className="ml-auto text-[11px] text-muted">Ctrl+S</span>}
