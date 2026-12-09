@@ -5,6 +5,8 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-09
+
 **Turn off map hover info**
 - The menu at the top right now has Hide map hover info, which stops the box with the element's name, type and value from following the cursor on the map. Show map hover info turns it back on. The choice is remembered between sessions, on the desktop and in Saturday-SWMM Online.
 
