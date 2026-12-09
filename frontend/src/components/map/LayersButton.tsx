@@ -17,9 +17,10 @@ import { setPref } from '../../lib/prefs'
 import { LABEL_OPTIONS, labelPrefKey, type LabelKind } from '../../lib/labelText'
 import { useLabelChoices } from '../../lib/labelPrefs'
 import type { BasemapMode } from './MapCanvas'
+import { BUILDING_COLOURS, BUILDING_DISTANCES, BUILDING_HEIGHTS, type BuildingStyle } from './layers/buildings'
 import { TERRAIN_EXAGGERATIONS } from './layers/terrain'
 import { MapContextMenu, type MenuItem } from './MapContextMenu'
-import { ColourModeSwitch, defaultGraduated, GradLegend, GraduatedEditor, LIVE_ATTR, type AttrOption } from './GraduatedEditor'
+import { ColourModeSwitch, defaultGraduated, GraduatedEditor, LIVE_ATTR, type AttrOption } from './GraduatedEditor'
 
 /** What the time bar colours each element type by. */
 const LIVE_LABEL: Record<'node' | 'link' | 'subcatchment', string> = { node: 'Depth', link: 'Flow', subcatchment: 'Runoff' }
@@ -110,6 +111,47 @@ function Glyph({ shape, color, opacity }: { shape: Row['shape']; color: string; 
   return <span className="h-[3px] w-3.5 rounded-full" style={{ ...s, background: color }} />
 }
 
+/** Options for the 3D buildings row: all paint and zoom settings on one layer. */
+function BuildingOptions({ style, onChange }: { style: BuildingStyle; onChange: (patch: Partial<BuildingStyle>) => void }) {
+  const seg = (active: boolean) =>
+    cn('h-6 flex-1 whitespace-nowrap rounded-md px-1 text-[11.5px]', active ? 'bg-elevated font-medium text-fg shadow-sm ring-1 ring-border' : 'text-fg-soft hover:text-fg')
+  return (
+    <div className="mb-2 ml-6 mr-1 mt-0.5 space-y-2.5 rounded-lg bg-fg/[0.035] p-2.5">
+      <Slider label="Opacity" min={0.1} max={1} step={0.05} value={style.opacity} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => onChange({ opacity: v })} />
+      <div className="space-y-1 text-[12px] text-fg-soft">
+        <span>Draw distance</span>
+        <div className="flex gap-1 rounded-lg bg-fg/[0.05] p-0.5" role="radiogroup" aria-label="Draw distance">
+          {BUILDING_DISTANCES.map((d) => (
+            <button key={d.id} type="button" role="radio" aria-checked={style.distance === d.id} title={d.hint} className={seg(style.distance === d.id)} onClick={() => onChange({ distance: d.id })}>
+              {d.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="space-y-1 text-[12px] text-fg-soft">
+        <span>Colour</span>
+        <div className="flex gap-1 rounded-lg bg-fg/[0.05] p-0.5" role="radiogroup" aria-label="Building colour">
+          {BUILDING_COLOURS.map((c) => (
+            <button key={c.id} type="button" role="radio" aria-checked={style.colour === c.id} className={seg(style.colour === c.id)} onClick={() => onChange({ colour: c.id })}>
+              {c.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label className="flex items-center justify-between gap-2 text-[12px] text-fg-soft" title="Raise buildings in flat towns so they read when tilted">
+        Height
+        <select className="field h-6 w-[58px] px-1 text-[11px]" aria-label="Building height" value={style.height} onChange={(e) => onChange({ height: Number(e.target.value) })}>
+          {BUILDING_HEIGHTS.map((h) => (
+            <option key={h} value={h}>
+              {h}×
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  )
+}
+
 export type LayersButtonProps = {
   /** Desktop: the button shows and hides the docked panel instead of opening a popover. */
   dock?: { open: boolean; onToggle: () => void }
@@ -129,6 +171,9 @@ export type LayersButtonProps = {
   showLabels: boolean
   onShowLabels: (v: boolean) => void
   show3DBuildings: boolean
+  /** Look of the 3D buildings; options show when the row is opened. */
+  buildingStyle?: BuildingStyle
+  onBuildingStyle?: (patch: Partial<BuildingStyle>) => void
   onShow3DBuildings: (v: boolean) => void
   /** Ground elevation from streamed tiles: shading and 3D terrain, both off until turned on. */
   terrain?: {
@@ -350,6 +395,7 @@ function LayersBody(p: LayersButtonProps) {
   }
   const sf = p.surface
   const surfaceOpen = expanded === ('surface' as StyleKey)
+  const buildingsOpen = expanded === ('buildings' as StyleKey)
   const backgrounds = BACKGROUNDS.filter((b) => p.hasCrs || b.mode === 'projected' || b.mode === 'custom' || b.mode === p.basemap)
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-1.5 py-2 text-[12.5px]">
@@ -398,9 +444,6 @@ function LayersBody(p: LayersButtonProps) {
                   )}
                 </div>
                 {isOpen && props(r)}
-                {!isOpen && p.graduatedLegend?.[r.key] && (
-                  <GradLegend rows={p.graduatedLegend[r.key]!} className="mb-1 ml-12 mt-0.5" />
-                )}
                 {listed === r.key && (
                   <ElementList
                     ids={p.elements?.[r.key] ?? []}
@@ -470,7 +513,7 @@ function LayersBody(p: LayersButtonProps) {
                     </div>
                   )}
                   {sf.hasResults && sf.onWaterLook && (sf.variable ?? 'depth') === 'depth' && (
-                    <label className="flex items-center justify-between gap-2 text-[12px] text-fg-soft" title="Draw flood depth as water: shallow turquoise to deep blue, ripples, foam where it runs fast and at the waterline. Off shows the depth colour scale.">
+                    <label className="flex items-center justify-between gap-2 text-[12px] text-fg-soft" title="Draw flood depth as calm water: pale in the shallows, slate in deep water, with a fine ripple and a soft waterline. Off shows the depth colour scale.">
                       Water look
                       <Switch checked={Boolean(sf.waterLook)} disabled={!sf.depth} onCheckedChange={sf.onWaterLook} />
                     </label>
@@ -514,13 +557,24 @@ function LayersBody(p: LayersButtonProps) {
       <Group title="Reference layers" open={openGroups.ref} onToggle={() => flip('ref')}>
         <ul className="m-0 list-none p-0">
           <li>
-            <label className={cn(rowClass, !p.hasCrs && 'opacity-50')} title={p.hasCrs ? 'Tilt the map to see them' : 'Set the coordinate system first'}>
+<div className={cn(rowClass, !p.hasCrs && 'opacity-50', buildingsOpen && 'bg-fg/[0.05]')} title={p.hasCrs ? 'Tilt the map to see them' : 'Set the coordinate system first'}>
               <LayerCheck checked={p.show3DBuildings} disabled={!p.hasCrs} onChange={p.onShow3DBuildings} label="Show 3D buildings" />
-              <span className="flex w-4 justify-center">
-                <span className="h-2.5 w-2.5 rounded-[1px] bg-fg/30" />
-              </span>
-              <span className="flex-1 truncate text-fg-soft">3D buildings</span>
-            </label>
+              <button
+                type="button"
+                aria-expanded={buildingsOpen}
+                disabled={!p.buildingStyle}
+                onClick={() => setExpanded(buildingsOpen ? null : ('buildings' as StyleKey))}
+                className="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
+              >
+                <span className="flex w-4 justify-center">
+                  <span className="h-2.5 w-2.5 rounded-[1px] bg-fg/30" />
+                </span>
+                <span className="flex-1 truncate text-fg-soft">3D buildings</span>
+              </button>
+            </div>
+            {buildingsOpen && p.buildingStyle && p.onBuildingStyle && (
+              <BuildingOptions style={p.buildingStyle} onChange={p.onBuildingStyle} />
+            )}
           </li>
           {p.terrain && (
             <>
