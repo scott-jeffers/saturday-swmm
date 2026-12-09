@@ -47,6 +47,18 @@ function liveToTwoDSnapshot(live: LiveSnapshotResponse): TwoDSnapshotResponse | 
   }
 }
 
+/**
+ * Colour-scale top for a groundwater variable: the 98th percentile of its run-wide
+ * values, so a few cells beside creek nodes don't wash out the rest of the map.
+ */
+export function robustMax(values: ArrayLike<number> | undefined, fallback: number): number {
+  if (!values || values.length === 0) return fallback
+  const v = Float64Array.from(values as ArrayLike<number>).filter((x) => Number.isFinite(x) && x > 0)
+  if (v.length === 0) return fallback
+  v.sort()
+  return v[Math.min(v.length - 1, Math.floor(0.98 * (v.length - 1)))] || fallback
+}
+
 export type UseResultsPlaybackArgs = {
   projectPath: string
   inpPath?: string | null
@@ -58,6 +70,8 @@ export type UseResultsPlaybackArgs = {
   hasTwoDResults: boolean
   triangleCount: number
   meshSource?: Mesh2DSource
+  /** What the 2D colours show: flood depth, or a groundwater variable (surfaceVariables.ts). */
+  twodVariable?: string
 }
 
 export function useResultsPlayback({
@@ -71,7 +85,10 @@ export function useResultsPlayback({
   hasTwoDResults,
   triangleCount,
   meshSource = 'openswmm',
+  twodVariable: twodVariableArg = 'depth',
 }: UseResultsPlaybackArgs) {
+  // A live run streams flood depth only.
+  const twodVariable = liveActive ? 'depth' : twodVariableArg
   const [period, setPeriod] = useState(0)
   const [queryPeriod, setQueryPeriod] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -135,8 +152,8 @@ export function useResultsPlayback({
   })
 
   const twodSnapshot = useQuery({
-    queryKey: ['2d-snapshot', queryPeriod, inpPath, runStatus],
-    queryFn: () => api.getTwoDSnapshot(queryPeriod, 'depth'),
+    queryKey: ['2d-snapshot', queryPeriod, inpPath, runStatus, twodVariable],
+    queryFn: () => api.getTwoDSnapshot(queryPeriod, twodVariable),
     enabled: Boolean(
       !largeMesh &&
         !liveActive &&
@@ -152,8 +169,8 @@ export function useResultsPlayback({
   })
 
   const twodEnvelope = useQuery({
-    queryKey: ['2d-envelope', inpPath, runStatus],
-    queryFn: () => api.getTwoDEnvelope('depth'),
+    queryKey: ['2d-envelope', inpPath, runStatus, twodVariable],
+    queryFn: () => api.getTwoDEnvelope(twodVariable),
     enabled: Boolean(
       !largeMesh &&
         !liveActive &&
@@ -186,8 +203,17 @@ export function useResultsPlayback({
     period: twodQueryPeriod,
     periodCount: twodPeriodCount,
     envelope: showAllPeaks,
-    variable: 'depth',
+    variable: twodVariable,
     source: meshSource,
+  })
+
+  // Colour scale of a groundwater variable: its largest value over the whole run.
+  const twodVarRange = useQuery({
+    queryKey: ['2d-variable-range', inpPath, runStatus, twodVariable],
+    queryFn: () => api.fetchTwoDEnvelopeBinary(twodVariable),
+    enabled: Boolean(twodVariable !== 'depth' && hasTwoDResults && resultsSymbology && show2dDepth),
+    staleTime: 60_000,
+    retry: false,
   })
 
   // Keep period in range when periods load / shrink.
@@ -253,6 +279,7 @@ export function useResultsPlayback({
       0.01,
     )
     const twodDepthMax = Math.max(
+      (twodVariable !== 'depth' && twodVarRange.data ? robustMax(twodVarRange.data.values, twodVarRange.data.value_max) : undefined) ??
       twodPeriods.data?.peak_depth_max ??
         twodBinary.data?.value_max ??
         twodEnvelope.data?.value_max ??
@@ -266,6 +293,8 @@ export function useResultsPlayback({
     periods.data?.peak_flow_max,
     periods.data?.peak_runoff_max,
     twodPeriods.data?.peak_depth_max,
+    twodVariable,
+    twodVarRange.data,
     twodEnvelope.data?.value_max,
     twodBinary.data?.value_max,
     displaySnapshot,

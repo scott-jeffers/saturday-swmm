@@ -27,13 +27,28 @@ function parseColor(css: string): [number, number, number, number] {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, 1]
 }
 
-const STOPS: { t: number; c: [number, number, number, number] }[] = [
+type Rgba = [number, number, number, number]
+type Stops = { t: number; c: Rgba }[]
+
+const STOPS: Stops = [
   { t: 0, c: parseColor(MESH_DEPTH_COLORS.zero) },
   { t: 0.05, c: parseColor(MESH_DEPTH_COLORS.low) },
   { t: 0.35, c: parseColor(MESH_DEPTH_COLORS.mid) },
   { t: 0.65, c: parseColor(MESH_DEPTH_COLORS.high) },
   { t: 1, c: parseColor(MESH_DEPTH_COLORS.max) },
 ]
+
+const parsed = new WeakMap<readonly { t: number; c: string }[], Stops>()
+/** CSS colour stops (e.g. a surfaceVariables palette) parsed once. */
+function stopsFor(css?: readonly { t: number; c: string }[]): Stops {
+  if (!css) return STOPS
+  let s = parsed.get(css)
+  if (!s) {
+    s = css.map((x) => ({ t: x.t, c: parseColor(x.c) }))
+    parsed.set(css, s)
+  }
+  return s
+}
 
 function lerp(
   a: [number, number, number, number],
@@ -52,7 +67,9 @@ function lerp(
 export function depthToRgba(
   depth: number,
   depthMax: number,
+  palette?: readonly { t: number; c: string }[],
 ): [number, number, number, number] {
+  const STOPS = stopsFor(palette)
   const max = Math.max(depthMax, 0.001)
   const t = Math.max(0, Math.min(1, depth / max))
   for (let i = 0; i < STOPS.length - 1; i++) {
@@ -74,10 +91,11 @@ export function fillTriangleColorsRgba8(
   values: Float32Array | ArrayLike<number>,
   depthMax: number,
   out: Uint8Array,
+  palette?: readonly { t: number; c: string }[],
 ): void {
   const n = values.length
   for (let i = 0; i < n; i++) {
-    const [r, g, b, a] = depthToRgba(Number(values[i]) || 0, depthMax)
+    const [r, g, b, a] = depthToRgba(Number(values[i]) || 0, depthMax, palette)
     const base = i * 12
     const R = Math.round(r * 255)
     const G = Math.round(g * 255)

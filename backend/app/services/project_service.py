@@ -242,7 +242,20 @@ class ProjectService:
                 has_mesh = False
         if has_mesh:
             return "openswmm", "it has a 2D mesh, which only OpenSWMM 6 runs"
+        if self._inp_path is not None and self._has_node_lids(self._inp_path):
+            return "openswmm", "it has storage-node LIDs, which only OpenSWMM 6 runs"
         return "pyswmm", "it is a 1D model, so the reference engine runs it"
+
+    @staticmethod
+    def _has_node_lids(inp_path: Path) -> bool:
+        """True if the model uses OpenSWMM storage-node LIDs ([LID_NODES] with rows)."""
+        try:
+            from app.services.inp_model_service import _is_comment, inp_model_service
+
+            model = inp_model_service.load(inp_path)
+        except Exception:
+            return False
+        return any(not _is_comment(raw) and raw.strip() for _, raw in model.sections.get("LID_NODES", []))
 
     def get_simulation_engine(self) -> str:
         return self.resolve_simulation_engine()[0]

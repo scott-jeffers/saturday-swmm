@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import tempfile
 import time
@@ -43,3 +44,18 @@ def atomic_write_text(path: Path, text: str, *, encoding: str = "utf-8") -> None
                 tmp.unlink()
             except OSError:
                 pass
+
+
+def finite_json(value: object) -> object:
+    """``value`` with NaN and ±Infinity floats as None, so it dumps to valid JSON.
+
+    GIS attribute tables (pandas) use NaN for an empty cell; ``json.dumps`` writes it
+    as a bare ``NaN``, which browsers refuse to parse.
+    """
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: finite_json(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [finite_json(v) for v in value]
+    return value

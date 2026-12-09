@@ -1,0 +1,446 @@
+[TITLE]
+;;Project Title/Notes
+Green roof: OpenSWMM 6 Richards 1D vs the layered model
+Two identical 10,000 ft2 roofs. GREEN_ROOF drains onto an extensive green roof (GR1), a storage node
+with a layered LID: 1 in of ponding, 4 in of engineered media and a 1 in drainage layer on a sealed deck.
+The roof drain (DRAIN) leaves from the bottom of the drainage layer; the scupper (SCUPPER) takes water
+that ponds above the media. BARE_ROOF is a conventional roof for reference. Layered (SWMM style) scenario.
+Illustrative values, not a design. Needs OpenSWMM 6: EPA SWMM 5 has no LIDs on nodes.
+
+[OPTIONS]
+;;Option             Value
+FLOW_UNITS           CFS
+INFILTRATION         HORTON
+FLOW_ROUTING         DYNWAVE
+LINK_OFFSETS         ELEVATION
+MIN_SLOPE            0
+ALLOW_PONDING        NO
+SKIP_STEADY_STATE    NO
+START_DATE           06/01/2024
+START_TIME           00:00:00
+REPORT_START_DATE    06/01/2024
+REPORT_START_TIME    00:00:00
+END_DATE             06/03/2024
+END_TIME             00:00:00
+SWEEP_START          01/01
+SWEEP_END            12/31
+DRY_DAYS             3
+REPORT_STEP          00:05:00
+WET_STEP             00:01:00
+DRY_STEP             00:05:00
+ROUTING_STEP         0:00:05
+INERTIAL_DAMPING     PARTIAL
+NORMAL_FLOW_LIMITED  BOTH
+FORCE_MAIN_EQUATION  H-W
+MIN_SURFAREA         12.566
+MAX_TRIALS           8
+HEAD_TOLERANCE       0.005
+SYS_FLOW_TOL         5
+LAT_FLOW_TOL         5
+MINIMUM_STEP         0.5
+THREADS              1
+
+[EVAPORATION]
+;;Data Source    Parameters
+CONSTANT         0.15
+DRY_ONLY         NO
+
+[RAINGAGES]
+;;Name           Format    Interval SCF      Source
+RG1              INTENSITY 0:05     1.0      TIMESERIES 2yr24hr
+
+[SUBCATCHMENTS]
+;;Name           Rain Gage        Outlet           Area     %Imperv  Width    %Slope   CurbLen  SnowPack
+;;The roof deck under the green roof: its rain goes straight onto GR1.
+GREEN_ROOF       RG1              GR1              0.2296   100      100      2        0
+BARE_ROOF        RG1              J_BARE           0.2296   100      100      2        0
+
+[SUBAREAS]
+;;Subcatchment   N-Imperv   N-Perv     S-Imperv   S-Perv     PctZero    RouteTo
+GREEN_ROOF       0.012      0.1        0          0          100        OUTLET
+BARE_ROOF        0.012      0.1        0.05       0          25         OUTLET
+
+[INFILTRATION]
+;;Subcatchment   Param1     Param2     Param3     Param4     Param5
+GREEN_ROOF       3          0.5        4          7          0
+BARE_ROOF        3          0.5        4          7          0
+
+[LID_CONTROLS]
+;;Name           Type/Layer   Parameters
+;;Extensive green roof: 1 in ponding, 4 in engineered media, 1 in drainage stone, sealed deck
+ExtGreenRoof     NODE
+ExtGreenRoof     SURFACE      1      0.8
+ExtGreenRoof     MEDIA        4      0.45   0.30   0.10   6      10     2.4
+ExtGreenRoof     AGGREGATE    1      0.40   80
+ExtGreenRoof     BOTTOM       0      0
+
+[LID_NODES]
+;;Node           Control          InitSat%
+GR1              ExtGreenRoof     30
+
+[LID_NODE_OUTLETS]
+;;Link           Layer   Position
+DRAIN            3       BOTTOM
+SCUPPER          1       BOTTOM
+
+[JUNCTIONS]
+;;Name           Elevation  MaxDepth   InitDepth  SurDepth   Aponded
+J_GR             0          6          0          0          0
+J_BARE           0          6          0          0          0
+J_ST             -1.5       6          0          0          0
+
+[OUTFALLS]
+;;Name           Elevation  Type       Stage Data       Gated    Route To
+OUT1             -4         FREE                        NO
+
+[STORAGE]
+;;Name           Elev.    MaxDepth   InitDepth  Shape      Curve Type/Params            SurDepth  Fevap
+GR1              30       0.5        0          FUNCTIONAL 0          0          10000    0         0
+
+[CONDUITS]
+;;Name           From Node        To Node          Length     Roughness  InOffset   OutOffset  InitFlow   MaxFlow
+LEADER_GR        J_GR             J_ST             50         0.013      0          -1.5       0          0
+DOWNSPOUT        J_BARE           J_ST             50         0.013      0          -1.5       0          0
+OUTLET           J_ST             OUT1             100        0.013      -1.5       -4         0          0
+
+[ORIFICES]
+;;Name           From Node        To Node          Type         Offset     Qcoeff     Gated    CloseTime
+DRAIN            GR1              J_GR             BOTTOM       30         0.65       NO       0
+
+[WEIRS]
+;;Name           From Node        To Node          Type         CrestHt    Qcoeff     Gated    EndCon   EndCoeff
+;;Scupper along the roof edge: a 20 ft overflow at the top of the media
+SCUPPER          GR1              J_GR             TRANSVERSE   30.4167    3.33       NO       0        0
+
+[XSECTIONS]
+;;Link           Shape        Geom1            Geom2      Geom3      Geom4      Barrels    Culvert
+SCUPPER          RECT_OPEN    0.0833           20         0          0
+LEADER_GR        CIRCULAR     0.5              0          0          0          1
+DOWNSPOUT        CIRCULAR     0.5              0          0          0          1
+OUTLET           CIRCULAR     1                0          0          0          1
+DRAIN            CIRCULAR     1                0          0          0
+
+[TIMESERIES]
+;;Name           Date       Time       Value
+;;NOAA Atlas 14 2-year 24-hour depth (3.26 in) on an NRCS Type II distribution
+2yr24hr          0:00       0.0329
+2yr24hr          0:05       0.0329
+2yr24hr          0:10       0.0333
+2yr24hr          0:15       0.0336
+2yr24hr          0:20       0.0337
+2yr24hr          0:25       0.0342
+2yr24hr          0:30       0.0342
+2yr24hr          0:35       0.0348
+2yr24hr          0:40       0.0349
+2yr24hr          0:45       0.0351
+2yr24hr          0:50       0.0355
+2yr24hr          0:55       0.0355
+2yr24hr          1:00       0.0362
+2yr24hr          1:05       0.0362
+2yr24hr          1:10       0.0366
+2yr24hr          1:15       0.0368
+2yr24hr          1:20       0.037
+2yr24hr          1:25       0.0375
+2yr24hr          1:30       0.0375
+2yr24hr          1:35       0.038
+2yr24hr          1:40       0.0381
+2yr24hr          1:45       0.0384
+2yr24hr          1:50       0.0388
+2yr24hr          1:55       0.0388
+2yr24hr          2:00       0.0394
+2yr24hr          2:05       0.0394
+2yr24hr          2:10       0.0398
+2yr24hr          2:15       0.0401
+2yr24hr          2:20       0.0402
+2yr24hr          2:25       0.0407
+2yr24hr          2:30       0.0407
+2yr24hr          2:35       0.0413
+2yr24hr          2:40       0.0414
+2yr24hr          2:45       0.0417
+2yr24hr          2:50       0.0421
+2yr24hr          2:55       0.0421
+2yr24hr          3:00       0.0427
+2yr24hr          3:05       0.0427
+2yr24hr          3:10       0.0431
+2yr24hr          3:15       0.0434
+2yr24hr          3:20       0.0435
+2yr24hr          3:25       0.044
+2yr24hr          3:30       0.044
+2yr24hr          3:35       0.0445
+2yr24hr          3:40       0.0447
+2yr24hr          3:45       0.0449
+2yr24hr          3:50       0.0453
+2yr24hr          3:55       0.0453
+2yr24hr          4:00       0.046
+2yr24hr          4:05       0.0465
+2yr24hr          4:10       0.047
+2yr24hr          4:15       0.0475
+2yr24hr          4:20       0.0481
+2yr24hr          4:25       0.0486
+2yr24hr          4:30       0.0492
+2yr24hr          4:35       0.0497
+2yr24hr          4:40       0.0503
+2yr24hr          4:45       0.0508
+2yr24hr          4:50       0.0513
+2yr24hr          4:55       0.0518
+2yr24hr          5:00       0.0525
+2yr24hr          5:05       0.053
+2yr24hr          5:10       0.0535
+2yr24hr          5:15       0.0541
+2yr24hr          5:20       0.0546
+2yr24hr          5:25       0.0551
+2yr24hr          5:30       0.0557
+2yr24hr          5:35       0.0563
+2yr24hr          5:40       0.0568
+2yr24hr          5:45       0.0573
+2yr24hr          5:50       0.0578
+2yr24hr          5:55       0.0584
+2yr24hr          6:00       0.059
+2yr24hr          6:05       0.0595
+2yr24hr          6:10       0.06
+2yr24hr          6:15       0.0606
+2yr24hr          6:20       0.0611
+2yr24hr          6:25       0.0616
+2yr24hr          6:30       0.0623
+2yr24hr          6:35       0.0628
+2yr24hr          6:40       0.0633
+2yr24hr          6:45       0.0638
+2yr24hr          6:50       0.0644
+2yr24hr          6:55       0.0649
+2yr24hr          7:00       0.0655
+2yr24hr          7:05       0.066
+2yr24hr          7:10       0.0666
+2yr24hr          7:15       0.0671
+2yr24hr          7:20       0.0676
+2yr24hr          7:25       0.0681
+2yr24hr          7:30       0.0688
+2yr24hr          7:35       0.0693
+2yr24hr          7:40       0.0698
+2yr24hr          7:45       0.0704
+2yr24hr          7:50       0.0709
+2yr24hr          7:55       0.0714
+2yr24hr          8:00       0.0733
+2yr24hr          8:05       0.076
+2yr24hr          8:10       0.0786
+2yr24hr          8:15       0.0812
+2yr24hr          8:20       0.0838
+2yr24hr          8:25       0.0864
+2yr24hr          8:30       0.0896
+2yr24hr          8:35       0.0923
+2yr24hr          8:40       0.0949
+2yr24hr          8:45       0.0975
+2yr24hr          8:50       0.1001
+2yr24hr          8:55       0.1027
+2yr24hr          9:00       0.1043
+2yr24hr          9:05       0.1043
+2yr24hr          9:10       0.1043
+2yr24hr          9:15       0.1043
+2yr24hr          9:20       0.1043
+2yr24hr          9:25       0.1043
+2yr24hr          9:30       0.1069
+2yr24hr          9:35       0.1111
+2yr24hr          9:40       0.1153
+2yr24hr          9:45       0.1194
+2yr24hr          9:50       0.1236
+2yr24hr          9:55       0.1278
+2yr24hr          10:00      0.1343
+2yr24hr          10:05      0.1406
+2yr24hr          10:10      0.1468
+2yr24hr          10:15      0.1531
+2yr24hr          10:20      0.1593
+2yr24hr          10:25      0.1656
+2yr24hr          10:30      0.176
+2yr24hr          10:35      0.1865
+2yr24hr          10:40      0.1969
+2yr24hr          10:45      0.2073
+2yr24hr          10:50      0.2178
+2yr24hr          10:55      0.2282
+2yr24hr          11:00      0.2504
+2yr24hr          11:05      0.2754
+2yr24hr          11:10      0.3004
+2yr24hr          11:15      0.3255
+2yr24hr          11:20      0.3505
+2yr24hr          11:25      0.3756
+2yr24hr          11:30      0.7772
+2yr24hr          11:35      1.3948
+2yr24hr          11:40      2.1146
+2yr24hr          11:45      3.2824
+2yr24hr          11:50      4.1951
+2yr24hr          11:55      3.1016
+2yr24hr          12:00      0.6181
+2yr24hr          12:05      0.5586
+2yr24hr          12:10      0.4992
+2yr24hr          12:15      0.4397
+2yr24hr          12:20      0.3802
+2yr24hr          12:25      0.3208
+2yr24hr          12:30      0.2751
+2yr24hr          12:35      0.2616
+2yr24hr          12:40      0.248
+2yr24hr          12:45      0.2345
+2yr24hr          12:50      0.2209
+2yr24hr          12:55      0.2073
+2yr24hr          13:00      0.1943
+2yr24hr          13:05      0.187
+2yr24hr          13:10      0.1797
+2yr24hr          13:15      0.1724
+2yr24hr          13:20      0.1651
+2yr24hr          13:25      0.1578
+2yr24hr          13:30      0.15
+2yr24hr          13:35      0.1447
+2yr24hr          13:40      0.1395
+2yr24hr          13:45      0.1343
+2yr24hr          13:50      0.1291
+2yr24hr          13:55      0.1239
+2yr24hr          14:00      0.1196
+2yr24hr          14:05      0.1176
+2yr24hr          14:10      0.1159
+2yr24hr          14:15      0.114
+2yr24hr          14:20      0.1121
+2yr24hr          14:25      0.1105
+2yr24hr          14:30      0.1079
+2yr24hr          14:35      0.1063
+2yr24hr          14:40      0.1044
+2yr24hr          14:45      0.1026
+2yr24hr          14:50      0.1009
+2yr24hr          14:55      0.0988
+2yr24hr          15:00      0.0968
+2yr24hr          15:05      0.0947
+2yr24hr          15:10      0.093
+2yr24hr          15:15      0.0912
+2yr24hr          15:20      0.0893
+2yr24hr          15:25      0.0877
+2yr24hr          15:30      0.0851
+2yr24hr          15:35      0.0835
+2yr24hr          15:40      0.0816
+2yr24hr          15:45      0.0797
+2yr24hr          15:50      0.078
+2yr24hr          15:55      0.076
+2yr24hr          16:00      0.0747
+2yr24hr          16:05      0.0739
+2yr24hr          16:10      0.0733
+2yr24hr          16:15      0.0726
+2yr24hr          16:20      0.0719
+2yr24hr          16:25      0.0714
+2yr24hr          16:30      0.0704
+2yr24hr          16:35      0.0699
+2yr24hr          16:40      0.0692
+2yr24hr          16:45      0.0685
+2yr24hr          16:50      0.0679
+2yr24hr          16:55      0.0672
+2yr24hr          17:00      0.0665
+2yr24hr          17:05      0.0657
+2yr24hr          17:10      0.0651
+2yr24hr          17:15      0.0645
+2yr24hr          17:20      0.0638
+2yr24hr          17:25      0.0632
+2yr24hr          17:30      0.0623
+2yr24hr          17:35      0.0617
+2yr24hr          17:40      0.061
+2yr24hr          17:45      0.0604
+2yr24hr          17:50      0.0598
+2yr24hr          17:55      0.059
+2yr24hr          18:00      0.0584
+2yr24hr          18:05      0.0576
+2yr24hr          18:10      0.057
+2yr24hr          18:15      0.0563
+2yr24hr          18:20      0.0556
+2yr24hr          18:25      0.0551
+2yr24hr          18:30      0.0541
+2yr24hr          18:35      0.0536
+2yr24hr          18:40      0.0529
+2yr24hr          18:45      0.0522
+2yr24hr          18:50      0.0516
+2yr24hr          18:55      0.0509
+2yr24hr          19:00      0.0502
+2yr24hr          19:05      0.0494
+2yr24hr          19:10      0.0488
+2yr24hr          19:15      0.0482
+2yr24hr          19:20      0.0475
+2yr24hr          19:25      0.0469
+2yr24hr          19:30      0.046
+2yr24hr          19:35      0.0454
+2yr24hr          19:40      0.0447
+2yr24hr          19:45      0.0441
+2yr24hr          19:50      0.0435
+2yr24hr          19:55      0.0427
+2yr24hr          20:00      0.0424
+2yr24hr          20:05      0.0421
+2yr24hr          20:10      0.0421
+2yr24hr          20:15      0.0419
+2yr24hr          20:20      0.0417
+2yr24hr          20:25      0.0417
+2yr24hr          20:30      0.0414
+2yr24hr          20:35      0.0414
+2yr24hr          20:40      0.0412
+2yr24hr          20:45      0.0411
+2yr24hr          20:50      0.041
+2yr24hr          20:55      0.0407
+2yr24hr          21:00      0.0407
+2yr24hr          21:05      0.0405
+2yr24hr          21:10      0.0404
+2yr24hr          21:15      0.0403
+2yr24hr          21:20      0.0401
+2yr24hr          21:25      0.0401
+2yr24hr          21:30      0.0398
+2yr24hr          21:35      0.0398
+2yr24hr          21:40      0.0396
+2yr24hr          21:45      0.0394
+2yr24hr          21:50      0.0394
+2yr24hr          21:55      0.0391
+2yr24hr          22:00      0.0391
+2yr24hr          22:05      0.0389
+2yr24hr          22:10      0.0388
+2yr24hr          22:15      0.0387
+2yr24hr          22:20      0.0385
+2yr24hr          22:25      0.0385
+2yr24hr          22:30      0.0381
+2yr24hr          22:35      0.0381
+2yr24hr          22:40      0.0379
+2yr24hr          22:45      0.0378
+2yr24hr          22:50      0.0378
+2yr24hr          22:55      0.0375
+2yr24hr          23:00      0.0375
+2yr24hr          23:05      0.0372
+2yr24hr          23:10      0.0372
+2yr24hr          23:15      0.037
+2yr24hr          23:20      0.0368
+2yr24hr          23:25      0.0368
+2yr24hr          23:30      0.0365
+2yr24hr          23:35      0.0365
+2yr24hr          23:40      0.0363
+2yr24hr          23:45      0.0362
+2yr24hr          23:50      0.0361
+2yr24hr          23:55      0.0359
+
+[REPORT]
+;;Reporting Options
+SUBCATCHMENTS ALL
+NODES ALL
+LINKS ALL
+
+[MAP]
+DIMENSIONS 2691350.0 235350.0 2691900.0 235650.0
+Units      Feet
+
+[COORDINATES]
+;;Node           X-Coord            Y-Coord
+GR1              2691500.0          235560.0
+J_GR             2691600.0          235540.0
+J_BARE           2691600.0          235440.0
+J_ST             2691700.0          235490.0
+OUT1             2691850.0          235490.0
+
+[POLYGONS]
+;;Subcatchment   X-Coord            Y-Coord
+GREEN_ROOF       2691400.0          235610.0
+GREEN_ROOF       2691500.0          235610.0
+GREEN_ROOF       2691500.0          235510.0
+GREEN_ROOF       2691400.0          235510.0
+BARE_ROOF        2691400.0          235490.0
+BARE_ROOF        2691500.0          235490.0
+BARE_ROOF        2691500.0          235390.0
+BARE_ROOF        2691400.0          235390.0
+
+[SYMBOLS]
+;;Gage           X-Coord            Y-Coord
+RG1              2691380.0          235630.0

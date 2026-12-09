@@ -65,7 +65,15 @@ export function getSavedCamera(projectKey: string): MapCamera | null {
   return stored
 }
 
+/** Where the map last looked, whatever model: a map made for a newly opened model starts here and
+ *  flies to the new one. */
+let lastShown: MapCamera | null = null
+export function getLastShownCamera(): MapCamera | null {
+  return lastShown
+}
+
 export function saveCamera(projectKey: string, camera: MapCamera): void {
+  lastShown = camera
   byProject.set(projectKey, camera)
   writeStoredCamera(projectKey, camera)
 }

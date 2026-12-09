@@ -53,6 +53,15 @@ def test_archive_and_compare(tmp_path: Path):
     link = next(t for t in cmp["tables"] if t["title"] == "Link Flow Summary")
     assert link["rows"][0]["values"][0]["delta"] > 0
 
+    # The worst case over both runs is the bigger storm's, and names it.
+    env = c.get("/api/runs/envelope", params={"ids": f"{first},{runs[0]['id']},nope"}).json()
+    assert env["runs"] == [first, runs[0]["id"]] and env["missing"] == ["nope"]
+    flows = next(t for t in env["tables"] if t["title"] == "Link Flow Summary")
+    top = flows["rows"][0]["values"][1]
+    assert top["run"] == runs[0]["id"] and top["value"] > 0
+    depth = next(t for t in env["tables"] if t["title"] == "Node Depth Summary")
+    assert all(r["values"][0]["value"] is not None for r in depth["rows"])
+
     s = c.get(f"/api/runs/archive/{first}/series/node/J1").json()
     assert len(s["values"]) > 0
 

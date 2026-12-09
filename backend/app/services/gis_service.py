@@ -11,6 +11,7 @@ from typing import Any, Optional
 
 from fastapi import HTTPException
 
+from app.services.fs_utils import finite_json
 from app.services.project_service import project_service
 
 DEFAULT_PROJECT_CRS = "EPSG:25832"
@@ -701,7 +702,7 @@ class GisService:
 
             fc = {"type": "FeatureCollection", "features": features}
             preview_geojson.write_text(
-                json.dumps(fc), encoding="utf-8", newline="\n"
+                json.dumps(finite_json(fc)), encoding="utf-8", newline="\n"
             )
 
             bounds = self._project_to_wgs84_bounds(
@@ -792,7 +793,7 @@ class GisService:
         layer_id = self._new_id("vec", name)
         gis = self._gis_root()
         preview = gis / "preview" / f"{layer_id}.geojson"
-        preview.write_text(json.dumps({"type": "FeatureCollection", "features": feats}), encoding="utf-8", newline="\n")
+        preview.write_text(json.dumps(finite_json({"type": "FeatureCollection", "features": feats})), encoding="utf-8", newline="\n")
         entry = {
             "id": layer_id,
             "name": name,

@@ -9,8 +9,13 @@
  *   u32[3·T] triangles
  *   f32[T]   envelope (peak depth, m)
  *   u16[T] × P  depth per period, in header.depth_scale units (0.001 = mm)
- *   i16[2·T] × P  (version 2) vx then vy per period, in header.velocity_scale units
+ *   i16[2·T] × P  (version 2+) vx then vy per period, in header.velocity_scale units
+ *   (version 3) pad to 4, then for each of header.extra: f32[T] envelope, f32[T] × P values
+ *   (other surface variables, such as OpenSWMM 6's groundwater under the mesh)
  */
+
+/** A surface variable besides depth and velocity, as /api/2d/metadata lists it. */
+export type TwoDExtraVariable = { id: string; label: string; unit: string }
 
 export type TwoDHeader = {
   crs: string
@@ -27,6 +32,7 @@ export type TwoDHeader = {
   period_max: number[]
   peak_depth_max: number
   source?: string
+  extra?: TwoDExtraVariable[]
 }
 
 export class TwoDPackageError extends Error {}
@@ -38,6 +44,7 @@ export class TwoDPackage {
   readonly envelope: Float32Array
   private readonly depths: Uint16Array
   private readonly vel: Int16Array | null
+  private readonly extras = new Map<string, { info: TwoDExtraVariable; envelope: Float32Array; values: Float32Array }>()
   private bounds: { minx: number; miny: number; maxx: number; maxy: number } | null = null
 
   constructor(buf: ArrayBuffer) {
@@ -45,7 +52,7 @@ export class TwoDPackage {
     const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3))
     if (magic !== 'SS2D') throw new TwoDPackageError('Not a Saturday-SWMM 2D results package')
     const version = dv.getUint32(4, true)
-    if (version !== 1 && version !== 2) throw new TwoDPackageError(`Unsupported 2D package version ${version}`)
+    if (version < 1 || version > 3) throw new TwoDPackageError(`Unsupported 2D package version ${version}`)
     const hlen = dv.getUint32(8, true)
     this.header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 12, hlen))) as TwoDHeader
     let off = 12 + hlen
@@ -60,6 +67,31 @@ export class TwoDPackage {
     this.depths = new Uint16Array(buf, off, h.triangle_count * h.period_count)
     off += h.triangle_count * h.period_count * 2
     this.vel = version >= 2 ? new Int16Array(buf, off, h.triangle_count * h.period_count * 2) : null
+    if (version < 3) return
+    off += h.triangle_count * h.period_count * 4
+    off = Math.ceil(off / 4) * 4
+    for (const info of h.extra ?? []) {
+      const envelope = new Float32Array(buf, off, h.triangle_count)
+      off += h.triangle_count * 4
+      const values = new Float32Array(buf, off, h.triangle_count * h.period_count)
+      off += h.triangle_count * h.period_count * 4
+      this.extras.set(info.id, { info, envelope, values })
+    }
+  }
+
+  /** Another surface variable (e.g. gw_depth), when the package has it. */
+  extra(id: string) {
+    return this.extras.get(id)?.info ?? null
+  }
+
+  /** An extra variable in one period, or its envelope (period null). */
+  extraValues(id: string, p: number | null): Float32Array {
+    const x = this.extras.get(id)
+    const h = this.header
+    if (!x) return new Float32Array(h.triangle_count)
+    if (p === null) return new Float32Array(x.envelope)
+    const i = Math.max(0, Math.min(h.period_count - 1, Math.trunc(p)))
+    return x.values.slice(i * h.triangle_count, (i + 1) * h.triangle_count)
   }
 
   get hasVelocity() {
@@ -160,6 +192,7 @@ export class TwoDPackage {
       variables: [
         { id: 'depth', label: 'Depth', unit: h.unit },
         ...(this.vel ? [{ id: 'vx', label: 'Velocity X', unit: 'm/s' }, { id: 'vy', label: 'Velocity Y', unit: 'm/s' }] : []),
+        ...[...this.extras.values()].map((x) => x.info),
       ],
       report_step_sec: h.report_step_sec,
       out_period_count: null,
@@ -183,8 +216,14 @@ export class TwoDPackage {
     }
   }
 
-  faceSeriesResponse(t: number) {
+  faceSeriesResponse(t: number, variable = 'depth') {
     const h = this.header
+    const x = this.extras.get(variable)
+    if (x) {
+      const values: number[] = new Array(h.period_count)
+      for (let p = 0; p < h.period_count; p++) values[p] = x.values[p * h.triangle_count + t]!
+      return { object_id: String(t), variable, variable_label: x.info.label, unit: x.info.unit, report_step_sec: h.report_step_sec, values, times_sec: h.times_sec, times: h.times }
+    }
     return {
       object_id: String(t),
       variable: 'depth',

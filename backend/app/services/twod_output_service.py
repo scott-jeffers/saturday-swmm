@@ -41,10 +41,45 @@ _VARS: dict[str, tuple[str, str, str]] = {
     "coupling_flux": ("Mesh2_face_coupling_flux", "Coupling flux", "m/s"),
 }
 
+# Groundwater beneath the mesh (OpenSWMM 6 [2D_AQUIFER], hydrology reference ch. 9).
+# id -> (datasets read, label, kind). Shown in the model's units: lengths in ft or m,
+# per-area rates in in/hr or mm/hr, flows in ft³/s or m³/s. Depth to water table and
+# water-table rise are derived from the water-table elevation.
+_GW_VARS: dict[str, tuple[tuple[str, ...], str, str]] = {
+    "gw_depth": (("Mesh2_face_gw_table_elev", "Mesh2_face_z"), "Depth to water table", "len"),
+    "gw_rise": (("Mesh2_face_gw_table_elev",), "Water table rise", "len"),
+    "gw_table": (("Mesh2_face_gw_table_elev",), "Water table elevation", "len"),
+    "gw_hg": (("Mesh2_face_gw_hg",), "Saturated thickness", "len"),
+    "gw_infil": (("Mesh2_face_gw_infil_in",), "Soaking into the ground", "rate"),
+    "gw_dunne": (("Mesh2_face_gw_dunne", "Mesh2_face_area"), "Groundwater surfacing", "rate_vol"),
+    "gw_node": (("Mesh2_face_gw_node_exchange",), "Seepage into creeks and pipes", "flow"),
+}
+#: The map's colours read low → high; for depth to water table the shallow end matters,
+#: so its peak view is the shallowest it got.
+_GW_ENVELOPE_MIN = {"gw_depth"}
+
 # Never load a full time×face cube into RAM above this size (~100 MB float32).
 _FULL_LOAD_BYTES_LIMIT = 100 * 1024 * 1024
 # Chunk size (periods) for incremental max-over-time when Mesh2_face_max_depth is absent.
 _ENVELOPE_CHUNK_PERIODS = 32
+
+
+def _gw_unit(kind: str, us: bool) -> str:
+    return {
+        "len": "ft" if us else "m",
+        "rate": "in/hr" if us else "mm/hr",
+        "rate_vol": "in/hr" if us else "mm/hr",
+        "flow": "ft³/s" if us else "m³/s",
+    }[kind]
+
+
+def _gw_factor(kind: str, us: bool) -> float:
+    """SI file value -> display unit."""
+    if kind == "len":
+        return 1 / 0.3048 if us else 1.0
+    if kind in ("rate", "rate_vol"):  # m/s
+        return 3600 / 0.0254 if us else 3600 * 1000.0
+    return 1 / 0.3048**3 if us else 1.0  # m³/s
 
 
 @dataclass
@@ -140,7 +175,44 @@ class TwoDOutputService:
         for vid, (path, label, unit) in _VARS.items():
             if path in handle:
                 out.append(OutVariableInfo(id=vid, label=label, unit=unit))
+        us = self._is_us(handle)
+        for vid, (paths, label, kind) in _GW_VARS.items():
+            if all(p in handle for p in paths):
+                out.append(OutVariableInfo(id=vid, label=label, unit=_gw_unit(kind, us)))
         return out
+
+    @staticmethod
+    def _is_us(handle) -> bool:
+        """US customary model? The file is SI; its crs carries the model's length unit."""
+        try:
+            f = float(handle["crs"].attrs.get("metres_per_model_unit", 1.0))
+        except Exception:
+            return False
+        return abs(f - 0.3048) < 1e-3
+
+    def _gw_rows(self, handle, var_key: str, rows: Any) -> Any:
+        """A groundwater variable for the periods ``rows`` (int, slice or ...), in display units.
+
+        Returns a (periods, faces) array for a slice, (faces,) for one period."""
+        import numpy as np
+
+        paths, _label, kind = _GW_VARS[var_key]
+        us = self._is_us(handle)
+        ds = handle[paths[0]]
+        if isinstance(rows, tuple):  # (slice, face) for one cell's series
+            a = np.asarray(ds[rows], dtype=np.float64)
+            face = rows[1]
+        else:
+            a = np.asarray(ds[rows, :], dtype=np.float64)
+            face = slice(None)
+        if var_key == "gw_depth":
+            a = np.asarray(handle[paths[1]][face], dtype=np.float64) - a
+        elif var_key == "gw_rise":
+            a = a - np.asarray(ds[0, face], dtype=np.float64)
+        elif kind == "rate_vol":
+            area = np.asarray(handle[paths[1]][face], dtype=np.float64)
+            a = a / np.where(area > 0, area, np.inf)
+        return a * _gw_factor(kind, us)
 
     def _period_count(self, handle) -> int:
         return int(handle["Mesh2_face_depth"].shape[0])
@@ -171,6 +243,12 @@ class TwoDOutputService:
             times = [str(i) for i in range(n)]
             times_sec = [float(i) for i in range(n)]
         return times, times_sec
+
+    def _gw_var(self, handle, variable: str) -> Optional[str]:
+        key = (variable or "").lower()
+        if key in _GW_VARS and all(p in handle for p in _GW_VARS[key][0]):
+            return key
+        return None
 
     def _resolve_var(self, handle, variable: str) -> tuple[str, str, str]:
         var_key = (variable or "depth").lower()
@@ -308,7 +386,17 @@ class TwoDOutputService:
         unit = "m"
         import numpy as np
 
-        if var_key == "depth" and "Mesh2_face_max_depth" in handle:
+        gw = self._gw_var(handle, variable)
+        if gw:
+            var_key, unit = gw, _gw_unit(_GW_VARS[gw][2], self._is_us(handle))
+            n_periods = int(handle[_GW_VARS[gw][0][0]].shape[0])
+            pick = np.min if gw in _GW_ENVELOPE_MIN else np.max
+            acc = None
+            for start in range(0, n_periods, _ENVELOPE_CHUNK_PERIODS):
+                part = pick(self._gw_rows(handle, gw, slice(start, min(start + _ENVELOPE_CHUNK_PERIODS, n_periods))), axis=0)
+                acc = part if acc is None else pick(np.vstack([acc, part]), axis=0)
+            arr = np.asarray(acc if acc is not None else [], dtype=np.float32)
+        elif var_key == "depth" and "Mesh2_face_max_depth" in handle:
             arr = np.asarray(handle["Mesh2_face_max_depth"][:], dtype=np.float32)
             unit = "m"
         else:
@@ -372,15 +460,20 @@ class TwoDOutputService:
         variable: str = "depth",
     ) -> BinarySnapshot:
         handle = self._open(h5_path)
-        var_key, path, unit = self._resolve_var(handle, variable)
-        ds = handle[path]
-        n_periods = int(ds.shape[0])
+        gw = self._gw_var(handle, variable)
+        if gw:
+            var_key, unit = gw, _gw_unit(_GW_VARS[gw][2], self._is_us(handle))
+            n_periods = int(handle[_GW_VARS[gw][0][0]].shape[0])
+        else:
+            var_key, path, unit = self._resolve_var(handle, variable)
+            ds = handle[path]
+            n_periods = int(ds.shape[0])
         if period < 0 or period >= n_periods:
             raise HTTPException(
                 status_code=400,
                 detail=f"Period {period} out of range (0..{n_periods - 1})",
             )
-        arr, vmin, vmax = self._row_to_f32(ds[period, :])
+        arr, vmin, vmax = self._row_to_f32(self._gw_rows(handle, gw, period) if gw else ds[period, :])
         time_label: Optional[str] = None
         times, _ = self._time_labels(handle, n_periods)
         if period < len(times):
@@ -405,9 +498,15 @@ class TwoDOutputService:
     ) -> TimeSeriesResponse:
         """Time series for one mesh face (triangle), matching 1D TimeSeriesResponse."""
         handle = self._open(h5_path)
-        var_key, path, unit = self._resolve_var(handle, variable)
-        label = _VARS[var_key][1]
-        ds = handle[path]
+        gw = self._gw_var(handle, variable)
+        if gw:
+            var_key, label = gw, _GW_VARS[gw][1]
+            unit = _gw_unit(_GW_VARS[gw][2], self._is_us(handle))
+            ds = handle[_GW_VARS[gw][0][0]]
+        else:
+            var_key, path, unit = self._resolve_var(handle, variable)
+            label = _VARS[var_key][1]
+            ds = handle[path]
         n_periods = int(ds.shape[0])
         n_faces = int(ds.shape[1])
         if face_index < 0 or face_index >= n_faces:
@@ -420,7 +519,11 @@ class TwoDOutputService:
 
         import numpy as np
 
-        col = np.asarray(ds[:, face_index], dtype=np.float64)
+        col = (
+            self._gw_rows(handle, gw, (slice(None), face_index))
+            if gw
+            else np.asarray(ds[:, face_index], dtype=np.float64)
+        )
         values = [round(float(v), 6) for v in col]
         times, times_sec = self._time_labels(handle, n_periods)
         report_step = 0.0

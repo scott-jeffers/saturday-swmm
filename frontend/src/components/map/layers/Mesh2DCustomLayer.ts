@@ -1,6 +1,8 @@
 /**
  * MapLibre custom layer: render 2D mesh as flat-shaded triangles colored by depth.
  * Geometry uploads once; colors update per period from a Float32Array.
+ * When the period changes, the previous colours fade into the new ones over
+ * BLEND_MS (mixed in the shader), so playback flows instead of jumping.
  *
  * MapLibre 4+ prefers WebGL2 — shaders must use GLSL ES 3.00 when the context is WebGL2.
  */
@@ -17,11 +19,17 @@ const VS_WEBGL1 = `
 precision mediump float;
 attribute vec2 a_pos;
 attribute vec4 a_color;
+attribute vec4 a_color_prev;
 uniform mat4 u_matrix;
+uniform float u_mix;
 varying vec4 v_color;
 void main() {
   gl_Position = u_matrix * vec4(a_pos, 0.0, 1.0);
-  v_color = a_color;
+  // Mix premultiplied so a cell that wets or dries fades without going dark.
+  vec4 a = vec4(a_color_prev.rgb * a_color_prev.a, a_color_prev.a);
+  vec4 b = vec4(a_color.rgb * a_color.a, a_color.a);
+  vec4 m = mix(a, b, u_mix);
+  v_color = vec4(m.a > 0.0 ? m.rgb / m.a : m.rgb, m.a);
 }
 `
 
@@ -39,11 +47,16 @@ const VS_WEBGL2 = `#version 300 es
 precision mediump float;
 in vec2 a_pos;
 in vec4 a_color;
+in vec4 a_color_prev;
 uniform mat4 u_matrix;
+uniform float u_mix;
 out vec4 v_color;
 void main() {
   gl_Position = u_matrix * vec4(a_pos, 0.0, 1.0);
-  v_color = a_color;
+  vec4 a = vec4(a_color_prev.rgb * a_color_prev.a, a_color_prev.a);
+  vec4 b = vec4(a_color.rgb * a_color.a, a_color.a);
+  vec4 m = mix(a, b, u_mix);
+  v_color = vec4(m.a > 0.0 ? m.rgb / m.a : m.rgb, m.a);
 }
 `
 
@@ -57,6 +70,12 @@ void main() {
   fragColor = vec4(v_color.rgb, v_color.a * u_opacity);
 }
 `
+
+/** Fade between periods; a little under the default 450 ms playback step. */
+export const BLEND_MS = 400
+
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
 
 function isWebGL2(gl: WebGLRenderingContext | WebGL2RenderingContext): gl is WebGL2RenderingContext {
   return typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext
@@ -101,6 +120,7 @@ export class Mesh2DCustomLayer {
   private program: WebGLProgram | null = null
   private posBuffer: WebGLBuffer | null = null
   private colorBuffer: WebGLBuffer | null = null
+  private prevColorBuffer: WebGLBuffer | null = null
   private edgePosBuffer: WebGLBuffer | null = null
   private edgeColorBuffer: WebGLBuffer | null = null
   private edgeVertexCount = 0
@@ -109,6 +129,12 @@ export class Mesh2DCustomLayer {
   private wireframeRgba: [number, number, number, number] = WIREFRAME_RGBA_LIGHT
   private aPos = -1
   private aColor = -1
+  private aColorPrev = -1
+  private uMix: WebGLUniformLocation | null = null
+  /** Colours being faded out, and when the fade started (0 = no fade). */
+  private prevBytes: Uint8Array | null = null
+  private blendStart = 0
+  private shownDepths: Float32Array | null = null
   private uMatrix: WebGLUniformLocation | null = null
   private uOpacity: WebGLUniformLocation | null = null
   private opacity = 1
@@ -116,6 +142,7 @@ export class Mesh2DCustomLayer {
   private colorBytes: Uint8Array | null = null
   private pendingPos: Float32Array | null = null
   private depthMax = 0.01
+  private palette: readonly { t: number; c: string }[] | undefined = undefined
   private visible = true
   private geometryKey = ''
   private pendingDepths: Float32Array | null = null
@@ -139,6 +166,13 @@ export class Mesh2DCustomLayer {
 
   setDepthMax(max: number) {
     this.depthMax = Math.max(max, 0.001)
+    if (this.pendingDepths && !this.meshOnly) this.setDepths(this.pendingDepths)
+  }
+
+  /** Colour stops of the variable shown (surfaceVariables.ts); undefined = flood depth. */
+  setPalette(palette: readonly { t: number; c: string }[] | undefined) {
+    if (palette === this.palette) return
+    this.palette = palette
     if (this.pendingDepths && !this.meshOnly) this.setDepths(this.pendingDepths)
   }
 
@@ -187,6 +221,9 @@ export class Mesh2DCustomLayer {
     }
     this.vertexCount = n * 3
     this.colorBytes = new Uint8Array(this.vertexCount * 4)
+    this.prevBytes = new Uint8Array(this.vertexCount * 4)
+    this.blendStart = 0
+    this.shownDepths = null
     this.pendingPos = positions
     this.posSample = Array.from(positions.slice(0, 6))
 
@@ -201,6 +238,10 @@ export class Mesh2DCustomLayer {
       if (this.colorBuffer && this.colorBytes) {
         gl.bindBuffer(gl.ARRAY_BUFFER, this.colorBuffer)
         gl.bufferData(gl.ARRAY_BUFFER, this.colorBytes, gl.DYNAMIC_DRAW)
+      }
+      if (this.prevColorBuffer && this.prevBytes) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.prevColorBuffer)
+        gl.bufferData(gl.ARRAY_BUFFER, this.prevBytes, gl.DYNAMIC_DRAW)
       }
       this.pendingPos = null
       this.uploadEdgePositions(gl)
@@ -218,6 +259,8 @@ export class Mesh2DCustomLayer {
   setSolidColor(rgba: [number, number, number, number] = MESH_ONLY_RGBA) {
     this.meshOnly = true
     this.pendingDepths = null
+    this.shownDepths = null
+    this.blendStart = 0
     if (!this.colorBytes || this.vertexCount < 3) {
       this.map?.triggerRepaint()
       return
@@ -240,9 +283,34 @@ export class Mesh2DCustomLayer {
       this.map?.triggerRepaint()
       return
     }
-    fillTriangleColorsRgba8(values, this.depthMax, this.colorBytes)
+    // A new period fades in from what is on screen; a new colour scale or
+    // palette for the same period redraws at once.
+    const fade = Boolean(this.shownDepths && values !== this.shownDepths && this.prevBytes) && !prefersReducedMotion()
+    if (fade && this.prevBytes) {
+      const now = performance.now()
+      if (this.blendStart > 0) {
+        // Mid-fade: start the next fade from the mix now on screen.
+        const t = Math.min(1, (now - this.blendStart) / BLEND_MS)
+        mixRgba8(this.prevBytes, this.colorBytes, t)
+      } else {
+        this.prevBytes.set(this.colorBytes)
+      }
+      this.blendStart = now
+      this.uploadPrevColors()
+    } else {
+      this.blendStart = 0
+    }
+    this.shownDepths = values
+    fillTriangleColorsRgba8(values, this.depthMax, this.colorBytes, this.palette)
     this.uploadColors()
     this.map?.triggerRepaint()
+  }
+
+  private uploadPrevColors() {
+    const gl = this.gl
+    if (!gl || !this.prevColorBuffer || !this.prevBytes) return
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.prevColorBuffer)
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.prevBytes)
   }
 
   private uploadColors() {
@@ -301,10 +369,13 @@ export class Mesh2DCustomLayer {
     this.program = prog
     this.aPos = gl.getAttribLocation(prog, 'a_pos')
     this.aColor = gl.getAttribLocation(prog, 'a_color')
+    this.aColorPrev = gl.getAttribLocation(prog, 'a_color_prev')
+    this.uMix = gl.getUniformLocation(prog, 'u_mix')
     this.uMatrix = gl.getUniformLocation(prog, 'u_matrix')
     this.uOpacity = gl.getUniformLocation(prog, 'u_opacity')
     this.posBuffer = gl.createBuffer()
     this.colorBuffer = gl.createBuffer()
+    this.prevColorBuffer = gl.createBuffer()
     this.edgePosBuffer = gl.createBuffer()
     this.edgeColorBuffer = gl.createBuffer()
 
@@ -316,6 +387,10 @@ export class Mesh2DCustomLayer {
     if (this.colorBytes && this.colorBuffer) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.colorBuffer)
       gl.bufferData(gl.ARRAY_BUFFER, this.colorBytes, gl.DYNAMIC_DRAW)
+    }
+    if (this.prevBytes && this.prevColorBuffer) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.prevColorBuffer)
+      gl.bufferData(gl.ARRAY_BUFFER, this.prevBytes, gl.DYNAMIC_DRAW)
     }
     if (this.pendingEdgePos && this.edgePosBuffer) {
       this.uploadEdgePositions(gl)
@@ -333,6 +408,7 @@ export class Mesh2DCustomLayer {
       this.program = null
       this.posBuffer = null
       this.colorBuffer = null
+      this.prevColorBuffer = null
       this.edgePosBuffer = null
       this.edgeColorBuffer = null
     }
@@ -346,11 +422,13 @@ export class Mesh2DCustomLayer {
     }
     if (this.posBuffer) gl.deleteBuffer(this.posBuffer)
     if (this.colorBuffer) gl.deleteBuffer(this.colorBuffer)
+    if (this.prevColorBuffer) gl.deleteBuffer(this.prevColorBuffer)
     if (this.edgePosBuffer) gl.deleteBuffer(this.edgePosBuffer)
     if (this.edgeColorBuffer) gl.deleteBuffer(this.edgeColorBuffer)
     if (this.program) gl.deleteProgram(this.program)
     this.posBuffer = null
     this.colorBuffer = null
+    this.prevColorBuffer = null
     this.edgePosBuffer = null
     this.edgeColorBuffer = null
     this.program = null
@@ -391,6 +469,13 @@ export class Mesh2DCustomLayer {
         : new Float32Array(matrix as unknown as ArrayLike<number>)
     gl.uniformMatrix4fv(this.uMatrix, false, m)
     gl.uniform1f(this.uOpacity, this.opacity)
+    let mixT = 1
+    if (this.blendStart > 0) {
+      mixT = Math.min(1, (performance.now() - this.blendStart) / BLEND_MS)
+      if (mixT >= 1) this.blendStart = 0
+      else this.map?.triggerRepaint()
+    }
+    gl.uniform1f(this.uMix, mixT)
 
     gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuffer)
     gl.enableVertexAttribArray(this.aPos)
@@ -399,6 +484,13 @@ export class Mesh2DCustomLayer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.colorBuffer)
     gl.enableVertexAttribArray(this.aColor)
     gl.vertexAttribPointer(this.aColor, 4, gl.UNSIGNED_BYTE, true, 0, 0)
+
+    const hasPrev = this.aColorPrev >= 0
+    if (hasPrev) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, mixT < 1 && this.prevColorBuffer ? this.prevColorBuffer : this.colorBuffer)
+      gl.enableVertexAttribArray(this.aColorPrev)
+      gl.vertexAttribPointer(this.aColorPrev, 4, gl.UNSIGNED_BYTE, true, 0, 0)
+    }
 
     // MapLibre default expects premultiplied; use separate blend for straight alpha.
     gl.enable(gl.BLEND)
@@ -417,7 +509,27 @@ export class Mesh2DCustomLayer {
       gl.vertexAttribPointer(this.aPos, 2, gl.FLOAT, false, 0, 0)
       gl.bindBuffer(gl.ARRAY_BUFFER, this.edgeColorBuffer)
       gl.vertexAttribPointer(this.aColor, 4, gl.UNSIGNED_BYTE, true, 0, 0)
+      if (hasPrev) gl.vertexAttribPointer(this.aColorPrev, 4, gl.UNSIGNED_BYTE, true, 0, 0)
+      gl.uniform1f(this.uMix, 1)
       gl.drawArrays(gl.LINES, 0, this.edgeVertexCount)
     }
+    // Leave MapLibre's attribute state as we found it.
+    if (hasPrev) gl.disableVertexAttribArray(this.aColorPrev)
+  }
+}
+
+/** prev := mix(prev, cur, t) in premultiplied space, as the shader does. Exported for tests. */
+export function mixRgba8(prev: Uint8Array, cur: Uint8Array, t: number) {
+  const s = 1 - t
+  for (let i = 0; i < prev.length; i += 4) {
+    const pa = prev[i + 3] / 255
+    const ca = cur[i + 3] / 255
+    const a = pa * s + ca * t
+    if (a <= 0) {
+      prev[i] = prev[i + 1] = prev[i + 2] = prev[i + 3] = 0
+      continue
+    }
+    for (let k = 0; k < 3; k++) prev[i + k] = Math.round((prev[i + k] * pa * s + cur[i + k] * ca * t) / a)
+    prev[i + 3] = Math.round(a * 255)
   }
 }

@@ -16,6 +16,7 @@ import { IS_VIEWER } from '../lib/mode'
 import { DesktopOnly } from './DesktopOnly'
 import { openMapInEditNext } from '../lib/newModel'
 import { setPref } from '../lib/prefs'
+import { noteModelOpened } from '../lib/modelOpen'
 import { invalidateProjectQueries } from '../lib/projectQueries'
 import { CrsPicker } from './CrsPicker'
 import { Button, Dialog, DialogContent, useToast } from './ui'
@@ -81,6 +82,7 @@ export function NewModelDialog({
           return
         }
         const info = await api.createProject(target, `${fileName}.inp`, { flow_units: flow, infiltration: infil, routing, start_date: start, crs: crs || null })
+        noteModelOpened()
         onCreated(info.path)
         invalidateProjectQueries(qc)
       }

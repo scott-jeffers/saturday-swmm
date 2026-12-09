@@ -7,9 +7,15 @@ import { cn } from '../lib/cn'
 const VIEWPORT_INSET = 12
 const MOBILE_BREAKPOINT = 640
 const DESKTOP_PANEL_MAX = 320
+const GAP = 6
+/** Below this much room under the button, open upward if there is more room above. */
+const PREFERRED_HEIGHT = 320
 
 type PickerLayout = {
-  top: number
+  /** Set when the panel opens below the button. */
+  top?: number
+  /** Set when the panel opens above the button (e.g. from the status bar). */
+  bottom?: number
   left: number
   right?: number
   width?: number
@@ -32,16 +38,22 @@ function useFixedPickerLayout(
       const anchor = anchorRef?.current
       if (!anchor) return
       const rect = anchor.getBoundingClientRect()
-      const top = rect.bottom + 6
-      const maxHeight = Math.max(160, window.innerHeight - top - VIEWPORT_INSET - 8)
+      const vh = window.innerHeight
       const vw = window.innerWidth
+      // Open below the button, unless it sits near the bottom of the window
+      // (the status bar) and there is more room above.
+      const spaceBelow = vh - rect.bottom - GAP - VIEWPORT_INSET
+      const spaceAbove = rect.top - GAP - VIEWPORT_INSET
+      const openUp = spaceBelow < PREFERRED_HEIGHT && spaceAbove > spaceBelow
+      const vertical = openUp
+        ? { bottom: vh - rect.top + GAP, maxHeight: Math.max(120, spaceAbove) }
+        : { top: rect.bottom + GAP, maxHeight: Math.max(120, spaceBelow) }
 
       if (vw < MOBILE_BREAKPOINT) {
         setLayout({
-          top,
+          ...vertical,
           left: VIEWPORT_INSET,
           right: VIEWPORT_INSET,
-          maxHeight,
         })
         return
       }
@@ -53,7 +65,7 @@ function useFixedPickerLayout(
         left = vw - VIEWPORT_INSET - panelWidth
       }
 
-      setLayout({ top, left, width: panelWidth, maxHeight })
+      setLayout({ ...vertical, left, width: panelWidth })
     }
 
     measure()
@@ -89,7 +101,12 @@ export function BroadcastMusicPicker({
 
   useEffect(() => {
     function onDoc(e: MouseEvent | TouchEvent) {
-      if (!panelRef.current?.contains(e.target as Node)) onClose()
+      const target = e.target as Node
+      if (panelRef.current?.contains(target)) return
+      // The station button toggles the picker itself; closing here as well
+      // would make its click reopen the picker straight away.
+      if (anchorRef?.current?.contains(target)) return
+      onClose()
     }
     document.addEventListener('mousedown', onDoc)
     document.addEventListener('touchstart', onDoc)
@@ -97,7 +114,7 @@ export function BroadcastMusicPicker({
       document.removeEventListener('mousedown', onDoc)
       document.removeEventListener('touchstart', onDoc)
     }
-  }, [onClose])
+  }, [onClose, anchorRef])
 
   if (!layout) return null
 
@@ -107,7 +124,8 @@ export function BroadcastMusicPicker({
       className="flex flex-col overflow-hidden rounded-xl border border-border bg-elevated/95 p-2.5 shadow-2xl backdrop-blur-md"
       style={{
         position: 'fixed',
-        top: layout.top,
+        ...(layout.top != null ? { top: layout.top } : {}),
+        ...(layout.bottom != null ? { bottom: layout.bottom } : {}),
         left: layout.left,
         ...(layout.right != null ? { right: layout.right } : {}),
         ...(layout.width != null ? { width: layout.width } : {}),

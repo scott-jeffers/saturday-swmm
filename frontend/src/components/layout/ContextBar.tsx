@@ -82,9 +82,14 @@ function ProjectItems({ project }: { project: ProjectInfo }) {
       {[
         ['lid', 'LID example'],
         ['drexel', 'Drexel campus (with and without LID)'],
+        ['slid', 'Bioretention cell on a storage node'],
+        ['gr', 'Green roof: Richards 1D vs layered'],
+        ['phl', 'Northeast Philadelphia sewers'],
+        ['ext', 'Downtown Exton stormwater'],
+        ['ext2d', 'Downtown Exton 2D flood'],
+        ['gw', 'Valley Creek groundwater'],
         ['1d', 'Bellinge'],
         ['2d', 'Bellinge 2D flood'],
-        ['ext2d', 'Downtown Exton 2D flood'],
       ].map(([k, label]) => (
         <Item key={k} onSelect={() => navigate(`/?example=${k}`)}>
           {label}

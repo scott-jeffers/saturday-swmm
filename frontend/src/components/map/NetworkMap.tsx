@@ -1,4 +1,3 @@
-import { IS_VIEWER } from '../../lib/mode'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FlowParticles } from './FlowParticles'
 import { SurfaceFlow, type SurfaceField } from './SurfaceFlow'
@@ -42,8 +41,8 @@ import {
   reprojectGeoJson,
   wgs84ToProject,
 } from '../../lib/projection'
-import { clearCamera, getSavedCamera, getStartView, saveCamera, setStartView } from '../../lib/mapViewStore'
-import { useCoarsePointer } from '../../lib/useMedia'
+import { clearCamera, getLastShownCamera, getSavedCamera, getStartView, saveCamera, setStartView } from '../../lib/mapViewStore'
+import { modelOpenFlyPending, subscribeModelOpened, takeModelOpenFly } from '../../lib/modelOpen'
 import { ensureNodeIcons, NODE_ICON_IDS, NODE_ICON_SHAPE_RADIUS, NODE_ICON_STROKE_PX } from '../../lib/nodeIcons'
 import {
   defaultVisibleLinkKinds,
@@ -132,6 +131,8 @@ interface NetworkMapProps {
   compactMeshWgs?: CompactMeshWgs | null
   show2dMesh?: boolean
   show2dDepth?: boolean
+  /** Colour stops of the surface variable shown (surfaceVariables.ts); flood depth when absent. */
+  twodPalette?: readonly { t: number; c: string }[]
   /** Open mesh edges with BC types (project CRS reprojected by parent). */
   boundaryGeoJson?: FeatureCollection | null
   show2dBoundaries?: boolean
@@ -211,6 +212,8 @@ interface NetworkMapProps {
   visible?: boolean
   /** Increment to fit network bounds. */
   fitExtentNonce?: number
+  /** When the network was last fetched: a model just opened fits once this moves on. */
+  networkUpdatedAt?: number
   /** Fit without being asked (project opened, CRS changed): uses the start view if set. */
   autoFitNonce?: number
   /** Zoom map to these WGS84 bounds (west/south/east/north). Bump nonce each request. */
@@ -778,6 +781,11 @@ function applyScenarioOverlay(map: MapLibreMap, o: { added: string[]; modified: 
   set('scen-node-add', ids(o.added, 'node'))
 }
 
+/** Maps inside ensureLayers now: adding the node icons fires 'styledata', whose listeners
+ *  call ensureLayers again, and that inner call added the node layers the outer one was
+ *  about to add (logging "Layer … already exists" five times on every page). */
+const ensuring = new WeakSet<MapLibreMap>()
+
 function ensureLayers(
   map: MapLibreMap,
   basemap: MapBackground,
@@ -787,6 +795,25 @@ function ensureLayers(
   resultsSymbology: boolean,
   twodDepthMax = 0.01,
   visibleLinkKinds: Record<LinkKind, boolean> = defaultVisibleLinkKinds(),
+) {
+  if (ensuring.has(map)) return
+  ensuring.add(map)
+  try {
+    addLayers(map, basemap, depthMax, flowMax, runoffMax, resultsSymbology, twodDepthMax, visibleLinkKinds)
+  } finally {
+    ensuring.delete(map)
+  }
+}
+
+function addLayers(
+  map: MapLibreMap,
+  basemap: MapBackground,
+  depthMax: number,
+  flowMax: number,
+  runoffMax: number,
+  resultsSymbology: boolean,
+  twodDepthMax: number,
+  visibleLinkKinds: Record<LinkKind, boolean>,
 ) {
   if (!map.getSource('mesh-2d')) {
     map.addSource('mesh-2d', {
@@ -1401,6 +1428,7 @@ export function NetworkMap({
   compactMeshWgs = null,
   show2dMesh = false,
   show2dDepth = false,
+  twodPalette,
   boundaryGeoJson = null,
   show2dBoundaries = false,
   selectedBoundaryId = null,
@@ -1451,10 +1479,10 @@ export function NetworkMap({
   projectKey = 'default',
   visible = true,
   fitExtentNonce = 0,
+  networkUpdatedAt = 0,
   autoFitNonce = 0,
   fitWgsBoundsRequest = null,
 }: NetworkMapProps) {
-  const coarse = useCoarsePointer()
   // "None" follows the theme: dark in dark mode, light in light mode.
   const theme = useResolvedTheme()
   const basemap = effectiveBasemap(basemapPref, theme)
@@ -1553,6 +1581,11 @@ export function NetworkMap({
   const pendingFitRef = useRef(true)
   /** Project path we last successfully fitted — avoids fitting stale network on switch */
   const lastFittedProjectRef = useRef<string | null>(null)
+  /** A model was just opened while this map showed another: the network it showed, which the fit
+   *  must wait past (the web app keeps the same project key for every model it opens). */
+  const staleNetworkRef = useRef<number | null>(null)
+  const networkUpdatedAtRef = useRef(networkUpdatedAt)
+  networkUpdatedAtRef.current = networkUpdatedAt
 
   const handlersRef = useRef({
     onSelect,
@@ -1670,6 +1703,20 @@ export function NetworkMap({
       map.once('idle', () => applyPendingFitRef.current())
       return
     }
+    // Still the last model's network: the new one is on its way.
+    if (staleNetworkRef.current != null && networkUpdatedAtRef.current === staleNetworkRef.current) return
+    staleNetworkRef.current = null
+
+    // A model the user just opened: fly there from where the map was (not on a reload, which jumps).
+    const flyToModel = takeModelOpenFly()
+    const reduceMotion = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    /** Long hops (another town or country) get a longer flight, so the zoom out and in reads. */
+    const flightMs = (lng: number, lat: number) => {
+      if (reduceMotion) return 0
+      const c = map.getCenter()
+      const far = Math.abs(c.lng - lng) > 0.5 || Math.abs(c.lat - lat) > 0.5
+      return far ? 2200 : 1000
+    }
 
     // Opening the project (not a click on the extent button): go to the view
     // the user saved for it, if there is one.
@@ -1679,7 +1726,10 @@ export function NetworkMap({
       lastFittedProjectRef.current = projectKeyRef.current
       map.resize()
       map.stop()
-      map.jumpTo({ center: [startView.longitude, startView.latitude], zoom: startView.zoom, bearing: startView.bearing ?? 0, pitch: startView.pitch ?? 0 })
+      const view = { center: [startView.longitude, startView.latitude] as [number, number], zoom: startView.zoom, bearing: startView.bearing ?? 0, pitch: startView.pitch ?? 0 }
+      const ms = flyToModel ? flightMs(startView.longitude, startView.latitude) : 0
+      if (ms > 0) map.flyTo({ ...view, duration: ms, essential: true })
+      else map.jumpTo(view)
       return
     }
     const featureBounds = geoJsonWgsBounds(wgsGeojsonRef.current)
@@ -1759,8 +1809,9 @@ export function NetworkMap({
       {
         // In Edit mode the tools dock covers the bottom of the map.
         padding: { top: 56, bottom: editingRef.current ? 104 : 56, left: 56, right: 56 },
-        duration: fitAnimatedRef.current ? 500 : 0,
+        duration: flyToModel ? flightMs((minLng + maxLng) / 2, (minLat + maxLat) / 2) : fitAnimatedRef.current ? 500 : 0,
         maxZoom: 17,
+        essential: flyToModel,
       },
     )
     fitAnimatedRef.current = false
@@ -1812,6 +1863,9 @@ export function NetworkMap({
   }, [network.bounds, network.crs])
 
   const initialCamera = useMemo(() => {
+    // A model was just opened: start where the last one was shown and fly over.
+    const last = modelOpenFlyPending() ? getLastShownCamera() : null
+    if (last) return last
     const saved = getSavedCamera(projectKey)
     if (saved) return saved
     return { ...extentView, bearing: 0, pitch: 0 }
@@ -2863,7 +2917,7 @@ export function NetworkMap({
       // Visibility is set after setData when depth changes — see applyDepthToMap.
       // Keep paint scale in sync whenever fill should be shown.
       if (map.getLayer('mesh-2d-fill') && showFill) {
-        map.setPaintProperty('mesh-2d-fill', 'fill-color', meshDepthColorExpr(twodDepthMax))
+        map.setPaintProperty('mesh-2d-fill', 'fill-color', meshDepthColorExpr(twodDepthMax, twodPalette))
       }
 
       if (!meshSrc) {
@@ -2967,6 +3021,7 @@ export function NetworkMap({
     show2dDepth,
     twodSnapshot,
     twodDepthMax,
+    twodPalette,
     basemap,
     resultsSymbology,
     visibleLinkKinds,
@@ -3025,6 +3080,7 @@ export function NetworkMap({
 
       layer.setGeometry(compactMeshWgs)
       layer.setOpacity(meshOpacity)
+      layer.setPalette(twodPalette)
       layer.setDepthMax(twodDepthMax)
       const hasDepth = Boolean(show2dDepth && twodBinarySnapshot?.values)
       const showLayer = Boolean(show2dMesh || hasDepth)
@@ -3050,6 +3106,7 @@ export function NetworkMap({
     show2dDepth,
     twodBinarySnapshot,
     twodDepthMax,
+    twodPalette,
     basemap,
     resultsSymbology,
     visibleLinkKinds,
@@ -3496,6 +3553,18 @@ export function NetworkMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoomToSelectionNonce])
 
+  // A model opened while this map stays up (the web app reuses its project key): refit once the
+  // new model's network replaces the one on screen.
+  useEffect(
+    () =>
+      subscribeModelOpened(() => {
+        staleNetworkRef.current = networkUpdatedAtRef.current
+        pendingFitRef.current = true
+        lastFittedProjectRef.current = null
+      }),
+    [],
+  )
+
   // New project → discard prior camera; wait for this project's network before fitting
   useEffect(() => {
     clearCamera(projectKey)
@@ -3505,6 +3574,7 @@ export function NetworkMap({
 
   useEffect(() => {
     if (fitExtentNonce > 0) {
+      staleNetworkRef.current = null
       fitAnimatedRef.current = true
       pendingFitRef.current = true
       lastFittedProjectRef.current = null
@@ -3594,7 +3664,7 @@ export function NetworkMap({
     if (!hasData) return
     pendingFitRef.current = true
     requestAnimationFrame(() => applyPendingFitRef.current())
-  }, [visible, projectKey, fitExtentNonce, wgsGeojson, network.bounds, network.crs])
+  }, [visible, projectKey, fitExtentNonce, wgsGeojson, network.bounds, network.crs, networkUpdatedAt])
 
   useEffect(() => {
     const map = mapRef.current
@@ -3657,11 +3727,6 @@ export function NetworkMap({
               <span className="block text-[11.5px] text-muted">{hasStartView ? 'Click to replace it with the current view' : 'Where the map is now, at this zoom'}</span>
             </span>
           </button>
-        </div>
-      )}
-      {IS_VIEWER && !editing && (
-        <div className="pointer-events-none absolute bottom-3 left-3 z-10 map-overlay px-2.5 py-1 text-[11px] text-muted max-md:hidden">
-          {coarse ? 'Drag to pan, pinch to zoom, tap an element for its properties' : 'Drag to pan, scroll to zoom, click an element to see its properties'}
         </div>
       )}
     </div>

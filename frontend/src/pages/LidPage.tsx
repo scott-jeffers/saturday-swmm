@@ -5,7 +5,7 @@
  * placements are [LID_USAGE].
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, CopyPlus, Filter, LineChart, MapPin, MoreHorizontal, PieChart, Plus, Save, Sprout, Trash2, Undo2, ZoomIn, type LucideIcon } from 'lucide-react'
+import { Copy, CopyPlus, Cylinder, Filter, LineChart, MapPin, MoreHorizontal, PieChart, Plus, Save, Sprout, Trash2, Undo2, ZoomIn, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
@@ -13,6 +13,19 @@ import { AlertDialog, Button, useToast } from '../components/ui'
 import { MapContextMenu, type MenuItem } from '../components/map/MapContextMenu'
 import { SectionNav } from '../components/layout/SectionNav'
 import { LidSection } from '../components/lid/LidSection'
+import { NodeLidSection } from '../components/lid/NodeLidSection'
+import { AddNodeLid, LayerTreatmentTable, NodeLayerForm, StorageNodesTable } from '../components/lid/NodeLidParts'
+import { RichardsFlow } from '../components/lid/RichardsFlow'
+import { deleteRichards, disableRichards, enableRichards, followStack, parseRichards, renameRichards, serializeRichards, type RichardsDesign } from '../lib/lidRichards'
+import {
+  parseLidNodes,
+  parseLidTreatments,
+  renameLidRefs,
+  serializeLidNodes,
+  serializeLidTreatmentsText,
+  type LidNode,
+  type LidTreatment,
+} from '../lib/lidNodes'
 import { FormSection, ViewHeader } from '../components/storm/RainParts'
 import { EmptyBox, FilterBox, ItemList, SubGrid } from '../components/quality/QualityParts'
 import { cn } from '../lib/cn'
@@ -48,12 +61,13 @@ const plural = (n: number, w: string) => `${n.toLocaleString('en-US')} ${w}${n =
 
 /* ------------------------------------------------------------- section nav */
 
-type LidView = 'designs' | 'removal' | 'placements' | 'coverage'
+type LidView = 'designs' | 'removal' | 'placements' | 'coverage' | 'nodes'
 const VIEWS: { id: LidView; label: string; icon: LucideIcon; group: 'designs' | 'placement' }[] = [
   { id: 'designs', label: 'Designs', icon: Sprout, group: 'designs' },
   { id: 'removal', label: 'Pollutant removal', icon: Filter, group: 'designs' },
   { id: 'placements', label: 'Placements', icon: MapPin, group: 'placement' },
-  { id: 'coverage', label: 'Coverage', icon: PieChart, group: 'placement' },
+    { id: 'coverage', label: 'Coverage', icon: PieChart, group: 'placement' },
+  { id: 'nodes', label: 'Storage nodes', icon: Cylinder, group: 'placement' },
 ]
 const lidViewOf = (tab: string | null): LidView => (VIEWS.some((v) => v.id === tab) ? (tab as LidView) : 'designs')
 
@@ -75,6 +89,10 @@ export function LidPage() {
   // The section's own text, so the comment lines that describe each design survive a save.
   const inp = useQuery({ queryKey: ['inp'], queryFn: api.getInp, retry: false })
   const usage = useQuery({ queryKey: ['section', 'LID_USAGE'], queryFn: () => api.getSection('LID_USAGE'), retry: false })
+  const nodesSec = useQuery({ queryKey: ['section', 'LID_NODES'], queryFn: () => api.getSection('LID_NODES'), retry: false })
+  const treatSec = useQuery({ queryKey: ['section', 'LID_LAYER_TREATMENT'], queryFn: () => api.getSection('LID_LAYER_TREATMENT'), retry: false })
+  const richSec = useQuery({ queryKey: ['section', 'LID_RICHARDS'], queryFn: () => api.getSection('LID_RICHARDS'), retry: false })
+  const storageSec = useQuery({ queryKey: ['section', 'STORAGE'], queryFn: () => api.getSection('STORAGE'), retry: false })
   const subsSec = useQuery({ queryKey: ['section', 'SUBCATCHMENTS'], queryFn: () => api.getSection('SUBCATCHMENTS'), retry: false })
   const pollSec = useQuery({ queryKey: ['section', 'POLLUTANTS'], queryFn: () => api.getSection('POLLUTANTS'), retry: false })
   const curveSec = useQuery({ queryKey: ['section', 'CURVES'], queryFn: () => api.getSection('CURVES'), retry: false })
@@ -87,7 +105,15 @@ export function LidPage() {
   const [uses, setUses] = useState<LidUse[]>([])
   const [dirtyControls, setDirtyControls] = useState(false)
   const [dirtyUsage, setDirtyUsage] = useState(false)
-  const dirty = dirtyControls || dirtyUsage
+  const [nodeLids, setNodeLids] = useState<LidNode[]>([])
+  const [treats, setTreats] = useState<LidTreatment[]>([])
+  const [dirtyNodes, setDirtyNodes] = useState(false)
+  const [dirtyTreat, setDirtyTreat] = useState(false)
+  const [richards, setRichards] = useState<Map<string, RichardsDesign>>(new Map())
+  const [dirtyRich, setDirtyRich] = useState(false)
+  const [nodeLayer, setNodeLayer] = useState<number | null>(null)
+  const [nodeFilter, setNodeFilter] = useState('')
+  const dirty = dirtyControls || dirtyUsage || dirtyNodes || dirtyTreat || dirtyRich
   const [sel, setSel] = useState<string | null>(null)
   const [layer, setLayer] = useState<LidLayer | null>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
@@ -99,11 +125,17 @@ export function LidPage() {
   const reset = () => {
     setDesigns(doc.designs)
     setUses(parseLidUsage(usage.data?.rows ?? []))
+    setNodeLids(parseLidNodes(nodesSec.data?.rows ?? []))
+    setTreats(parseLidTreatments(treatSec.data?.rows ?? []))
+    setRichards(parseRichards(richSec.data?.rows ?? []))
+    setDirtyRich(false)
     setDirtyControls(false)
     setDirtyUsage(false)
+    setDirtyNodes(false)
+    setDirtyTreat(false)
     setSel((s) => (s && doc.designs.some((x) => x.name === s) ? s : doc.designs[0]?.name ?? null))
   }
-  useEffect(reset, [doc, usage.data]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(reset, [doc, usage.data, nodesSec.data, treatSec.data, richSec.data]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const subs = useMemo(
     () =>
@@ -114,6 +146,10 @@ export function LidPage() {
     [subsSec.data],
   )
   const subArea = useMemo(() => new Map(subs.map((s) => [s.id, s.area])), [subs])
+  const storage = useMemo(
+    () => new Map((storageSec.data?.rows ?? []).filter((r) => r.values[0]).map((r) => [r.values[0]!, Number(r.values[2])] as const)),
+    [storageSec.data],
+  )
   const pollutants = useMemo(() => (pollSec.data?.rows ?? []).map((r) => r.values[0] ?? '').filter(Boolean), [pollSec.data])
   const curves = useMemo(() => [...new Set((curveSec.data?.rows ?? []).map((r) => r.values[0] ?? '').filter(Boolean))], [curveSec.data])
   const reportKeys = useMemo(() => new Set(parseLidReports((lidRuns.data?.reports ?? []).map((r) => r.text)).map((r) => r.key)), [lidRuns.data])
@@ -124,10 +160,16 @@ export function LidPage() {
     mutationFn: async () => {
       if (dirtyControls) await api.putSection('LID_CONTROLS', { text: serializeLidControlsText({ header: doc.header, designs, tail: doc.tail }) })
       if (dirtyUsage) await api.putSection('LID_USAGE', { rows: serializeLidUsage(uses) })
+      if (dirtyNodes) await api.putSection('LID_NODES', { rows: serializeLidNodes(nodeLids) })
+      if (dirtyTreat) await api.putSection('LID_LAYER_TREATMENT', { text: serializeLidTreatmentsText(treats) })
+      if (dirtyRich) await api.putSection('LID_RICHARDS', { rows: serializeRichards(richards, designs.map((d) => d.name)) })
     },
     onSuccess: () => {
       setDirtyControls(false)
       setDirtyUsage(false)
+      setDirtyNodes(false)
+      setDirtyTreat(false)
+      setDirtyRich(false)
       for (const k of ['section', 'network', 'object', 'inp', 'model-check']) void qc.invalidateQueries({ queryKey: [k] })
       toast({ title: 'Saved LID controls', description: 'Ctrl+Z undoes it.', tone: 'success' })
     },
@@ -136,8 +178,21 @@ export function LidPage() {
 
   const editDesign = (fn: (d: LidDesign) => LidDesign) => {
     if (!design) return
-    setDesigns((all) => all.map((d) => (d.name === design.name ? fn(d) : d)))
+    const after = fn(design)
+    setDesigns((all) => all.map((d) => (d.name === design.name ? after : d)))
     setDirtyControls(true)
+    // [LID_RICHARDS] retention rows are numbered by layer: keep them on their layers when the stack changes.
+    if (design.type === 'NODE') {
+      const next = followStack(richards, design, after)
+      if (next !== richards) {
+        setRichards(next)
+        setDirtyRich(true)
+      }
+    }
+  }
+  const editRichards = (next: Map<string, RichardsDesign>) => {
+    setRichards(next)
+    setDirtyRich(true)
   }
   const editNamed = (name: string, fn: (d: LidDesign) => LidDesign) => {
     setDesigns((all) => all.map((d) => (d.name === name ? fn(d) : d)))
@@ -174,6 +229,8 @@ export function LidPage() {
     if (!src) return
     const copy: LidDesign = { ...structuredClone(src), name: freeName(`${src.name}_`) }
     setDesigns((all) => [...all, copy])
+    const rd = richards.get(name)
+    if (rd) editRichards(new Map(richards).set(copy.name, { ...structuredClone(rd), lid: copy.name }))
     setSel(copy.name)
     setDirtyControls(true)
   }
@@ -191,6 +248,16 @@ export function LidPage() {
       setUses((all) => all.map((u) => (u.lid === from ? { ...u, lid: to } : u)))
       setDirtyUsage(true)
     }
+    // Storage-node LIDs name the design too.
+    if (richards.has(from)) editRichards(renameRichards(richards, from, to))
+    if (nodeLids.some((n) => n.lid === from)) {
+      setNodeLids((all) => renameLidRefs(all, from, to))
+      setDirtyNodes(true)
+    }
+    if (treats.some((t) => t.lid === from)) {
+      setTreats((all) => renameLidRefs(all, from, to))
+      setDirtyTreat(true)
+    }
     setSel(to)
     setDirtyControls(true)
   }
@@ -201,17 +268,71 @@ export function LidPage() {
       setUses((all) => all.filter((u) => u.lid !== from))
       setDirtyUsage(true)
     }
+    if (nodeLids.some((n) => n.lid === from)) {
+      setNodeLids((all) => all.filter((n) => n.lid !== from))
+      setDirtyNodes(true)
+    }
+    if (treats.some((t) => t.lid === from)) {
+      setTreats((all) => all.filter((t) => t.lid !== from))
+      setDirtyTreat(true)
+    }
+    if (richards.has(from)) editRichards(deleteRichards(richards, from))
     setSel((s) => (s === from ? designs.find((d) => d.name !== from)?.name ?? null : s))
     setDirtyControls(true)
   }
-  const askDelete = (name: string) => (uses.some((u) => u.lid === name) ? setConfirmDelete(name) : deleteDesign(name))
+  const askDelete = (name: string) => (uses.some((u) => u.lid === name) || nodeLids.some((n) => n.lid === name) ? setConfirmDelete(name) : deleteDesign(name))
+  const placedCount = (name: string) => uses.filter((u) => u.lid === name).length + nodeLids.filter((n) => n.lid === name).length
+
+  const editNode = (i: number, patch: Partial<LidNode>) => {
+    setNodeLids((all) => all.map((n, j) => (j === i ? { ...n, ...patch } : n)))
+    setDirtyNodes(true)
+  }
+  const removeNode = (i: number) => {
+    setNodeLids((all) => all.filter((_, j) => j !== i))
+    setDirtyNodes(true)
+  }
+  const addNode = (node: string, lid: string) => {
+    setNodeLids((all) => [...all, { node, lid, initSat: '0', bottom: 'CURRENT', comment: '' }])
+    setDirtyNodes(true)
+  }
+  const fixDepth = useMutation({
+    mutationFn: ({ node, depth }: { node: string; depth: number }) => api.patchObject('node', node, { max_depth: Math.round(depth * 10000) / 10000 }),
+    onSuccess: (_r, v) => {
+      for (const k of ['section', 'network', 'object', 'inp', 'model-check']) void qc.invalidateQueries({ queryKey: [k] })
+      toast({ title: `Set ${v.node}’s max depth`, description: 'Ctrl+Z undoes it.', tone: 'success' })
+    },
+    onError: (e: Error) => toast({ title: 'Couldn’t set the max depth', description: e.message, tone: 'danger' }),
+  })
+  const zoomToNode = (id: string) => {
+    focusOnMap({ object_type: 'node', id })
+    navigate('/map')
+  }
+  const nodeMenu = (n: LidNode, i: number): MenuItem[] => [
+    { kind: 'header', label: `${n.node} · ${n.lid}` },
+    { label: 'Zoom to on the map', icon: <ZoomIn className={ic} />, onSelect: () => zoomToNode(n.node) },
+    {
+      label: `Open ${n.lid}`,
+      icon: <Sprout className={ic} />,
+      onSelect: () => {
+        setSel(n.lid)
+        setView('designs')
+      },
+    },
+    { kind: 'separator' },
+    { label: 'Remove the LID from this node', icon: <Trash2 className={ic} />, danger: true, onSelect: () => removeNode(i) },
+  ]
 
   const designMenu = (name: string): MenuItem[] => [
     { kind: 'header', label: name },
     {
-      label: 'Show placements',
+      label: designs.find((d) => d.name === name)?.type === 'NODE' ? 'Show storage nodes' : 'Show placements',
       icon: <MapPin className={ic} />,
       onSelect: () => {
+        if (designs.find((d) => d.name === name)?.type === 'NODE') {
+          setNodeFilter(name)
+          setView('nodes')
+          return
+        }
         setLidFilter(name)
         setSubFilter('')
         setView('placements')
@@ -287,6 +408,8 @@ export function LidPage() {
   const coverBySub = useMemo(() => new Map(coverage.map((c) => [c.id, c.pct])), [coverage])
   const badCoverage = coverage.filter((c) => c.bad)
   const withRemoval = designs.filter((d) => (d.layers.REMOVALS?.length ?? 0) > 0).length
+  const subDesigns = designs.filter((d) => d.type !== 'NODE')
+  const nodeDesigns = designs.filter((d) => d.type === 'NODE')
 
   const loading = inp.isLoading || usage.isLoading
 
@@ -337,6 +460,10 @@ export function LidPage() {
             <ItemList
               label="Designs"
               items={designs.map((d) => {
+                if (d.type === 'NODE') {
+                  const m = nodeLids.filter((x) => x.lid === d.name).length
+                  return { name: d.name, sub: `${LID_TYPES[d.type].label} · ${m ? `on ${plural(m, 'storage node')}` : 'not placed'}` }
+                }
                 const n = uses.filter((u) => u.lid === d.name).length
                 return { name: d.name, sub: `${LID_TYPES[d.type].label} · ${n ? `in ${plural(n, 'subcatchment')}` : 'not placed'}` }
               })}
@@ -344,6 +471,7 @@ export function LidPage() {
               onSelect={(n) => {
                 setSel(n)
                 setLayer(null)
+                setNodeLayer(null)
               }}
               onMenu={(e, n) => openMenu(e, designMenu(n))}
               footer={<NewDesignMenu onPick={addDesign} />}
@@ -391,13 +519,64 @@ export function LidPage() {
                   </div>
                 </FormSection>
                 <FormSection title="Layers">
-                  <div className="grid gap-5 xl:grid-cols-[minmax(0,25rem)_minmax(0,1fr)]">
-                    <LidSection design={design} us={us} active={layer ?? presentLayers(design)[0] ?? null} onPick={setLayer} />
-                    <LayerForm design={design} us={us} curves={curves} active={layer ?? presentLayers(design)[0] ?? null} onPick={setLayer} onChange={editDesign} />
-                  </div>
+                  {design.type === 'NODE' ? (
+                    <div className="grid gap-5 xl:grid-cols-[minmax(0,25rem)_minmax(0,1fr)]">
+                      <NodeLidSection design={design} us={us} active={nodeLayer ?? 0} onPick={setNodeLayer} />
+                      <div>
+                        <NodeLayerForm design={design} us={us} active={nodeLayer ?? 0} onPick={setNodeLayer} onChange={editDesign} />
+                        <p className="m-0 mt-4 text-[11.5px] text-muted">
+                          Layers are numbered from the top. A storage node carrying this design must be as deep as its layers add up to. Connect pipes, orifices and weirs to it at
+                          any layer and anchor them in the node’s Inspector (LID tab). Runs with OpenSWMM 6 only.
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid gap-5 xl:grid-cols-[minmax(0,25rem)_minmax(0,1fr)]">
+                      <LidSection design={design} us={us} active={layer ?? presentLayers(design)[0] ?? null} onPick={setLayer} />
+                      <LayerForm design={design} us={us} curves={curves} active={layer ?? presentLayers(design)[0] ?? null} onPick={setLayer} onChange={editDesign} />
+                    </div>
+                  )}
                 </FormSection>
+                {design.type === 'NODE' && (
+                  <FormSection title="Flow model">
+                    <RichardsFlow
+                      design={design}
+                      us={us}
+                      rd={richards.get(design.name)}
+                      onToggle={(on) => editRichards(on ? enableRichards(richards, design) : disableRichards(richards, design.name))}
+                      onChange={(rd) => editRichards(new Map(richards).set(design.name, rd))}
+                    />
+                  </FormSection>
+                )}
+                {design.type === 'NODE' && (
+                  <FormSection title="Treatment by layer">
+                    <LayerTreatmentTable
+                      design={design}
+                      rows={treats}
+                      pollutants={pollutants}
+                      onChange={(next) => {
+                        setTreats(next)
+                        setDirtyTreat(true)
+                      }}
+                    />
+                  </FormSection>
+                )}
                 <FormSection title="Used in">
-                  {(() => {
+                  {design.type === 'NODE' ? (() => {
+                    const n = nodeLids.filter((x) => x.lid === design.name).length
+                    return (
+                      <button
+                        type="button"
+                        className="text-[12.5px] text-accent-soft hover:underline"
+                        onClick={() => {
+                          setNodeFilter(design.name)
+                          setView('nodes')
+                        }}
+                      >
+                        {n ? `${plural(n, 'storage node')} →` : 'Not on a storage node yet. Add it →'}
+                      </button>
+                    )
+                  })() : (() => {
                     const n = uses.filter((u) => u.lid === design.name).length
                     return (
                       <button
@@ -433,7 +612,10 @@ export function LidPage() {
         ) : designs.length === 0 ? (
           noDesigns
         ) : (
-          <RemovalGrid designs={designs} pollutants={pollutants} onChange={editNamed} onRowMenu={(e, n) => openMenu(e, designMenu(n))} />
+          <>
+            <RemovalGrid designs={subDesigns} pollutants={pollutants} onChange={editNamed} onRowMenu={(e, n) => openMenu(e, designMenu(n))} />
+            {nodeDesigns.length > 0 && <p className="m-0 mt-3 text-[12px] text-muted">Storage-node designs treat pollutants layer by layer: open one under Designs.</p>}
+          </>
         )}
       </>
     ),
@@ -449,7 +631,7 @@ export function LidPage() {
               <FilterBox value={subFilter} onChange={setSubFilter} placeholder="Find subcatchment" />
               <select className="field h-8 w-48 text-[12.5px]" value={lidFilter} onChange={(e) => setLidFilter(e.target.value)} aria-label="Design">
                 <option value="">All designs</option>
-                {designs.map((d) => (
+                {subDesigns.map((d) => (
                   <option key={d.name} value={d.name}>
                     {d.name}
                   </option>
@@ -472,7 +654,7 @@ export function LidPage() {
             ) : (
               <p className="m-0 text-[12.5px] text-muted">{uses.length ? 'No placements match.' : 'No design is placed in a subcatchment yet.'}</p>
             )}
-            {subs.length > 0 && <AddUse subs={subs} designs={designs.map((d) => d.name)} lid={lidFilter} taken={uses} onAdd={addUse} />}
+            {subs.length > 0 && <AddUse subs={subs} designs={subDesigns.map((d) => d.name)} lid={lidFilter} taken={uses} onAdd={addUse} />}
           </>
         )}
       </>
@@ -503,6 +685,49 @@ export function LidPage() {
         )}
       </>
     ),
+
+    nodes: (
+      <>
+        {header('Storage nodes', 'Storage nodes that carry a layered LID (OpenSWMM 6). Pipes, orifices and weirs connect to them at any layer.')}
+        {nodeDesigns.length === 0 ? (
+          <EmptyBox title="No storage-node LID designs yet. A storage-node LID is a layered cell (ponding, media, stone) on a storage node, with ordinary links at any layer.">
+            <Button size="sm" variant="primary" onClick={() => addDesign('NODE')}>
+              <Plus className={ic} /> New storage-node design
+            </Button>
+          </EmptyBox>
+        ) : (
+          <>
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <select className="field h-8 w-48 text-[12.5px]" value={nodeFilter} onChange={(e) => setNodeFilter(e.target.value)} aria-label="Design">
+                <option value="">All designs</option>
+                {nodeDesigns.map((d) => (
+                  <option key={d.name} value={d.name}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+              <span className="text-[12px] text-muted">{plural(nodeLids.length, 'storage node')}</span>
+            </div>
+            {nodeLids.length > 0 ? (
+              <StorageNodesTable
+                rows={nodeLids.map((n, i) => ({ n, i })).filter(({ n }) => !nodeFilter || n.lid === nodeFilter)}
+                designs={designs}
+                storage={storage}
+                us={us}
+                onChange={editNode}
+                onMenu={(e, n, i) => openMenu(e, nodeMenu(n, i))}
+                onShow={zoomToNode}
+                onFixDepth={(node, depth) => fixDepth.mutate({ node, depth })}
+              />
+            ) : (
+              <p className="m-0 text-[12.5px] text-muted">{storage.size ? 'No storage node carries an LID yet.' : 'This model has no storage nodes. Add one on the map first.'}</p>
+            )}
+            <AddNodeLid storage={[...storage.keys()]} designs={nodeDesigns.map((d) => d.name)} lid={nodeFilter} taken={new Set(nodeLids.map((n) => n.node))} onAdd={addNode} />
+            {nodeLids.length > 0 && <p className="m-0 mt-3 text-[11.5px] text-muted">A storage node’s Inspector (LID tab) anchors its links to a layer.</p>}
+          </>
+        )}
+      </>
+    ),
   }
 
   return (
@@ -515,7 +740,7 @@ export function LidPage() {
         items={VIEWS.map((v) => ({
           ...v,
           group: v.group === 'designs' ? 'Designs' : 'Placement',
-          count: loading ? null : { designs: designs.length, removal: withRemoval, placements: uses.length, coverage: coverage.length }[v.id],
+          count: loading ? null : { designs: designs.length, removal: withRemoval, placements: uses.length, coverage: coverage.length, nodes: nodeLids.length }[v.id],
         }))}
       />
       <div className="min-h-0 min-w-0 flex-1 overflow-auto">
@@ -526,7 +751,7 @@ export function LidPage() {
         open={Boolean(confirmDelete)}
         onOpenChange={(o) => !o && setConfirmDelete(null)}
         title={`Delete “${confirmDelete}”?`}
-        description={`It is also removed from the ${uses.filter((u) => u.lid === confirmDelete).length} subcatchments it is placed in. Nothing changes in the model until you save.`}
+        description={`It is also removed from the ${confirmDelete ? placedCount(confirmDelete) : 0} ${designs.find((d) => d.name === confirmDelete)?.type === 'NODE' ? 'storage nodes' : 'subcatchments'} it is placed in. Nothing changes in the model until you save.`}
         confirmLabel="Delete"
         danger
         onConfirm={() => {
@@ -551,7 +776,7 @@ function TypeMark({ type, large }: { type: LidType; large?: boolean }) {
       style={{ background: t.color }}
       aria-hidden
     >
-      {type}
+      {type === 'NODE' ? 'SN' : type}
     </span>
   )
 }

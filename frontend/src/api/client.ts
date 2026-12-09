@@ -440,6 +440,8 @@ export interface ModelObjectPatch {
   geom3?: number
   geom4?: number
   barrels?: number
+  /** Irregular channel: the [TRANSECTS] name; sets the shape to IRREGULAR. */
+  transect?: string
   vertices?: number[][]
   pump_curve?: string
   status?: string
@@ -808,6 +810,15 @@ export interface GisLayer {
   data?: FeatureCollection
 }
 
+export type ImportFeaturesResult = {
+  kind: string
+  added: number
+  ids: string[]
+  nodes_made: number
+  skipped: { index: number; id: string | null; reason: string }[]
+  skipped_count: number
+}
+
 export interface GisLayerList {
   layers: GisLayer[]
   project_crs: string
@@ -936,6 +947,30 @@ export type RunComparison = {
     total: number
     rows: { id: string; values: { a: number | null; b: number | null; delta: number | null }[] }[]
   }[]
+}
+
+/** The worst case over several runs: each element's largest value and the run that gave it. */
+export type RunEnvelope = {
+  runs: string[]
+  missing: string[]
+  summary: { key: string; value: number | null; run: string | null }[]
+  flood_volume_units?: string | null
+  tables: {
+    title: string
+    object: 'node' | 'link' | 'subcatchment'
+    columns: string[]
+    units: string[]
+    total: number
+    rows: { id: string; values: { value: number | null; run: string | null }[] }[]
+  }[]
+}
+
+/** Elements the runs' status reports name as trouble (continuity, instability, time step, convergence). */
+export type HealthIssue = 'continuity' | 'instability' | 'timestep' | 'nonconverging'
+export type RunHealth = {
+  runs: string[]
+  missing: string[]
+  elements: { object_type: 'node' | 'link'; id: string; runs: string[]; issues: Partial<Record<HealthIssue, { value: number; run: string; count: number }>> }[]
 }
 
 async function ensureStoredProjectOpen(): Promise<void> {
@@ -1126,6 +1161,8 @@ export const api = {
     ),
   getCompareTargets: () => request<CompareTargets>('/api/runs/targets'),
   runMatrix: () => request<RunMatrix>('/api/runs/matrix'),
+  runHealth: (ids: string[]) => request<RunHealth>(`/api/runs/health?ids=${encodeURIComponent(ids.join(','))}`),
+  worstCase: (ids: string[]) => request<RunEnvelope>(`/api/runs/envelope?ids=${encodeURIComponent(ids.join(','))}`),
   startBatch: (cells: { scenario: string; storm: string }[]) => request<BatchStatus>('/api/runs/batch', { method: 'POST', body: JSON.stringify({ cells }) }),
   batchStatus: () => request<BatchStatus>('/api/runs/batch'),
   cancelBatch: () => request<BatchStatus>('/api/runs/batch', { method: 'DELETE' }),
@@ -1158,7 +1195,7 @@ export const api = {
       '/api/model/objects/bulk-delete',
       { method: 'POST', body: JSON.stringify({ items, cascade }) },
     ),
-  networkTool: <T = Record<string, unknown>>(tool: 'reverse' | 'lengths' | 'rims-from-dem' | 'interpolate' | 'split' | 'merge' | 'geometry' | 'reconnect', body: Record<string, unknown>) =>
+  networkTool: <T = Record<string, unknown>>(tool: 'reverse' | 'lengths' | 'rims-from-dem' | 'sample-dem' | 'interpolate' | 'split' | 'merge' | 'geometry' | 'reconnect', body: Record<string, unknown>) =>
     request<T>(`/api/model/tools/${tool}`, { method: 'POST', body: JSON.stringify(body) }),
   siteDem: (resolution_m: number) =>
     request<{ file: string; width: number; height: number; vertical_unit: string; note: string | null }>('/api/site-data/dem', { method: 'POST', body: JSON.stringify({ resolution_m }) }),
@@ -1653,6 +1690,9 @@ export const api = {
       body: JSON.stringify({ name }),
     }),
   listGisLayers: () => request<GisLayerList>('/api/gis/layers'),
+  /** Add GIS features (project coordinates) to the model as elements, as one edit. */
+  importFeatures: (body: { kind: string; items: Record<string, unknown>[]; snap?: number; create_nodes?: boolean; raingage?: string; layer?: string }) =>
+    request<ImportFeaturesResult>('/api/model/import-features', { method: 'POST', body: JSON.stringify(body) }),
   ingestGisDem: (body: { source_path: string; name?: string; source_crs?: string }) =>
     request<GisLayer>('/api/gis/layers/dem', {
       method: 'POST',

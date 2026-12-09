@@ -29,7 +29,7 @@ const num = (v: string | undefined) => {
 const fmt = (v: string | undefined) => (v == null || v === '' ? '0' : v)
 
 /** Material textures, keyed by an id prefix so two drawings on a page don't clash. */
-function Patterns({ id }: { id: string }) {
+export function Patterns({ id }: { id: string }) {
   return (
     <defs>
       {/* Engineered soil: warm loam with grains, organic flecks and fine roots */}
@@ -149,7 +149,7 @@ function DimChain({ segs, active, onPick }: { segs: { l: LidLayer; y0: number; y
 }
 
 /** Small "▽" water-level symbol with the two short lines under it. */
-const WaterMark = ({ x, y }: { x: number; y: number }) => (
+export const WaterMark = ({ x, y }: { x: number; y: number }) => (
   <g stroke="#7cc4ee" fill="none" strokeWidth="0.9">
     <path d={`M${x - 5} ${y - 7} L${x + 5} ${y - 7} L${x} ${y - 1} Z`} />
     <path d={`M${x - 4} ${y + 2.5} H${x + 4} M${x - 2} ${y + 5} H${x + 2}`} />
@@ -157,7 +157,7 @@ const WaterMark = ({ x, y }: { x: number; y: number }) => (
 )
 
 /** Ripples and a glint along a water surface. */
-const Ripples = ({ x0, x1, y }: { x0: number; x1: number; y: number }) => {
+export const Ripples = ({ x0, x1, y }: { x0: number; x1: number; y: number }) => {
   const n = Math.max(2, Math.floor((x1 - x0) / 22))
   let d = `M${x0} ${y}`
   const step = (x1 - x0) / n
@@ -210,7 +210,7 @@ function Sedum({ x0, x1, y }: { x0: number; x1: number; y: number }) {
 }
 
 /** Planting along the top of the media, chosen by LID type. */
-function Planting({ type, x0, x1, y, depth }: { type: string; x0: number; x1: number; y: number; depth: number }) {
+export function Planting({ type, x0, x1, y, depth }: { type: string; x0: number; x1: number; y: number; depth: number }) {
   if (type === 'GR') return <Sedum x0={x0} x1={x1} y={y} />
   if (type === 'PP') return null
   const span = x1 - x0
@@ -242,7 +242,7 @@ function Pipe({ x, y, on, active, onPick }: { x: number; y: number; on: boolean;
   )
 }
 
-const Frame = ({ children, caption }: { children: ReactNode; caption: ReactNode }) => (
+export const Frame = ({ children, caption }: { children: ReactNode; caption: ReactNode }) => (
   <figure className="m-0 rounded-xl border border-border bg-surface p-3 text-fg-soft">
     {children}
     <figcaption className="mt-1 flex justify-between gap-2 text-[11px] text-muted">{caption}</figcaption>

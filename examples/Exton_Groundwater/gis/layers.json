@@ -1,0 +1,305 @@
+{
+  "layers": [
+    {
+      "id": "vec_valley_creek_watershed_traced_from_usgs_2120f554",
+      "name": "Valley Creek watershed (traced from USGS 3DEP)",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": true,
+      "opacity": 0.55,
+      "z_order": 0,
+      "bounds": {
+        "west": -75.66454365850814,
+        "south": 40.01231228770221,
+        "east": -75.57735525976905,
+        "north": 40.05731770400495
+      },
+      "feature_count": 1,
+      "geometry_types": [
+        "Polygon"
+      ],
+      "fields": [
+        "name",
+        "acres"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_valley_creek_watershed_traced_from_usgs_2120f554.geojson",
+      "preview_rel": "preview/vec_valley_creek_watershed_traced_from_usgs_2120f554.geojson",
+      "meta_rel": "preview/vec_valley_creek_watershed_traced_from_usgs_2120f554_meta.json",
+      "style": {
+        "color": "#0ea5e9",
+        "fill_opacity": 0,
+        "line_width": 2
+      }
+    },
+    {
+      "id": "vec_streams_usgs_nhd_29b4575f",
+      "name": "Streams (USGS NHD)",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": true,
+      "opacity": 0.55,
+      "z_order": 1,
+      "bounds": {
+        "west": -75.65753830726217,
+        "south": 40.01594865241588,
+        "east": -75.58194907179004,
+        "north": 40.053511514062926
+      },
+      "feature_count": 44,
+      "geometry_types": [
+        "LineString"
+      ],
+      "fields": [
+        "name"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_streams_usgs_nhd_29b4575f.geojson",
+      "preview_rel": "preview/vec_streams_usgs_nhd_29b4575f.geojson",
+      "meta_rel": "preview/vec_streams_usgs_nhd_29b4575f_meta.json",
+      "style": {
+        "color": "#38bdf8",
+        "line_width": 2.5,
+        "label_field": "name"
+      }
+    },
+    {
+      "id": "vec_detention_basins_county_inventory_2a0939d8",
+      "name": "Detention basins (county inventory)",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": true,
+      "opacity": 0.55,
+      "z_order": 2,
+      "bounds": {
+        "west": -75.64370727545416,
+        "south": 40.01674178706274,
+        "east": -75.5849905672292,
+        "north": 40.05097630176838
+      },
+      "feature_count": 47,
+      "geometry_types": [
+        "MultiPolygon",
+        "Polygon"
+      ],
+      "fields": [
+        "id",
+        "type",
+        "note"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_detention_basins_county_inventory_2a0939d8.geojson",
+      "preview_rel": "preview/vec_detention_basins_county_inventory_2a0939d8.geojson",
+      "meta_rel": "preview/vec_detention_basins_county_inventory_2a0939d8_meta.json",
+      "style": {
+        "color": "#16a34a",
+        "fill_opacity": 0.25,
+        "line_width": 1
+      }
+    },
+    {
+      "id": "vec_storm_pipes_as_published_chester_county_5f43cced",
+      "name": "Storm pipes, as published (Chester County)",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": false,
+      "opacity": 0.55,
+      "z_order": 3,
+      "bounds": {
+        "west": -75.65621154741136,
+        "south": 40.01377919989256,
+        "east": -75.58538690679984,
+        "north": 40.050939981557484
+      },
+      "feature_count": 988,
+      "geometry_types": [
+        "LineString"
+      ],
+      "fields": [
+        "id",
+        "provider"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_storm_pipes_as_published_chester_county_5f43cced.geojson",
+      "preview_rel": "preview/vec_storm_pipes_as_published_chester_county_5f43cced.geojson",
+      "meta_rel": "preview/vec_storm_pipes_as_published_chester_county_5f43cced_meta.json",
+      "style": {
+        "color": "#8b5cf6",
+        "line_width": 1.5
+      }
+    },
+    {
+      "id": "vec_inlets_as_published_chester_county_f09ece64",
+      "name": "Inlets, as published (Chester County)",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": false,
+      "opacity": 0.55,
+      "z_order": 4,
+      "bounds": {
+        "west": -75.6562020403469,
+        "south": 40.01408745476345,
+        "east": -75.58538690679984,
+        "north": 40.050939981557484
+      },
+      "feature_count": 963,
+      "geometry_types": [
+        "Point"
+      ],
+      "fields": [
+        "id",
+        "type"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_inlets_as_published_chester_county_f09ece64.geojson",
+      "preview_rel": "preview/vec_inlets_as_published_chester_county_f09ece64.geojson",
+      "meta_rel": "preview/vec_inlets_as_published_chester_county_f09ece64_meta.json",
+      "style": {
+        "color": "#2a9d8f",
+        "point_radius": 3
+      }
+    },
+    {
+      "id": "vec_ms4_outfalls_as_published_chester_county_6463e8b1",
+      "name": "MS4 outfalls, as published (Chester County)",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": false,
+      "opacity": 0.55,
+      "z_order": 5,
+      "bounds": {
+        "west": -75.65451549253355,
+        "south": 40.01512648829432,
+        "east": -75.58557195769534,
+        "north": 40.05082760732048
+      },
+      "feature_count": 140,
+      "geometry_types": [
+        "Point"
+      ],
+      "fields": [
+        "id",
+        "diameter_in",
+        "material",
+        "type"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_ms4_outfalls_as_published_chester_county_6463e8b1.geojson",
+      "preview_rel": "preview/vec_ms4_outfalls_as_published_chester_county_6463e8b1.geojson",
+      "meta_rel": "preview/vec_ms4_outfalls_as_published_chester_county_6463e8b1_meta.json",
+      "style": {
+        "color": "#e4572e",
+        "point_radius": 4,
+        "label_field": "id"
+      }
+    },
+    {
+      "id": "vec_soils_hydrologic_group_nrcs_ssurgo_a9040916",
+      "name": "Soils, hydrologic group (NRCS SSURGO)",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": false,
+      "opacity": 0.55,
+      "z_order": 6,
+      "bounds": {
+        "west": -75.66454365850814,
+        "south": 40.01231228770221,
+        "east": -75.57735525976905,
+        "north": 40.05731770400495
+      },
+      "feature_count": 230,
+      "geometry_types": [
+        "MultiPolygon",
+        "Polygon"
+      ],
+      "fields": [
+        "hsg",
+        "name"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_soils_hydrologic_group_nrcs_ssurgo_a9040916.geojson",
+      "preview_rel": "preview/vec_soils_hydrologic_group_nrcs_ssurgo_a9040916.geojson",
+      "meta_rel": "preview/vec_soils_hydrologic_group_nrcs_ssurgo_a9040916_meta.json",
+      "style": {
+        "color": "#a16207",
+        "fill_opacity": 0.15,
+        "line_width": 1,
+        "label_field": "hsg"
+      }
+    },
+    {
+      "id": "web_lidar_hillshade_usgs_3dep_809dc484",
+      "name": "Lidar hillshade (USGS 3DEP)",
+      "type": "tiles",
+      "crs": "EPSG:3857",
+      "visible": false,
+      "opacity": 0.5,
+      "web": {
+        "kind": "xyz",
+        "url": "https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}"
+      },
+      "z_order": 7
+    },
+    {
+      "id": "web_impervious_surface_nlcd_2021_26ea7521",
+      "name": "Impervious surface (NLCD 2021)",
+      "type": "tiles",
+      "crs": "EPSG:3857",
+      "visible": false,
+      "opacity": 0.6,
+      "web": {
+        "kind": "wms",
+        "url": "https://www.mrlc.gov/geoserver/mrlc_display/wms",
+        "wms_layers": "mrlc_display:NLCD_2021_Impervious_L48"
+      },
+      "z_order": 8
+    },
+    {
+      "id": "web_fema_flood_hazard_zones_nfhl_209825c3",
+      "name": "FEMA flood hazard zones (NFHL)",
+      "type": "tiles",
+      "crs": "EPSG:3857",
+      "visible": false,
+      "opacity": 0.55,
+      "web": {
+        "kind": "arcgis",
+        "url": "https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28"
+      },
+      "z_order": 9
+    },
+    {
+      "id": "web_parcels_chester_county_pasda_4a84b095",
+      "name": "Parcels (Chester County, PASDA)",
+      "type": "tiles",
+      "crs": "EPSG:3857",
+      "visible": false,
+      "opacity": 0.8,
+      "web": {
+        "kind": "arcgis",
+        "url": "https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:11"
+      },
+      "z_order": 10
+    },
+    {
+      "id": "web_buildings_chester_county_pasda_d4f93dc0",
+      "name": "Buildings (Chester County, PASDA)",
+      "type": "tiles",
+      "crs": "EPSG:3857",
+      "visible": false,
+      "opacity": 0.8,
+      "web": {
+        "kind": "arcgis",
+        "url": "https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:14"
+      },
+      "z_order": 11
+    }
+  ],
+  "project_crs": "EPSG:2272"
+}

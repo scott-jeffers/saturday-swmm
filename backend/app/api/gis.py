@@ -6,7 +6,7 @@ from typing import Any, Optional
 from pydantic import BaseModel
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from app.models.schemas import (
     FlowAccumInfo,
@@ -25,6 +25,7 @@ from app.services.flow_accum_service import (
     flow_floodplain_geojson_path,
     has_flow_accum_results,
 )
+from app.services.fs_utils import atomic_write_text, finite_json
 from app.services.gis_service import NeedsCrsError, gis_service
 from app.services.project_service import project_service
 
@@ -104,9 +105,23 @@ def preview_hillshade(layer_id: str) -> FileResponse:
     return FileResponse(path, media_type="image/png", filename=f"{layer_id}_hillshade.png")
 
 
-@router.get("/preview/{layer_id}/vector.geojson")
-def preview_vector(layer_id: str) -> FileResponse:
+@router.get("/preview/{layer_id}/vector.geojson", response_model=None)
+def preview_vector(layer_id: str) -> FileResponse | Response:
     path = gis_service.preview_path(layer_id, "vector")
+    # Layers added before empty attribute cells were written as null hold bare NaN,
+    # which browsers can't parse: send those cleaned (and fix the file).
+    raw = path.read_bytes()
+    if b"NaN" in raw or b"Infinity" in raw:
+        try:
+            text = json.dumps(finite_json(json.loads(raw)))
+        except ValueError:
+            text = None
+        if text is not None:
+            try:
+                atomic_write_text(path, text)
+            except OSError:
+                pass
+            return Response(text, media_type="application/geo+json")
     return FileResponse(path, media_type="application/geo+json", filename=f"{layer_id}.geojson")
 
 

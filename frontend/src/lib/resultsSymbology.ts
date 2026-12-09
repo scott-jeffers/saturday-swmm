@@ -50,8 +50,20 @@ export function runoffCssGradient(): string {
   return `linear-gradient(90deg,${RUNOFF_COLORS.zero},${RUNOFF_COLORS.q25},${RUNOFF_COLORS.q60},${RUNOFF_COLORS.max})`
 }
 
-export function meshDepthColorExpr(depthMax: number): maplibregl.ExpressionSpecification {
+export function meshDepthColorExpr(
+  depthMax: number,
+  /** Colour stops 0..1 of another surface variable (surfaceVariables.ts); flood depth when absent. */
+  palette?: readonly { t: number; c: string }[],
+): maplibregl.ExpressionSpecification {
   const max = Math.max(depthMax, 0.001)
+  if (palette) {
+    return [
+      'interpolate',
+      ['linear'],
+      ['coalesce', ['get', 'depth'], 0],
+      ...palette.flatMap((s) => [max * s.t, s.c]),
+    ] as unknown as maplibregl.ExpressionSpecification
+  }
   return [
     'interpolate',
     ['linear'],

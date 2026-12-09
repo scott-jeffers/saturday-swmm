@@ -378,6 +378,108 @@ function readGraphs(): unknown[] {
   }
 }
 
+/** The worst case over several runs: for every element and column, the largest value any run
+ *  gave and which run gave it. Mirrors run_archive_service.envelope_of. */
+export function envelope(ids: string[], limit = 2000) {
+  const reports: [string, ReturnType<typeof parseReport>][] = []
+  const missing: string[] = []
+  for (const id of [...new Set(ids.filter(Boolean))]) {
+    const r = getProject()?.results.find((x) => x.id === id)
+    if (r?.rptText) reports.push([id, parseReport(r.rptText)])
+    else missing.push(id)
+  }
+  const summary = T.summary_keys.slice(0, 4).map((k) => {
+    let value: number | null = null
+    let run: string | null = null
+    for (const [id, rep] of reports) {
+      const v = (rep as Record<string, unknown>)[k]
+      if (typeof v === 'number' && (value === null || v > value)) [value, run] = [v, id]
+    }
+    return { key: k, value, run }
+  })
+  type Cell = { value: number | null; run: string | null }
+  const tables = []
+  for (const [title, [kind, cols, zero]] of Object.entries(T.envelope_tables as unknown as Record<string, [string, [string, string][], boolean]>)) {
+    const found = reports.flatMap(([id, rep]) => rep.tables.filter((t) => t.title === title).map((t) => [id, t] as const))
+    if (!found.length) continue
+    const ref = found[0][1]
+    const idx = new Map(ref.columns.map((c, i) => [c, i]))
+    const best = new Map<string, Cell[]>()
+    for (const [id, t] of found) {
+      const tidx = new Map(t.columns.map((c, i) => [c, i]))
+      for (const r of t.rows) {
+        const oid = String(r[0])
+        let cur = best.get(oid)
+        if (!cur) best.set(oid, (cur = cols.map(() => ({ value: null, run: null }))))
+        cols.forEach(([c], j) => {
+          const i = tidx.get(c)
+          const v = i === undefined ? undefined : r[i]
+          if (typeof v === 'number' && (cur![j].value === null || v > cur![j].value!)) cur![j] = { value: v, run: id }
+        })
+      }
+    }
+    // A run that doesn't list an element had none of it (no flooding, no surcharge).
+    if (zero) for (const cur of best.values()) cur.forEach((c, j) => { if (c.value === null) cur[j] = { value: 0, run: null } })
+    const rows = [...best].map(([id, values]) => ({ id, values }))
+    rows.sort((a, b) => {
+      for (let k = 0; k < cols.length; k++) {
+        const x = a.values[k].value ?? -Infinity
+        const y = b.values[k].value ?? -Infinity
+        if (x !== y) return y - x
+      }
+      return 0
+    })
+    tables.push({
+      title, object: kind, columns: cols.map(([, l]) => l),
+      units: cols.map(([c]) => (idx.has(c) ? ref.units[idx.get(c)!] ?? '' : '')),
+      rows: rows.slice(0, limit), total: rows.length,
+    })
+  }
+  const units = reports.map(([, r]) => r.flood_volume_units).find(Boolean) ?? null
+  return { runs: reports.map(([id]) => id), missing, summary, flood_volume_units: units, tables }
+}
+
+/** Elements the runs' status reports name as trouble. Mirrors run_archive_service.health_of. */
+export function health(ids: string[]) {
+  const titles = T.health_titles as Record<string, string>
+  type Issue = { value: number; run: string; count: number }
+  type El = { object_type: 'node' | 'link'; id: string; runs: string[]; issues: Record<string, Issue> }
+  const found = new Map<string, El>()
+  const runs: string[] = []
+  const missing: string[] = []
+  for (const rid of [...new Set(ids.filter(Boolean))]) {
+    const r = getProject()?.results.find((x) => x.id === rid)
+    if (!r?.rptText) {
+      missing.push(rid)
+      continue
+    }
+    runs.push(rid)
+    for (const d of parseReport(r.rptText).diagnostics ?? []) {
+      const issue = titles[d.title]
+      if (!issue) continue
+      for (const ln of d.lines) {
+        const m = /^(Node|Link)\s+(\S+)\s+\((-?[\d.]+)%?\)/.exec(ln.trim())
+        if (!m) continue
+        const kind = m[1] === 'Node' ? 'node' : 'link'
+        const val = Number(m[3])
+        const key = `${kind}:${m[2]}`
+        let e = found.get(key)
+        if (!e) found.set(key, (e = { object_type: kind, id: m[2], runs: [], issues: {} }))
+        if (!e.runs.includes(rid)) e.runs.push(rid)
+        const cur = e.issues[issue]
+        if (!cur) e.issues[issue] = { value: val, run: rid, count: 1 }
+        else {
+          cur.count++
+          if (Math.abs(val) > Math.abs(cur.value)) [cur.value, cur.run] = [val, rid]
+        }
+      }
+    }
+  }
+  const worst = (e: El) => Math.max(...Object.values(e.issues).map((i) => Math.abs(i.value)))
+  const elements = [...found.values()].sort((a, b) => b.runs.length - a.runs.length || Object.keys(b.issues).length - Object.keys(a.issues).length || worst(b) - worst(a))
+  return { runs, missing, elements }
+}
+
 // --------------------------------------------------------------- router
 /** Requests the desktop app's Python code answers here, in the browser
  *  (py/backend.ts): editing, undo/redo, model tools, restore points. */
@@ -493,6 +595,10 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         }
         case '/api/runs/compare':
           return ok(compare(q.get('a') ?? '', q.get('b') ?? ''))
+        case '/api/runs/health':
+          return ok(health((q.get('ids') ?? '').split(',').map((x) => x.trim())))
+        case '/api/runs/envelope':
+          return ok(envelope((q.get('ids') ?? '').split(',').map((x) => x.trim())))
         case '/api/scenarios': {
           // A model with no scenarios yet doesn't need the editor started to say so.
           if (!backendStarted() && !p.projectFiles?.['scenarios.json'])
@@ -552,20 +658,24 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         if (path === '/api/2d/metadata') return ok(t.metadata(p.twod!.name))
         if (path === '/api/2d/snapshot' || path === '/api/2d/envelope') {
           const per = Number(q.get('period') ?? 0)
-          const v = path === '/api/2d/envelope' ? t.envelope : t.period(per)
+          const env = path === '/api/2d/envelope'
+          const extra = t.extra((q.get('variable') ?? 'depth').toLowerCase())
+          const v = extra ? t.extraValues(extra.id, env ? null : per) : env ? t.envelope : t.period(per)
           let mn = Infinity, mx = -Infinity
           for (const x of v) {
             if (x < mn) mn = x
             if (x > mx) mx = x
           }
-          return ok({ period: per, time: t.header.times[per] ?? null, triangle_count: v.length, values: Array.from(v), value_min: mn, value_max: mx, variable: 'depth', unit: t.header.unit })
+          return ok({ period: per, time: t.header.times[per] ?? null, triangle_count: v.length, values: Array.from(v), value_min: mn, value_max: mx, variable: extra?.id ?? 'depth', unit: extra?.unit ?? t.header.unit })
         }
         if (path === '/api/2d/snapshot/binary' || path === '/api/2d/envelope/binary') {
           const env = path === '/api/2d/envelope/binary'
           const per = Number(q.get('period') ?? 0)
           const variable = (q.get('variable') ?? 'depth').toLowerCase()
           if ((variable === 'vx' || variable === 'vy') && !t.hasVelocity) return err(404, 'No 2D velocities in this package')
-          const v = env ? new Float32Array(t.envelope) : variable === 'vx' || variable === 'vy' ? t.velocity(per, variable) : t.period(per)
+          const extra = t.extra(variable)
+          if (!extra && !['depth', 'vx', 'vy'].includes(variable)) return err(404, `No 2D ${variable} in this package`)
+          const v = extra ? t.extraValues(variable, env ? null : per) : env ? new Float32Array(t.envelope) : variable === 'vx' || variable === 'vy' ? t.velocity(per, variable) : t.period(per)
           let mn = Infinity, mx = -Infinity
           for (const x of v) {
             if (x < mn) mn = x
@@ -582,7 +692,7 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
                 'X-Value-Min': String(mn),
                 'X-Value-Max': String(mx),
                 'X-Variable': variable,
-                'X-Unit': variable === 'depth' ? t.header.unit : 'm/s',
+                'X-Unit': extra ? extra.unit : variable === 'depth' ? t.header.unit : 'm/s',
                 'X-Time': env ? '' : (t.header.times[per] ?? ''),
               },
             },
@@ -591,7 +701,7 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         if (seg[1] === 'faces' && seg.length >= 3) {
           const i = Number(seg[2])
           if (!Number.isInteger(i) || i < 0 || i >= t.header.triangle_count) return err(404, 'No such 2D cell')
-          if (seg[3] === 'series') return ok(t.faceSeriesResponse(i))
+          if (seg[3] === 'series') return ok(t.faceSeriesResponse(i, (q.get('variable') ?? 'depth').toLowerCase()))
           return ok(t.faceInfo(i))
         }
       }
