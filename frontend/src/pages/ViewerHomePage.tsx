@@ -196,8 +196,8 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     tags: ['2D surface mesh', 'Creek floodplain flooding', 'Lidar terrain', 'OpenSWMM 6', '2 runs to compare'],
   },
   {
-    key: 'phr', thumb: 'philly-rivers', title: 'Philadelphia’s two rivers', place: 'Philadelphia, United States', size: 'About 5 MB',
-    about: 'The Delaware and the Schuylkill either side of Center City on a spring tide, built for looks: real channel depths from USGS topobathy, the Philadelphia tide gauge and the Penn’s Landing tidal flow. Press play to watch the flood run up both rivers, turn at high water and ebb back out.',
+    key: 'phr', thumb: 'philly-rivers', title: 'Philadelphia’s two rivers', place: 'Philadelphia, United States', size: 'About 12 MB',
+    about: 'The Delaware from the airport to Torresdale and the Schuylkill from its mouth to Manayunk on a spring tide, built for looks: real channel depths from USGS topobathy, the Philadelphia tide gauge and the Penn’s Landing tidal flow. Press play to watch the flood run up through the whole city, turn at high water and ebb back out, while the Schuylkill pours over the Fairmount Dam.',
     tags: ['2D surface mesh', 'Tidal rivers', 'Water look', 'MeshKit mesh', 'OpenSWMM 6'],
   },
   {

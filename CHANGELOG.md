@@ -6,7 +6,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 ## [Unreleased]
 
 **Saturday-SWMM Online: Philadelphia's two rivers example**
-- A new start-page example built for looks: the Delaware and the Schuylkill either side of Center City on the 24 April 2024 spring tide, drawn with the water look and flow particles. Press play to watch the flood run up both rivers, turn at high water and ebb back out. It's one light run with no sewers, about 5 MB to download.
+- A new start-page example built for looks: the Delaware from Tinicum, past the airport, to Torresdale and the Schuylkill from its mouth to Manayunk, through the whole city on the 24 April 2024 spring tide, drawn with the water look and flow particles. Press play to watch the flood run up both rivers, turn at high water and ebb back out, while the Schuylkill comes over the Fairmount Dam. It's one light run with no sewers, about 12 MB to download.
 - Built from public data by `scripts/build_philly_rivers_example.py`: USGS CoNED topobathy (the Delaware's real shipping channel), the NOAA Philadelphia tide gauge, the USGS Penn's Landing tidal discharge and the Schuylkill's flow at the Fairmount Dam. The mesh is made with HydroCouple MeshKit, with the water's edge as a break line. It is also in the desktop app's Model → Examples.
 - The map now fits a 2D mesh that loads after the model: a model with few nodes and a large mesh used to open zoomed in on its nodes.
 
