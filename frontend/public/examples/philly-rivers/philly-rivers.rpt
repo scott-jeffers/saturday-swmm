@@ -2,10 +2,10 @@
   OPENSWMM ENGINE - VERSION 6.0.0-alpha.4
   ------------------------------------------------------------
 
-  Philadelphia rivers: the Delaware and the Schuylkill around Center City on the 24 April 2024 spring tide. 
+  Philadelphia rivers: the Delaware and the Schuylkill across the city on the 24 April 2024 spring tide. 
   USGS CoNED topobathy, NOAA Philadelphia tide, USGS river flows. A 2D showcase built from public data. 
   THREADS = 4 reduced to 1 for dynamic wave: the model has only 0 conduits (2000 per thread minimum).
-  2D solver: cpu (explicit marcher); MOMENTUM_EQUATION FULL_SWE; LTS_TIERS 4; 23971 cells (0 quads)
+  2D solver: cpu (explicit marcher); MOMENTUM_EQUATION FULL_SWE; LTS_TIERS 4; 82473 cells (0 quads)
   
   ****************
   Analysis Options
@@ -20,7 +20,7 @@
     Water Quality .......... NO
   Surcharge Method ......... EXTRAN
   Starting Date ............ 04/24/2024 09:30:00
-  Ending Date .............. 04/24/2024 21:00:00
+  Ending Date .............. 04/24/2024 16:30:00
   Antecedent Dry Days ...... 0.0
   Report Time Step ......... 00:10:00
   
@@ -45,32 +45,32 @@
   **************************        Volume        Volume
   2D Surface Routing Continuity  cubic meters      10^6 ltr
   **************************     ---------     ---------
-  Initial Stored Volume ....  29146966.309     29146.966
+  Initial Stored Volume .... 338459669.455    338459.669
   Rainfall Inflow ..........         0.000         0.000
   1D -> 2D Spill Inflow ....         0.000         0.000
   Outfall Inflow ...........         0.000         0.000
-  Boundary Inflow .......... 180244856.921    180244.857
+  Boundary Inflow .......... 112238714.219    112238.714
   2D -> 1D Drain Outflow ...         0.000         0.000
   Outfall Withdrawal .......         0.000         0.000
-  Boundary Outflow ......... 181440180.593    181440.181
+  Boundary Outflow .........  80380378.780     80380.379
   Evaporation Loss .........         0.000         0.000
   Infiltration Loss ........         0.000         0.000
-  Final Stored Volume ......  27951642.638     27951.643
-  Continuity Error (%) .....        -0.000
+  Final Stored Volume ...... 370318004.894    370318.005
+  Continuity Error (%) .....         0.000
   
   
   *************************
   2D Solver Statistics
   *************************
-  Internal Steps ...........        352162
-  Face-Kernel Evals ........    5849927367
-  Avg Internal Step (s) ....        0.1176
-  Last Internal Step (s) ...        0.0613
-  Active Cells min/mean/max     86.9 / 97.5 / 99.7  (%)
-  LTS Tier 0 Occupancy (%) .          14.7
-  LTS Tier 1 Occupancy (%) .          32.2
-  LTS Tier 2 Occupancy (%) .          29.1
-  LTS Tier 3 Occupancy (%) .          24.0
+  Internal Steps ...........        288525
+  Face-Kernel Evals ........   10932539268
+  Avg Internal Step (s) ....        0.0873
+  Last Internal Step (s) ...        0.0660
+  Active Cells min/mean/max     97.8 / 99.8 /100.0  (%)
+  LTS Tier 0 Occupancy (%) .           2.4
+  LTS Tier 1 Occupancy (%) .          15.6
+  LTS Tier 2 Occupancy (%) .          31.5
+  LTS Tier 3 Occupancy (%) .          50.5
   
   
   
@@ -103,6 +103,6 @@
   
   
 
-  Analysis begun on:  Wed Dec  9 07:18:00 2026
-  Analysis ended on:  Wed Dec  9 07:24:43 2026
-  Total elapsed time: 00:06:43
+  Analysis begun on:  Wed Dec  9 08:58:55 2026
+  Analysis ended on:  Wed Dec  9 09:15:22 2026
+  Total elapsed time: 00:16:27
