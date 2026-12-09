@@ -1358,12 +1358,13 @@ export type ThematicStyle = {
   widthById?: Record<string, number>
 }
 
-function applyThematic(map: MapLibreMap, th: ThematicStyle | ThematicStyle[] | null | undefined) {
+function applyThematic(map: MapLibreMap, th: ThematicStyle | ThematicStyle[] | null | undefined, style: MapStyle | undefined) {
   if (!th) return
-  for (const t of Array.isArray(th) ? th : [th]) applyOneThematic(map, t)
+  for (const t of Array.isArray(th) ? th : [th]) applyOneThematic(map, t, style ?? {})
 }
 
-function applyOneThematic(map: MapLibreMap, t: ThematicStyle) {
+/** Colour by element on top of the built-in look, keeping the user's per-type size from the Layers panel. */
+function applyOneThematic(map: MapLibreMap, t: ThematicStyle, style: MapStyle) {
   const pairs: string[] = []
   for (const [id, c] of Object.entries(t.colorById)) pairs.push(id, c)
   const expr = (pairs.length ? ['match', ['to-string', ['get', 'id']], ...pairs, t.fallback] : t.fallback) as maplibregl.ExpressionSpecification
@@ -1371,14 +1372,15 @@ function applyOneThematic(map: MapLibreMap, t: ThematicStyle) {
     map.setPaintProperty('links', 'line-color', expr)
     const w: (string | number)[] = []
     for (const [id, px] of Object.entries(t.widthById ?? {})) w.push(id, px)
-    map.setPaintProperty('links', 'line-width', (w.length ? ['match', ['to-string', ['get', 'id']], ...w, 2] : 3.5) as maplibregl.DataDrivenPropertyValueSpecification<number>)
+    const width = w.length ? ['match', ['to-string', ['get', 'id']], ...w, 2] : 3.5
+    map.setPaintProperty('links', 'line-width', ['*', width, linkKindMatch((k) => styleSize(style, k))] as maplibregl.ExpressionSpecification)
   } else if (t.target === 'subcatchment' && map.getLayer('subs-fill')) {
     map.setPaintProperty('subs-fill', 'fill-color', expr)
     map.setPaintProperty('subs-fill', 'fill-opacity', 0.6)
   } else if (t.target === 'node' && map.getLayer('nodes-junction-depth')) {
     map.setLayoutProperty('nodes-junction-depth', 'visibility', 'visible')
     map.setPaintProperty('nodes-junction-depth', 'circle-color', expr)
-    map.setPaintProperty('nodes-junction-depth', 'circle-radius', 6)
+    map.setPaintProperty('nodes-junction-depth', 'circle-radius', 6 * styleSize(style, 'junction'))
     map.setPaintProperty('nodes-junction-depth', 'circle-stroke-width', 1)
     map.setFilter('nodes', ['match', ['get', 'node_kind'], 'outfall', true, 'storage', true, false])
   }
@@ -1977,7 +1979,7 @@ export function NetworkMap({
       ensureLayers(map, basemap, depthMax, flowMax, runoffMax, resultsSymbology, twodDepthMax, visibleLinkKinds)
       placeBuildings(map)
       applyMapStyle(map, layerStyleRef.current, resultsSymbology, flowMax, basemap)
-    applyThematic(map, thematicRef.current)
+    applyThematic(map, thematicRef.current, layerStyleRef.current)
       // The data the map was created with may be stale by now (results for the
       // shown time step often arrive while the style loads), so let the geometry
       // sync effect push the current features rather than this closure's.
@@ -2635,7 +2637,7 @@ export function NetworkMap({
     placeBuildings(map)
     applyScenarioOverlay(map, scenarioOverlay)
     applyMapStyle(map, layerStyle, resultsSymbology, flowMax, basemap)
-    applyThematic(map, thematicRef.current)
+    applyThematic(map, thematicRef.current, layerStyleRef.current)
     applyFlowTheme(map, isLightBasemap(basemap))
     ;(map.getSource('subs') as GeoJSONSource)?.setData(
       showSubcatchments ? subs : { type: 'FeatureCollection', features: [] },
@@ -2932,7 +2934,7 @@ export function NetworkMap({
       ensureLayers(map, basemap, depthMax, flowMax, runoffMax, resultsSymbology, twodDepthMax, visibleLinkKinds)
       placeBuildings(map)
       applyMapStyle(map, layerStyleRef.current, resultsSymbology, flowMax, basemap)
-    applyThematic(map, thematicRef.current)
+    applyThematic(map, thematicRef.current, layerStyleRef.current)
 
       // Custom WebGL path owns fill for large meshes — clear GeoJSON fill/source.
       if (useCustomMesh) {
@@ -3097,7 +3099,7 @@ export function NetworkMap({
       ensureLayers(map, basemap, depthMax, flowMax, runoffMax, resultsSymbology, twodDepthMax, visibleLinkKinds)
       placeBuildings(map)
       applyMapStyle(map, layerStyleRef.current, resultsSymbology, flowMax, basemap)
-    applyThematic(map, thematicRef.current)
+    applyThematic(map, thematicRef.current, layerStyleRef.current)
 
       if (!useCustomMesh || !compactMeshWgs) {
         if (map.getLayer(MESH2D_CUSTOM_LAYER_ID)) {
@@ -3219,7 +3221,7 @@ export function NetworkMap({
       ensureLayers(map, basemap, depthMax, flowMax, runoffMax, resultsSymbology, twodDepthMax, visibleLinkKinds)
       placeBuildings(map)
       applyMapStyle(map, layerStyleRef.current, resultsSymbology, flowMax, basemap)
-    applyThematic(map, thematicRef.current)
+    applyThematic(map, thematicRef.current, layerStyleRef.current)
 
       if (!showNetwork3D) {
         if (map.getLayer(NETWORK3D_CUSTOM_LAYER_ID)) {
@@ -3315,7 +3317,8 @@ export function NetworkMap({
       if (!map.getLayer('links')) return
       ensureLayers(map, basemap, depthMax, flowMax, runoffMax, resultsSymbology, twodDepthMax, visibleLinkKinds)
       placeBuildings(map)
-      applyThematic(map, thematic)
+      applyMapStyle(map, layerStyleRef.current, resultsSymbology, flowMax, basemap)
+      applyThematic(map, thematic, layerStyleRef.current)
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [thematic])
@@ -3326,7 +3329,8 @@ export function NetworkMap({
     if (!map || !styleReady(map)) return
     ensureLayers(map, basemap, depthMax, flowMax, runoffMax, resultsSymbology, twodDepthMax, visibleLinkKinds)
     placeBuildings(map)
-    applyThematic(map, thematicRef.current)
+    applyMapStyle(map, layerStyleRef.current, resultsSymbology, flowMax, basemap)
+    applyThematic(map, thematicRef.current, layerStyleRef.current)
 
     const wgs =
       boundaryGeoJson && boundaryGeoJson.features.length > 0
@@ -3367,7 +3371,8 @@ export function NetworkMap({
     if (!map || !styleReady(map)) return
     ensureLayers(map, basemap, depthMax, flowMax, runoffMax, resultsSymbology, twodDepthMax, visibleLinkKinds)
     placeBuildings(map)
-    applyThematic(map, thematicRef.current)
+    applyMapStyle(map, layerStyleRef.current, resultsSymbology, flowMax, basemap)
+    applyThematic(map, thematicRef.current, layerStyleRef.current)
 
     const previewWgs = meshPreviewGeoJson
       ? reprojectGeoJson(meshPreviewGeoJson, network.crs)
@@ -3449,7 +3454,8 @@ export function NetworkMap({
     if (!(map && styleReady(map))) return
     ensureLayers(map, basemap, depthMax, flowMax, runoffMax, resultsSymbology, twodDepthMax, visibleLinkKinds)
     placeBuildings(map)
-    applyThematic(map, thematicRef.current)
+    applyMapStyle(map, layerStyleRef.current, resultsSymbology, flowMax, basemap)
+    applyThematic(map, thematicRef.current, layerStyleRef.current)
     const src = map.getSource('mesh-2d-selection') as GeoJSONSource | undefined
     if (!src) return
     if (selectedTriangleIndex == null || selectedTriangleIndex < 0) {
