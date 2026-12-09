@@ -393,6 +393,17 @@ class RunArchiveService:
                 missing.append(rid)
         return envelope_of(reports, missing, limit)
 
+    def health(self, ids: list[str]) -> dict[str, Any]:
+        """Elements the runs' status reports name as trouble; see ``health_of``."""
+        reports: list[tuple[str, dict[str, Any]]] = []
+        missing: list[str] = []
+        for rid in dict.fromkeys(i for i in ids if i):
+            try:
+                reports.append((rid, self._report(rid)))
+            except HTTPException:
+                missing.append(rid)
+        return health_of(reports, missing)
+
 
 def envelope_of(reports: list[tuple[str, dict[str, Any]]], missing: list[str], limit: int = 2000) -> dict[str, Any]:
     """The envelope of parsed reports, ``[(run id, parse_report(...))]`` (see ``envelope``)."""
@@ -443,6 +454,49 @@ def envelope_of(reports: list[tuple[str, dict[str, Any]]], missing: list[str], l
         )
     units = next((rep.get("flood_volume_units") for _, rep in reports if rep.get("flood_volume_units")), None)
     return {"runs": [rid for rid, _ in reports], "missing": missing, "summary": summary, "flood_volume_units": units, "tables": tables}
+
+
+# Status-report notes that name elements → the issue each one is.
+HEALTH_TITLES: dict[str, str] = {
+    "Highest Continuity Errors": "continuity",
+    "Highest Flow Instability Indexes": "instability",
+    "Time-Step Critical Elements": "timestep",
+    "Most Frequent Nonconverging Nodes": "nonconverging",
+}
+_HEALTH_LINE = re.compile(r"^(Node|Link)\s+(\S+)\s+\((-?[\d.]+)%?\)")
+
+
+def health_of(reports: list[tuple[str, dict[str, Any]]], missing: list[str]) -> dict[str, Any]:
+    """Elements the status reports name as trouble (continuity error, flow instability, time-step
+    critical, not converging), across runs: for each issue its worst value, the run with it and
+    how many runs name the element. Worst first: named by the most runs, then the biggest value."""
+    found: dict[tuple[str, str], dict[str, Any]] = {}
+    for rid, rep in reports:
+        for d in rep.get("diagnostics", []):
+            issue = HEALTH_TITLES.get(d.get("title", ""))
+            if not issue:
+                continue
+            for ln in d.get("lines", []):
+                m = _HEALTH_LINE.match(ln.strip())
+                if not m:
+                    continue
+                kind = "node" if m.group(1) == "Node" else "link"
+                val = float(m.group(3))
+                e = found.setdefault((kind, m.group(2)), {"object_type": kind, "id": m.group(2), "runs": [], "issues": {}})
+                if rid not in e["runs"]:
+                    e["runs"].append(rid)
+                cur = e["issues"].get(issue)
+                if cur is None:
+                    e["issues"][issue] = {"value": val, "run": rid, "count": 1}
+                else:
+                    cur["count"] += 1
+                    if abs(val) > abs(cur["value"]):
+                        cur["value"], cur["run"] = val, rid
+    elements = sorted(
+        found.values(),
+        key=lambda e: (-len(e["runs"]), -len(e["issues"]), -max(abs(i["value"]) for i in e["issues"].values())),
+    )
+    return {"runs": [rid for rid, _ in reports], "missing": missing, "elements": elements}
 
 
 run_archive_service = RunArchiveService()

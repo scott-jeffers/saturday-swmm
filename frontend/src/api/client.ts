@@ -965,6 +965,14 @@ export type RunEnvelope = {
   }[]
 }
 
+/** Elements the runs' status reports name as trouble (continuity, instability, time step, convergence). */
+export type HealthIssue = 'continuity' | 'instability' | 'timestep' | 'nonconverging'
+export type RunHealth = {
+  runs: string[]
+  missing: string[]
+  elements: { object_type: 'node' | 'link'; id: string; runs: string[]; issues: Partial<Record<HealthIssue, { value: number; run: string; count: number }>> }[]
+}
+
 async function ensureStoredProjectOpen(): Promise<void> {
   if (reopenInFlight) return reopenInFlight
   const path = readStoredProjectPath()
@@ -1153,6 +1161,7 @@ export const api = {
     ),
   getCompareTargets: () => request<CompareTargets>('/api/runs/targets'),
   runMatrix: () => request<RunMatrix>('/api/runs/matrix'),
+  runHealth: (ids: string[]) => request<RunHealth>(`/api/runs/health?ids=${encodeURIComponent(ids.join(','))}`),
   worstCase: (ids: string[]) => request<RunEnvelope>(`/api/runs/envelope?ids=${encodeURIComponent(ids.join(','))}`),
   startBatch: (cells: { scenario: string; storm: string }[]) => request<BatchStatus>('/api/runs/batch', { method: 'POST', body: JSON.stringify({ cells }) }),
   batchStatus: () => request<BatchStatus>('/api/runs/batch'),

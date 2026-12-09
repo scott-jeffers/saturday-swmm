@@ -21,3 +21,16 @@ describe('worst case over runs', () => {
     expect(c1.values[links.columns.indexOf('Max/full flow')]).toEqual({ value: 0.2, run: 'r0' })
   })
 })
+
+describe('element health over runs', () => {
+  it('groups the status report’s element notes by element', async () => {
+    const { health } = await import('./router')
+    loadForTest('model.inp', '[TITLE]\nm\n', [{ rptText: RPT }, { rptText: RPT.replace('Node O1 (-50.00%)', 'Node O1 (-80.00%)') }])
+    const h = health(['r0', 'r1'])
+    const o1 = h.elements.find((e) => e.id === 'O1')!
+    expect(o1.object_type).toBe('node')
+    expect(o1.runs).toEqual(['r0', 'r1'])
+    expect(o1.issues.continuity).toEqual({ value: -80, run: 'r1', count: 2 })
+    expect(h.elements.find((e) => e.id === 'C1')?.issues.instability?.value).toBe(1)
+  })
+})

@@ -425,6 +425,47 @@ export function envelope(ids: string[], limit = 2000) {
   return { runs: reports.map(([id]) => id), missing, summary, flood_volume_units: units, tables }
 }
 
+/** Elements the runs' status reports name as trouble. Mirrors run_archive_service.health_of. */
+export function health(ids: string[]) {
+  const titles = T.health_titles as Record<string, string>
+  type Issue = { value: number; run: string; count: number }
+  type El = { object_type: 'node' | 'link'; id: string; runs: string[]; issues: Record<string, Issue> }
+  const found = new Map<string, El>()
+  const runs: string[] = []
+  const missing: string[] = []
+  for (const rid of [...new Set(ids.filter(Boolean))]) {
+    const r = getProject()?.results.find((x) => x.id === rid)
+    if (!r?.rptText) {
+      missing.push(rid)
+      continue
+    }
+    runs.push(rid)
+    for (const d of parseReport(r.rptText).diagnostics ?? []) {
+      const issue = titles[d.title]
+      if (!issue) continue
+      for (const ln of d.lines) {
+        const m = /^(Node|Link)\s+(\S+)\s+\((-?[\d.]+)%?\)/.exec(ln.trim())
+        if (!m) continue
+        const kind = m[1] === 'Node' ? 'node' : 'link'
+        const val = Number(m[3])
+        const key = `${kind}:${m[2]}`
+        let e = found.get(key)
+        if (!e) found.set(key, (e = { object_type: kind, id: m[2], runs: [], issues: {} }))
+        if (!e.runs.includes(rid)) e.runs.push(rid)
+        const cur = e.issues[issue]
+        if (!cur) e.issues[issue] = { value: val, run: rid, count: 1 }
+        else {
+          cur.count++
+          if (Math.abs(val) > Math.abs(cur.value)) [cur.value, cur.run] = [val, rid]
+        }
+      }
+    }
+  }
+  const worst = (e: El) => Math.max(...Object.values(e.issues).map((i) => Math.abs(i.value)))
+  const elements = [...found.values()].sort((a, b) => b.runs.length - a.runs.length || Object.keys(b.issues).length - Object.keys(a.issues).length || worst(b) - worst(a))
+  return { runs, missing, elements }
+}
+
 // --------------------------------------------------------------- router
 /** Requests the desktop app's Python code answers here, in the browser
  *  (py/backend.ts): editing, undo/redo, model tools, restore points. */
@@ -538,6 +579,8 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         }
         case '/api/runs/compare':
           return ok(compare(q.get('a') ?? '', q.get('b') ?? ''))
+        case '/api/runs/health':
+          return ok(health((q.get('ids') ?? '').split(',').map((x) => x.trim())))
         case '/api/runs/envelope':
           return ok(envelope((q.get('ids') ?? '').split(',').map((x) => x.trim())))
         case '/api/scenarios': {

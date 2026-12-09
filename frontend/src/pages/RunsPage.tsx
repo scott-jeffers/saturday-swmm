@@ -12,6 +12,7 @@ import { api, type RunCell, type RunMatrix, type Storm } from '../api/client'
 import { AlertDialog, Button, PageHeader, useToast } from '../components/ui'
 import { SectionNav } from '../components/layout/SectionNav'
 import { WorstCase } from '../components/results/WorstCase'
+import { ProblemElements } from '../components/results/ProblemElements'
 import { ManualLink } from '../components/ManualLink'
 import { cn } from '../lib/cn'
 import { useCompare } from '../lib/compare'
@@ -347,6 +348,7 @@ export function RunsPage() {
           <>
             <PageHeader title="Problems" description="Failed runs, continuity errors over 1%, warnings and out-of-date results." actions={<>{runActions}<ManualLink href={MANUAL.results}>In the manual</ManualLink></>} />
             {problems.length ? runTable(problems) : ran.length ? empty('No problems: every run finished, is up to date, has no warnings and keeps continuity within 1%.', true) : empty('Nothing has run yet.')}
+            <ProblemElements matrix={m} />
           </>
         ) : (
         <>
