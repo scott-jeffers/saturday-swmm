@@ -140,6 +140,12 @@ def compare_runs(a: str = Query(...), b: str = Query(...)) -> dict[str, Any]:
     return run_archive_service.compare(a, b)
 
 
+@router.get("/envelope")
+def envelope_runs(ids: str = Query(..., description="Run ids, comma-separated")) -> dict[str, Any]:
+    """The worst case over several runs: each element's largest value and the run that gave it."""
+    return run_archive_service.envelope([i.strip() for i in ids.split(",")])
+
+
 @router.get("/targets")
 def compare_targets() -> dict[str, Any]:
     """Runs (scenario × storm) the current results can be compared with."""

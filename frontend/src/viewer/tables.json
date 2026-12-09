@@ -1071,6 +1071,122 @@
    ]
   ]
  },
+ "envelope_tables": {
+  "Node Depth Summary": [
+   "node",
+   [
+    [
+     "Maximum Depth",
+     "Max depth"
+    ],
+    [
+     "Maximum HGL",
+     "Max HGL"
+    ]
+   ],
+   false
+  ],
+  "Node Flooding Summary": [
+   "node",
+   [
+    [
+     "Total Flood Volume",
+     "Flood volume"
+    ],
+    [
+     "Hours Flooded",
+     "Hours flooded"
+    ],
+    [
+     "Max Rate",
+     "Max flood rate"
+    ]
+   ],
+   true
+  ],
+  "Node Surcharge Summary": [
+   "node",
+   [
+    [
+     "Max Height Above Crown",
+     "Above crown"
+    ],
+    [
+     "Hours Surcharged",
+     "Hours surcharged"
+    ]
+   ],
+   true
+  ],
+  "Storage Volume Summary": [
+   "node",
+   [
+    [
+     "Max Pcnt Full",
+     "Max % full"
+    ],
+    [
+     "Maximum Volume",
+     "Max volume"
+    ],
+    [
+     "Maximum Outflow",
+     "Max outflow"
+    ]
+   ],
+   false
+  ],
+  "Link Flow Summary": [
+   "link",
+   [
+    [
+     "Max/Full Flow",
+     "Max/full flow"
+    ],
+    [
+     "Maximum Flow",
+     "Max flow"
+    ],
+    [
+     "Maximum Velocity",
+     "Max velocity"
+    ],
+    [
+     "Max/Full Depth",
+     "Max/full depth"
+    ]
+   ],
+   false
+  ],
+  "Conduit Surcharge Summary": [
+   "link",
+   [
+    [
+     "Hours Capacity Limited",
+     "Hours capacity limited"
+    ],
+    [
+     "Hours Full Both Ends",
+     "Hours full"
+    ]
+   ],
+   true
+  ],
+  "Subcatchment Runoff Summary": [
+   "subcatchment",
+   [
+    [
+     "Peak Runoff",
+     "Peak runoff"
+    ],
+    [
+     "Total Runoff Volume",
+     "Runoff volume"
+    ]
+   ],
+   false
+  ]
+ },
  "summary_keys": [
   "flooded_nodes",
   "flood_volume",

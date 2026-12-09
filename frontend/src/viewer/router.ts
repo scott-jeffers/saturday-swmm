@@ -364,6 +364,67 @@ function compare(a: string, b: string, limit = 300) {
   return { a, b, summary, flood_volume_units: rb.flood_volume_units || ra.flood_volume_units, tables }
 }
 
+/** The worst case over several runs: for every element and column, the largest value any run
+ *  gave and which run gave it. Mirrors run_archive_service.envelope_of. */
+export function envelope(ids: string[], limit = 2000) {
+  const reports: [string, ReturnType<typeof parseReport>][] = []
+  const missing: string[] = []
+  for (const id of [...new Set(ids.filter(Boolean))]) {
+    const r = getProject()?.results.find((x) => x.id === id)
+    if (r?.rptText) reports.push([id, parseReport(r.rptText)])
+    else missing.push(id)
+  }
+  const summary = T.summary_keys.slice(0, 4).map((k) => {
+    let value: number | null = null
+    let run: string | null = null
+    for (const [id, rep] of reports) {
+      const v = (rep as Record<string, unknown>)[k]
+      if (typeof v === 'number' && (value === null || v > value)) [value, run] = [v, id]
+    }
+    return { key: k, value, run }
+  })
+  type Cell = { value: number | null; run: string | null }
+  const tables = []
+  for (const [title, [kind, cols, zero]] of Object.entries(T.envelope_tables as unknown as Record<string, [string, [string, string][], boolean]>)) {
+    const found = reports.flatMap(([id, rep]) => rep.tables.filter((t) => t.title === title).map((t) => [id, t] as const))
+    if (!found.length) continue
+    const ref = found[0][1]
+    const idx = new Map(ref.columns.map((c, i) => [c, i]))
+    const best = new Map<string, Cell[]>()
+    for (const [id, t] of found) {
+      const tidx = new Map(t.columns.map((c, i) => [c, i]))
+      for (const r of t.rows) {
+        const oid = String(r[0])
+        let cur = best.get(oid)
+        if (!cur) best.set(oid, (cur = cols.map(() => ({ value: null, run: null }))))
+        cols.forEach(([c], j) => {
+          const i = tidx.get(c)
+          const v = i === undefined ? undefined : r[i]
+          if (typeof v === 'number' && (cur![j].value === null || v > cur![j].value!)) cur![j] = { value: v, run: id }
+        })
+      }
+    }
+    // A run that doesn't list an element had none of it (no flooding, no surcharge).
+    if (zero) for (const cur of best.values()) cur.forEach((c, j) => { if (c.value === null) cur[j] = { value: 0, run: null } })
+    const rows = [...best].map(([id, values]) => ({ id, values }))
+    rows.sort((a, b) => {
+      for (let k = 0; k < cols.length; k++) {
+        const x = a.values[k].value ?? -Infinity
+        const y = b.values[k].value ?? -Infinity
+        if (x !== y) return y - x
+      }
+      return 0
+    })
+    tables.push({
+      title, object: kind, columns: cols.map(([, l]) => l),
+      units: cols.map(([c]) => (idx.has(c) ? ref.units[idx.get(c)!] ?? '' : '')),
+      rows: rows.slice(0, limit), total: rows.length,
+    })
+  }
+  const units = reports.map(([, r]) => r.flood_volume_units).find(Boolean) ?? null
+  return { runs: reports.map(([id]) => id), missing, summary, flood_volume_units: units, tables }
+}
+
 // --------------------------------------------------------------- router
 /** Requests the desktop app's Python code answers here, in the browser
  *  (py/backend.ts): editing, undo/redo, model tools, restore points. */
@@ -477,6 +538,8 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         }
         case '/api/runs/compare':
           return ok(compare(q.get('a') ?? '', q.get('b') ?? ''))
+        case '/api/runs/envelope':
+          return ok(envelope((q.get('ids') ?? '').split(',').map((x) => x.trim())))
         case '/api/scenarios': {
           // A model with no scenarios yet doesn't need the editor started to say so.
           if (!backendStarted() && !p.projectFiles?.['scenarios.json'])

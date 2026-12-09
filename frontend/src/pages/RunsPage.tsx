@@ -5,12 +5,13 @@
  * pick any other cell to compare against.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ArrowLeftRight, CheckCircle2, CloudRain, Eye, FileText, GitBranch, History, LayoutGrid, Loader2, Map as MapIcon, MoreHorizontal, Play, Plus, RotateCw, Square, Trash2, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, ShieldAlert, ArrowLeftRight, CheckCircle2, CloudRain, Eye, FileText, GitBranch, History, LayoutGrid, Loader2, Map as MapIcon, MoreHorizontal, Play, Plus, RotateCw, Square, Trash2, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type RunCell, type RunMatrix, type Storm } from '../api/client'
 import { AlertDialog, Button, PageHeader, useToast } from '../components/ui'
 import { SectionNav } from '../components/layout/SectionNav'
+import { WorstCase } from '../components/results/WorstCase'
 import { ManualLink } from '../components/ManualLink'
 import { cn } from '../lib/cn'
 import { useCompare } from '../lib/compare'
@@ -59,10 +60,11 @@ function when(iso: string | null) {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
-type View = 'grid' | 'log' | 'problems'
+type View = 'grid' | 'log' | 'worst' | 'problems'
 const VIEWS: { id: View; label: string; icon: LucideIcon; group: string }[] = [
   { id: 'grid', label: 'Scenarios × storms', icon: LayoutGrid, group: 'Runs' },
   { id: 'log', label: 'Run log', icon: History, group: 'Runs' },
+  { id: 'worst', label: 'Worst case', icon: ShieldAlert, group: 'Results' },
   { id: 'problems', label: 'Problems', icon: AlertTriangle, group: 'Checks' },
 ]
 
@@ -327,7 +329,7 @@ export function RunsPage() {
         tone="text-ic-scen"
         value={view}
         onChange={(v) => setView(v as View)}
-        items={VIEWS.map((v) => ({ ...v, count: v.id === 'grid' ? all.length : v.id === 'log' ? ran.length : problems.length }))}
+        items={VIEWS.map((v) => ({ ...v, count: v.id === 'grid' ? all.length : v.id === 'log' ? ran.length : v.id === 'worst' ? null : problems.length }))}
       />
       <div className="min-h-0 min-w-0 flex-1 overflow-auto">
       <div className="mx-auto max-w-6xl px-5 pb-10 pt-5 sm:px-6">
@@ -335,6 +337,11 @@ export function RunsPage() {
           <>
             <PageHeader title="Run log" description="Every run with results, newest first." actions={<>{runActions}<ManualLink href={MANUAL.results}>In the manual</ManualLink></>} />
             {ran.length ? runTable(ran) : empty('Nothing has run yet.')}
+          </>
+        ) : view === 'worst' ? (
+          <>
+            <PageHeader title="Worst case" description="Each element's worst result over a scenario's storms, and the storm that gave it." actions={<>{runActions}<ManualLink href={MANUAL.results}>In the manual</ManualLink></>} />
+            <WorstCase matrix={m} onGoToGrid={() => setView('grid')} />
           </>
         ) : view === 'problems' ? (
           <>
