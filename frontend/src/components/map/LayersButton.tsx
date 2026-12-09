@@ -1,5 +1,5 @@
 import { ToolbarFit } from '../ui/fit'
-import { ChevronRight, Crosshair, Eye, EyeOff, Layers, Mountain, MountainSnow, MousePointerClick, Paintbrush, Waves, PanelLeftClose, RotateCcw, Table2, X } from 'lucide-react'
+import { ChevronRight, CloudFog, Crosshair, Eye, EyeOff, Layers, Mountain, MountainSnow, MousePointerClick, Paintbrush, Waves, PanelLeftClose, RotateCcw, Table2, X } from 'lucide-react'
 import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { cn } from '../../lib/cn'
 import {
@@ -34,6 +34,14 @@ const BACKGROUNDS: { mode: BasemapMode; label: string; swatch: CSSProperties }[]
     swatch: {
       background:
         'linear-gradient(115deg, transparent 44%, #f6d27a 44% 50%, transparent 50%), linear-gradient(20deg, transparent 58%, #fff 58% 64%, transparent 64%), linear-gradient(160deg, #cfe3c4 0 30%, #eeeae2 30%)',
+    },
+  },
+  {
+    mode: 'topo',
+    label: 'Topo',
+    swatch: {
+      background:
+        'radial-gradient(ellipse at 30% 35%, transparent 0 18%, #a7825c55 19% 21%, transparent 22% 30%, #a7825c44 31% 33%, transparent 34%), linear-gradient(115deg, transparent 46%, #fff 46% 50%, transparent 50%), linear-gradient(160deg, #d6dfc6 0 35%, #efebe1 35% 75%, #b4c6cd 75%)',
     },
   },
   {
@@ -120,6 +128,9 @@ export type LayersButtonProps = {
     onHillshade: (v: boolean) => void
     relief: boolean
     onRelief: (v: boolean) => void
+    /** Distance haze and depth blur when the map is tilted. */
+    haze?: boolean
+    onHaze?: (v: boolean) => void
     exaggeration: number
     onExaggeration: (v: number) => void
     /** Why 3D terrain can't be on right now (3D pipes), if so. */
@@ -542,6 +553,17 @@ function LayersBody(p: LayersButtonProps) {
                   )}
                 </label>
               </li>
+              {p.terrain.onHaze && (
+                <li>
+                  <label className={rowClass} title="Fog toward the horizon and a soft blur at the top and bottom of a tilted map">
+                    <LayerCheck checked={Boolean(p.terrain.haze)} onChange={p.terrain.onHaze} label="Show haze and depth blur" />
+                    <span className="flex w-4 justify-center">
+                      <CloudFog className="h-3.5 w-3.5 text-muted" aria-hidden />
+                    </span>
+                    <span className="flex-1 truncate text-fg-soft">Haze and depth blur</span>
+                  </label>
+                </li>
+              )}
             </>
           )}
           {p.floodplain?.available && (

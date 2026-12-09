@@ -61,7 +61,9 @@ import {
   isChangeSymbology,
 } from '../../lib/resultsSymbology'
 import type { DrawMode } from './MapToolbar'
-import { BLANK_DARK, BLANK_LIGHT, CANVAS_MAXZOOM, CARTO_ATTRIBUTION, CARTO_TILES, effectiveBasemap, emptyStyle, isLightBasemap, type BasemapMode, type MapBackground } from './MapCanvas'
+import { BLANK_DARK, BLANK_LIGHT, CANVAS_MAXZOOM, CARTO_ATTRIBUTION, CARTO_TILES, effectiveBasemap, emptyStyle, isLightBasemap, TOPO_PAPER, type BasemapMode, type MapBackground } from './MapCanvas'
+import { syncTopo, TOPO_HILLSHADE_PAINT } from './layers/topo'
+import { followTilt, syncHaze } from './layers/haze'
 import { useResolvedTheme } from '../../lib/theme'
 import { getPref } from '../../lib/prefs'
 import {
@@ -188,6 +190,8 @@ interface NetworkMapProps {
   showHillshade?: boolean
   /** 3D terrain: the ground rises when the map is tilted; the model sits on it. */
   show3DTerrain?: boolean
+  /** Distance haze and a tilt-shift blur at the screen's far and near edges, when tilted. */
+  showHaze?: boolean
   /** Height multiplier for 3D terrain. */
   terrainExaggeration?: number
   /** Measure tool; map selection and editing pause while it is on. */
@@ -1474,6 +1478,7 @@ export function NetworkMap({
   show3DBuildings = false,
   showHillshade = false,
   show3DTerrain = false,
+  showHaze = false,
   terrainExaggeration = DEFAULT_TERRAIN_EXAGGERATION,
   measureMode = null,
   onMeasureChange,
@@ -1687,6 +1692,9 @@ export function NetworkMap({
   const projectInfo = useQuery({ queryKey: ['project'], queryFn: api.currentProject, staleTime: 30_000 })
   const crsAreaRef = useRef<[number, number, number, number] | null>(null)
   crsAreaRef.current = projectInfo.data?.crs_area ?? null
+  // Topo contours in feet for US-unit models, metres otherwise.
+  const topoFeetRef = useRef(true)
+  topoFeetRef.current = ['CFS', 'GPM', 'MGD'].includes(String(projectInfo.data?.flow_units ?? 'CFS').toUpperCase())
   networkRef.current = network
 
   const wgsMesh = meshGeoJson ?? null
@@ -2574,7 +2582,13 @@ export function NetworkMap({
     setVis('custom-tiles', false)
     setVis('canvas-light', false)
     setVis('canvas-dark', false)
-    if (basemap === 'light' || basemap === 'dark') {
+    syncTopo(map, basemap === 'topo', insertBefore, topoFeetRef.current)
+    if (basemap === 'topo') {
+      setVis('osm', false)
+      setVis('esri-imagery', false)
+      setVis('esri-labels', false)
+      map.setPaintProperty('background', 'background-color', TOPO_PAPER)
+    } else if (basemap === 'light' || basemap === 'dark') {
       ensureCarto(basemap)
       setVis('osm', false)
       setVis('esri-imagery', false)
@@ -2796,8 +2810,24 @@ export function NetworkMap({
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
-    return whenMapStyleReady(map, () => syncHillshade(map, showHillshade, isLightBasemap(basemap)))
+    // The Topo basemap always has its warm shading.
+    const topo = basemap === 'topo'
+    return whenMapStyleReady(map, () => syncHillshade(map, showHillshade || topo, isLightBasemap(basemap), topo ? TOPO_HILLSHADE_PAINT : undefined))
   }, [showHillshade, basemap, backgroundLayers])
+
+  // Haze and depth blur: fog in MapLibre, blur as CSS bands that follow the tilt.
+  const hazeRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    return whenMapStyleReady(map, () => syncHaze(map, showHaze, isLightBasemap(basemap)))
+  }, [showHaze, basemap])
+  useEffect(() => {
+    const map = mapRef.current
+    const el = hazeRef.current
+    if (!map || !el || !showHaze) return
+    return followTilt(map, el)
+  }, [showHaze])
 
   // 3D terrain. Off under 3D pipes, which show the network below a flat ground.
   const terrainOn = show3DTerrain && !showNetwork3D
@@ -3783,6 +3813,12 @@ export function NetworkMap({
   return (
     <div className="network-map relative h-full min-h-0 flex-1">
       <div ref={containerRef} className="network-map-canvas h-full w-full min-h-0" />
+      {showHaze && (
+        <div ref={hazeRef} className="map-tiltshift pointer-events-none absolute inset-0 z-[1]" aria-hidden>
+          <div className="map-tiltshift-far" />
+          <div className="map-tiltshift-near" />
+        </div>
+      )}
       <div
         ref={hoverElRef}
         className="map-overlay pointer-events-none absolute z-30 px-2 py-1 text-[11px]"

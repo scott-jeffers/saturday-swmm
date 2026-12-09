@@ -6,7 +6,7 @@
 import type { StyleSpecification } from 'maplibre-gl'
 
 /** `custom`: an XYZ or WMS tile URL the user gives (see NetworkMap customTilesUrl). */
-export type BasemapMode = 'projected' | 'osm' | 'light' | 'dark' | 'hybrid' | 'custom'
+export type BasemapMode = 'projected' | 'osm' | 'topo' | 'light' | 'dark' | 'hybrid' | 'custom'
 /** What the map draws: "None" (projected) follows the app theme. */
 export type MapBackground = BasemapMode | 'projected-light'
 /** "None" in light mode. */
@@ -25,7 +25,13 @@ export const CARTO_TILES: Record<'light' | 'dark', string[]> = {
 export const CARTO_ATTRIBUTION = 'Esri, HERE, Garmin, © OpenStreetMap contributors'
 export const CANVAS_MAXZOOM = 16
 
+/** Paper colour of the Topo basemap (its layers are added by layers/topo.ts). */
+export const TOPO_PAPER = '#efebe1'
+
 export function emptyStyle(basemap: MapBackground): StyleSpecification {
+  if (basemap === 'topo') {
+    return { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': TOPO_PAPER } }] }
+  }
   if (basemap === 'light' || basemap === 'dark') {
     const id = `canvas-${basemap}`
     return {
@@ -106,5 +112,5 @@ export function emptyStyle(basemap: MapBackground): StyleSpecification {
 }
 
 export function isLightBasemap(basemap: MapBackground): boolean {
-  return basemap === 'osm' || basemap === 'light' || basemap === 'hybrid' || basemap === 'custom' || basemap === 'projected-light'
+  return basemap === 'osm' || basemap === 'topo' || basemap === 'light' || basemap === 'hybrid' || basemap === 'custom' || basemap === 'projected-light'
 }

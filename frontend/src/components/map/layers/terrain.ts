@@ -37,7 +37,7 @@ function ensureDem(map: MapLibreMap, id: string) {
 }
 
 /** Basemap and raster backgrounds sit under the shading; everything else sits above it. */
-const UNDER_SHADING = /^(background|osm|esri-imagery|canvas-.*|custom-tiles|bg-dem-.*|bg-tile-.*)$/
+const UNDER_SHADING = /^(background|osm|esri-imagery|canvas-.*|custom-tiles|bg-dem-.*|bg-tile-.*|topo-base-.*)$/
 
 /** Keep the shading right above the basemap and the raster backgrounds, under the model. */
 export function placeHillshade(map: MapLibreMap) {
@@ -61,18 +61,19 @@ export function placeHillshade(map: MapLibreMap) {
   if (at !== wantAt) map.moveLayer(HILLSHADE_LAYER, before)
 }
 
-/** Shaded relief under the model, tuned for light or dark basemaps. */
-export function syncHillshade(map: MapLibreMap, on: boolean, light: boolean) {
+/** Shaded relief under the model, tuned for light or dark basemaps (or the Topo basemap's warm paint). */
+export function syncHillshade(map: MapLibreMap, on: boolean, light: boolean, warm?: Record<string, string | number>) {
   if (!on) {
     if (map.getLayer(HILLSHADE_LAYER)) map.setLayoutProperty(HILLSHADE_LAYER, 'visibility', 'none')
     return
   }
   ensureDem(map, HILLSHADE_SOURCE)
-  const paint = light
+  const neutral = light
     ? { 'hillshade-shadow-color': '#3f3a30', 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#5a5446', 'hillshade-exaggeration': 0.45 }
     : { 'hillshade-shadow-color': '#000000', 'hillshade-highlight-color': '#cbd5e1', 'hillshade-accent-color': '#0f172a', 'hillshade-exaggeration': 0.5 }
+  const paint: Record<string, string | number> = { 'hillshade-illumination-direction': 335, ...(warm ?? neutral) }
   if (!map.getLayer(HILLSHADE_LAYER)) {
-    map.addLayer({ id: HILLSHADE_LAYER, type: 'hillshade', source: HILLSHADE_SOURCE, paint })
+    map.addLayer({ id: HILLSHADE_LAYER, type: 'hillshade', source: HILLSHADE_SOURCE, paint: paint as never })
   } else {
     map.setLayoutProperty(HILLSHADE_LAYER, 'visibility', 'visible')
     for (const [k, v] of Object.entries(paint)) map.setPaintProperty(HILLSHADE_LAYER, k, v)
