@@ -13,6 +13,7 @@ describe('example scenarios', () => {
     ['Exton_Stormwater', 'exton'],
     ['Exton_2D', 'exton-2d'],
     ['Storage_LID', 'storage-lid'],
+    ['Tools_Tour', 'tools-tour'],
   ]) {
     it(`rebuilds ${stem}'s scenario model exactly`, () => {
       const idx = JSON.parse(readFileSync(join(root, 'examples', ex, 'scenarios.json'), 'utf8')) as { scenarios: { id: string; parent: string | null; inp: string }[] }

@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "storms": [
+    {
+      "id": "2-year-24-hour",
+      "name": "2-year 24-hour",
+      "kind": "design",
+      "file": "2-year-24-hour.dat",
+      "station": "STORM",
+      "format": "VOLUME",
+      "interval": "0:05",
+      "units": "IN",
+      "start": "2024-06-01T00:00",
+      "end": "2024-06-02T00:00",
+      "after_hours": 6.0,
+      "total": 3.2604,
+      "return_period": 2,
+      "duration_hr": 24,
+      "note": "NOAA Atlas 14 2-year 24-hour 3.26 in, NRCS Type II",
+      "created": "2026-12-09T04:32:20"
+    },
+    {
+      "id": "100-year-24-hour",
+      "name": "100-year 24-hour",
+      "kind": "design",
+      "file": "100-year-24-hour.dat",
+      "station": "STORM",
+      "format": "VOLUME",
+      "interval": "0:05",
+      "units": "IN",
+      "start": "2024-06-01T00:00",
+      "end": "2024-06-02T00:00",
+      "after_hours": 6.0,
+      "total": 7.6998,
+      "return_period": 100,
+      "duration_hr": 24,
+      "note": "NOAA Atlas 14 100-year 24-hour 7.7 in, NRCS Type II",
+      "created": "2026-12-09T04:32:20"
+    }
+  ]
+}

@@ -20,6 +20,7 @@ PAIRS = {  # desktop example -> viewer folder and stem
     "Exton_2D": "exton-2d",
     "Storage_LID": "storage-lid",
     "Green_Roof_Richards": "green-roof",
+    "Tools_Tour": "tools-tour",
 }
 
 
@@ -32,6 +33,9 @@ def edits(a: str, b: str) -> list[list]:
 def main() -> int:
     for ex, stem in PAIRS.items():
         src = ROOT / "examples" / ex
+        if not (src / "scenarios.json").is_file():
+            print(f"{stem}: skipped, {ex} isn't built here")
+            continue
         idx = json.loads((src / "scenarios.json").read_text(encoding="utf-8"))
         texts = {s["id"]: (src / s["inp"]).read_text(encoding="utf-8") for s in idx["scenarios"]}
         patches = {}

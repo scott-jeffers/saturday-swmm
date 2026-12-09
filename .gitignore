@@ -51,6 +51,12 @@ examples/**/*.csv
 !examples/Drexel_Campus/scenarios/no-lid/*.out
 !examples/Drexel_Campus/.Drexel_Campus.lid/
 !examples/Drexel_Campus/.Drexel_Campus.lid/*.txt
+!examples/Tools_Tour/scenarios.json
+!examples/Tools_Tour/scenarios/
+!examples/Tools_Tour/*.rpt
+!examples/Tools_Tour/*.out
+!examples/Tools_Tour/scenarios/rain-year/*.rpt
+!examples/Tools_Tour/scenarios/rain-year/*.out
 !examples/Philadelphia_Sanitary/source/*.csv
 !examples/Philadelphia_Sanitary/scenarios.json
 !examples/Philadelphia_Sanitary/scenarios/
@@ -84,6 +90,8 @@ examples/Exton_Stormwater/source/roads.geojson
 **/gis/
 # ...except the Drexel example's background layers, which ship with it
 !examples/Drexel_Campus/gis/
+!examples/Tools_Tour/gis/
+!frontend/public/examples/tools-tour/gis/
 !examples/Philadelphia_Sanitary/gis/
 !frontend/public/examples/philly-sanitary/gis/
 !examples/Exton_Stormwater/gis/
@@ -156,6 +164,9 @@ dist-viewer/
 !frontend/public/examples/exton-groundwater/
 !frontend/public/examples/exton-groundwater/*.out
 !frontend/public/examples/exton-groundwater/*.rpt
+!frontend/public/examples/tools-tour/
+!frontend/public/examples/tools-tour/*.out
+!frontend/public/examples/tools-tour/*.rpt
 
 
 # Runs of a scenario under a library storm (made by the app)

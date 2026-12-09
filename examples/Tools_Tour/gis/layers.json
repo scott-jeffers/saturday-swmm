@@ -1,0 +1,111 @@
+{
+  "layers": [
+    {
+      "id": "vec_building_footprints_bedfc934",
+      "name": "Building footprints",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": true,
+      "opacity": 0.55,
+      "z_order": 0,
+      "bounds": {
+        "west": -75.19991198788928,
+        "south": 39.950235382065664,
+        "east": -75.18069857823272,
+        "north": 39.96438378899127
+      },
+      "feature_count": 1284,
+      "geometry_types": [
+        "MultiPolygon",
+        "Polygon"
+      ],
+      "fields": [
+        "address",
+        "building_name",
+        "approx_hgt"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_building_footprints_bedfc934.geojson",
+      "preview_rel": "preview/vec_building_footprints_bedfc934.geojson",
+      "meta_rel": "preview/vec_building_footprints_bedfc934_meta.json",
+      "style": {
+        "color": "#6b7280",
+        "fill_opacity": 0.35,
+        "line_width": 0.5
+      }
+    },
+    {
+      "id": "vec_proposed_manholes_add_to_the_model_f8b892e1",
+      "name": "Proposed manholes (add to the model)",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": true,
+      "opacity": 0.55,
+      "z_order": 1,
+      "bounds": {
+        "west": -75.2003187363875,
+        "south": 39.95737650000001,
+        "east": -75.19810335959693,
+        "north": 39.9575492
+      },
+      "feature_count": 3,
+      "geometry_types": [
+        "Point"
+      ],
+      "fields": [
+        "name",
+        "invert_ft",
+        "rim_ft",
+        "depth_ft",
+        "status"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_proposed_manholes_add_to_the_model_f8b892e1.geojson",
+      "preview_rel": "preview/vec_proposed_manholes_add_to_the_model_f8b892e1.geojson",
+      "meta_rel": "preview/vec_proposed_manholes_add_to_the_model_f8b892e1_meta.json",
+      "style": {
+        "color": "#e4572e",
+        "point_radius": 4,
+        "label_field": "name"
+      }
+    },
+    {
+      "id": "vec_proposed_pipes_add_to_the_model_ae93c0e7",
+      "name": "Proposed pipes (add to the model)",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": true,
+      "opacity": 0.55,
+      "z_order": 2,
+      "bounds": {
+        "west": -75.20032027905474,
+        "south": 39.95731079999998,
+        "east": -75.19699801291782,
+        "north": 39.9575492
+      },
+      "feature_count": 3,
+      "geometry_types": [
+        "LineString"
+      ],
+      "fields": [
+        "name",
+        "diameter_in",
+        "material",
+        "status"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_proposed_pipes_add_to_the_model_ae93c0e7.geojson",
+      "preview_rel": "preview/vec_proposed_pipes_add_to_the_model_ae93c0e7.geojson",
+      "meta_rel": "preview/vec_proposed_pipes_add_to_the_model_ae93c0e7_meta.json",
+      "style": {
+        "color": "#e4572e",
+        "line_width": 2.5,
+        "label_field": "name"
+      }
+    }
+  ],
+  "project_crs": "EPSG:2272"
+}

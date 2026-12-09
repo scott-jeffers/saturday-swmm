@@ -29,6 +29,8 @@ const EXAMPLES = {
   gr: ['green-roof/green-roof.inp', 'green-roof/green-roof-richards.rpt', 'green-roof/green-roof-richards.out', 'green-roof/green-roof.rpt', 'green-roof/green-roof.out'],
   gw: ['exton-groundwater/exton-groundwater.inp', 'exton-groundwater/exton-groundwater.rpt', 'exton-groundwater/exton-groundwater.out', 'exton-groundwater/exton-groundwater.ss2d.gz'],
   slid: ['storage-lid/storage-lid.inp', 'storage-lid/storage-lid-pond.rpt', 'storage-lid/storage-lid-pond.out', 'storage-lid/storage-lid-passive.rpt', 'storage-lid/storage-lid-passive.out', 'storage-lid/storage-lid.rpt', 'storage-lid/storage-lid.out'],
+  // The 10-year run last, so it opens as the current run (Design checks read it).
+  tour: ['tools-tour/tools-tour.inp', 'tools-tour/tools-tour-year.rpt', 'tools-tour/tools-tour-year.out', 'tools-tour/tools-tour-100yr.rpt', 'tools-tour/tools-tour-100yr.out', 'tools-tour/tools-tour-2yr.rpt', 'tools-tour/tools-tour-2yr.out', 'tools-tour/tools-tour.rpt', 'tools-tour/tools-tour.out'],
   bgr: ['blue-green-roof/blue-green-roof.inp', 'blue-green-roof/blue-green-roof.rpt', 'blue-green-roof/blue-green-roof.out', 'blue-green-roof/blue-green-roof.ss2d.gz', 'blue-green-roof/blue-green-roof.lidnodes.json'],
 } as const
 
@@ -45,6 +47,7 @@ const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   gw: 'EPSG:2272',
   gr: 'EPSG:2272',
   bgr: 'EPSG:2272',
+  tour: 'EPSG:2272',
 }
 
 /** Background GIS layers some examples open with (GeoJSON in lon/lat, under examples/). */
@@ -58,6 +61,11 @@ const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>> = {
     { file: 'blue-green-roof/gis/roofs-green.geojson', name: 'Green roofs', visible: true, style: { color: '#4f9d4a', fill_opacity: 0.85, line_width: 0.8 } },
     { file: 'blue-green-roof/gis/roofs-blue-green.geojson', name: 'Blue-green roofs', visible: true, style: { color: '#2c9fb8', fill_opacity: 0.85, line_width: 0.8 } },
     { file: 'blue-green-roof/gis/street-names.geojson', name: 'Street names', visible: true, style: { color: '#1f2937', point_radius: 0, label_field: 'name' } },
+  ],
+  tour: [
+    { file: 'tools-tour/gis/buildings.geojson', name: 'Building footprints', visible: true, style: { color: '#6b7280', fill_opacity: 0.35, line_width: 0.5 } },
+    { file: 'tools-tour/gis/proposed-manholes.geojson', name: 'Proposed manholes (add to the model)', visible: true, style: { color: '#e4572e', point_radius: 4, label_field: 'name' } },
+    { file: 'tools-tour/gis/proposed-pipes.geojson', name: 'Proposed pipes (add to the model)', visible: true, style: { color: '#e4572e', line_width: 2.5, label_field: 'name' } },
   ],
   drexel: [
     { file: 'drexel/gis/buildings.geojson', name: 'Building footprints', visible: true, style: { color: '#6b7280', fill_opacity: 0.35, line_width: 0.5 } },
@@ -100,8 +108,10 @@ const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>> = {
  * Examples with two or more runs (a design and its alternatives), opened named and ready to compare.
  * `other` is the run compared against; `more` are further alternatives, in the order of their scenarios.
  * `twod`: the alternative has its own 2D results, <stem><other>.ss2d.gz.
+ * A run with a `storm` is the base model under that storm (from the example's storms/), not a scenario.
  */
-const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: string; label: string; other: string; otherLabel: string; more?: { other: string; otherLabel: string }[]; lid: boolean; twod?: boolean }>> = {
+type PairRun = { other: string; otherLabel: string; storm?: string }
+const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: string; label: string; other: string; otherLabel: string; otherStorm?: string; more?: PairRun[]; storms?: boolean; lid: boolean; twod?: boolean }>> = {
   lid: { dir: 'lid-sample', stem: 'lid-sample', label: 'With LID', other: '-nolid', otherLabel: 'No LID (fully impervious)', lid: true },
   drexel: { dir: 'drexel', stem: 'drexel', label: 'With LID', other: '-nolid', otherLabel: 'No LID (campus today)', lid: true },
   phl: { dir: 'philly-sanitary', stem: 'philly-sanitary', label: 'Existing system', other: '-rehab', otherLabel: 'Bustleton I/I reduction', lid: false },
@@ -111,6 +121,10 @@ const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: string; 
   // Storage-node LIDs have no per-unit LID reports, so lid is false.
   gr: { dir: 'green-roof', stem: 'green-roof', label: 'Layered (SWMM style)', other: '-richards', otherLabel: 'Richards 1D', lid: false },
   slid: { dir: 'storage-lid', stem: 'storage-lid', label: 'Smart valve', other: '-passive', otherLabel: 'Passive underdrain', more: [{ other: '-pond', otherLabel: 'Plain detention pond' }], lid: false },
+  tour: {
+    dir: 'tools-tour', stem: 'tools-tour', label: '10-year storm', other: '-2yr', otherLabel: '2-year storm', otherStorm: '2-year-24-hour', storms: true,
+    more: [{ other: '-100yr', otherLabel: '100-year storm', storm: '100-year-24-hour' }, { other: '-year', otherLabel: 'Rain year (synthetic)' }], lid: false,
+  },
 }
 
 /** The example cards: a picture of each network (examples/thumbs, drawn from its .inp) and what's in it. */
@@ -124,6 +138,11 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     key: 'drexel', thumb: 'drexel', title: 'Drexel campus', place: 'Philadelphia, United States', size: 'About 6 MB',
     about: '97 Drexel University parcels with and without green roofs, permeable pavement and bioretention, on assumed pipes.',
     tags: ['114 links', 'LID controls', '2 runs to compare', 'GIS layers'],
+  },
+  {
+    key: 'tour', thumb: 'tools-tour', title: 'Tools tour', place: 'Philadelphia, United States', size: 'About 12 MB',
+    about: 'The Drexel campus sewers set up to show the analysis tools: four undersized pipes for Design checks → Fix, a pipe that goes unstable for Runs → Problems, the 2-, 10- and 100-year storms for Runs → Worst case, a synthetic rain year for Results → Statistics (pick the Rain year run), and proposed manholes and pipes to add from Map → Layers.',
+    tags: ['Design checks', 'Worst case', 'Statistics', 'Add a GIS layer', '4 runs'],
   },
   {
     key: 'slid', thumb: 'storage-lid', title: 'Bioretention cell on a storage node', place: 'Synthetic site', size: 'Under 1 MB',
@@ -248,12 +267,31 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
         try {
           const sc = p ? await loadExampleScenarios(pair.dir, p.inpText) : null
           if (sc) {
-            await setProjectFiles(sc.files)
+            // The example's storm library, so its storm runs sit in their own Runs columns.
+            const storms = new Map<string, string>()
+            const stormFiles: Record<string, Uint8Array> = {}
+            if (pair.storms) {
+              const at = `${import.meta.env.BASE_URL}examples/${pair.dir}/storms/`
+              const idx: { storms: { id: string; name: string; file: string }[] } = await fetch(`${at}storms.json`).then((r) => r.json())
+              stormFiles['storms/storms.json'] = new TextEncoder().encode(JSON.stringify(idx, null, 2) + '\n')
+              for (const s of idx.storms) {
+                const buf: ArrayBuffer = await (await fetch(at + s.file)).arrayBuffer()
+                stormFiles[`storms/${s.file}`] = new Uint8Array(buf)
+                storms.set(s.id, s.name)
+              }
+            }
+            await setProjectFiles({ ...sc.files, ...stormFiles })
             ;(await import('../viewer/py/backend')).forgetSync()
             const children = sc.index.scenarios.filter((x) => x.parent)
-            if (lid) await updateResult(lid.id, { scenarioId: 'base', scenarioName: sc.index.scenarios.find((x) => x.id === 'base')?.name })
-            for (const [i, run] of [nolid, ...more.map((m) => m.run)].entries()) {
-              const child = children[i]
+            const baseName = sc.index.scenarios.find((x) => x.id === 'base')?.name
+            if (lid) await updateResult(lid.id, { scenarioId: 'base', scenarioName: baseName })
+            let next = 0
+            for (const [run, storm] of [[nolid, pair.otherStorm], ...more.map((m) => [m.run, m.storm] as const)] as const) {
+              if (storm) {
+                if (run) await updateResult(run.id, { scenarioId: 'base', scenarioName: baseName, stormId: storm, stormName: storms.get(storm) ?? storm })
+                continue
+              }
+              const child = children[next++]
               if (run && child) await updateResult(run.id, { scenarioId: child.id, scenarioName: child.name, inpPrint: fingerprint(sc.texts.get(child.id)!) })
             }
           }

@@ -35,16 +35,22 @@ function useSeriesPick(network: ModelNetwork | undefined, initial: Kind) {
   const [kind, setKind] = useState<Kind>(initial)
   const [id, setId] = useState('')
   const [variable, setVariable] = useState(DEFAULT_VAR[initial])
-  const ids = useMemo(
-    () =>
-      kind === 'system'
-        ? []
-        : (network?.geojson.features ?? [])
-            .filter((f) => f.properties?.object_type === kind)
-            .map((f) => String(f.properties?.id))
-            .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
-    [network, kind],
-  )
+  // Only the elements the run reported: a long run often reports a few ([REPORT] NODES OF1 …).
+  const reported = useQuery({
+    queryKey: ['stat-ids', kind, runStatus?.status],
+    queryFn: async () => (kind === 'node' ? api.getNodes() : kind === 'link' ? api.getLinks() : api.getSubcatchments()),
+    enabled: kind !== 'system',
+    retry: false,
+    staleTime: 60_000,
+  })
+  const ids = useMemo(() => {
+    if (kind === 'system') return []
+    const inModel = (network?.geojson.features ?? []).filter((f) => f.properties?.object_type === kind).map((f) => String(f.properties?.id))
+    const out = reported.data?.ids
+    const has = new Set(out ?? [])
+    const list = out?.length ? (inModel.length ? inModel.filter((x) => has.has(x)) : out) : inModel
+    return [...(list.length ? list : out ?? [])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+  }, [network, kind, reported.data])
   const elementId = kind === 'system' ? 'system' : ids.includes(id) ? id : ids[0] ?? ''
   const vars = useQuery({
     queryKey: ['stat-vars', kind, runStatus?.status],

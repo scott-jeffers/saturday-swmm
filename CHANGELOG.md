@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**New example: Tools tour**
+- The Drexel campus sewers set up so each analysis tool has something to show: four pipes two sizes too small (Design checks → Pipe capacity → **Fix**), a 10-ft pipe on a fixed 30-second step that goes unstable (Runs → Problems), runs under the 2-, 10- and 100-year storms (Runs → **Worst case**), a synthetic year of hourly rain (Results → **Statistics**, with return periods) and proposed manholes and pipes to add from Map → Layers → **Add to the model**.
+- On the start page as **Tools tour**, with all four runs, and in the desktop app's Model → Examples (run the 2- and 100-year storms from Runs). Built by `scripts/build_tools_tour_example.py`.
+- Results → Statistics lists only the elements the run reported, so a long run that reports a few elements no longer opens on one it doesn't have.
+
 **Graphs: Format panel**
 - **Format** (beside Export, or click a line's swatch in the table) opens a panel next to the chart. Changes show as you make them and are saved with the graph.
 - **Series**: colour (palette or any colour), draw as line, steps, area or bars, line width, line style (solid, dashed, dotted, dash-dot), markers (circle, square, triangle, diamond), hide a series without removing it, and **own pane** to give a series its own y-axis when it is much smaller than another in the same unit.
