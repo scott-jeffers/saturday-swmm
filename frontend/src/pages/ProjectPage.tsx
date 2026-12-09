@@ -6,6 +6,7 @@ import { openNewModel } from '../lib/newModel'
 import { api, type ProjectInfo } from '../api/client'
 import { SystemStatusCard } from '../components/SystemStatusCard'
 import { Button, useToast } from '../components/ui'
+import { noteModelOpened } from '../lib/modelOpen'
 import { invalidateProjectQueries } from '../lib/projectQueries'
 import { forgetProject, readRecentProjects, rememberProject, timeAgo } from '../lib/recentProjects'
 
@@ -33,6 +34,7 @@ export function ProjectPage({ projectPath, onOpen }: ProjectPageProps) {
   })
 
   const finishOpen = (info: ProjectInfo, kind: 'opened' | 'created') => {
+    noteModelOpened()
     onOpen(info.path)
     setRecent(rememberProject(info.path, info.inp_name))
     invalidateProjectQueries(queryClient)
