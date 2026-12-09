@@ -162,3 +162,31 @@ def test_reconnect(tmp_path: Path):
     assert bad.status_code == 400
     c.post("/api/edits/undo", headers=H)
     assert inp.read_text() == before
+
+
+def test_sample_dem_for_a_transect(tmp_path: Path, monkeypatch):
+    from app.services import gis_service as gmod
+
+    c, inp = _open(tmp_path)
+    r = c.post("/api/model/tools/sample-dem", json={"points": [[0, 0]]}, headers=H)
+    assert r.status_code == 404 and "DEM" in r.json()["detail"]
+    monkeypatch.setattr(gmod.gis_service, "sample_dem_grid", lambda xs, ys, layer_id=None: [10.0, None, 3.048][: len(xs)])
+    before = inp.read_text()
+    r = c.post("/api/model/tools/sample-dem", json={"points": [[0, 0], [1, 0], [2, 0]], "dem_unit": "m"}, headers=H)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["model_unit"] == "ft" and out["z"][1] is None
+    assert abs(out["z"][0] - 32.8084) < 1e-3 and abs(out["z"][2] - 10) < 1e-3
+    # Reading the DEM changes nothing in the model.
+    assert inp.read_text() == before
+    assert c.post("/api/model/tools/sample-dem", json={"points": []}, headers=H).status_code == 400
+
+
+def test_patch_sets_a_transect(tmp_path: Path):
+    c, inp = _open(tmp_path)
+    lid = next(iter(c.get("/api/model/sections/CONDUITS").json()["rows"]))["values"][0]
+    r = c.patch(f"/api/model/objects/link/{lid}", json={"transect": "XS_1"}, headers=H)
+    assert r.status_code == 200, r.text
+    row = next(x for x in c.get("/api/model/sections/XSECTIONS").json()["rows"] if x["values"][0] == lid)
+    assert row["values"][1:3] == ["IRREGULAR", "XS_1"]
+    assert c.patch(f"/api/model/objects/link/{lid}", json={"transect": "two words"}, headers=H).status_code == 400

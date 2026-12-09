@@ -287,6 +287,7 @@ export function parseInp(text: string): ParsedModel {
     m.xsections.set(t[0], {
       id: t[0], shape: t[1], geom1: f(t[2], 0), geom2: fz(t, 3), geom3: fz(t, 4), geom4: fz(t, 5),
       barrels: t.length > 6 ? f(t[6], 1) : 1,
+      ...(t[1].toUpperCase() === 'IRREGULAR' ? { transect: t[2] } : {}),
     })
   }
   return m
@@ -409,6 +410,7 @@ export function getObject(m: ParsedModel, type: string, id: string) {
       ...l, diameter: xs.geom1 ?? null, shape: xs.shape ?? null, geom1: xs.geom1 ?? null, geom2: xs.geom2 ?? null,
       geom3: xs.geom3 ?? null, geom4: xs.geom4 ?? null, barrels: xs.barrels ?? 1,
       vertices: (m.vertices.get(id) ?? []).map(([x, y]) => [x, y]),
+      ...(xs.transect ? { transect: xs.transect } : {}),
     }
     const line = linkCoords(m, id, l.from_node as string, l.to_node as string)
     return { object_type: 'link', id, attributes: attrs, geometry: line.length ? { type: 'LineString', coordinates: line } : null }

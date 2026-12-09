@@ -302,6 +302,8 @@ class ModelObjectPatch(BaseModel):
     geom3: Optional[float] = None
     geom4: Optional[float] = None
     barrels: Optional[float] = None
+    # Irregular channel: the [TRANSECTS] name (sets the shape to IRREGULAR)
+    transect: Optional[str] = None
     vertices: Optional[list[list[float]]] = None
     # Pump
     pump_curve: Optional[str] = None

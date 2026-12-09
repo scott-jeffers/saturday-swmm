@@ -3,7 +3,7 @@ import { browserRunState, runInBrowser, subscribeBrowserRun } from '../../viewer
 import { Logo } from './Logo'
 import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { useIsPhone } from '../../lib/useMedia'
-import { Check, History, FlaskConical,
+import { Activity, Check, History, FlaskConical, Layers,
   CircleHelp,
   Code2,
   Compass,
@@ -73,6 +73,8 @@ const NAV_GROUPS: { label: string; items: NavDef[] }[] = [
       { to: '/quality', label: 'Water quality', icon: FlaskConical, tone: 'text-ic-water' },
       { to: '/controls', label: 'Control rules', icon: Workflow, tone: 'text-ic-scen' },
       { to: '/storm', label: 'Rainfall', icon: CloudRain, tone: 'text-ic-rain' },
+      { to: '/groundwater', label: 'Groundwater', icon: Layers, tone: 'text-ic-water' },
+      { to: '/transects', label: 'Transects', icon: Activity, tone: 'text-ic-water' },
       { to: '/series', label: 'Series & curves', icon: ChartSpline, tone: 'text-ic-data' },
       { to: '/history', label: 'History', icon: History, tone: 'text-ic-tools' },
       { to: '/data', label: 'INP text', icon: Code2, tone: 'text-ic-code' },
@@ -101,8 +103,10 @@ const SETUP: Section = {
     { to: '/settings', label: 'Simulation options', icon: Settings2, tone: 'text-ic-tools' },
     { to: '/scenarios', label: 'Scenarios', icon: GitBranch, tone: 'text-ic-scen' },
     { to: '/storm', label: 'Rainfall', icon: CloudRain, tone: 'text-ic-rain' },
+    { to: '/groundwater', label: 'Groundwater', icon: Layers, tone: 'text-ic-water' },
     { to: '/lid', label: 'LID controls', icon: Sprout, tone: 'text-ic-land' },
     { to: '/quality', label: 'Water quality', icon: FlaskConical, tone: 'text-ic-water' },
+    { to: '/transects', label: 'Transects', icon: Activity, tone: 'text-ic-water' },
     { to: '/controls', label: 'Control rules', icon: Workflow, tone: 'text-ic-scen' },
     { to: '/series', label: 'Series & curves', icon: ChartSpline, tone: 'text-ic-data' },
     { to: '/runs', label: 'Runs', icon: LayoutGrid, tone: 'text-ic-scen' },

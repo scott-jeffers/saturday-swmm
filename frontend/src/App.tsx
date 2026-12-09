@@ -28,6 +28,8 @@ const LidPage = lazy(() => import('./pages/LidPage').then((m) => ({ default: m.L
 const HistoryPage = lazy(() => import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })))
 const SeriesPage = lazy(() => import('./pages/SeriesPage').then((m) => ({ default: m.SeriesPage })))
 const WaterQualityPage = lazy(() => import('./pages/WaterQualityPage').then((m) => ({ default: m.WaterQualityPage })))
+const TransectsPage = lazy(() => import('./pages/TransectsPage').then((m) => ({ default: m.TransectsPage })))
+const GroundwaterPage = lazy(() => import('./pages/GroundwaterPage').then((m) => ({ default: m.GroundwaterPage })))
 const OverviewPage = lazy(() => import('./pages/OverviewPage').then((m) => ({ default: m.OverviewPage })))
 const ScenariosPage = lazy(() => import('./pages/ScenariosPage').then((m) => ({ default: m.ScenariosPage })))
 const ConsolePage = lazy(() => import('./pages/ConsolePage').then((m) => ({ default: m.ConsolePage })))
@@ -206,6 +208,8 @@ function AppInner() {
             <Route path="/lid" element={projectPath ? <LidPage /> : <Navigate to="/" replace />} />
             <Route path="/series" element={projectPath ? <SeriesPage /> : <Navigate to="/" replace />} />
             <Route path="/quality" element={projectPath ? <WaterQualityPage /> : <Navigate to="/" replace />} />
+            <Route path="/transects" element={projectPath ? <TransectsPage /> : <Navigate to="/" replace />} />
+            <Route path="/groundwater" element={projectPath ? <GroundwaterPage /> : <Navigate to="/" replace />} />
             <Route path="/history" element={projectPath ? <HistoryPage /> : <Navigate to="/" replace />} />
             <Route path="/overview" element={projectPath ? <OverviewPage /> : <Navigate to="/" replace />} />
             <Route path="/scenarios" element={projectPath ? <ScenariosPage /> : <Navigate to="/" replace />} />

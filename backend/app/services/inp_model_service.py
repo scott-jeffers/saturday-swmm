@@ -624,6 +624,8 @@ class InpModelService:
                     "geom4": _f(toks[5], 0.0) if len(toks) > 5 else 0.0,
                     "barrels": _f(toks[6], 1.0) if len(toks) > 6 else 1.0,
                 }
+                if toks[1].upper() == "IRREGULAR":
+                    model.xsections[toks[0]]["transect"] = toks[2]
 
     def _link_coords(
         self, model: ParsedModel, link_id: str, from_node: str, to_node: str
@@ -824,6 +826,8 @@ class InpModelService:
             attrs["geom3"] = xs.get("geom3")
             attrs["geom4"] = xs.get("geom4")
             attrs["barrels"] = xs.get("barrels", 1)
+            if xs.get("transect"):
+                attrs["transect"] = xs["transect"]
             line = self._link_coords(
                 model, object_id, attrs["from_node"], attrs["to_node"]
             )
@@ -1288,11 +1292,28 @@ class InpModelService:
                 else:
                     lines[xs_row] = self._replace_field_in_line(lines[xs_row], 2, str(diam))
                     changed = True
+            if patch.get("transect") is not None and xs_row is None and kind == "conduit":
+                lines = self._ensure_section(lines, "XSECTIONS")
+                model = self._parse(inp_path, model.mtime, "".join(lines))
+                lines = list(model.lines)
+                xs_at = self._section_insert_index(model, "XSECTIONS")
+                lines.insert(xs_at, f"{object_id}          IRREGULAR    {patch['transect']}          0          0          0          1\n")
+                model = self._parse(inp_path, model.mtime, "".join(lines))
+                lines = list(model.lines)
+                xs_row = self._find_data_line(model, "XSECTIONS", object_id)
+                changed = True
             if xs_row is not None:
                 if patch.get("shape") is not None:
                     lines[xs_row] = self._replace_field_in_line(
                         lines[xs_row], 1, str(patch["shape"]).upper()
                     )
+                    changed = True
+                if patch.get("transect") is not None:
+                    name = str(patch["transect"]).strip()
+                    if not name or any(c.isspace() for c in name):
+                        raise HTTPException(status_code=400, detail="Transect names can't be blank or contain spaces")
+                    lines[xs_row] = self._replace_field_in_line(lines[xs_row], 1, "IRREGULAR")
+                    lines[xs_row] = self._replace_field_in_line(lines[xs_row], 2, name)
                     changed = True
                 for key, idx in (
                     ("geom2", 3),

@@ -5,6 +5,18 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Transects: natural channel cross-sections**
+- New **Model setup → Transects** page. Pick a transect to see its cross-section with banks, overbanks and a water-depth slider that reads out area, top width, wetted perimeter and hydraulic radius. Edit stations in a grid you can paste into, set Manning's n for the left overbank, channel and right overbank, choose banks (or **Find banks**), and set the station, elevation and width modifiers. Problems such as stations out of order, too many stations, or banks off the section are listed under the chart.
+- A **Conduits** view lists every irregular conduit with its transect and full depth. Assign a transect to one conduit or to many at once.
+- **Draw a transect from the DEM**: right-click a conduit on the map, click one bank and then the other, and the ground is sampled from the project's DEM. Stations are oriented left to right looking downstream, banks are guessed, and Save writes the transect and assigns it to the conduit.
+- The inspector shows an irregular conduit's transect as a list of the model's transects.
+- Saving changes only the transects you edited. The rest of the [TRANSECTS] section stays byte for byte as it was, and conduit assignments edit only their own [XSECTIONS] lines.
+
+**Groundwater: aquifers and subcatchment groundwater**
+- New **Model setup → Groundwater** page. **Aquifers** gives each aquifer a form grouped into soil, water movement, and levels and evaporation, with **Fill from soil texture** (Rawls values) and a list of the subcatchments that sit on it.
+- **Subcatchments** is a table of every subcatchment's groundwater: aquifer, receiving node, surface elevation and the lateral and deep flow coefficients, with optional aquifer overrides. **Add groundwater** gives many subcatchments groundwater at once, draining to their outlet nodes, with starting levels taken from the node's invert and rim. A panel shows the lateral flow equation and what each row will send to its node at the start of a run.
+- A banner shows when the simulation options ignore groundwater, with a button to turn it back on.
+
 **Statistics**
 - New **Statistics** tab in Results, as EPA SWMM 5's Statistics report: pick any node, link, subcatchment or system series, set an event threshold and inter-event time, and the run is split into events. Rank them by peak, total (volume or rain depth), mean, duration or time since the last event, with exceedance frequency and, for runs of a year or more, return period. A frequency chart and a duration curve (share of time each value is exceeded) sit above the table; save the events as CSV.
 - **Scatter plot**: any series against any other over the run, with a least-squares line and R² (for example a pipe's flow against its upstream depth).
