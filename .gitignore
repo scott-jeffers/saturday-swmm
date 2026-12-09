@@ -173,6 +173,9 @@ dist-viewer/
 !frontend/public/examples/norfolk-coastal/
 !frontend/public/examples/norfolk-coastal/*.out
 !frontend/public/examples/norfolk-coastal/*.rpt
+!frontend/public/examples/philly-citywide/
+!frontend/public/examples/philly-citywide/*.out
+!frontend/public/examples/philly-citywide/*.rpt
 
 
 # Runs of a scenario under a library storm (made by the app)

@@ -50,6 +50,7 @@ REPO = Path(__file__).resolve().parents[1]
 OUT = REPO / "examples" / "Philadelphia_Citywide"
 SRC = OUT / "source"
 NAME = "Philadelphia_Citywide"
+VIEWER = REPO / "frontend" / "public" / "examples" / "philly-citywide"
 FETCH = "--fetch" in sys.argv
 RUN = "--no-run" not in sys.argv
 
@@ -62,6 +63,8 @@ TIDE_STATION = "8545240"
 DEM_BOX = (2650000.0, 195000.0, 2755000.0, 310000.0)
 DEM_RES = 50.0
 NLCD_BOX = (2600000.0, 195000.0, 2760000.0, 340000.0)
+CONED = ("/vsicurl/https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem/NewJersey_Delaware_Coned_Topobathy_DEM_2015_5040/"
+         "NewJersey_Delaware_Coned_Topobathy_DEM_2015_EPSG-26918.vrt")
 WBD_ZIP = "https://prd-tnm.s3.amazonaws.com/StagedProducts/Hydrography/WBD/HU2/GDB/WBD_02_HU2_GDB.zip"
 #: Creeks modelled as 1D channels, upstream to downstream (PWD creek names), and the WBD
 #: HUC12s upstream of the city that feed each one.
@@ -189,6 +192,31 @@ def fetch_terrain() -> None:
     with rasterio.open(SRC / "usgs_3dep_50ft.tif", "w", driver="GTiff", width=w, height=h, count=1, dtype="int16",
                        crs=CRS, transform=T, nodata=-32768, compress="deflate", predictor=2, tiled=True, scale=0.1) as d:
         d.write(np.nan_to_num(ft, nan=-32768).astype("int16"), 1)
+
+
+def fetch_topobathy() -> None:
+    """USGS CoNED New Jersey / Delaware topobathymetric model (2015): the river beds. Read from
+    its 16 m overview and averaged to DEM_RES ft in EPSG:2272."""
+    import rasterio
+    from rasterio.transform import from_origin
+    from rasterio.warp import Resampling, reproject, transform_bounds
+
+    x0, y0, x1, y1 = DEM_BOX
+    w, h = math.ceil((x1 - x0) / DEM_RES), math.ceil((y1 - y0) / DEM_RES)
+    T = from_origin(x0, y1, DEM_RES, DEM_RES)
+    dst = np.full((h, w), np.nan, dtype="float32")
+    with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR"), rasterio.open(CONED) as s:
+        b = transform_bounds(CRS, s.crs, x0 - 300, y0 - 300, x1 + 300, y1 + 300)
+        win = s.window(*b).round_offsets().round_lengths()
+        k = 15
+        a = s.read(1, window=win, masked=True, out_shape=(int(win.height // k), int(win.width // k)),
+                   resampling=Resampling.average).filled(np.nan).astype("float32")
+        st = s.window_transform(win) * rasterio.Affine.scale(win.width / a.shape[1], win.height / a.shape[0])
+        reproject(a, dst, src_transform=st, src_crs=s.crs, src_nodata=np.nan, dst_transform=T, dst_crs=CRS,
+                  dst_nodata=np.nan, resampling=Resampling.average)
+    with rasterio.open(SRC / "coned_topobathy_50ft.tif", "w", driver="GTiff", width=w, height=h, count=1, dtype="float32",
+                       crs=CRS, transform=T, nodata=np.nan, compress="deflate", predictor=3) as d:
+        d.write((np.round(dst / 0.3048 * 10) / 10).astype("float32"), 1)
 
 
 def fetch_nlcd() -> None:
@@ -411,7 +439,7 @@ def tree_in_polygon(poly, outlet: tuple[float, float], dem: Grid, grid_ft: float
 # ---------------------------------------------------------------- the model's settings
 DAY = "2024-04-24"
 START, END = "11:00", "17:00"
-REPORT_STEP = "00:05:00"
+REPORT_STEP = "00:10:00"
 #: The storm: a cell about the size of the city crossing it from the south-west, its centre on
 #: Center City. Each gauge gets the same 2-hour pattern, later the further it sits along the
 #: track, and less rain the further it is from the track.
@@ -570,6 +598,9 @@ def nlcd_sampler():
     import rasterio.features
     from pyproj import Transformer
     from shapely.ops import transform as shp_transform
+    import warnings
+
+    warnings.filterwarnings("ignore", category=DeprecationWarning)
 
     src = rasterio.open(SRC / "nlcd_2021_impervious.tif")
     a = src.read(1).astype("float64")
@@ -1424,7 +1455,9 @@ def inp_text(M: Model, ctx) -> str:
     for nm, n in nodes.items():
         if n["kind"] == "J":
             init = max(0.0, min(n["maxdepth"], TIDE_START_FT - n["invert"])) if n.get("group") == "creek" and n.get("tidal") else 0.0
-            a(f"{nm:<22} {fmt(n['invert']):<10} {fmt(n['maxdepth']):<10} {fmt(init):<10} 0          5000")
+            # A node on the 2D surface ponds on its cells, not in a fixed pond of its own.
+            pond = 0 if n.get("coupled") else 5000
+            a(f"{nm:<22} {fmt(n['invert']):<10} {fmt(n['maxdepth']):<10} {fmt(init):<10} 0          {pond}")
     a("")
     a("[OUTFALLS]")
     a(";;Name                 Elevation  Type       Stage Data       Gated    Route To")
@@ -1644,9 +1677,10 @@ def inp_text(M: Model, ctx) -> str:
     a("[Polygons]")
     a(";;Subcatchment         X-Coord            Y-Coord")
     for sid, s in subs.items():
-        ring = list(s["poly"].simplify(25).exterior.coords)[:-1]
+        # Outlines to 60 ft and whole feet: drawing only, and it keeps the download small.
+        ring = list(s["poly"].simplify(60).exterior.coords)[:-1]
         for x, y in ring:
-            a(f"{sid:<22} {x:<18.1f} {y:.1f}")
+            a(f"{sid} {x:.0f} {y:.0f}")
     a("")
     a("[SYMBOLS]")
     a(";;Gage                 X-Coord            Y-Coord")
@@ -1696,18 +1730,39 @@ def run(inp: Path) -> float:
     from openswmm.engine import Solver
 
     t0 = time.time()
+    last = t0
     with Solver(str(inp), str(inp.with_suffix(".rpt")), str(inp.with_suffix(".out"))) as s:
         while True:
             el = s.step()
             if not el or el.total_seconds() <= 0:
                 break
+            if time.time() - last > 30:
+                last = time.time()
+                print(f"    {el} simulated, {last - t0:.0f} s", flush=True)
     dt = time.time() - t0
     print(f"  ran {inp.name} in {dt:.0f} s")
     return dt
 
 
+def package() -> None:
+    """Package the finished run for the browser viewer, via scripts/build_viewer_2d_example.py."""
+    import subprocess
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as td:
+        t = Path(td)
+        for ext in (".inp", ".2dm", ".rpt", ".out", ".2d.h5"):
+            shutil.copy(OUT / f"{NAME}{ext}", t / f"{NAME}{ext}")
+        shutil.copy(OUT / ".saturday-swmm.json", t / ".saturday-swmm.json")
+        subprocess.run([sys.executable, str(REPO / "scripts" / "build_viewer_2d_example.py"), str(t), str(VIEWER), "philly-citywide"], check=True)
+    shutil.copy(OUT / "ATTRIBUTION.md", VIEWER / "ATTRIBUTION.md")
+
+
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
+    if "--package-only" in sys.argv:
+        package()
+        return 0
     SRC.mkdir(exist_ok=True)
     if FETCH or not (SRC / "sewersheds.geojson").exists():
         fetch_city()
@@ -1717,6 +1772,8 @@ def main() -> int:
         fetch_terrain()
     if FETCH or not (SRC / "nlcd_2021_impervious.tif").exists():
         fetch_nlcd()
+    if FETCH or not (SRC / "coned_topobathy_50ft.tif").exists():
+        fetch_topobathy()
     if FETCH or not (SRC / "noaa_8545240_tide.json").exists():
         fetch_tide(DAY)
     M, ctx = build()
@@ -1726,12 +1783,233 @@ def main() -> int:
     fm["geom"] = [round(math.sqrt(3 * ctx["csps_q"] / 6.0 * 4 / math.pi), 1)]
     write_rules(M, ctx)
     inp = OUT / f"{NAME}.inp"
-    inp.write_text(inp_text(M, ctx), newline="\n")
+    twod = "--no-2d" not in sys.argv
+    if twod:
+        verts, tris, n, wet, start, _ = build_surface(M, ctx)
+        bcs = surface_boundaries(verts, tris, wet, ctx)
+        coupling = couple(M, verts)
+        for _, nm in coupling:
+            M.nodes[nm]["coupled"] = True
+        write_2dm(OUT / f"{NAME}.2dm", verts, tris, n, start, bcs, coupling)
+    text = inp_text(M, ctx)
+    if twod:
+        text = text.replace("[REPORT]\n", twod_options() + "\n[REPORT]\n", 1)
+        print(f"  2D: {len(tris):,} cells ({int(wet.sum()):,} open water), {len(coupling)} coupled nodes, "
+              f"{sum(1 for v in bcs.values() if v.startswith('TS_STAGE'))} tide edges")
+    inp.write_text(text, newline="\n")
     (OUT / ".saturday-swmm.json").write_text(json.dumps({"crs": CRS, "crs_source": "user"}, indent=2) + "\n")
     print(f"  wrote {inp.relative_to(REPO)}: {len(M.nodes)} nodes, {len(M.links)} links, {len(M.subs)} subcatchments")
     if RUN:
         run(inp)
+        if "--no-2d" not in sys.argv:
+            package()
     return 0
+
+
+# ---------------------------------------------------------------- the 2D surface
+#: MeshKit sizing (ft): coarse on the high ground and open river, finer along the creeks,
+#: the Schuylkill and low ground, so a run stays a few minutes.
+MESH_MAX_FT = 1000.0
+MESH_NEAR_FT = 300.0
+MESH_RIVER_FT = 800.0
+MESH_TERRAIN_TOL_FT = 8.0
+MESH_GRADATION = 0.3
+#: The Schuylkill is hydro-flattened in the terrain: its assumed bed deepens 1 ft for every
+#: SCH_BED_SLOPE ft from the bank, down to SCH_MAX_DEPTH (the rivers example's assumption).
+SCH_HALF_WIDTH_FT = 220.0
+SCH_BED_SLOPE = 3.0
+SCH_MAX_DEPTH = 16.0
+N_LAND = 0.06  # streets between buildings, at this cell size
+N_WATER = 0.03
+
+
+def surface_terrain(ctx):
+    """The CoNED topobathy, with the Schuylkill's bed cut in; and the masks of open water."""
+    import rasterio
+    import rasterio.features
+    from scipy.ndimage import distance_transform_edt, label
+
+    with rasterio.open(SRC / "coned_topobathy_50ft.tif") as s:
+        z = s.read(1).astype("float64")
+        T = s.transform
+    # The Schuylkill: a band along its centre line, its water level the flattened surface there.
+    sch = rasterio.features.rasterize([(ctx["schuylkill"].buffer(SCH_HALF_WIDTH_FT), 1)], out_shape=z.shape, transform=T).astype(bool)
+    level = np.where(sch, z, np.nan)
+    dist = distance_transform_edt(sch) * DEM_RES
+    bed = level - np.minimum(SCH_MAX_DEPTH, dist / SCH_BED_SLOPE)
+    z_s = np.where(sch, np.minimum(z, bed), z)
+    # The Delaware (and the tidal Schuylkill below the dam): ground below low tide, in the
+    # pieces touching the Delaware's centre line.
+    low = z_s < -1.0
+    lab, _ = label(low)
+    dline = rasterio.features.rasterize([(ctx["delaware"].buffer(200), 1)], out_shape=z.shape, transform=T).astype(bool)
+    keep = np.unique(lab[dline & low])
+    dela = np.isin(lab, keep[keep > 0])
+    water_level = np.where(sch, np.maximum(level, TIDE_START_FT), np.where(dela, TIDE_START_FT, np.nan))
+    return z_s, T, dela, sch, water_level
+
+
+def build_surface(M: Model, ctx):
+    """A MeshKit mesh of the city and the full width of its two rivers."""
+    import meshkit
+    import rasterio.features
+    from shapely.geometry import LineString, shape
+    from shapely.ops import unary_union
+
+    z, T, dela, sch, wl = surface_terrain(ctx)
+    city = ctx["city"]
+
+    def polys(mask, min_area):
+        return [shape(g) for g, v in rasterio.features.shapes(mask.astype("uint8"), mask=mask, transform=T) if v == 1 and shape(g).area >= min_area]
+
+    river = unary_union(polys(dela, 1e6)).buffer(0)
+    river_near = river.intersection(city.buffer(4000))
+    domain = unary_union([city, river_near]).buffer(50).buffer(-50).simplify(80, preserve_topology=True)
+    domain = max(getattr(domain, "geoms", [domain]), key=lambda g: g.area)
+    # Break lines: the Delaware's banks, the creeks, the Schuylkill's centre line.
+    lines: list[LineString] = []
+    taken = None
+
+    def take(geom, min_len: float) -> None:
+        # Break lines may not cross each other or the outline: keep each one clear of the rest.
+        nonlocal taken
+        geom = geom.intersection(domain.buffer(-250))
+        if taken is not None:
+            geom = geom.difference(taken)
+        for g in getattr(geom, "geoms", [geom]):
+            if isinstance(g, LineString) and g.length > min_len:
+                lines.append(g)
+                taken = g.buffer(150) if taken is None else taken.union(g.buffer(150))
+
+    bank = river_near.simplify(60, preserve_topology=True).boundary
+    take(bank, 2000)
+    # The Schuylkill's two banks, so its narrow channel gets cells of its own.
+    for side_ in (1, -1):
+        take(ctx["schuylkill"].offset_curve(side_ * SCH_HALF_WIDTH_FT * 0.8).simplify(40), 1000)
+    for key, cl in ctx["creek_lines"].items():
+        take(cl.simplify(40), 1000)
+    points: list[tuple[float, float]] = []
+    paths: list[dict] = []
+
+    def add(coords, kind: str, closed: bool) -> None:
+        cs = list(coords)
+        if closed and cs[0] == cs[-1]:
+            cs = cs[:-1]
+        i0 = len(points)
+        points.extend((float(x), float(y)) for x, y in cs)
+        paths.append({"vertices": list(range(i0, len(points))), "kind": kind, "closed": closed})
+
+    add(domain.exterior.coords, "outer", True)
+    for h in domain.interiors:
+        if h.envelope.area > 1e6:
+            add(h.coords, "hole", True)
+    for g in lines:
+        add(g.coords, "line", False)
+    regions = []
+    for g in getattr(river_near, "geoms", [river_near]):
+        if g.geom_type == "Polygon" and g.area > 1e6:
+            regions.append({"ring": [list(c) for c in g.simplify(100).exterior.coords[:-1]], "size": MESH_RIVER_FT})
+    raster = {"heights": np.ascontiguousarray(z[::-1].astype("float64")),
+              "origin": [T.c + T.a / 2, T.f + T.e * (z.shape[0] - 0.5)], "spacing": [T.a, -T.e]}
+    request = {
+        "points": np.asarray(points, dtype="float64"), "paths": paths,
+        "options": {"maximum_size": MESH_MAX_FT, "minimum_target": MESH_NEAR_FT * 0.6, "minimum_angle_degrees": 26,
+                    "terrain_tolerance": MESH_TERRAIN_TOL_FT, "smoothing_passes": 2, "strict_sizing": False,
+                    "terrain_policy": {"mode": "target_size", "reference_size": MESH_NEAR_FT, "maximum_tolerance": 4 * MESH_TERRAIN_TOL_FT},
+                    "coarsen_passes": 3},
+        "metadata": {"horizontal_metres_per_unit": 0.3048, "vertical_metres_per_unit": 0.3048, "crs": CRS,
+                     "description": "Philadelphia citywide (Saturday-SWMM example)"},
+        "size_field": {"near_size": MESH_NEAR_FT, "gradation": MESH_GRADATION, "max_size": MESH_MAX_FT, "regions": regions},
+    }
+    t0 = time.time()
+    res = meshkit.run(request, raster=raster, provider_identity="USGS CoNED NJ/DE topobathy 2015, 50 ft")
+    rep = res.report
+    if rep.get("status") not in ("ok", "complete", "success") and not rep.get("complete"):
+        raise SystemExit(f"MeshKit: {rep.get('status')} {rep.get('code')} {rep.get('message')}")
+    verts = np.array(res.vertices, copy=True)
+    cells = np.array(res.cells, copy=True)
+    tris = cells[np.array(res.cell_types) == 3][:, :3].astype(np.int64)
+    print(f"  MeshKit {meshkit.__version__}: {len(tris):,} triangles, {len(verts):,} vertices in {time.time() - t0:.0f} s")
+    # Cell centres: open water or land.
+    cx = verts[tris, 0].mean(axis=1)
+    cy = verts[tris, 1].mean(axis=1)
+    col = np.clip(((cx - T.c) / T.a).astype(int), 0, z.shape[1] - 1)
+    row = np.clip(((cy - T.f) / T.e).astype(int), 0, z.shape[0] - 1)
+    wet = dela[row, col] | sch[row, col]
+    lvl = wl[row, col]
+    zc = verts[tris, 2].mean(axis=1)
+    n = np.where(wet, N_WATER, N_LAND)
+    return verts, tris, n, wet, np.where(wet & np.isfinite(lvl) & (zc < lvl), lvl, np.nan), domain
+
+
+def surface_boundaries(verts, tris, wet, ctx):
+    """Outer edges: the Delaware's two ends follow the tide; the rest of the city's edge lets
+    water out at normal depth; the Schuylkill where it enters is a wall."""
+    from shapely.geometry import Point
+
+    occ: dict[tuple[int, int], list] = {}
+    for ti, (a, b, c) in enumerate(tris):
+        for k, (p, q) in enumerate(((b, c), (c, a), (a, b))):
+            occ.setdefault((min(p, q), max(p, q)), []).append((ti, k))
+    edges = [v[0] for v in occ.values() if len(v) == 1]
+    bcs = {}
+    D = ctx["delaware"]
+    for ti, k in edges:
+        a, b = [v for j, v in enumerate(tris[ti]) if j != k]
+        mx, my = (verts[a, 0] + verts[b, 0]) / 2, (verts[a, 1] + verts[b, 1]) / 2
+        if wet[ti] and D.distance(Point(mx, my)) < 3000:
+            bcs[(ti, k)] = "TS_STAGE TIDE"
+        elif wet[ti]:
+            bcs[(ti, k)] = "WALL"
+        else:
+            bcs[(ti, k)] = "NORMAL_FLOW 0.003"
+    return bcs
+
+
+def couple(M: Model, verts) -> list[tuple[int, str]]:
+    """Every sewer manhole, regulator and creek node exchanges water with the surface."""
+    from scipy.spatial import cKDTree
+
+    tree = cKDTree(verts[:, :2])
+    used: set[int] = set()
+    out = []
+    for nm, n in M.nodes.items():
+        if n["kind"] != "J" or n.get("group") not in ("combined", "storm", "creek"):
+            continue
+        _, idx = tree.query((n["x"], n["y"]), k=6)
+        vid = next((int(v) for v in idx if int(v) not in used), None)
+        if vid is None:
+            continue
+        used.add(vid)
+        out.append((vid, nm))
+    return out
+
+
+def write_2dm(path: Path, verts, tris, n, start, bcs, coupling) -> None:
+    with open(path, "w", newline="\n") as f:
+        f.write(";; OpenSWMM 2D Mesh File\n")
+        f.write(f";; Source project: {NAME}.inp\n")
+        f.write(";; Generated by scripts/build_philly_citywide_example.py (Saturday-SWMM)\n")
+        f.write(";; UNITS: US survey foot\n;; SOURCE_CRS: EPSG:2272\n")
+        f.write("[2D_VERTICES]\n;; X            Y            Z\n")
+        f.writelines(f"{x:.1f} {y:.1f} {z:.2f}\n" for x, y, z in verts)
+        f.write("\n[2D_TRIANGLES]\n;; V1   V2   V3   MANNINGS_N\n")
+        f.writelines(f"{a} {b} {c} {nn:.3f}\n" for (a, b, c), nn in zip(tris, n))
+        f.write("\n[2D_INITIAL_HGL]\n;; TRI    WATER_SURFACE_ELEVATION (ft)\n")
+        f.writelines(f"{i} {start[i]:.2f}\n" for i in np.flatnonzero(np.isfinite(start)))
+        f.write("\n[2D_VERTEX_NODE_MAP]\n;; VERTEX    SWMM_NODE_NAME    CD\n")
+        f.writelines(f"{vid}  {node}  0.65\n" for vid, node in coupling)
+        f.write("\n[2D_BOUNDARY_CONDITIONS]\n;; TRI    EDGE  TYPE             PARAM_1\n")
+        for (ti, k), bc in sorted(bcs.items()):
+            f.write(f"{ti} {k} {bc}\n")
+
+
+def twod_options() -> str:
+    return "\n".join([
+        "[2D_OPTIONS]", ";;Parameter            Value", "REPORT_2D              YES", f"OUTPUT_FILE            {NAME}.2d.h5",
+        "RAINFALL_MODE          NONE", "COUPLING_AREA          AUTO", "DRY_DEPTH              0.003", "MAX_TIMESTEP           10",
+        "CELL_CLOSURE           VFR", "FACE_RECONSTRUCTION    VFR_FACE", "",
+        "[2D_MESH_FILE]", ";; FILE  <path relative to this .inp, or absolute>", f"FILE  {NAME}.2dm", ""])
 
 
 if __name__ == "__main__":
