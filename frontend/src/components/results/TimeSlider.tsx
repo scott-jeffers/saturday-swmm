@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
@@ -37,6 +37,25 @@ export function elapsed(start: string | null | undefined, now: string | null | u
   const m = mins % 60
   return `+${d ? `${d}d ` : ''}${h}:${String(m).padStart(2, '0')}`
 }
+
+/** Playback speeds the speed button steps through. */
+export const PLAY_SPEEDS = [0.5, 1, 2, 4] as const
+const SPEED_KEY = 'saturday-swmm.playSpeed'
+function storedSpeed(): number {
+  try {
+    const v = Number(localStorage.getItem(SPEED_KEY))
+    return (PLAY_SPEEDS as readonly number[]).includes(v) ? v : 1
+  } catch {
+    return 1
+  }
+}
+/** The speed after `s` (or before it, going back), wrapping round. */
+export function nextSpeed(s: number, back = false): number {
+  const i = Math.max(0, (PLAY_SPEEDS as readonly number[]).indexOf(s))
+  const n = PLAY_SPEEDS.length
+  return PLAY_SPEEDS[(i + (back ? n - 1 : 1)) % n]
+}
+const speedLabel = (s: number) => `${s === 0.5 ? '½' : s}×`
 
 interface TimeSliderProps {
   period: number
@@ -93,19 +112,42 @@ export function TimeSlider({
   periodCountRef.current = periodCount
   const onPlayingChangeRef = useRef(onPlayingChange)
   onPlayingChangeRef.current = onPlayingChange
+  // Remembered between sessions; the step interval is divided by it.
+  const [speed, setSpeedState] = useState(storedSpeed)
+  const setSpeed = (s: number) => {
+    setSpeedState(s)
+    try {
+      localStorage.setItem(SPEED_KEY, String(s))
+    } catch {
+      /* private mode */
+    }
+  }
+  const stepMs = Math.round(playIntervalMs / speed)
 
   useEffect(() => {
     if (!playing || disabled || showAllPeaks || periodCount < 1) return
+    // Above 1×, a busy page (a big 2D mesh) can't draw every step in time:
+    // skip steps by the clock so the chosen speed holds. At 1× and below
+    // every step is shown.
+    const skip = speed > 1
+    let due = performance.now() + stepMs
     const id = window.setInterval(() => {
-      const next = periodRef.current + 1
+      let n = 1
+      if (skip) {
+        const late = performance.now() - due
+        n = 1 + Math.max(0, Math.floor(late / stepMs))
+        due += n * stepMs
+      }
+      const next = periodRef.current + n
       if (next >= periodCountRef.current) {
+        if (periodRef.current < periodCountRef.current - 1) onChangeRef.current(periodCountRef.current - 1)
         onPlayingChangeRef.current?.(false)
         return
       }
       onChangeRef.current(next)
-    }, playIntervalMs)
+    }, stepMs)
     return () => window.clearInterval(id)
-  }, [playing, disabled, showAllPeaks, periodCount, playIntervalMs])
+  }, [playing, disabled, showAllPeaks, periodCount, stepMs, speed])
 
   if (periodCount < 1) {
     return (
@@ -176,6 +218,20 @@ export function TimeSlider({
           }}
         >
           <ChevronRight className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          className={cn(iconBtn, 'w-auto min-w-7 px-1 text-[12px] font-medium tabular-nums', speed !== 1 && 'text-accent-soft')}
+          title={`Playback speed ${speedLabel(speed)}. Click for faster, Shift+click for slower.`}
+          aria-label={`Playback speed ${speed} times`}
+          disabled={disabled || showAllPeaks || periodCount < 2}
+          onClick={(e) => setSpeed(nextSpeed(speed, e.shiftKey))}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            setSpeed(nextSpeed(speed, true))
+          }}
+        >
+          {speedLabel(speed)}
         </button>
       </div>
       <input

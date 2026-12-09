@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Playback speed**
+- The time bar has a speed button next to the step arrows: click it for ½×, 1×, 2× or 4× (Shift+click or right-click goes back). The choice is remembered.
+- At 2× and 4×, a model that can't draw every step in time (a large 2D mesh) skips steps to hold the speed. At 1× and ½× every step is shown. The 2D depth fade shortens to match.
+
 **Exton 2D: a before and after**
 - The Downtown Exton 2D example has a second scenario, **Wider creek**: the creek channels on the mesh widened 2.5 times at bank-full (benched, same depth and slope). In the 100-year cloudburst the flooded area drops from about 47 to 23 acres and the deepest water from 2.2 to 1.5 m.
 - In the browser viewer the example opens with both runs, ready to compare. Each run shows its own 2D flood depths, so switching between them on the map shows the flooding shrink.
