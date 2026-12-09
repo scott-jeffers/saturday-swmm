@@ -70,10 +70,10 @@ export function QualityNav({
 }
 
 /** A dashed box for a view with nothing in it yet. */
-export function EmptyBox({ title, children }: { title: string; children?: ReactNode }) {
+export function EmptyBox({ title, children, icon: Icon = FlaskConical }: { title: string; children?: ReactNode; icon?: LucideIcon }) {
   return (
     <section className="rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center">
-      <FlaskConical className="mx-auto h-7 w-7 text-ic-water" aria-hidden />
+      <Icon className="mx-auto h-7 w-7 text-ic-water" aria-hidden />
       <p className="mx-auto mb-4 mt-3 max-w-lg text-[13px] text-fg-soft">{title}</p>
       {children && <div className="flex justify-center gap-2">{children}</div>}
     </section>

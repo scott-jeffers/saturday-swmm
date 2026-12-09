@@ -132,7 +132,8 @@ export function SubcatchmentLid({ id, areaUnitUs }: { id: string; areaUnitUs: bo
   useEffect(() => {
     if (pending.current === 0) setAll(loaded)
   }, [loaded])
-  const designs = useMemo(() => parseLidControls(ctlQ.data?.rows ?? []), [ctlQ.data])
+  // Storage-node (NODE) designs go on storage nodes, not in [LID_USAGE].
+  const designs = useMemo(() => parseLidControls(ctlQ.data?.rows ?? []).filter((d) => d.type !== 'NODE'), [ctlQ.data])
   const mine = all.map((u, i) => ({ u, i })).filter(({ u }) => same(u.subcatchment, id))
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [pick, setPick] = useState('')

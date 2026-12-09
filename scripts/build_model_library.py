@@ -7,6 +7,11 @@ clone); the models stay on GitHub and the viewer fetches one when it is opened.
 For each .inp the catalog keeps its path, title, the facts from the summary's
 badges and tables (flow units, routing, infiltration, element counts, run
 status, features) and whether a .rpt / .out sits next to it.
+
+A .out written by a run that failed can't be read, and the viewer refuses the
+whole model when it is handed one. The last 8 bytes of each .out (SWMM's error
+code and closing magic number) are fetched with a range request, and a failed
+run's error code is kept so the library can grey that model out.
 """
 
 from __future__ import annotations
@@ -14,11 +19,17 @@ from __future__ import annotations
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
+
+OUT_MAGIC = 516114522
 
 BADGE = re.compile(r"img\.shields\.io/badge/([a-z_]+)-([^)]*?)-[0-9a-z]+\)")
 
@@ -76,6 +87,26 @@ def parse_summary(md: str) -> dict:
     return out
 
 
+def out_error(repo: str, branch: str, path: str) -> int | None:
+    """SWMM's error code from the end of a .out on GitHub: 0 for a run that
+    finished, the code for one that failed, None when the file can't be read."""
+    url = f"https://raw.githubusercontent.com/{repo}/{urllib.parse.quote(branch, safe='')}/" + "/".join(urllib.parse.quote(s, safe="") for s in path.split("/"))
+    try:
+        # GitHub's raw host refuses suffix ranges ("bytes=-8"), so ask for the length first.
+        with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=60) as r:
+            size = int(r.headers.get("Content-Length") or 0)
+        if size < 8:
+            return None
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"Range": f"bytes={size - 8}-{size - 1}"}), timeout=60) as r:
+            tail = r.read()[-8:]
+    except OSError:
+        return None
+    if len(tail) < 8:
+        return None
+    err, magic = struct.unpack("<ii", tail)
+    return err if magic == OUT_MAGIC else None
+
+
 def main() -> int:
     repo, branch, out_path = sys.argv[1], sys.argv[2], Path(sys.argv[3])
     title = sys.argv[4] if len(sys.argv) > 4 else repo
@@ -104,6 +135,12 @@ def main() -> int:
             if md:
                 entry["md"] = 1
             models.append(entry)
+    with_out = [m for m in models if "out" in m]
+    with ThreadPoolExecutor(16) as pool:
+        codes = pool.map(lambda m: out_error(repo, branch, m["p"][:-4] + m["out"]), with_out)
+    for m, code in zip(with_out, codes):
+        if code:
+            m["xe"] = code
     catalog = {
         "repo": repo,
         "branch": branch,

@@ -207,6 +207,33 @@ def _bulk_label(verb: str, items: list, n: int) -> str:
     return f"{verb}{what} {n} {noun}"
 
 
+class ImportFeaturesBody(BaseModel):
+    kind: Literal["junction", "outfall", "storage", "conduit", "subcatchment"]
+    items: list[dict]
+    #: Conduits: snap ends to nodes within this distance (model length units).
+    snap: Optional[float] = None
+    #: Conduits: add a junction where an end has no node within the snap distance.
+    create_nodes: bool = True
+    raingage: Optional[str] = None
+    #: For the undo label.
+    layer: Optional[str] = None
+
+
+_IMPORT_NOUN = {"junction": "junctions", "outfall": "outfalls", "storage": "storage units", "conduit": "conduits", "subcatchment": "subcatchments"}
+
+
+@router.post("/import-features")
+def import_features(body: ImportFeaturesBody) -> dict:
+    """Add GIS features to the model as elements, as one edit (one undo step)."""
+    from app.services.feature_import_service import import_features as run
+
+    inp = project_service.require_inp()
+    res = run(inp, body.model_dump())
+    src = f" from {body.layer}" if body.layer else ""
+    edit_history.set_label(f"Add {res['added']} {_IMPORT_NOUN[body.kind]}{src}")
+    return res
+
+
 @router.post("/objects/bulk-patch")
 def bulk_patch(body: BulkPatchBody) -> dict:
     """Apply the same kind of change to many objects as one edit (one undo step)."""

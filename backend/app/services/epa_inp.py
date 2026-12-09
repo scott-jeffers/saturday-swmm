@@ -1,8 +1,12 @@
 """Make an INP parseable by EPA SWMM 5 (PySWMM).
 
-Handles three families of non-EPA content:
+Handles these families of non-EPA content:
 
 * OpenSWMM / Saturday-SWMM ``[2D_*]`` sections (stripped).
+* OpenSWMM storage-node LIDs: ``[LID_NODES]``, ``[LID_NODE_OUTLETS]``,
+  ``[LID_LAYER_TREATMENT]`` and ``[LID_RICHARDS]`` are stripped, and ``NODE``
+  designs are dropped from ``[LID_CONTROLS]``. The storage nodes stay as plain
+  storage, which is what OpenSWMM's own SWMM 5 export does.
 * PCSWMM 2D conventions: a subcatchment outlet of ``*`` means "runoff goes
   onto the 2D surface". EPA SWMM rejects it (ERROR 209), so those outlets are
   re-pointed at a single isolated dummy outfall (``SURFACE_OUTFALL_ID``).
@@ -38,6 +42,12 @@ _OPENSWMM_2D_SECTIONS = frozenset(
 # OpenSWMM-only markers EPA SWMM 5 rejects (ERROR 205 "invalid keyword").
 _OPENSWMM_ONLY_SECTIONS = frozenset({"END"})
 
+# OpenSWMM 6 [OPTIONS] keys EPA SWMM 5 rejects (ERROR 205 "invalid keyword").
+OPENSWMM_ONLY_OPTIONS = frozenset({"QUALITY_SOLVER", "OUTFALL_BACKFLOW_QUALITY", "LINK_SEEPAGE"})
+
+# OpenSWMM 6 storage-node LID sections (EPA SWMM 5 has no LID on nodes).
+LID_NODE_SECTIONS = frozenset({"LID_NODES", "LID_NODE_OUTLETS", "LID_LAYER_TREATMENT", "LID_RICHARDS"})
+
 # Map / GUI sections the SWMM engine ignores.
 _GRAPHICS_SECTIONS = frozenset(
     {"POLYGONS", "VERTICES", "SYMBOLS", "LABELS", "BACKDROP", "MAP", "TAGS"}
@@ -55,6 +65,8 @@ _SECTION_RE = re.compile(r"^\s*\[([^\]]+)\]\s*$", re.IGNORECASE)
 @dataclass
 class SanitizeReport:
     removed_sections: list[str] = field(default_factory=list)
+    removed_node_lids: list[str] = field(default_factory=list)
+    removed_options: list[str] = field(default_factory=list)
     surface_subcatchments: list[str] = field(default_factory=list)
     surcharge_zeroed: int = 0
     added_outfall: Optional[str] = None
@@ -111,6 +123,23 @@ def read_connect2d_nodes(text: str) -> set[str]:
     return out
 
 
+def node_lid_designs(text: str) -> set[str]:
+    """Names of OpenSWMM ``NODE`` designs in ``[LID_CONTROLS]`` (storage-node LIDs)."""
+    out: set[str] = set()
+    sec = None
+    for line in text.splitlines():
+        m = _SECTION_RE.match(line)
+        if m:
+            sec = m.group(1).strip().upper()
+            continue
+        if sec != "LID_CONTROLS" or not _is_data(line):
+            continue
+        toks = line.split(";")[0].split()
+        if len(toks) == 2 and toks[1].upper() == "NODE":
+            out.add(toks[0])
+    return out
+
+
 def surface_outlet_subcatchments(text: str) -> list[str]:
     """Subcatchments whose outlet is a 2D-surface token (``*``)."""
     out: list[str] = []
@@ -136,7 +165,9 @@ def sanitize_for_pyswmm(
     """Return (EPA-SWMM-parseable INP text, report)."""
     report = SanitizeReport()
     zero = set(zero_surcharge_nodes or ())
-    drop = set(_OPENSWMM_2D_SECTIONS) | _OPENSWMM_ONLY_SECTIONS
+    drop = set(_OPENSWMM_2D_SECTIONS) | _OPENSWMM_ONLY_SECTIONS | LID_NODE_SECTIONS
+    node_lids = node_lid_designs(text)
+    report.removed_node_lids = sorted(node_lids)
     if drop_graphics:
         drop |= _GRAPHICS_SECTIONS
 
@@ -160,6 +191,15 @@ def sanitize_for_pyswmm(
             continue
         if skip:
             continue
+        if sec == "OPTIONS" and _is_data(line):
+            toks = line.split()
+            if toks and toks[0].upper() in OPENSWMM_ONLY_OPTIONS:
+                report.removed_options.append(toks[0].upper())
+                continue
+        if sec == "LID_CONTROLS" and node_lids and _is_data(line):
+            toks = line.split()
+            if toks and toks[0] in node_lids:
+                continue
         if sec == "SUBCATCHMENTS" and _is_data(line):
             toks = line.split()
             if len(toks) >= 3 and toks[2] in SURFACE_OUTLET_TOKENS:

@@ -39,6 +39,18 @@ COMPARE_TABLES: dict[str, tuple[str, list[tuple[str, str]]]] = {
     "Link Flow Summary": ("link", [("Maximum Flow", "Max flow"), ("Maximum Velocity", "Max velocity"), ("Max/Full Flow", "Max/full flow")]),
     "Subcatchment Runoff Summary": ("subcatchment", [("Peak Runoff", "Peak runoff"), ("Total Runoff Volume", "Runoff volume")]),
 }
+# rpt table → (object kind, [(column, label)], elements missing from a run count as 0) for the
+# worst case across runs (the "envelope"): each column's largest value over the runs, and the run
+# that gave it.
+ENVELOPE_TABLES: dict[str, tuple[str, list[tuple[str, str]], bool]] = {
+    "Node Depth Summary": ("node", [("Maximum Depth", "Max depth"), ("Maximum HGL", "Max HGL")], False),
+    "Node Flooding Summary": ("node", [("Total Flood Volume", "Flood volume"), ("Hours Flooded", "Hours flooded"), ("Max Rate", "Max flood rate")], True),
+    "Node Surcharge Summary": ("node", [("Max Height Above Crown", "Above crown"), ("Hours Surcharged", "Hours surcharged")], True),
+    "Storage Volume Summary": ("node", [("Max Pcnt Full", "Max % full"), ("Maximum Volume", "Max volume"), ("Maximum Outflow", "Max outflow")], False),
+    "Link Flow Summary": ("link", [("Max/Full Flow", "Max/full flow"), ("Maximum Flow", "Max flow"), ("Maximum Velocity", "Max velocity"), ("Max/Full Depth", "Max/full depth")], False),
+    "Conduit Surcharge Summary": ("link", [("Hours Capacity Limited", "Hours capacity limited"), ("Hours Full Both Ends", "Hours full")], True),
+    "Subcatchment Runoff Summary": ("subcatchment", [("Peak Runoff", "Peak runoff"), ("Total Runoff Volume", "Runoff volume")], False),
+}
 SUMMARY_KEYS = (
     "flooded_nodes",
     "flood_volume",
@@ -367,6 +379,70 @@ class RunArchiveService:
                 }
             )
         return {"a": a, "b": b, "summary": summary, "flood_volume_units": rb.get("flood_volume_units") or ra.get("flood_volume_units"), "tables": tables}
+
+    def envelope(self, ids: list[str], limit: int = 2000) -> dict[str, Any]:
+        """The worst case over several runs: for every element and column, the largest value any
+        of the runs gave and which run gave it (the run that governs). Runs without a report are
+        skipped and listed in ``missing``."""
+        reports: list[tuple[str, dict[str, Any]]] = []
+        missing: list[str] = []
+        for rid in dict.fromkeys(i for i in ids if i):
+            try:
+                reports.append((rid, self._report(rid)))
+            except HTTPException:
+                missing.append(rid)
+        return envelope_of(reports, missing, limit)
+
+
+def envelope_of(reports: list[tuple[str, dict[str, Any]]], missing: list[str], limit: int = 2000) -> dict[str, Any]:
+    """The envelope of parsed reports, ``[(run id, parse_report(...))]`` (see ``envelope``)."""
+    summary = []
+    for k in SUMMARY_KEYS[:4]:
+        best: tuple[Optional[float], Optional[str]] = (None, None)
+        for rid, rep in reports:
+            v = rep.get(k)
+            if isinstance(v, (int, float)) and (best[0] is None or v > best[0]):
+                best = (v, rid)
+        summary.append({"key": k, "value": best[0], "run": best[1]})
+    tables = []
+    for title, (kind, cols, zero) in ENVELOPE_TABLES.items():
+        found = [(rid, t) for rid, rep in reports for t in rep.get("tables", []) if t.get("title") == title]
+        if not found:
+            continue
+        ref = found[0][1]
+        idx = {c: i for i, c in enumerate(ref["columns"])}
+        units = [ref["units"][idx[c]] if c in idx and idx[c] < len(ref["units"]) else "" for c, _ in cols]
+        best: dict[str, list[tuple[Optional[float], Optional[str]]]] = {}
+        for rid, t in found:
+            tidx = {c: i for i, c in enumerate(t["columns"])}
+            for r in t["rows"]:
+                oid = str(r[0])
+                cur = best.setdefault(oid, [(None, None)] * len(cols))
+                for j, (c, _) in enumerate(cols):
+                    i = tidx.get(c)
+                    v = r[i] if i is not None and i < len(r) else None
+                    if isinstance(v, (int, float)) and (cur[j][0] is None or v > cur[j][0]):
+                        cur[j] = (float(v), rid)
+        if zero:
+            # A run that doesn't list an element had none of it (no flooding, no surcharge).
+            for cur in best.values():
+                for j, (v, _) in enumerate(cur):
+                    if v is None:
+                        cur[j] = (0.0, None)
+        rows = [{"id": oid, "values": [{"value": v, "run": r} for v, r in vals]} for oid, vals in best.items()]
+        rows.sort(key=lambda r: [-(x["value"] if x["value"] is not None else float("-inf")) for x in r["values"]])
+        tables.append(
+            {
+                "title": title,
+                "object": kind,
+                "columns": [label for _, label in cols],
+                "units": units,
+                "rows": rows[:limit],
+                "total": len(rows),
+            }
+        )
+    units = next((rep.get("flood_volume_units") for _, rep in reports if rep.get("flood_volume_units")), None)
+    return {"runs": [rid for rid, _ in reports], "missing": missing, "summary": summary, "flood_volume_units": units, "tables": tables}
 
 
 run_archive_service = RunArchiveService()

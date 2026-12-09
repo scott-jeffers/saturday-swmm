@@ -6,8 +6,9 @@ import type { GeoJSONSource, Map as MapLibreMap, MapMouseEvent } from 'maplibre-
  * Click adds a point, double-click or Enter finishes, Backspace removes the
  * last point, Escape clears.
  */
-export type MeasureMode = 'distance' | 'area'
-export type MeasureResult = { points: number; distance_m: number; area_m2: number; done: boolean }
+export type MeasureMode = 'distance' | 'area' | 'transect'
+/** coords: the clicked points (lng/lat). A transect is a line across a channel: it finishes at its second point. */
+export type MeasureResult = { points: number; distance_m: number; area_m2: number; done: boolean; coords: [number, number][] }
 
 const R = 6371008.8
 const SRC = 'measure'
@@ -48,7 +49,7 @@ export class MeasureTool {
     this.mode = mode
     this.onChange = onChange
     if (!map.getSource(SRC)) map.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
-    const color = '#f97316'
+    const color = mode === 'transect' ? '#3b8cf5' : '#f97316'
     if (!map.getLayer('measure-fill'))
       map.addLayer({ id: 'measure-fill', type: 'fill', source: SRC, filter: ['==', '$type', 'Polygon'], paint: { 'fill-color': color, 'fill-opacity': 0.15 } })
     if (!map.getLayer('measure-line'))
@@ -85,6 +86,7 @@ export class MeasureTool {
   private onClick = (e: MapMouseEvent) => {
     if (this.done) this.clear()
     this.pts.push([e.lngLat.lng, e.lngLat.lat])
+    if (this.mode === 'transect' && this.pts.length >= 2) this.done = true
     this.render()
   }
 
@@ -136,6 +138,7 @@ export class MeasureTool {
       distance_m: d,
       area_m2: this.mode === 'area' ? sphericalArea(live) : 0,
       done: this.done,
+      coords: [...this.pts],
     })
   }
 }

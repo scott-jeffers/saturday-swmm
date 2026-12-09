@@ -5,6 +5,58 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Design checks: resize pipes that are over capacity**
+- In Design checks and cost, a failing **Pipe capacity** check has a **Fix** link. It lists each pipe over the limit with its size, max/full flow and the next standard size (inches or millimetres) that should bring it under, keeping its inverts. A size that would cut cover below the minimum-cover rule is flagged. Untick any you want to leave, then **Resize**: one edit, one Undo. Run again to check.
+
+**Build the model from GIS layers**
+- A vector layer (shapefile, GeoPackage, GeoJSON, KML, DXF, a feature service…) can now become model elements: right-click it in Layers, or open its options, and pick **Add to the model**. Points become junctions, outfalls or storage units; lines become conduits; polygons become subcatchments.
+- Map the layer's fields to SWMM attributes (name, invert, rim, depth; from/to node, diameter in the model's unit or in inches/millimetres, inverts, roughness, length; outlet, % impervious, slope, width). Fields are guessed from their names.
+- Conduit ends snap to the nearest node within a distance you set; ends with no node nearby get a new junction (or are skipped). With upstream and downstream inverts mapped, new junctions take the invert, existing nodes get the difference as the conduit's offset, and lines drawn uphill are turned round. Subcatchments without an outlet field drain to the node nearest their middle.
+- The whole import is one edit: one Undo takes it back. Features whose name is already in the model are skipped and listed.
+
+**Transects: natural channel cross-sections**
+- New **Model setup → Transects** page. Pick a transect to see its cross-section with banks, overbanks and a water-depth slider that reads out area, top width, wetted perimeter and hydraulic radius. Edit stations in a grid you can paste into, set Manning's n for the left overbank, channel and right overbank, choose banks (or **Find banks**), and set the station, elevation and width modifiers. Problems such as stations out of order, too many stations, or banks off the section are listed under the chart.
+- A **Conduits** view lists every irregular conduit with its transect and full depth. Assign a transect to one conduit or to many at once.
+- **Draw a transect from the DEM**: right-click a conduit on the map, click one bank and then the other, and the ground is sampled from the project's DEM. Stations are oriented left to right looking downstream, banks are guessed, and Save writes the transect and assigns it to the conduit.
+- The inspector shows an irregular conduit's transect as a list of the model's transects.
+- Saving changes only the transects you edited. The rest of the [TRANSECTS] section stays byte for byte as it was, and conduit assignments edit only their own [XSECTIONS] lines.
+
+**Groundwater: aquifers and subcatchment groundwater**
+- New **Model setup → Groundwater** page. **Aquifers** gives each aquifer a form grouped into soil, water movement, and levels and evaporation, with **Fill from soil texture** (Rawls values) and a list of the subcatchments that sit on it.
+- **Subcatchments** is a table of every subcatchment's groundwater: aquifer, receiving node, surface elevation and the lateral and deep flow coefficients, with optional aquifer overrides. **Add groundwater** gives many subcatchments groundwater at once, draining to their outlet nodes, with starting levels taken from the node's invert and rim. A panel shows the lateral flow equation and what each row will send to its node at the start of a run.
+- A banner shows when the simulation options ignore groundwater, with a button to turn it back on.
+
+**Statistics**
+- New **Statistics** tab in Results, as EPA SWMM 5's Statistics report: pick any node, link, subcatchment or system series, set an event threshold and inter-event time, and the run is split into events. Rank them by peak, total (volume or rain depth), mean, duration or time since the last event, with exceedance frequency and, for runs of a year or more, return period. A frequency chart and a duration curve (share of time each value is exceeded) sit above the table; save the events as CSV.
+- **Scatter plot**: any series against any other over the run, with a least-squares line and R² (for example a pipe's flow against its upstream depth).
+
+**Worst case across storms**
+- New section in Runs: **Worst case**. Pick a scenario and the storms it has run under, and every node, link, storage unit and subcatchment shows its worst result over those storms (max depth and HGL, flooding, surcharge, max/full flow, velocity, storage % full, peak runoff) with the storm that gave it.
+- Each storm says how many links and nodes it governs, and the four headline numbers (flood volume, flooded and surcharged nodes, surcharged conduits) name their storm too. Tick storms off to leave them out.
+- Click an element to see it on the map, right-click for Show in Graphs, find one by name, or save the table as CSV. Works online and on the desktop.
+
+**Fixes**
+- Radio: the station button in the status bar now opens the station list above it. It used to open below the bottom of the window, so no stations showed. Clicking the button again now closes the list instead of reopening it.
+- Saturday-SWMM Online: the "Drag to pan, scroll to zoom, click an element to see its properties" hint is gone from the bottom of the map.
+
+**Storage-node LIDs (OpenSWMM 6)**
+- OpenSWMM 6 can put a layered LID on a storage node: a ponding surface, any number of media and aggregate layers, and a seeping or sealed bottom. Ordinary pipes, orifices and weirs connect to it at any layer, so control rules can run valves and each outlet drains its own layer. Saturday-SWMM now reads, edits and saves these models (`[LID_NODES]`, `[LID_NODE_OUTLETS]`, `[LID_LAYER_TREATMENT]` and NODE designs in `[LID_CONTROLS]`). Before, the LID page dropped NODE designs when it saved.
+- **LID controls → Designs**: New design → Storage node LID gives a layer-stack editor. Add, reorder and remove media and aggregate layers, with a to-scale section drawing numbered the way OpenSWMM counts layers, and **Treatment by layer** for each pollutant (removal %, decay and an optional R = or C = expression).
+- **LID controls → Storage nodes**: which storage nodes carry which design, how full they start, and whether the bottom seeps, is sealed or exchanges with a 2D mesh aquifer. A node whose max depth doesn't equal the layers' total gets a one-click fix.
+- **Inspector → LID** on a storage node: pick the design (the node's max depth follows the layers), and anchor each connected link to the top or bottom of a layer. The link's offset moves to that height, and the drawing shows every link at its height.
+- **Check model** catches what OpenSWMM would reject: a max depth that doesn't match the layers, routing other than dynamic wave, layers out of order, media with field capacity above porosity, an LID on a node that isn't storage, and anchors on links with no LID end or a layer the design doesn't have.
+- Running: with the engine on Automatic, a model with storage-node LIDs runs with OpenSWMM 6. EPA SWMM 5 has no LIDs on nodes, so for an EPA run they are left out (those nodes run as plain storage) and the run message says so. OpenSWMM-only options such as `QUALITY_SOLVER` are left out of EPA runs too.
+- OpenSWMM 6.0.0a4 stops on comment lines in `[LID_LAYER_TREATMENT]`; the app leaves them out of the copy it runs, and writes the section without them.
+- Deleting a storage node or a link also removes its `[LID_NODES]` or `[LID_NODE_OUTLETS]` row, and scenario comparisons show those rows under the element.
+
+**New example: Storage-node LID (bioretention cell)**
+- A synthetic 2-acre parking lot and roof drain to a 6,000 ft² bioretention cell on a storage node: 12 in of ponding, 18 in of media, 12 in of stone and a seeping bottom. Its underdrain orifice is anchored to the bottom of the stone and a control rule holds it nearly closed for 30 hours. The NOAA Atlas 14 2-year 24-hour storm (3.26 in) is the same as the Drexel example's.
+- Three scenarios: **Smart valve** (base), **Passive underdrain** and **Plain detention pond**. Against the pond, the smart valve cuts the peak outflow from 0.55 to 0.44 cfs, the runoff volume by 32 % and TSS by 61 %. The passive underdrain removes the most TSS but peaks at 1.19 cfs. Illustrative values, not a design.
+- Rebuild and re-run with `python scripts/build_storage_lid_example.py`.
+
+**Model library**
+- The 78 models in Bob Dickinson's library whose stored results (.out) come from a failed SWMM run are greyed out with a "Can't open" button, and hovering one says which SWMM error the run hit. The catalog builder now reads the last 8 bytes of each .out to find them. The "Only models with results" filter leaves them out.
+
 **Groundwater under the 2D mesh (OpenSWMM 6)**
 - OpenSWMM 6's new groundwater kernel, a two-zone aquifer under every 2D cell (`[2D_AQUIFER]` and its sections; hydrology reference chapter 9), now shows in the app. Rain that soaks in raises the water table, water moves cell to cell by Darcy's law, a full aquifer pushes water back onto the surface, and creeks and pipes trade water with the aquifer beneath them.
 - Map: when a run has an aquifer under the mesh, the 2D surface's Layers panel gets **Colour by**: Flood depth, Depth to water table, Water table rise, Groundwater surfacing and Soaking into the ground, each with its own colours and legend, in the model's units. Playback and All peaks work for each (for depth to water table, All peaks is the shallowest it got).

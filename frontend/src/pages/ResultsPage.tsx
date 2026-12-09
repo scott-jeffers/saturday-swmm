@@ -1,8 +1,9 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { CalibrationPanel } from '../components/results/CalibrationPanel'
+import { StatisticsPanel } from '../components/results/StatisticsPanel'
 import { SensitivityRuns } from '../components/results/SensitivityRuns'
 import { useQuery } from '@tanstack/react-query'
-import { ChartColumnIncreasing, Download, FileText, GitCompareArrows, ListChecks, Play, Printer, Table2, Target } from 'lucide-react'
+import { ChartColumnIncreasing, ChartScatter, Download, FileText, GitCompareArrows, ListChecks, Play, Printer, Table2, Target } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { ReportDocument } from './ReportPage'
 import { CompareRuns } from '../components/results/CompareRuns'
@@ -18,9 +19,9 @@ import { useRunStatus } from '../hooks/useRunStatus'
 import { cn } from '../lib/cn'
 import { Button, PageHeader, Panel, Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui'
 
-type ResultsTab = 'summary' | 'tables' | 'compare' | 'calibration' | 'report'
+type ResultsTab = 'summary' | 'tables' | 'statistics' | 'compare' | 'calibration' | 'report'
 // Graphs are their own tab in the top bar.
-const TABS: ResultsTab[] = ['summary', 'tables', 'compare', 'calibration', 'report']
+const TABS: ResultsTab[] = ['summary', 'tables', 'statistics', 'compare', 'calibration', 'report']
 
 /** The dashed "nothing here yet" box, with the next step. */
 function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
@@ -124,6 +125,10 @@ export function ResultsPage() {
               <Table2 className="h-3.5 w-3.5" />
               Tables
             </TabsTrigger>
+            <TabsTrigger value="statistics">
+              <ChartScatter className="h-3.5 w-3.5" />
+              Statistics
+            </TabsTrigger>
             <TabsTrigger value="compare">
               <GitCompareArrows className="h-3.5 w-3.5" />
               Compare runs
@@ -165,6 +170,10 @@ export function ResultsPage() {
 
           <TabsContent value="tables" className="mt-4 pb-6">
             {s ? <ReportTables tables={s.tables ?? []} /> : noResults}
+          </TabsContent>
+
+          <TabsContent value="statistics" className="mt-4 pb-6">
+            {s ? <StatisticsPanel /> : noResults}
           </TabsContent>
 
           <TabsContent value="compare" className="mt-4">

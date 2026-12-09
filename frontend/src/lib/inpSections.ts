@@ -22,6 +22,9 @@ export const SECTION_INFO: Record<string, string> = {
   INFILTRATION: 'Infiltration parameters for each subcatchment.',
   LID_CONTROLS: 'Low-impact development designs (rain gardens, permeable paving…).',
   LID_USAGE: 'Where LID controls are placed and how much area they take.',
+  LID_NODES: 'Storage nodes that carry a layered LID design (OpenSWMM 6).',
+  LID_NODE_OUTLETS: 'Which LID layer each link at a storage-node LID connects to (OpenSWMM 6).',
+  LID_LAYER_TREATMENT: 'Pollutant removal and decay in each layer of a storage-node LID (OpenSWMM 6).',
   AQUIFERS: 'Groundwater aquifer properties.',
   GROUNDWATER: 'Which aquifer sits under each subcatchment.',
   GWF: 'Custom groundwater flow equations.',
@@ -73,6 +76,9 @@ export const PRETTY: Record<string, string> = {
   GWF: 'Groundwater flow',
   LID_CONTROLS: 'LID controls',
   LID_USAGE: 'LID usage',
+  LID_NODES: 'LID storage nodes',
+  LID_NODE_OUTLETS: 'LID node outlets',
+  LID_LAYER_TREATMENT: 'LID layer treatment',
   XSECTIONS: 'Cross-sections',
   TIMESERIES: 'Time series',
   RAINGAGES: 'Rain gauges',
@@ -103,7 +109,7 @@ export const prettySection = (n: string) => PRETTY[n] ?? n.replace(/_/g, ' ').to
 
 export const GROUPS: [string, string[]][] = [
   ['Simulation', ['TITLE', 'OPTIONS', 'REPORT', 'FILES', 'EVAPORATION', 'TEMPERATURE', 'ADJUSTMENTS']],
-  ['Hydrology', ['RAINGAGES', 'SUBCATCHMENTS', 'SUBAREAS', 'INFILTRATION', 'LID_CONTROLS', 'LID_USAGE', 'AQUIFERS', 'GROUNDWATER', 'GWF', 'SNOWPACKS']],
+  ['Hydrology', ['RAINGAGES', 'SUBCATCHMENTS', 'SUBAREAS', 'INFILTRATION', 'LID_CONTROLS', 'LID_USAGE', 'LID_NODES', 'LID_NODE_OUTLETS', 'LID_LAYER_TREATMENT', 'AQUIFERS', 'GROUNDWATER', 'GWF', 'SNOWPACKS']],
   ['Hydraulics', ['JUNCTIONS', 'OUTFALLS', 'DIVIDERS', 'STORAGE', 'CONDUITS', 'PUMPS', 'ORIFICES', 'WEIRS', 'OUTLETS', 'XSECTIONS', 'TRANSECTS', 'STREETS', 'INLETS', 'INLET_USAGE', 'LOSSES', 'CONTROLS']],
   ['Inflows', ['INFLOWS', 'DWF', 'RDII', 'HYDROGRAPHS']],
   ['Water quality', ['POLLUTANTS', 'LANDUSES', 'COVERAGES', 'LOADINGS', 'BUILDUP', 'WASHOFF', 'TREATMENT']],
@@ -114,7 +120,7 @@ export const GROUPS: [string, string[]][] = [
 const ICONS: Record<string, LucideIcon> = {
   TITLE: Type, OPTIONS: SlidersHorizontal, REPORT: FileText, FILES: FileBox, EVAPORATION: SunDim, TEMPERATURE: Thermometer,
   ADJUSTMENTS: CalendarRange, EVENTS: CalendarClock,
-  RAINGAGES: Gauge, SUBCATCHMENTS: Shapes, SUBAREAS: LayoutGrid, INFILTRATION: ArrowDownToLine, LID_CONTROLS: Sprout, LID_USAGE: MapPin,
+  RAINGAGES: Gauge, SUBCATCHMENTS: Shapes, SUBAREAS: LayoutGrid, INFILTRATION: ArrowDownToLine, LID_CONTROLS: Sprout, LID_USAGE: MapPin, LID_NODES: Cylinder, LID_NODE_OUTLETS: ArrowRightFromLine, LID_LAYER_TREATMENT: Filter,
   AQUIFERS: Layers, GROUNDWATER: Droplets, GWF: Sigma, SNOWPACKS: Snowflake,
   JUNCTIONS: Circle, OUTFALLS: LogOut, DIVIDERS: Split, STORAGE: Cylinder, CONDUITS: Spline, PUMPS: Fan, ORIFICES: CircleDot, WEIRS: Waves,
   OUTLETS: ArrowRightFromLine, XSECTIONS: CircleDashed, TRANSECTS: Activity, STREETS: Route, INLETS: Grid2x2, INLET_USAGE: MapPinned,
