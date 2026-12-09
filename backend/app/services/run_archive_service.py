@@ -158,6 +158,10 @@ class RunArchiveService:
         shutil.copy2(out, d / out.name)
         if rpt.is_file():
             shutil.copy2(rpt, d / rpt.name)
+        from app.services.lid_node_record import path_for as lid_layers_path
+
+        if lid_layers_path(out).is_file():
+            shutil.copy2(lid_layers_path(out), lid_layers_path(d / out.name))
         summary = rpt_service.summarize_file(d / rpt.name)
         meta = {
             "id": d.name,

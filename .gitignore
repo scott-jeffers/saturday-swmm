@@ -67,6 +67,11 @@ examples/**/*.csv
 # The groundwater example ships its "Classic infiltration" scenario (results are not kept: run it)
 !examples/Exton_Groundwater/scenarios.json
 !examples/Exton_Groundwater/scenarios/
+# The blue-green roof example ships its scenarios and map layers (results are not kept: run it)
+!examples/Blue_Green_Roof_Block/scenarios.json
+!examples/Blue_Green_Roof_Block/scenarios/
+examples/Blue_Green_Roof_Block/scenarios/**/*.lidnodes.json
+examples/Blue_Green_Roof_Block/*.lidnodes.json
 # Exton source rasters and big layers are re-downloaded by the build script
 examples/Exton_Stormwater/source/*.tif
 examples/Exton_Stormwater/source/buildings.geojson
@@ -82,6 +87,8 @@ examples/Exton_Stormwater/source/roads.geojson
 !examples/Exton_Stormwater/gis/
 !examples/Exton_2D/gis/
 !examples/Exton_Groundwater/gis/
+!examples/Blue_Green_Roof_Block/gis/
+!frontend/public/examples/blue-green-roof/gis/
 !frontend/public/examples/exton/gis/
 !frontend/public/examples/drexel/gis/
 
@@ -121,6 +128,9 @@ dist-viewer/
 !frontend/public/examples/exton-2d/
 !frontend/public/examples/exton-2d/*.out
 !frontend/public/examples/exton-2d/*.rpt
+!frontend/public/examples/blue-green-roof/
+!frontend/public/examples/blue-green-roof/*.out
+!frontend/public/examples/blue-green-roof/*.rpt
 !frontend/public/examples/lid-sample/
 !frontend/public/examples/lid-sample/*.out
 !frontend/public/examples/lid-sample/*.rpt

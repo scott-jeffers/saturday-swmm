@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "id": "base",
+      "name": "Layered, whole roof planted (1:1)",
+      "parent": null,
+      "inp": "Blue_Green_Roof_Block.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "Three identical streets: conventional roofs, green roofs and blue-green roofs with smart outlets. Each roof is planted edge to edge. OpenSWMM's default layered LID flow."
+    },
+    {
+      "id": "s-passive",
+      "name": "Passive blue-green outlet",
+      "parent": "base",
+      "inp": "scenarios/passive/Blue_Green_Roof_Block.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "The blue-green roofs without control rules: the 2.5 in restrictor is always open, so the roofs drain while it rains."
+    },
+    {
+      "id": "s-ratio-2",
+      "name": "Contributing area 2:1",
+      "parent": "base",
+      "inp": "scenarios/ratio-2/Blue_Green_Roof_Block.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "Half of each roof is planted; the other half drains onto it."
+    },
+    {
+      "id": "s-ratio-4",
+      "name": "Contributing area 4:1",
+      "parent": "base",
+      "inp": "scenarios/ratio-4/Blue_Green_Roof_Block.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "A quarter of each roof is planted; the other three quarters drain onto it."
+    },
+    {
+      "id": "s-ratio-8",
+      "name": "Contributing area 8:1",
+      "parent": "base",
+      "inp": "scenarios/ratio-8/Blue_Green_Roof_Block.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "An eighth of each roof is planted; the rest drains onto it."
+    },
+    {
+      "id": "s-richards",
+      "name": "Richards 1D",
+      "parent": "base",
+      "inp": "scenarios/richards/Blue_Green_Roof_Block.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "The green and blue-green roofs with OpenSWMM 6's Richards 1D flow and van Genuchten retention: suction, wicking and the capillary barrier over the mat and crates. OpenSWMM 6.0.0a4 lets a link anchored in a porous layer drain only about one cell of water per routing step, so the roof drains run far below their size here; re-run once the engine is fixed."
+    },
+    {
+      "id": "s-swmm5",
+      "name": "SWMM 5 style LIDs",
+      "parent": "base",
+      "inp": "scenarios/swmm5/Blue_Green_Roof_Block.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "The same roofs drawn as classic subcatchment LIDs, as in EPA SWMM 5: a green roof unit, and a sealed bioretention cell with the restrictor as its underdrain for the blue-green roof. Classic LID drains can't be run by control rules, so it is passive."
+    }
+  ]
+}

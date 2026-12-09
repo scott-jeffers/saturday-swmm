@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**New example: blue-green roofs vs green roofs**
+- A synthetic city block with three identical streets: conventional roofs, green roofs and blue-green roofs (storage-node LIDs with a smart, rule-run restrictor), each over an undersized sewer coupled to a 2D street surface. Play the 100-year storm and watch the conventional and green streets flood while the blue-green street stays almost dry.
+- Scenarios for contributing area (1:1, 2:1, 4:1, 8:1), a passive outlet, Richards 1D and SWMM 5 style subcatchment LIDs; three storms each. On the start page as **Blue-green roofs vs green roofs**.
+
+**Storage-node LIDs: watch the layers through the run**
+- OpenSWMM 6 runs now record each storage-node LID's layers at every report step. In the inspector's LID tab, **Through the run** draws the roof or cell as a cutaway (ponding, media tinted by moisture, crates or stone as a tank level) with a play button, a slider and a sparkline of the water held. Archived runs keep the record.
+
 ## [0.64.0] - 2026-12-09
 
 **Turn off map hover info**

@@ -23,6 +23,8 @@ export type ResultSet = {
   out?: SwmmOut | null
   /** SWMM LID report files from this run: each LID unit's own time series. */
   lidReports?: { name: string; text: string }[]
+  /** Storage-node LIDs cell by cell over the run (the desktop's <stem>.lidnodes.json). */
+  lidLayers?: string
   /** The model text these results came from, to tell when an edit has made them out of date. */
   inpPrint?: string
   /** The scenario that was open when this run was made (runs made here). */
@@ -103,7 +105,8 @@ export async function addFiles(files: File[]): Promise<{ added: string[]; ignore
   const inp = files.find((f) => /\.inp$/i.test(f.name))
   const twodFile = files.find((f) => /\.ss2d(\.gz)?$/i.test(f.name))
   const rain = files.filter((f) => RAIN_FILE.test(f.name))
-  const rest = files.filter((f) => f !== inp && f !== twodFile && !rain.includes(f))
+  const layerFiles = files.filter((f) => /\.lidnodes\.json$/i.test(f.name))
+  const rest = files.filter((f) => f !== inp && f !== twodFile && !rain.includes(f) && !layerFiles.includes(f))
   if (inp) {
     const text = await inp.text()
     project = { inpName: inp.name, inpText: text, model: parseInp(text), crs: null, proj4: null, results: [] }
@@ -174,6 +177,17 @@ export async function addFiles(files: File[]): Promise<{ added: string[]; ignore
     // Results added with or after the model are taken to be from this version of it.
     set.inpPrint = fingerprint(project.inpText)
     if (!project.results.includes(set)) project.results.unshift(set)
+  }
+  // Storage-node LID layers go with the results of the same name, else the current ones.
+  for (const f of layerFiles) {
+    const s = f.name.replace(/\.lidnodes\.json$/i, '')
+    const set = project.results.find((r) => stem(r.outName ?? '') === s) ?? project.results[0]
+    if (!set) {
+      ignored.push(f.name)
+      continue
+    }
+    set.lidLayers = await f.text()
+    added.push(f.name)
   }
   await save()
   notify()

@@ -84,6 +84,7 @@ function ProjectItems({ project }: { project: ProjectInfo }) {
         ['drexel', 'Drexel campus (with and without LID)'],
         ['slid', 'Bioretention cell on a storage node'],
         ['gr', 'Green roof: Richards 1D vs layered'],
+        ['bgr', 'Blue-green roofs vs green roofs (2D)'],
         ['phl', 'Northeast Philadelphia sewers'],
         ['ext', 'Downtown Exton stormwater'],
         ['ext2d', 'Downtown Exton 2D flood'],

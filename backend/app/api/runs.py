@@ -325,6 +325,17 @@ def lid_reports(run_id: str) -> dict:
     return {"reports": lr.reports(inp)}
 
 
+@router.get("/archive/{run_id}/lid-node-layers")
+def lid_node_layers(run_id: str, node: Optional[str] = None) -> dict:
+    """A storage-node LID's water, cell by cell, at each report step of a run
+    (``<stem>.lidnodes.json``, written as the run goes). Without ``node``, the
+    nodes that have it."""
+    from app.services import lid_node_record
+
+    out, _ = run_archive_service.paths(run_id)
+    return lid_node_record.read(out, node)
+
+
 @router.get("/archive/{run_id}/series/{kind}/{object_id}")
 def archived_series(
     run_id: str,
