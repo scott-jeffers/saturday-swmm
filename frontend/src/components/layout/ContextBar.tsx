@@ -82,10 +82,6 @@ function ProjectItems({ project }: { project: ProjectInfo }) {
       {[
         ['lid', 'LID example'],
         ['drexel', 'Drexel campus (with and without LID)'],
-        ['tour', 'Tools tour'],
-        ['slid', 'Bioretention cell on a storage node'],
-        ['gr', 'Green roof: Richards 1D vs layered'],
-        ['bgr', 'Blue-green roofs vs green roofs (2D)'],
         ['phl', 'Northeast Philadelphia sewers'],
         ['ext', 'Downtown Exton stormwater'],
         ['ext2d', 'Downtown Exton 2D flood'],
@@ -93,6 +89,10 @@ function ProjectItems({ project }: { project: ProjectInfo }) {
         ['gw', 'Valley Creek groundwater'],
         ['1d', 'Bellinge'],
         ['2d', 'Bellinge 2D flood'],
+        ['bgr', 'Blue-green roofs vs green roofs (2D)'],
+        ['tour', 'Tools tour'],
+        ['slid', 'Bioretention cell on a storage node'],
+        ['gr', 'Green roof: Richards 1D vs layered'],
       ].map(([k, label]) => (
         <Item key={k} onSelect={() => navigate(`/?example=${k}`)}>
           {label}

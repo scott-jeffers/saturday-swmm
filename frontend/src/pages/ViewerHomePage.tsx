@@ -175,26 +175,6 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     tags: ['114 links', 'LID controls', '2 runs to compare', 'GIS layers'],
   },
   {
-    key: 'tour', thumb: 'tools-tour', title: 'Tools tour', place: 'Philadelphia, United States', size: 'About 12 MB',
-    about: 'The Drexel campus sewers set up to show the analysis tools: four undersized pipes for Design checks → Fix, a pipe that goes unstable for Runs → Problems, the 2-, 10- and 100-year storms for Runs → Worst case, a synthetic rain year for Results → Statistics (pick the Rain year run), and proposed manholes and pipes to add from Map → Layers.',
-    tags: ['Design checks', 'Worst case', 'Statistics', 'Add a GIS layer', '4 runs'],
-  },
-  {
-    key: 'slid', thumb: 'storage-lid', title: 'Bioretention cell on a storage node', place: 'Synthetic site', size: 'Under 1 MB',
-    about: 'A parking lot and roof draining to one bioretention cell, modelled as a storage node with ponding, media, stone and a seeping bottom. A smart underdrain valve holds water for 30 hours; compare it with a passive underdrain and a plain detention pond.',
-    tags: ['Storage-node LID', 'Control rules', '3 runs to compare', 'OpenSWMM 6'],
-  },
-  {
-    key: 'gr', thumb: 'green-roof', title: 'Green roof: Richards 1D vs layered', place: 'Synthetic site', size: 'Under 1 MB',
-    about: 'An extensive green roof on a storage node, next to a bare roof, run with OpenSWMM 6’s new Richards 1D soil physics and with the layered model SWMM 5 uses.',
-    tags: ['Storage-node LID', 'Richards 1D', '2 runs to compare', 'OpenSWMM 6'],
-  },
-  {
-    key: 'bgr', thumb: 'blue-green-roof', title: 'Blue-green roofs vs green roofs', place: 'Synthetic city block', size: 'About 4 MB',
-    about: 'Three identical streets over an undersized sewer in the 100-year 24-hour storm: conventional roofs, green roofs and blue-green roofs with smart outlets. Play it to watch the first two streets flood. Click the square in the middle of a roof, then its LID tab, to watch the roof’s layers fill and drain.',
-    tags: ['2D street flooding', 'Storage-node LIDs', 'Smart outlets', 'Roof layers over time', 'OpenSWMM 6'],
-  },
-  {
     key: 'phl', thumb: 'philly-sanitary', title: 'Northeast Philadelphia sewers', place: 'Philadelphia, United States', size: 'About 20 MB',
     about: 'A separate sanitary system from Bustleton’s streets to the Northeast treatment plant: 144,000 people, dry-weather flow, RDII, pump stations, an equalization basin and control rules.',
     tags: ['780 links', 'Pumps, storage, rules', 'Dry-weather flow, RDII', '2 runs to compare'],
@@ -228,6 +208,26 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     key: '2d', thumb: 'bellinge-2d', title: 'Bellinge 2D flood', place: 'Odense, Denmark', size: 'About 14 MB',
     about: 'The same network with a 156,000-cell street surface mesh and flood depths from an OpenSWMM 6 run of the 29 June 2012 storm.',
     tags: ['2D surface mesh', 'Street flooding', 'OpenSWMM 6'],
+  },
+  {
+    key: 'bgr', thumb: 'blue-green-roof', title: 'Blue-green roofs vs green roofs', place: 'Synthetic city block', size: 'About 4 MB',
+    about: 'Three identical streets over an undersized sewer in the 100-year 24-hour storm: conventional roofs, green roofs and blue-green roofs with smart outlets. Play it to watch the first two streets flood. Click the square in the middle of a roof, then its LID tab, to watch the roof’s layers fill and drain.',
+    tags: ['2D street flooding', 'Storage-node LIDs', 'Smart outlets', 'Roof layers over time', 'OpenSWMM 6'],
+  },
+  {
+    key: 'tour', thumb: 'tools-tour', title: 'Tools tour', place: 'Philadelphia, United States', size: 'About 12 MB',
+    about: 'The Drexel campus sewers set up to show the analysis tools: four undersized pipes for Design checks → Fix, a pipe that goes unstable for Runs → Problems, the 2-, 10- and 100-year storms for Runs → Worst case, a synthetic rain year for Results → Statistics (pick the Rain year run), and proposed manholes and pipes to add from Map → Layers.',
+    tags: ['Design checks', 'Worst case', 'Statistics', 'Add a GIS layer', '4 runs'],
+  },
+  {
+    key: 'slid', thumb: 'storage-lid', title: 'Bioretention cell on a storage node', place: 'Synthetic site', size: 'Under 1 MB',
+    about: 'A parking lot and roof draining to one bioretention cell, modelled as a storage node with ponding, media, stone and a seeping bottom. A smart underdrain valve holds water for 30 hours; compare it with a passive underdrain and a plain detention pond.',
+    tags: ['Storage-node LID', 'Control rules', '3 runs to compare', 'OpenSWMM 6'],
+  },
+  {
+    key: 'gr', thumb: 'green-roof', title: 'Green roof: Richards 1D vs layered', place: 'Synthetic site', size: 'Under 1 MB',
+    about: 'An extensive green roof on a storage node, next to a bare roof, run with OpenSWMM 6’s new Richards 1D soil physics and with the layered model SWMM 5 uses.',
+    tags: ['Storage-node LID', 'Richards 1D', '2 runs to compare', 'OpenSWMM 6'],
   },
 ]
 
