@@ -70,14 +70,17 @@ export function ReviewPanel({
   onSelectMany,
   onThematic,
   onClose,
+  fix,
 }: {
   network: ModelNetwork
   onSelectMany: (items: NonNullable<Selection>[]) => void
   onThematic: (t: (ThematicStyle & { legend: { label: string; color: string }[]; title: string }) | null) => void
   onClose: () => void
+  /** A rule whose Fix opens with the panel ('cap'), e.g. from Runs → Problems. */
+  fix?: string | null
 }) {
   // Find is "Select by…" in the ⋯ menu, and colouring is in Layers.
-  const [tab, setTab] = useState<'checks' | 'cost'>(() => (getPref('review-tab') === 'cost' ? 'cost' : 'checks'))
+  const [tab, setTab] = useState<'checks' | 'cost'>(() => (!fix && getPref('review-tab') === 'cost' ? 'cost' : 'checks'))
   const project = useQuery({ queryKey: ['project'], queryFn: api.currentProject })
   const rpt = useQuery({ queryKey: ['rpt-summary', 'review', project.data?.has_out], queryFn: api.getRptSummary, retry: false })
   const us = ['CFS', 'GPM', 'MGD'].includes(String(project.data?.flow_units ?? 'CFS').toUpperCase())
@@ -119,7 +122,7 @@ export function ReviewPanel({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {tab === 'cost' && <CostTab features={features} us={us} onThematic={onThematic} />}
-        {tab === 'checks' && <ChecksTab attrs={attrs} features={features} us={us} hasResults={Boolean(rpt.data?.available)} onSelectMany={onSelectMany} onThematic={onThematic} />}
+        {tab === 'checks' && <ChecksTab key={fix ?? ''} attrs={attrs} features={features} us={us} hasResults={Boolean(rpt.data?.available)} onSelectMany={onSelectMany} onThematic={onThematic} fix={fix} />}
       </div>
     </aside>
   )
@@ -258,17 +261,19 @@ function ChecksTab({
   hasResults,
   onSelectMany,
   onThematic,
+  fix,
 }: {
   attrs: Attribute[]
   features: Feature[]
   us: boolean
   hasResults: boolean
+  fix?: string | null
   onSelectMany: (i: NonNullable<Selection>[]) => void
   onThematic: Parameters<typeof ReviewPanel>[0]['onThematic']
 }) {
   const [rules, setRules] = useState<Rule[]>(() => loadRules(us))
   const [editing, setEditing] = useState(false)
-  const [resizing, setResizing] = useState(false)
+  const [resizing, setResizing] = useState(fix === 'cap')
   const { failures, missing } = useMemo(() => runChecks(attrs, rules), [attrs, rules])
   const byRule = new Map<string, typeof failures>()
   for (const f of failures) byRule.set(f.rule.id, [...(byRule.get(f.rule.id) ?? []), f])

@@ -345,6 +345,15 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     navigate('/map', { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
+  // /map?tool=checks&fix=cap: open Design checks (from Runs → Problems), with a rule's Fix open.
+  const [checksFix, setChecksFix] = useState<string | null>(null)
+  useEffect(() => {
+    if (searchParams.get('tool') !== 'checks') return
+    setChecksFix(searchParams.get('fix'))
+    setChecksOpen(true)
+    navigate('/map', { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams])
   // Zoom to that conduit once the network is there.
   const transectZoom = useRef<string | null>(null)
   // 'series' was its own tab until 0.16; it now lives inside Graphs.
@@ -539,6 +548,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const toggleEdit = () => setMapMode(mapMode === 'edit' ? (canShowResultsRef.current ? 'results' : 'view') : 'edit')
   const closeChecks = () => {
     setChecksOpen(false)
+    setChecksFix(null)
     setThematic(null)
     if (getPref('map-mode') === 'review') setPref('map-mode', 'view')
   }
@@ -2411,6 +2421,13 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
               </div>
               </ToolbarFit.Provider>
               <TabTool
+                active={checksOpen}
+                icon={<ListChecks className="h-3.5 w-3.5" />}
+                label="Design checks"
+                title="Check the design against your rules (pipe capacity, velocity, slope, cover, flooding), fix undersized pipes and estimate cost"
+                onClick={() => (checksOpen ? closeChecks() : setChecksOpen(true))}
+              />
+              <TabTool
                 active={measureMode != null}
                 icon={<Ruler className="h-3.5 w-3.5" />}
                 label="Measure"
@@ -2467,6 +2484,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 }}
                 onThematic={setThematic}
                 onClose={closeChecks}
+                fix={checksFix}
               />
             )}
           <div

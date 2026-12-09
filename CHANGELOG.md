@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Design checks are easier to find**
+- The map toolbar has a **Design checks** button next to Edit. Before, it was only in the ⋯ menu as Design checks and cost, which is still there.
+- Runs → Problems says how many pipes are over capacity in the run you're viewing and links to **Resize them in Design checks**, which opens the panel with the pipe capacity Fix ready. With none over capacity it links to Open Design checks.
+
 **New example: Tools tour**
 - The Drexel campus sewers set up so each analysis tool has something to show: four pipes two sizes too small (Design checks → Pipe capacity → **Fix**), a 10-ft pipe on a fixed 30-second step that goes unstable (Runs → Problems), runs under the 2-, 10- and 100-year storms (Runs → **Worst case**), a synthetic year of hourly rain (Results → **Statistics**, with return periods) and proposed manholes and pipes to add from Map → Layers → **Add to the model**.
 - On the start page as **Tools tour**, with all four runs, and in the desktop app's Model → Examples (run the 2- and 100-year storms from Runs). Built by `scripts/build_tools_tour_example.py`.
