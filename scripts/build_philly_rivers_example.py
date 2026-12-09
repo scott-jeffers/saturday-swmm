@@ -25,7 +25,7 @@ moving on one spring tide: the flood pushing up both rivers, slack water, then t
 * Mesh: HydroCouple MeshKit, over the rivers and BANK_FT of bank, with the water's edge as a
   break line and cells graded from NEAR_FT at the banks to MAX_FT mid-river.
 
-Needs ``hydrocouple.meshkit==0.3.0`` (imported as ``meshkit``) besides the backend's requirements.
+Uses ``hydrocouple.meshkit`` (imported as ``meshkit``), pinned in backend/requirements.txt.
 The USGS flows are cached in site-data; ``--fetch`` needs waterservices.usgs.gov.
 
 Outputs: ``examples/Philadelphia_Rivers``; with ``--package``, the browser copy in

@@ -895,14 +895,39 @@ class MeshBBox(BaseModel):
 
 
 class MeshGenerateRequest(BaseModel):
-    """Provide `polygon` (preferred) and/or `bbox`. Polygon clips the regular grid."""
+    """A 2D mesh made by HydroCouple MeshKit. Provide `polygon` (preferred) or `bbox`.
+
+    Sizes are nominal cell edge lengths in project CRS units.
+    """
 
     bbox: Optional[MeshBBox] = None
     polygon: Optional[list[list[float]]] = Field(
         default=None,
         description="AOI ring in project CRS [[x,y], ...] (open or closed, ≥3 verts)",
     )
-    cell_size: float = Field(..., gt=0, description="Cell size in project CRS units (m)")
+    cell_size: float = Field(..., gt=0, description="Largest cell size, in project CRS units")
+    min_cell_size: Optional[float] = Field(
+        default=None,
+        gt=0,
+        description="Smallest cell size, used along break lines; default half the largest",
+    )
+    terrain_tolerance: Optional[float] = Field(
+        default=None,
+        ge=0,
+        description="Largest gap allowed between the mesh surface and the DEM, in model length units "
+        "(default 0.1 m / 0.33 ft); 0 sizes cells without looking at the terrain",
+    )
+    follow_channels: bool = Field(
+        default=True, description="Keep cell edges along open-channel links (creeks, ditches, swales)"
+    )
+    pin_nodes: bool = Field(
+        default=True,
+        description="Put a vertex on each junction inside the area and couple it to the surface",
+    )
+    breakline_layer_ids: list[str] = Field(
+        default_factory=list,
+        description="GIS vector layers whose lines the mesh follows (streets, curbs, walls)",
+    )
     dem_layer_id: Optional[str] = None
     mannings_n: float = Field(0.03, gt=0)
     constant_z: Optional[float] = Field(
@@ -917,10 +942,14 @@ class MeshPreviewResponse(BaseModel):
     bounds: Optional[MapBounds] = None
     geojson: dict[str, Any]
     counts: dict[str, int]
+    sizes: dict[str, float] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
     cell_size: float
+    min_cell_size: Optional[float] = None
+    terrain_tolerance: Optional[float] = None
     mannings_n: float
     dem_layer_id: Optional[str] = None
+    mesher: str = ""
 
 
 class MeshGenerateResponse(BaseModel):

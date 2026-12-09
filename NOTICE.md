@@ -13,6 +13,13 @@ Saturday-SWMM uses the OpenSWMM Python package (`openswmm.engine`) as its local 
 
 Copyright (c) HydroCouple / Caleb Buahin. See the OpenSWMM repository for the full MIT license text.
 
+**HydroCouple MeshKit** — [HydroCouple/Meshkit](https://github.com/HydroCouple/Meshkit)  
+Author: **Caleb Buahin** (HydroCouple) and contributors  
+License: [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)  
+PyPI: [`hydrocouple.meshkit`](https://pypi.org/project/hydrocouple.meshkit/)
+
+Saturday-SWMM generates its 2D surface meshes with MeshKit, the mesher extracted from the OpenSWMM GUI. MeshKit includes Jonathan Richard Shewchuk's robust geometric predicates (public domain). See MeshKit's LICENSE and NOTICE for the full text.
+
 **EPA SWMM 5 via PySWMM** — [pyswmm/pyswmm](https://github.com/pyswmm/pyswmm) (BSD-2-Clause) and [`swmm-toolkit`](https://github.com/pyswmm/swmm-python) (CC0 / public domain). The EPA SWMM 5 engine is public domain (U.S. EPA). Used by the "EPA SWMM 5" engine.
 
 

@@ -683,9 +683,20 @@ export interface MeshBBox {
 
 export interface MeshGenerateRequest {
   bbox?: MeshBBox | null
-  /** Project-CRS ring [[x,y], ...] — preferred AOI; clips the regular grid. */
+  /** Project-CRS ring [[x,y], ...]: the mesh follows it exactly. */
   polygon?: number[][] | null
+  /** Largest cell size (project CRS units). */
   cell_size: number
+  /** Smallest cell size, used along break lines (default half the largest). */
+  min_cell_size?: number | null
+  /** Largest gap between mesh and DEM (model length units); 0 = ignore terrain. */
+  terrain_tolerance?: number | null
+  /** Keep cell edges along open-channel links. */
+  follow_channels?: boolean
+  /** Put a vertex on each junction inside the area and couple it to the surface. */
+  pin_nodes?: boolean
+  /** Vector layers whose lines the mesh follows (streets, curbs, walls). */
+  breakline_layer_ids?: string[]
   dem_layer_id?: string | null
   mannings_n?: number
   constant_z?: number | null
@@ -696,11 +707,15 @@ export interface MeshPreviewResponse {
   crs: string
   bounds?: MeshBBox | null
   geojson: import('geojson').FeatureCollection
-  counts: { vertices: number; triangles: number; nx?: number; ny?: number }
+  counts: { vertices: number; triangles: number; nodes_on_mesh?: number; breaklines?: number }
+  sizes?: { smallest?: number; p5?: number; median?: number; p95?: number; largest?: number }
   warnings: string[]
   cell_size: number
+  min_cell_size?: number | null
+  terrain_tolerance?: number | null
   mannings_n: number
   dem_layer_id?: string | null
+  mesher?: string
 }
 
 export interface MeshGenerateResponse {

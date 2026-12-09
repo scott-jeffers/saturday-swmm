@@ -153,15 +153,13 @@ def twod_face_info(face_index: int) -> TwoDFaceInfo:
 
 
 def _build_from_request(body: MeshGenerateRequest):
-    poly_pts = None
-    if body.polygon:
-        from app.services.mesh_generate_service import normalize_polygon, polygon_bbox
+    from app.services.mesh_generate_service import bbox_polygon, normalize_polygon
 
+    inp = project_service.require_inp()
+    if body.polygon:
         poly_pts = normalize_polygon(body.polygon)
-        minx, miny, maxx, maxy = polygon_bbox(poly_pts)
     elif body.bbox is not None:
-        minx, miny = body.bbox.minx, body.bbox.miny
-        maxx, maxy = body.bbox.maxx, body.bbox.maxy
+        poly_pts = bbox_polygon(body.bbox.minx, body.bbox.miny, body.bbox.maxx, body.bbox.maxy)
     else:
         from fastapi import HTTPException
 
@@ -169,16 +167,19 @@ def _build_from_request(body: MeshGenerateRequest):
             status_code=400, detail="Provide polygon and/or bbox for the mesh AOI"
         )
 
-    return mesh_generate_service.build(
-        minx=minx,
-        miny=miny,
-        maxx=maxx,
-        maxy=maxy,
-        cell_size=body.cell_size,
+    return mesh_generate_service.build_for_project(
+        inp,
+        polygon=poly_pts,
+        max_size=body.cell_size,
+        min_size=body.min_cell_size,
         mannings_n=body.mannings_n,
         dem_layer_id=body.dem_layer_id,
         constant_z=body.constant_z,
-        polygon=poly_pts,
+        terrain_tolerance=body.terrain_tolerance,
+        follow_channels=body.follow_channels,
+        pin_nodes=body.pin_nodes,
+        breakline_layer_ids=body.breakline_layer_ids,
+        crs=project_service.get_crs(),
     )
 
 
@@ -198,6 +199,7 @@ def mesh_generate(body: MeshGenerateRequest) -> MeshGenerateResponse:
         inp,
         vertices=mesh.vertices,
         triangles=mesh.triangles,
+        vertex_node_map=[(vid, node, mesh_generate_service.coupling_cd) for node, vid in mesh.node_vertices.items()],
         replace=body.replace,
     )
     info = TwoDInfo(**twod_mesh_service.info(inp))
