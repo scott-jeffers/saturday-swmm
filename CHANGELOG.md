@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Build the model from GIS layers**
+- A vector layer (shapefile, GeoPackage, GeoJSON, KML, DXF, a feature service…) can now become model elements: right-click it in Layers, or open its options, and pick **Add to the model**. Points become junctions, outfalls or storage units; lines become conduits; polygons become subcatchments.
+- Map the layer's fields to SWMM attributes (name, invert, rim, depth; from/to node, diameter in the model's unit or in inches/millimetres, inverts, roughness, length; outlet, % impervious, slope, width). Fields are guessed from their names.
+- Conduit ends snap to the nearest node within a distance you set; ends with no node nearby get a new junction (or are skipped). With upstream and downstream inverts mapped, new junctions take the invert, existing nodes get the difference as the conduit's offset, and lines drawn uphill are turned round. Subcatchments without an outlet field drain to the node nearest their middle.
+- The whole import is one edit: one Undo takes it back. Features whose name is already in the model are skipped and listed.
+
 **Transects: natural channel cross-sections**
 - New **Model setup → Transects** page. Pick a transect to see its cross-section with banks, overbanks and a water-depth slider that reads out area, top width, wetted perimeter and hydraulic radius. Edit stations in a grid you can paste into, set Manning's n for the left overbank, channel and right overbank, choose banks (or **Find banks**), and set the station, elevation and width modifiers. Problems such as stations out of order, too many stations, or banks off the section are listed under the chart.
 - A **Conduits** view lists every irregular conduit with its transect and full depth. Assign a transect to one conduit or to many at once.
