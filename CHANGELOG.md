@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Fixes**
+- Radio: the station button in the status bar now opens the station list above it. It used to open below the bottom of the window, so no stations showed. Clicking the button again now closes the list instead of reopening it.
+- Saturday-SWMM Online: the "Drag to pan, scroll to zoom, click an element to see its properties" hint is gone from the bottom of the map.
+
 **Storage-node LIDs (OpenSWMM 6)**
 - OpenSWMM 6 can put a layered LID on a storage node: a ponding surface, any number of media and aggregate layers, and a seeping or sealed bottom. Ordinary pipes, orifices and weirs connect to it at any layer, so control rules can run valves and each outlet drains its own layer. Saturday-SWMM now reads, edits and saves these models (`[LID_NODES]`, `[LID_NODE_OUTLETS]`, `[LID_LAYER_TREATMENT]` and NODE designs in `[LID_CONTROLS]`). Before, the LID page dropped NODE designs when it saved.
 - **LID controls → Designs**: New design → Storage node LID gives a layer-stack editor. Add, reorder and remove media and aggregate layers, with a to-scale section drawing numbered the way OpenSWMM counts layers, and **Treatment by layer** for each pollutant (removal %, decay and an optional R = or C = expression).
