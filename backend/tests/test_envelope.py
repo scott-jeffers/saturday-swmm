@@ -46,3 +46,24 @@ def test_envelope_picks_worst_and_governing_run():
     assert fby["J1"][0] == {"value": 0.5, "run": "short"}
     assert fby["J2"][0] == {"value": 0.2, "run": "long"}
     assert flood["columns"][0] == "Flood volume" and flood["units"][0] == "10^6 gal"
+
+
+def test_health_groups_report_notes_by_element():
+    from app.services.run_archive_service import health_of
+
+    def rep(*notes: tuple[str, list[str]]) -> dict:
+        return {"diagnostics": [{"title": t, "lines": ls} for t, ls in notes]}
+
+    h = health_of(
+        [
+            ("a", rep(("Highest Continuity Errors", ["Node O1 (-50.00%)", "Node J2 (3.1%)"]), ("Highest Flow Instability Indexes", ["Link C1 (4)"]))),
+            ("b", rep(("Highest Continuity Errors", ["Node O1 (12.0%)"]), ("Most Frequent Nonconverging Nodes", ["Convergence obtained at all time steps."]))),
+        ],
+        [],
+    )
+    first = h["elements"][0]
+    assert (first["object_type"], first["id"], first["runs"]) == ("node", "O1", ["a", "b"])
+    assert first["issues"]["continuity"] == {"value": -50.0, "run": "a", "count": 2}
+    c1 = next(e for e in h["elements"] if e["id"] == "C1")
+    assert c1["object_type"] == "link" and c1["issues"]["instability"]["value"] == 4.0
+    assert len(h["elements"]) == 3
