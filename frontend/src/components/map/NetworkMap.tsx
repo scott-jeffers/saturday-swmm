@@ -555,44 +555,29 @@ function splitByType(fc: FeatureCollection) {
 /** Min |flow| to show a marching dash (m³/s or CFS — tiny residual). */
 const FLOW_ANIM_EPS = 1e-6
 
-function buildFlowAnimLinks(
+/**
+ * Each link's flow for the flow lines, in link order: signed (negative runs
+ * against the drawn direction), 0–1 of the run's peak on a sqrt scale so small
+ * pipes still read as moving, and 0 where nothing flows. Without results every
+ * link runs forward at 0.4.
+ */
+function buildFlowRatios(
   links: FeatureCollection,
   snapshot: OutSnapshotResponse | null | undefined,
   flowMax: number,
-): FeatureCollection {
+): Float32Array {
+  const out = new Float32Array(links.features.length)
+  if (!snapshot) return out.fill(0.4)
   const flowByLink = new Map<string, number>()
-  if (snapshot) {
-    for (let i = 0; i < snapshot.link_ids.length; i++) {
-      flowByLink.set(snapshot.link_ids[i], snapshot.link_flows[i] ?? 0)
-    }
-  }
-
-  const features: Feature[] = []
-  for (const f of links.features) {
-    if (f.geometry?.type !== 'LineString') continue
-    const id = String(f.properties?.id ?? '')
-    let coords = f.geometry.coordinates as Position[]
-    let ratio = 0.4
-
-    if (snapshot) {
-      const fromProps = f.properties?.flow_signed
-      const signed =
-        typeof fromProps === 'number' && Number.isFinite(fromProps)
-          ? fromProps
-          : (flowByLink.get(id) ?? 0)
-      if (!(Math.abs(signed) > FLOW_ANIM_EPS)) continue
-      if (signed < 0) coords = coords.slice().reverse()
-      // sqrt spreads the low end so small pipes still read as moving.
-      ratio = Math.min(1, Math.sqrt(Math.abs(signed) / Math.max(flowMax, FLOW_ANIM_EPS)))
-    }
-
-    features.push({
-      type: 'Feature',
-      properties: { link_kind: f.properties?.link_kind ?? 'conduit', flow_ratio: ratio },
-      geometry: { type: 'LineString', coordinates: coords },
-    })
-  }
-  return { type: 'FeatureCollection', features }
+  for (let i = 0; i < snapshot.link_ids.length; i++) flowByLink.set(snapshot.link_ids[i], snapshot.link_flows[i] ?? 0)
+  links.features.forEach((f, i) => {
+    const fromProps = f.properties?.flow_signed
+    const signed =
+      typeof fromProps === 'number' && Number.isFinite(fromProps) ? fromProps : (flowByLink.get(String(f.properties?.id ?? '')) ?? 0)
+    if (!(Math.abs(signed) > FLOW_ANIM_EPS)) return
+    out[i] = Math.sign(signed) * Math.min(1, Math.sqrt(Math.abs(signed) / Math.max(flowMax, FLOW_ANIM_EPS)))
+  })
+  return out
 }
 
 /**
@@ -1821,11 +1806,8 @@ export function NetworkMap({
   )
   const [geomSyncTick, setGeomSyncTick] = useState(0)
   const backgroundLayersRef = useRef<GisLayer[]>([])
-  const flowAnimLinks = useMemo(
-    () =>
-      showFlowAnim && showLinks
-        ? buildFlowAnimLinks(links, snapshot, flowMax)
-        : { type: 'FeatureCollection' as const, features: [] },
+  const flowRatios = useMemo(
+    () => (showFlowAnim && showLinks ? buildFlowRatios(links, snapshot, flowMax) : null),
     [showFlowAnim, showLinks, links, snapshot, flowMax],
   )
   const runoffMax = Math.max(
@@ -2649,14 +2631,16 @@ export function NetworkMap({
   useEffect(() => {
     const layer = pipeFlowRef.current
     if (!layer) return
-    layer.setData(flowAnimLinks)
+    // Geometry is laid out once; each period only updates the flows.
+    layer.setPipes(links)
+    layer.setFlows(flowRatios)
     const enabled = enabledLinkKinds(visibleLinkKinds)
     layer.setKinds(enabled.length >= 5 ? null : enabled)
     layer.setOptions({
       light: isLightBasemap(basemap),
       still: !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
     })
-  }, [flowOn, flowAnimLinks, visibleLinkKinds, basemap])
+  }, [flowOn, links, flowRatios, visibleLinkKinds, basemap])
 
   // 3D buildings: OpenFreeMap's OpenMapTiles "building" layer, extruded by height.
   const buildingsTiltedRef = useRef(false)

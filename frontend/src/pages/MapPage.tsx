@@ -90,7 +90,7 @@ import { isPhoneNow, useIsPhone } from '../lib/useMedia'
 import { buildGraph, profileRoute, routeToOutfall, topOfBranch, trace } from '../lib/networkTrace'
 import { IS_VIEWER } from '../lib/mode'
 import { useInheritance } from '../hooks/useInheritance'
-import { LayersButton, LayersDock, LayersRail, type LayersButtonProps } from '../components/map/LayersButton'
+import { LayersButton, LayersDock, LayersRail, type FlowWhere, type LayersButtonProps } from '../components/map/LayersButton'
 import type { TabKind } from './TablePage'
 import { ToolbarFit } from '../components/ui/fit'
 import { useFitLevel } from '../hooks/useFitLevel'
@@ -505,6 +505,9 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [profileZoom, setProfileZoom] = useState<[number, number] | null>(null)
   const [showProfile, setShowProfile] = useState(false)
   const [showFlowAnim, setShowFlowAnim] = useState(false)
+  // Where flow lines run on a 2D model: pipes, the surface, or both (remembered).
+  const flowWhereRaw = usePref('flow-lines-where', 'both')
+  const flowWhere: FlowWhere = flowWhereRaw === '1d' || flowWhereRaw === '2d' ? flowWhereRaw : 'both'
   const [showNetwork3D, setShowNetwork3D] = useState(false)
   // Terrain shading and 3D terrain start off every time; only the height setting is remembered.
   const [showHillshade, setShowHillshade] = useState(false)
@@ -1095,7 +1098,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
 
   // 2D velocities for the surface-flow animation (current period only).
   const velPeriod = displayTwodBinary && displayTwodBinary.period >= 0 && !showAllPeaks ? displayTwodBinary.period : null
-  const surfaceFlowWanted = Boolean(showFlowAnim && show2dDepthActive && twodVariable === 'depth' && velPeriod != null && compactMeshWgs)
+  const surfaceFlowWanted = Boolean(showFlowAnim && flowWhere !== '1d' && show2dDepthActive && twodVariable === 'depth' && velPeriod != null && compactMeshWgs)
   // Flow lines start off for every model (they are heavy on large meshes); the
   // toolbar toggle turns them on.
   const hasVelocity = Boolean(twodVariables.data?.some((v) => v.id === 'vx'))
@@ -2313,7 +2316,11 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       selectItems((layerElements[k] ?? []).map((id) => ({ object_type: kindObject(k), id })))
       setZoomNonce((n) => n + 1)
     },
-    flow: { on: showFlowAnim, onToggle: setShowFlowAnim },
+    flow: {
+      on: showFlowAnim,
+      onToggle: setShowFlowAnim,
+      ...(compactMeshWgs ? { where: flowWhere, onWhere: (v: FlowWhere) => setPref('flow-lines-where', v) } : {}),
+    },
     gis: projectPath ? (
       <BackgroundLayersPanel
         {...gisLayerPanelProps}
@@ -2781,7 +2788,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 }
                 profilePickRoute={pickRoute ?? (activePath && !pickMode ? activePath : null)}
                 onProfileHoverNode={setPickHover}
-                showFlowAnim={showFlowAnim && cmpMapMode !== 'change'}
+                showFlowAnim={showFlowAnim && cmpMapMode !== 'change' && !(compactMeshWgs && flowWhere === '2d')}
                 showNetwork3D={showNetwork3D}
                 verticalExaggeration={ve3d}
                 lengthUnitScale={['CFS', 'GPM', 'MGD'].includes(String(project.data?.flow_units ?? '').toUpperCase()) ? 0.3048 : 1}
