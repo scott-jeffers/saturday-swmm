@@ -1,6 +1,6 @@
 """Package a finished 1D-2D run for the browser viewer.
 
-    python scripts/build_viewer_2d_example.py <project_dir> <outdir> [name]
+    python scripts/build_viewer_2d_example.py <project_dir> <outdir> [name] [--scenario ID]
 
 Reads the run through the app's own 2D API (so the mesh and the per-cell
 values line up exactly as on the desktop map) and writes, into <outdir>:
@@ -10,6 +10,10 @@ values line up exactly as on the desktop map) and writes, into <outdir>:
                                          frontend/src/viewer/twod.ts), and any
                                          groundwater surface variables the run
                                          wrote (OpenSWMM 6 [2D_AQUIFER])
+
+With ``--scenario ID`` it packages that scenario's run instead and writes only
+``<name>.rpt``, ``<name>.out`` and ``<name>.ss2d.gz`` (the viewer rebuilds the
+scenario's model from the base model and ``scenarios.patch.json``).
 
 Depths are stored as whole millimetres (uint16), which keeps a day-long run
 of a 150k-cell mesh to a few MB once gzipped.
@@ -35,9 +39,15 @@ VEL_SCALE = 0.01  # stored unit: cm/s
 
 
 def main() -> int:
-    proj = Path(sys.argv[1]).resolve()
-    out_dir = Path(sys.argv[2]).resolve()
-    name = sys.argv[3] if len(sys.argv) > 3 else "bellinge-2d"
+    args = sys.argv[1:]
+    scenario = None
+    if "--scenario" in args:
+        k = args.index("--scenario")
+        scenario = args[k + 1]
+        del args[k:k + 2]
+    proj = Path(args[0]).resolve()
+    out_dir = Path(args[1]).resolve()
+    name = args[2] if len(args) > 2 else "bellinge-2d"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     from fastapi.testclient import TestClient
@@ -49,6 +59,12 @@ def main() -> int:
     r.raise_for_status()
     info = r.json()
     crs = info.get("crs")
+    inp = Path(info["inp_path"])
+    if scenario:
+        r = c.put("/api/scenarios/active", json={"id": scenario}, headers=H)
+        r.raise_for_status()
+        active = next(s for s in r.json()["scenarios"] if s["id"] == scenario)
+        inp = proj / active["inp"]
 
     tinfo = c.get("/api/2d/info").json()
     mesh = c.get("/api/2d/mesh").json()
@@ -140,8 +156,10 @@ def main() -> int:
     with gzip.open(pkg, "wb", compresslevel=9) as f:
         f.write(payload)
 
-    inp = Path(info["inp_path"])
-    shutil.copy(inp, out_dir / f"{name}.inp")
+    if scenario:  # leave the project as it was found
+        c.put("/api/scenarios/active", json={"id": "base"}, headers=H).raise_for_status()
+    else:
+        shutil.copy(inp, out_dir / f"{name}.inp")
     for ext in (".rpt", ".out"):
         src = inp.with_suffix(ext)
         if src.is_file():

@@ -26,4 +26,9 @@ infiltration on the mesh itself (rain falls on the subcatchments). Buildings are
 the mesh. The lidar is bare earth, so bridges and culverts appear as solid road embankments on
 the surface; water passes under them only in the 1D network.
 
+The **Wider creek** scenario is assumed too: every creek channel on the mesh (Valley Creek,
+Lionville Run and short tributary reaches) widened 2.5 times at bank-full, with the same depth,
+slope and roughness. It shows what a benched channel or floodplain restoration could do; it is
+not a design.
+
 Rebuild with `python scripts/build_exton_2d_example.py` (`--fetch` downloads the lidar again).

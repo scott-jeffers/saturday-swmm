@@ -19,6 +19,8 @@ export type UseMesh2DResultsArgs = {
   variable?: string
   /** Results source (OpenSWMM *.2d.h5). */
   source?: Mesh2DSource
+  /** Changes when a different run's results are shown (another scenario or run): drops the cache. */
+  resultsKey?: string
 }
 
 export type UseMesh2DResultsResult = {
@@ -35,6 +37,7 @@ export function useMesh2DResults({
   envelope = false,
   variable = 'depth',
   source = 'openswmm',
+  resultsKey = '',
 }: UseMesh2DResultsArgs): UseMesh2DResultsResult {
   const [data, setData] = useState<TwoDBinarySnapshot | null>(null)
   const [isLoading, setIsLoading] = useState(false)
@@ -44,8 +47,8 @@ export function useMesh2DResults({
   const abortRef = useRef<AbortController | null>(null)
 
   const cacheKey = useCallback(
-    (p: number | 'env') => `${source}:${variable}:${p}`,
-    [source, variable],
+    (p: number | 'env') => `${source}:${resultsKey}:${variable}:${p}`,
+    [source, resultsKey, variable],
   )
 
   const putCache = useCallback((key: string, entry: CacheEntry) => {
@@ -83,10 +86,10 @@ export function useMesh2DResults({
   )
 
   useEffect(() => {
-    // Clear cache when switching engines so periods do not collide.
+    // Clear cache when switching engines or runs so periods do not collide.
     cacheRef.current.clear()
     orderRef.current = []
-  }, [source])
+  }, [source, resultsKey])
 
   useEffect(() => {
     if (!enabled) {

@@ -35,6 +35,8 @@ export type ResultSet = {
   stormName?: string
   /** Loaded from .rpt/.out files rather than run here: kept apart from the scenario × storm runs. */
   imported?: boolean
+  /** This run's own 2D results (.ss2d package); without one the project's package is shown. */
+  twod?: { name: string; buf: ArrayBuffer; pkg?: TwoDPackage } | null
 }
 
 export type ViewerProject = {
@@ -247,6 +249,21 @@ export async function makeCurrent(id: string) {
   if (i <= 0) return
   const [r] = project.results.splice(i, 1)
   project.results.unshift(r)
+  await save()
+  notify()
+}
+
+/** Give a run its own 2D results (a .ss2d / .ss2d.gz package on the same mesh). */
+export async function setResultTwoD(id: string, file: File) {
+  const r = project?.results.find((x) => x.id === id)
+  if (!r) return
+  const buf = await file.arrayBuffer()
+  try {
+    r.twod = { name: file.name, buf, pkg: (await readTwoDPackage(buf)).pkg }
+  } catch (e) {
+    if (e instanceof TwoDPackageError) throw new ViewerFileError(`${file.name}: ${e.message}`)
+    throw e
+  }
   await save()
   notify()
 }
@@ -519,7 +536,8 @@ async function save() {
   const { model: _m, ...rest } = project
   void _m
   const twod = rest.twod ? { name: rest.twod.name, buf: rest.twod.buf } : null
-  await idb('put', { ...rest, twod, results: rest.results.map(({ out: _o, ...r }) => (void _o, r)) })
+  const results = rest.results.map(({ out: _o, twod: t, ...r }) => (void _o, t ? { ...r, twod: { name: t.name, buf: t.buf } } : r))
+  await idb('put', { ...rest, twod, results })
 }
 
 /** Restore the last session's files (call once at startup). */
@@ -533,6 +551,14 @@ export async function restore(): Promise<boolean> {
       project.twod = { ...v.twod, pkg: (await readTwoDPackage(v.twod.buf)).pkg }
     } catch {
       project.twod = null
+    }
+  }
+  for (const r of project.results) {
+    if (!r.twod?.buf) continue
+    try {
+      r.twod = { ...r.twod, pkg: (await readTwoDPackage(r.twod.buf)).pkg }
+    } catch {
+      r.twod = null
     }
   }
   notify()

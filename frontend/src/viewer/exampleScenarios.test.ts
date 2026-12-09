@@ -11,6 +11,7 @@ describe('example scenarios', () => {
     ['LID_Sample', 'lid-sample'],
     ['Philadelphia_Sanitary', 'philly-sanitary'],
     ['Exton_Stormwater', 'exton'],
+    ['Exton_2D', 'exton-2d'],
     ['Storage_LID', 'storage-lid'],
   ]) {
     it(`rebuilds ${stem}'s scenario model exactly`, () => {
