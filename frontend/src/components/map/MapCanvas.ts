@@ -6,7 +6,7 @@
 import type { StyleSpecification } from 'maplibre-gl'
 
 /** `custom`: an XYZ or WMS tile URL the user gives (see NetworkMap customTilesUrl). */
-export type BasemapMode = 'projected' | 'osm' | 'topo' | 'light' | 'dark' | 'hybrid' | 'custom'
+export type BasemapMode = 'projected' | 'osm' | 'topo' | 'light' | 'dark' | 'satellite' | 'hybrid' | 'custom'
 /** What the map draws: "None" (projected) follows the app theme. */
 export type MapBackground = BasemapMode | 'projected-light'
 /** "None" in light mode. */
@@ -27,6 +27,35 @@ export const CANVAS_MAXZOOM = 16
 
 /** Paper colour of the Topo basemap (its layers are added by layers/topo.ts). */
 export const TOPO_PAPER = '#efebe1'
+
+/**
+ * Esri World Imagery: sub-metre aerial imagery in most US cities, free with attribution.
+ * Tiles go to z19 in cities; past that MapLibre overzooms instead of showing Esri's
+ * "Map data not yet available" placeholder.
+ */
+export const ESRI_IMAGERY = {
+  type: 'raster' as const,
+  tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+  tileSize: 256,
+  maxzoom: 19,
+  attribution: '© Esri, Maxar, Earthstar Geographics',
+}
+/** Hybrid: roads and street names over the imagery. */
+export const ESRI_ROADS = {
+  type: 'raster' as const,
+  tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}'],
+  tileSize: 256,
+  maxzoom: 19,
+  attribution: '© Esri',
+}
+/** Hybrid: place names and boundaries over the imagery. */
+export const ESRI_LABELS = {
+  type: 'raster' as const,
+  tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
+  tileSize: 256,
+  maxzoom: 19,
+  attribution: '© Esri',
+}
 
 export function emptyStyle(basemap: MapBackground): StyleSpecification {
   if (basemap === 'topo') {
@@ -64,41 +93,23 @@ export function emptyStyle(basemap: MapBackground): StyleSpecification {
       ],
     }
   }
-  if (basemap === 'hybrid') {
+  if (basemap === 'satellite' || basemap === 'hybrid') {
+    const refs = basemap === 'hybrid'
     return {
       version: 8,
       sources: {
-        'esri-imagery': {
-          type: 'raster',
-          tiles: [
-            'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-          ],
-          tileSize: 256,
-          attribution: '© Esri, Maxar, Earthstar Geographics',
-        },
-        'esri-labels': {
-          type: 'raster',
-          tiles: [
-            'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-          ],
-          tileSize: 256,
-          attribution: '© Esri',
-        },
+        'esri-imagery': ESRI_IMAGERY,
+        ...(refs ? { 'esri-roads': ESRI_ROADS, 'esri-labels': ESRI_LABELS } : {}),
       },
       layers: [
         { id: 'background', type: 'background', paint: { 'background-color': '#0b1220' } },
-        {
-          id: 'esri-imagery',
-          type: 'raster',
-          source: 'esri-imagery',
-          paint: { 'raster-opacity': 1 },
-        },
-        {
-          id: 'esri-labels',
-          type: 'raster',
-          source: 'esri-labels',
-          paint: { 'raster-opacity': 0.95 },
-        },
+        { id: 'esri-imagery', type: 'raster', source: 'esri-imagery', paint: { 'raster-opacity': 1 } },
+        ...(refs
+          ? ([
+              { id: 'esri-roads', type: 'raster', source: 'esri-roads', paint: { 'raster-opacity': 0.9 } },
+              { id: 'esri-labels', type: 'raster', source: 'esri-labels', paint: { 'raster-opacity': 0.95 } },
+            ] as StyleSpecification['layers'])
+          : []),
       ],
     }
   }
@@ -112,5 +123,5 @@ export function emptyStyle(basemap: MapBackground): StyleSpecification {
 }
 
 export function isLightBasemap(basemap: MapBackground): boolean {
-  return basemap === 'osm' || basemap === 'topo' || basemap === 'light' || basemap === 'hybrid' || basemap === 'custom' || basemap === 'projected-light'
+  return basemap === 'osm' || basemap === 'topo' || basemap === 'light' || basemap === 'satellite' || basemap === 'hybrid' || basemap === 'custom' || basemap === 'projected-light'
 }
