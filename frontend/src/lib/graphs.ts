@@ -4,8 +4,10 @@
  * a pane; panes stack on one time axis, rainfall on top. Pure functions here,
  * so they can be tested; the view is components/results/GraphsView.tsx.
  */
-import { useMemo } from 'react'
-import { getPref, setPref, usePref } from './prefs'
+import { useEffect, useMemo, useRef } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { api } from '../api/client'
+import { getPref, setPref } from './prefs'
 
 export type SeriesKind = 'node' | 'link' | 'subcatchment' | 'system' | 'lid' | 'ts' | 'dwf' | 'inflow' | 'pat'
 export type MapKind = 'node' | 'link' | 'subcatchment'
@@ -170,28 +172,42 @@ export function showCurrentGraph(project: string) {
 
 export const newGraphId = () => `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 
-const savedKey = (project: string) => `graphs:${project}`
+/** Where this browser kept saved graphs before they moved into the project folder. */
+const legacyKey = (project: string) => `graphs:${project}`
 
-export const readSaved = (project: string): GraphDef[] => parseSaved(getPref(savedKey(project), '[]'))
-
-export function writeSaved(project: string, graphs: GraphDef[]) {
-  setPref(savedKey(project), JSON.stringify(graphs))
-}
-
-/** Saved graphs for a project (kept in this browser, like other per-project settings). */
+/** Saved graphs for the open project. They live in its folder (graphs.json), so they
+ *  travel with it; graphs this browser kept for it before are moved in once. */
 export function useSavedGraphs(project: string) {
-  const raw = usePref(savedKey(project), '[]')
-  const list = useMemo(() => parseSaved(raw), [raw])
-  return [list, (next: GraphDef[]) => writeSaved(project, next)] as const
+  const qc = useQueryClient()
+  const key = ['saved-graphs', project]
+  const q = useQuery({ queryKey: key, queryFn: async () => parseSaved((await api.getGraphs()).graphs), enabled: Boolean(project), staleTime: Infinity, retry: false })
+  const list = useMemo(() => q.data ?? [], [q.data])
+  const write = (next: GraphDef[]) => {
+    qc.setQueryData(key, next)
+    api.putGraphs(next).catch(() => void qc.invalidateQueries({ queryKey: key }))
+  }
+  const writeRef = useRef(write)
+  writeRef.current = write
+  useEffect(() => {
+    if (!project || !q.isSuccess) return
+    const old = parseSaved(getPref(legacyKey(project), '[]'))
+    if (!old.length) return
+    setPref(legacyKey(project), '[]')
+    writeRef.current([...list, ...old.filter((g) => !list.some((x) => x.id === g.id))])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project, q.isSuccess])
+  return [list, write] as const
 }
 
-function parseSaved(raw: string): GraphDef[] {
-  try {
-    const v = JSON.parse(raw)
-    return Array.isArray(v) ? v.filter((g) => g && typeof g.id === 'string' && Array.isArray(g.series)) : []
-  } catch {
-    return []
+export function parseSaved(v: unknown): GraphDef[] {
+  if (typeof v === 'string') {
+    try {
+      v = JSON.parse(v)
+    } catch {
+      return []
+    }
   }
+  return Array.isArray(v) ? (v as GraphDef[]).filter((g) => g && typeof g.id === 'string' && typeof g.name === 'string' && Array.isArray(g.series)) : []
 }
 
 // ------------------------------------------------------------------ panes

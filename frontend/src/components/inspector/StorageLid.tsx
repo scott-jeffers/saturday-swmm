@@ -13,6 +13,7 @@ import { NODE_LAYER_LABEL, parseLidControls, stackHeights } from '../../lib/lid'
 import { BOTTOM_MODES, parseLidNodeOutlets, parseLidNodes, serializeLidNodeOutlets, serializeLidNodes, type BottomMode, type LidNode, type LidNodeOutlet } from '../../lib/lidNodes'
 import { NodeLidSection, type NodeOutletMark } from '../lid/NodeLidSection'
 import { fmtLen } from '../lid/NodeLidParts'
+import { LidNodeOverRun } from '../lid/LidNodeOverRun'
 
 const sec = (name: string) => ({ queryKey: ['section', name], queryFn: () => api.getSection(name), retry: false, staleTime: 30_000 })
 const LINK_SECTIONS = [
@@ -208,6 +209,7 @@ export function StorageLid({ id, us, maxDepth, invert }: { id: string; us: boole
                 </p>
               )}
               <NodeLidSection design={design} us={us} active={null} onPick={() => undefined} outlets={marks} caption="Links at their heights; ringed ones are anchored to a layer" />
+              <LidNodeOverRun node={id} />
               <section>
                 <h4 className="m-0 mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">Links at this node</h4>
                 {conns.length === 0 && <p className="m-0 text-muted">No links connect here yet.</p>}

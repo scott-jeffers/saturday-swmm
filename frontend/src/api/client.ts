@@ -1,6 +1,7 @@
 import type { FeatureCollection } from 'geojson'
 import type { Graduated, GradScale } from '../lib/graduated'
 import { readStoredProjectPath } from '../lib/projectSession'
+import type { LidLayersResponse } from '../lib/lidLayers'
 
 export type RunStatus = 'idle' | 'running' | 'completed' | 'failed' | 'cancelled'
 
@@ -1159,6 +1160,9 @@ export const api = {
     request<{ reports: { file: string; text: string | null; subcatchment: string | null; lid: string | null; note: string | null }[] }>(
       `/api/runs/archive/${encodeURIComponent(id)}/lid-reports`,
     ),
+  /** A storage-node LID's water cell by cell over a run; without a node, which nodes have it. */
+  lidNodeLayers: (node: string | null, id = 'current') =>
+    request<LidLayersResponse>(`/api/runs/archive/${encodeURIComponent(id)}/lid-node-layers${node ? `?node=${encodeURIComponent(node)}` : ''}`),
   getCompareTargets: () => request<CompareTargets>('/api/runs/targets'),
   runMatrix: () => request<RunMatrix>('/api/runs/matrix'),
   runHealth: (ids: string[]) => request<RunHealth>(`/api/runs/health?ids=${encodeURIComponent(ids.join(','))}`),
@@ -1283,6 +1287,9 @@ export const api = {
       body: JSON.stringify({ path, name: name || null, ...opts }),
     }),
   currentProject: () => request<ProjectInfo>('/api/projects/current'),
+  /** Saved graphs (Graphs tab), kept in the project folder as graphs.json. */
+  getGraphs: () => request<{ graphs: unknown[] }>('/api/projects/graphs'),
+  putGraphs: (graphs: unknown[]) => request<{ graphs: unknown[] }>('/api/projects/graphs', { method: 'PUT', body: JSON.stringify({ graphs }) }),
   setProjectCrs: (crs: string) =>
     request<ProjectInfo>('/api/projects/crs', {
       method: 'PUT',

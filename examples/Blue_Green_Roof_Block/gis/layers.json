@@ -1,0 +1,135 @@
+{
+  "layers": [
+    {
+      "id": "vec_conventional_roofs",
+      "name": "Conventional roofs",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": true,
+      "opacity": 0.9,
+      "z_order": 0,
+      "bounds": {
+        "west": -75.1838275,
+        "south": 39.8996754,
+        "east": -75.182695,
+        "north": 39.9013868
+      },
+      "feature_count": 8,
+      "geometry_types": [
+        "Polygon"
+      ],
+      "fields": [
+        "roof",
+        "type"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_conventional_roofs.geojson",
+      "preview_rel": "preview/vec_conventional_roofs.geojson",
+      "meta_rel": "preview/vec_conventional_roofs_meta.json",
+      "style": {
+        "color": "#9aa0a8",
+        "fill_opacity": 0.85,
+        "line_width": 0.8
+      }
+    },
+    {
+      "id": "vec_green_roofs",
+      "name": "Green roofs",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": true,
+      "opacity": 0.9,
+      "z_order": 1,
+      "bounds": {
+        "west": -75.1827587,
+        "south": 39.8996514,
+        "east": -75.1816262,
+        "north": 39.9013629
+      },
+      "feature_count": 8,
+      "geometry_types": [
+        "Polygon"
+      ],
+      "fields": [
+        "roof",
+        "type"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_green_roofs.geojson",
+      "preview_rel": "preview/vec_green_roofs.geojson",
+      "meta_rel": "preview/vec_green_roofs_meta.json",
+      "style": {
+        "color": "#4f9d4a",
+        "fill_opacity": 0.85,
+        "line_width": 0.8
+      }
+    },
+    {
+      "id": "vec_blue_green_roofs",
+      "name": "Blue-green roofs",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": true,
+      "opacity": 0.9,
+      "z_order": 2,
+      "bounds": {
+        "west": -75.18169,
+        "south": 39.8996275,
+        "east": -75.1805574,
+        "north": 39.901339
+      },
+      "feature_count": 8,
+      "geometry_types": [
+        "Polygon"
+      ],
+      "fields": [
+        "roof",
+        "type"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_blue_green_roofs.geojson",
+      "preview_rel": "preview/vec_blue_green_roofs.geojson",
+      "meta_rel": "preview/vec_blue_green_roofs_meta.json",
+      "style": {
+        "color": "#2c9fb8",
+        "fill_opacity": 0.85,
+        "line_width": 0.8
+      }
+    },
+    {
+      "id": "vec_street_names",
+      "name": "Street names",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": true,
+      "opacity": 0.9,
+      "z_order": 3,
+      "bounds": {
+        "west": -75.183225,
+        "south": 39.901445,
+        "east": -75.1810873,
+        "north": 39.9014929
+      },
+      "feature_count": 3,
+      "geometry_types": [
+        "Point"
+      ],
+      "fields": [
+        "name"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_street_names.geojson",
+      "preview_rel": "preview/vec_street_names.geojson",
+      "meta_rel": "preview/vec_street_names_meta.json",
+      "style": {
+        "color": "#1f2937",
+        "point_radius": 0,
+        "label_field": "name"
+      }
+    }
+  ]
+}

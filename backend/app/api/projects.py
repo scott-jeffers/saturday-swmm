@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Query, Request, HTTPException
 
 from app.models.schemas import (
@@ -81,6 +83,20 @@ def set_project_crs(body: ProjectCrsRequest) -> ProjectInfo:
 def set_simulation_engine(body: ProjectSimulationEngineRequest) -> ProjectInfo:
     """Set simulation engine: auto (default), openswmm, pyswmm (EPA SWMM 5.2) or flow_accum."""
     return project_service.set_simulation_engine(body.simulation_engine)
+
+
+@router.get("/graphs")
+def get_graphs() -> dict[str, Any]:
+    """Saved graphs, kept in the project folder (graphs.json)."""
+    return {"graphs": project_service.get_graphs()}
+
+
+@router.put("/graphs")
+def put_graphs(body: dict[str, Any]) -> dict[str, Any]:
+    graphs = body.get("graphs")
+    if not isinstance(graphs, list):
+        raise HTTPException(status_code=400, detail="graphs must be a list")
+    return {"graphs": project_service.set_graphs(graphs)}
 
 
 @router.get("/package")

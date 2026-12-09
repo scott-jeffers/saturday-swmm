@@ -29,6 +29,7 @@ const EXAMPLES = {
   gr: ['green-roof/green-roof.inp', 'green-roof/green-roof-richards.rpt', 'green-roof/green-roof-richards.out', 'green-roof/green-roof.rpt', 'green-roof/green-roof.out'],
   gw: ['exton-groundwater/exton-groundwater.inp', 'exton-groundwater/exton-groundwater.rpt', 'exton-groundwater/exton-groundwater.out', 'exton-groundwater/exton-groundwater.ss2d.gz'],
   slid: ['storage-lid/storage-lid.inp', 'storage-lid/storage-lid-pond.rpt', 'storage-lid/storage-lid-pond.out', 'storage-lid/storage-lid-passive.rpt', 'storage-lid/storage-lid-passive.out', 'storage-lid/storage-lid.rpt', 'storage-lid/storage-lid.out'],
+  bgr: ['blue-green-roof/blue-green-roof.inp', 'blue-green-roof/blue-green-roof.rpt', 'blue-green-roof/blue-green-roof.out', 'blue-green-roof/blue-green-roof.ss2d.gz', 'blue-green-roof/blue-green-roof.lidnodes.json'],
 } as const
 
 /** Each example's coordinate system: Bellinge is ETRS89 / UTM 32N, the Pennsylvania ones Pennsylvania South (ft). */
@@ -43,6 +44,7 @@ const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   slid: 'EPSG:2272',
   gw: 'EPSG:2272',
   gr: 'EPSG:2272',
+  bgr: 'EPSG:2272',
 }
 
 /** Background GIS layers some examples open with (GeoJSON in lon/lat, under examples/). */
@@ -51,6 +53,12 @@ type ExampleLayer =
   | { web: GisWebSource; name: string; visible: boolean; opacity?: number }
 
 const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>> = {
+  bgr: [
+    { file: 'blue-green-roof/gis/roofs-conventional.geojson', name: 'Conventional roofs', visible: true, style: { color: '#9aa0a8', fill_opacity: 0.85, line_width: 0.8 } },
+    { file: 'blue-green-roof/gis/roofs-green.geojson', name: 'Green roofs', visible: true, style: { color: '#4f9d4a', fill_opacity: 0.85, line_width: 0.8 } },
+    { file: 'blue-green-roof/gis/roofs-blue-green.geojson', name: 'Blue-green roofs', visible: true, style: { color: '#2c9fb8', fill_opacity: 0.85, line_width: 0.8 } },
+    { file: 'blue-green-roof/gis/street-names.geojson', name: 'Street names', visible: true, style: { color: '#1f2937', point_radius: 0, label_field: 'name' } },
+  ],
   drexel: [
     { file: 'drexel/gis/buildings.geojson', name: 'Building footprints', visible: true, style: { color: '#6b7280', fill_opacity: 0.35, line_width: 0.5 } },
     { file: 'drexel/gis/drexel-parcels.geojson', name: 'Drexel parcels', visible: false, style: { color: '#3a86ff', fill_opacity: 0, line_width: 2, label_field: 'address' } },
@@ -126,6 +134,11 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     key: 'gr', thumb: 'green-roof', title: 'Green roof: Richards 1D vs layered', place: 'Synthetic site', size: 'Under 1 MB',
     about: 'An extensive green roof on a storage node, next to a bare roof, run with OpenSWMM 6’s new Richards 1D soil physics and with the layered model SWMM 5 uses.',
     tags: ['Storage-node LID', 'Richards 1D', '2 runs to compare', 'OpenSWMM 6'],
+  },
+  {
+    key: 'bgr', thumb: 'blue-green-roof', title: 'Blue-green roofs vs green roofs', place: 'Synthetic city block', size: 'About 4 MB',
+    about: 'Three identical streets over an undersized sewer in the 100-year 24-hour storm: conventional roofs, green roofs and blue-green roofs with smart outlets. Play it to watch the first two streets flood. Click the square in the middle of a roof, then its LID tab, to watch the roof’s layers fill and drain.',
+    tags: ['2D street flooding', 'Storage-node LIDs', 'Smart outlets', 'Roof layers over time', 'OpenSWMM 6'],
   },
   {
     key: 'phl', thumb: 'philly-sanitary', title: 'Northeast Philadelphia sewers', place: 'Philadelphia, United States', size: 'About 20 MB',

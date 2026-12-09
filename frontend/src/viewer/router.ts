@@ -10,13 +10,14 @@ import { fingerprint } from '../lib/fingerprint'
 import { buildProfile, getObject, networkPayload, NotFound, simulationWindow } from './inp'
 import { OutError } from './out'
 import { parseReport, summarize } from './rpt'
-import { addGisVectorLayer, addGisWebLayer, getProject, makeCurrent, outOf, patchGisLayer, removeGisLayer, removeResult, setCrs, updateResult, type ResultSet } from './store'
+import { addGisVectorLayer, addGisWebLayer, getProject, makeCurrent, outOf, patchGisLayer, removeGisLayer, removeResult, setCrs, setProjectFile, updateResult, type ResultSet } from './store'
 import type { FeatureCollection } from 'geojson'
 import type { GisWebSource } from '../api/client'
 import T from './tables.json'
 import { BACKEND_PREFIXES, backendStarted, callBackend } from './py/backend'
 import { noaaPfdsCsv, openMeteoArchive, openMeteoForecast, WebDataError } from './web'
 import { checkModel, getOptions, getSection, listSections } from './tools'
+import { readLidLayers } from '../lib/lidLayers'
 
 declare const __APP_VERSION__: string
 const VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'
@@ -364,6 +365,20 @@ function compare(a: string, b: string, limit = 300) {
   return { a, b, summary, flood_volume_units: rb.flood_volume_units || ra.flood_volume_units, tables }
 }
 
+// --------------------------------------------------------------- saved graphs
+/** Saved graphs live in the project folder, as in the desktop app, so the .zip carries them. */
+const GRAPHS_FILE = 'graphs.json'
+function readGraphs(): unknown[] {
+  const f = getProject()?.projectFiles?.[GRAPHS_FILE]
+  if (!f) return []
+  try {
+    const j = JSON.parse(new TextDecoder().decode(f)) as { graphs?: unknown }
+    return Array.isArray(j.graphs) ? j.graphs.filter((g) => g && typeof g === 'object') : []
+  } catch {
+    return []
+  }
+}
+
 /** The worst case over several runs: for every element and column, the largest value any run
  *  gave and which run gave it. Mirrors run_archive_service.envelope_of. */
 export function envelope(ids: string[], limit = 2000) {
@@ -509,6 +524,8 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
       switch (path) {
         case '/api/projects/current':
           return ok(projectInfo())
+        case '/api/projects/graphs':
+          return ok({ graphs: readGraphs() })
         case '/api/projects/files':
           return ok({ files: projectInfo()!.files.map((name) => ({ name, size: 0 })) })
         case '/api/model/network':
@@ -714,6 +731,10 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         const r = resultSet(seg[2])
         return ok({ reports: (r.lidReports ?? []).map((x) => ({ file: x.name, text: x.text, subcatchment: null, lid: null, note: null })) })
       }
+      // /api/runs/archive/{id}/lid-node-layers: storage-node LIDs cell by cell
+      if (seg[0] === 'runs' && seg[1] === 'archive' && seg.length === 4 && seg[3] === 'lid-node-layers') {
+        return ok(readLidLayers(resultSet(seg[2]).lidLayers, q.get('node')))
+      }
       // /api/runs/archive/{id}/series/{kind}/{oid}
       if (seg[0] === 'runs' && seg[1] === 'archive' && seg[3] === 'series' && seg.length === 6)
         return ok(requireOut(resultSet(seg[2])).seriesResponse(seg[4] as 'node', seg[5], q.get('variable')))
@@ -721,6 +742,13 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
     if (method === 'POST' && path === '/api/projects/open') {
       if (!p) return err(404, 'Your files from last time are no longer in this browser. Open them again.')
       return ok(projectInfo())
+    }
+    if (p && method === 'PUT' && path === '/api/projects/graphs') {
+      const graphs = (body as { graphs?: unknown })?.graphs
+      if (!Array.isArray(graphs)) return err(400, 'graphs must be a list')
+      const keep = graphs.filter((g) => g && typeof g === 'object')
+      if (keep.length || p.projectFiles?.[GRAPHS_FILE]) await setProjectFile(GRAPHS_FILE, new TextEncoder().encode(JSON.stringify({ version: 1, graphs: keep }, null, 1) + '\n'))
+      return ok({ graphs: keep })
     }
     if (method === 'PUT' && path === '/api/projects/crs') {
       const code = String((body as { crs?: string })?.crs ?? '').trim()

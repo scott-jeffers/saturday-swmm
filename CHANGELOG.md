@@ -11,6 +11,18 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - The browser viewer can now hold 2D results for each run, not just one set per model.
 - Fixed: the map kept showing the previous run's 2D depths for a large mesh after switching to another scenario or run.
 
+**New example: blue-green roofs vs green roofs**
+- A synthetic city block with three identical streets: conventional roofs, green roofs and blue-green roofs (storage-node LIDs with a smart, rule-run restrictor), each over an undersized sewer coupled to a 2D street surface. Play the 100-year storm and watch the conventional and green streets flood while the blue-green street stays almost dry.
+- Scenarios for contributing area (1:1, 2:1, 4:1, 8:1), a passive outlet, Richards 1D and SWMM 5 style subcatchment LIDs; three storms each. On the start page as **Blue-green roofs vs green roofs**.
+
+**Storage-node LIDs: watch the layers through the run**
+- OpenSWMM 6 runs now record each storage-node LID's layers at every report step. In the inspector's LID tab, **Through the run** draws the roof or cell as a cutaway (ponding, media tinted by moisture, crates or stone as a tank level) with a play button, a slider and a sparkline of the water held. Archived runs keep the record.
+
+## [0.64.0] - 2026-12-09
+
+**Turn off map hover info**
+- The menu at the top right now has Hide map hover info, which stops the box with the element's name, type and value from following the cursor on the map. Show map hover info turns it back on. The choice is remembered between sessions, on the desktop and in Saturday-SWMM Online.
+
 **Smoother 2D flood playback**
 - Flood depths on the 2D surface now fade from one report step to the next during playback instead of jumping. Cells that wet or dry fade in and out. Turned off when the system asks for reduced motion.
 - Flow particles on the 2D surface now come on by themselves the first time a model's 2D depths are shown, if the run saved velocities. The Flow lines toggle still turns them off.
@@ -135,6 +147,7 @@ A redesigned Graphs tab, quick graphs and profiles on the map, scenario delete, 
 - A graph is now a list of series (element × variable) drawn for one or more runs. Series that share a unit share a pane, and the panes stack on one time axis with rainfall hanging from the top, so a hyetograph, a hydrograph and a storage level line up without a second y-axis.
 - Graphs has a left column: the **Current graph**, your **saved graphs**, **quick graphs** for system flows, outfall inflows, flooded nodes, surcharged pipes, LID units and the map selection, and under them **Model elements**: every junction, outfall, conduit, subcatchment, LID unit and time series with a tick box. Tick one to put it on the graph; each group picks the variable a tick adds.
 - **Show in Graphs** (right-click on the map, in the Table, in Profile, or from the inspector) opens the Current graph with just that element on it, even when a saved or quick graph was open. **Add to the current graph** in the map's right-click menu keeps what is there. Show in Graphs from the Table page now works when the map hasn't been opened yet.
+- **Saved graphs travel with the project**: they are kept in the project folder (`graphs.json`), so they come with the project .zip and open on another computer or browser. Graphs this browser saved before are moved into the project the first time you open it. Online, a model with saved graphs is saved as a project .zip.
 - **Colours and text size**: click a line's swatch in the table to pick its colour, and pick the text size (four steps) under the chart. Both are saved with the graph and used in exports.
 - **Runs**: tick any scenario × storm runs in a grid and pick the baseline. The table gives each run's % change in peak and volume from it. Colours follow the run when each pane has one series, and the series otherwise; the other one gets line styles.
 - One **series table** is the legend and the numbers: peak, time of peak, mean and volume (or rain depth) for the window shown, with a variable picker on each row.

@@ -13,6 +13,8 @@ import { Activity, Check, History, FlaskConical, Layers,
   CloudRain,
   Settings2,
   Radio,
+  MessageSquare,
+  MessageSquareOff,
   Keyboard,
   ListChecks,
   Moon,
@@ -368,6 +370,7 @@ function AppMenu({ hasProject, theme, radio, audioOpen, onRadio }: { hasProject:
   const t = useT()
   const navigate = useNavigate()
   const info = useAppInfo()
+  const hoverInfo = usePref('map-hover-info', '1') !== '0'
   const Sep = () => <DM.Separator className="my-1 h-px bg-border" />
   return (
     <DM.Root>
@@ -398,6 +401,10 @@ function AppMenu({ hasProject, theme, radio, audioOpen, onRadio }: { hasProject:
           <DM.Item className={menuItem} onSelect={() => setPref('theme', theme === 'light' ? 'dark' : 'light')}>
             {theme === 'light' ? <Moon className="h-4 w-4 shrink-0" aria-hidden /> : <Sun className="h-4 w-4 shrink-0" aria-hidden />}
             {t(theme === 'light' ? 'Dark theme' : 'Light theme')}
+          </DM.Item>
+          <DM.Item className={menuItem} onSelect={() => setPref('map-hover-info', hoverInfo ? '0' : '1')}>
+            {hoverInfo ? <MessageSquareOff className="h-4 w-4 shrink-0" aria-hidden /> : <MessageSquare className="h-4 w-4 shrink-0" aria-hidden />}
+            {t(hoverInfo ? 'Hide map hover info' : 'Show map hover info')}
           </DM.Item>
           {radio && (
             <DM.Item className={menuItem} onSelect={onRadio}>
