@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "id": "base",
+      "name": "Layered (SWMM style)",
+      "parent": null,
+      "inp": "green-roof.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "Extensive green roof as a storage-node LID with OpenSWMM's default layered flow, as in SWMM 5 LIDs."
+    },
+    {
+      "id": "s-richards",
+      "name": "Richards 1D",
+      "parent": "base",
+      "inp": "scenarios/richards/green-roof.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "The same green roof with Richards 1D flow and van Genuchten retention in the media and drainage layer. OpenSWMM 6.0.0a4 limits a Richards roof drain to about one cell of water per routing step, so most excess leaves through the scupper here; re-run once the engine is fixed."
+    }
+  ]
+}

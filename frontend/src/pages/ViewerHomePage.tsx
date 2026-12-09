@@ -26,6 +26,8 @@ const EXAMPLES = {
   phl: ['philly-sanitary/philly-sanitary.inp', 'philly-sanitary/philly-sanitary-rehab.rpt', 'philly-sanitary/philly-sanitary-rehab.out', 'philly-sanitary/philly-sanitary.rpt', 'philly-sanitary/philly-sanitary.out'],
   ext: ['exton/exton.inp', 'exton/exton-culverts.rpt', 'exton/exton-culverts.out', 'exton/exton.rpt', 'exton/exton.out'],
   ext2d: ['exton-2d/exton-2d.inp', 'exton-2d/exton-2d.rpt', 'exton-2d/exton-2d.out', 'exton-2d/exton-2d.ss2d.gz'],
+  gr: ['green-roof/green-roof.inp', 'green-roof/green-roof-richards.rpt', 'green-roof/green-roof-richards.out', 'green-roof/green-roof.rpt', 'green-roof/green-roof.out'],
+  gw: ['exton-groundwater/exton-groundwater.inp', 'exton-groundwater/exton-groundwater.rpt', 'exton-groundwater/exton-groundwater.out', 'exton-groundwater/exton-groundwater.ss2d.gz'],
   slid: ['storage-lid/storage-lid.inp', 'storage-lid/storage-lid-pond.rpt', 'storage-lid/storage-lid-pond.out', 'storage-lid/storage-lid-passive.rpt', 'storage-lid/storage-lid-passive.out', 'storage-lid/storage-lid.rpt', 'storage-lid/storage-lid.out'],
 } as const
 
@@ -39,6 +41,8 @@ const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   ext: 'EPSG:2272',
   ext2d: 'EPSG:2272',
   slid: 'EPSG:2272',
+  gw: 'EPSG:2272',
+  gr: 'EPSG:2272',
 }
 
 /** Background GIS layers some examples open with (GeoJSON in lon/lat, under examples/). */
@@ -77,6 +81,11 @@ const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>> = {
     { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
     { web: { kind: 'arcgis', url: 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:14' }, name: 'Buildings (Chester County, PASDA)', visible: false, opacity: 0.8 },
   ],
+  gw: [
+    { file: 'exton/gis/streams.geojson', name: 'Streams (USGS NHD)', visible: true, style: { color: '#38bdf8', line_width: 2.5, label_field: 'name' } },
+    { file: 'exton/gis/soils.geojson', name: 'Soils, hydrologic group (NRCS SSURGO)', visible: false, style: { color: '#a16207', fill_opacity: 0.15, line_width: 1, label_field: 'hsg' } },
+    { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: true, opacity: 0.5 },
+  ],
 }
 
 /**
@@ -89,6 +98,7 @@ const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: string; 
   phl: { dir: 'philly-sanitary', stem: 'philly-sanitary', label: 'Existing system', other: '-rehab', otherLabel: 'Bustleton I/I reduction', lid: false },
   ext: { dir: 'exton', stem: 'exton', label: 'Existing system', other: '-culverts', otherLabel: 'Upsized culverts', lid: false },
   // Storage-node LIDs have no per-unit LID reports, so lid is false.
+  gr: { dir: 'green-roof', stem: 'green-roof', label: 'Layered (SWMM style)', other: '-richards', otherLabel: 'Richards 1D', lid: false },
   slid: { dir: 'storage-lid', stem: 'storage-lid', label: 'Smart valve', other: '-passive', otherLabel: 'Passive underdrain', more: [{ other: '-pond', otherLabel: 'Plain detention pond' }], lid: false },
 }
 
@@ -103,6 +113,16 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     key: 'drexel', thumb: 'drexel', title: 'Drexel campus', place: 'Philadelphia, United States', size: 'About 6 MB',
     about: '97 Drexel University parcels with and without green roofs, permeable pavement and bioretention, on assumed pipes.',
     tags: ['114 links', 'LID controls', '2 runs to compare', 'GIS layers'],
+  },
+  {
+    key: 'slid', thumb: 'storage-lid', title: 'Bioretention cell on a storage node', place: 'Synthetic site', size: 'Under 1 MB',
+    about: 'A parking lot and roof draining to one bioretention cell, modelled as a storage node with ponding, media, stone and a seeping bottom. A smart underdrain valve holds water for 30 hours; compare it with a passive underdrain and a plain detention pond.',
+    tags: ['Storage-node LID', 'Control rules', '3 runs to compare', 'OpenSWMM 6'],
+  },
+  {
+    key: 'gr', thumb: 'green-roof', title: 'Green roof: Richards 1D vs layered', place: 'Synthetic site', size: 'Under 1 MB',
+    about: 'An extensive green roof on a storage node, next to a bare roof, run with OpenSWMM 6’s new Richards 1D soil physics and with the layered model SWMM 5 uses.',
+    tags: ['Storage-node LID', 'Richards 1D', '2 runs to compare', 'OpenSWMM 6'],
   },
   {
     key: 'phl', thumb: 'philly-sanitary', title: 'Northeast Philadelphia sewers', place: 'Philadelphia, United States', size: 'About 20 MB',
@@ -120,9 +140,9 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     tags: ['2D surface mesh', 'Creek floodplain flooding', 'Lidar terrain', 'OpenSWMM 6'],
   },
   {
-    key: 'slid', thumb: 'storage-lid', title: 'Bioretention cell on a storage node', place: 'Synthetic site', size: 'Under 1 MB',
-    about: 'A parking lot and roof draining to one bioretention cell, modelled as a storage node with ponding, media, stone and a seeping bottom. A smart underdrain valve holds water for 30 hours; compare it with a passive underdrain and a plain detention pond.',
-    tags: ['Storage-node LID', 'Control rules', '3 runs to compare', 'OpenSWMM 6'],
+    key: 'gw', thumb: 'exton-groundwater', title: 'Valley Creek groundwater', place: 'Exton, Pennsylvania, United States', size: 'About 21 MB',
+    about: 'The Exton valley floor with OpenSWMM 6’s aquifer under the 2D surface. In a 2-year storm rain soaks in, the water table rises, comes back up where it reaches the ground and feeds the creeks for a day after. Colour the map by depth to water table or water table rise.',
+    tags: ['2D surface mesh', 'Groundwater under the mesh', 'Lidar terrain', 'OpenSWMM 6'],
   },
   {
     key: '1d', thumb: 'bellinge', title: 'Bellinge', place: 'Odense, Denmark', size: 'About 22 MB',

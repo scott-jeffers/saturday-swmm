@@ -71,8 +71,12 @@ def draw(inp, name, flood=False):
     (OUT / f"{name}.svg").write_text("".join(o))
     print(name, len(links), "links", len(polys), "subs")
 
-def draw_flood(ss2d, inp, name):
-    """Peak flood depths from a viewer 2D package, over the network, cropped to the mesh."""
+FLOOD_BANDS = ((0.05, 0.3, "#93c5fd"), (0.3, 0.6, "#60a5fa"), (0.6, 1.0, "#2563eb"), (1.0, 99, "#1e3a8a"))
+# Shallowest depth to the water table (ft): dark where it reaches the ground, as on the map.
+GW_DEPTH_BANDS = ((-1, 0.25, "#1e3a8a"), (0.25, 1.5, "#1d4ed8"), (1.5, 4.0, "#38bdf8"), (4.0, 99, "#bae6fd"))
+
+def draw_flood(ss2d, inp, name, extra=None, bands=FLOOD_BANDS):
+    """Peak flood depths (or an extra variable's envelope) from a viewer 2D package, over the network, cropped to the mesh."""
     if not ss2d.exists():
         print(name, "skipped: no", ss2d.name); return
     import gzip, json, struct
@@ -84,6 +88,12 @@ def draw_flood(ss2d, inp, name):
     v = np.frombuffer(b, "<f8", nv * 2, off).reshape(-1, 2); off += nv * 16
     t = np.frombuffer(b, "<u4", nt * 3, off).reshape(-1, 3); off += nt * 12
     env = np.frombuffer(b, "<f4", nt, off)
+    if extra:  # version 3: skip depths and velocities, then find the variable's envelope
+        npd = h["period_count"]; off += nt * 4 + nt * npd * 6; off += (-off) % 4
+        for x in h.get("extra", []):
+            if x["id"] == extra: env = np.frombuffer(b, "<f4", nt, off); break
+            off += nt * 4 * (1 + npd)
+        else: raise SystemExit(f"{ss2d.name}: no {extra}")
     c = v[t].mean(axis=1)
     x0, y0 = v.min(axis=0); x1, y1 = v.max(axis=0)
     sc = min((W - 2 * PAD) / (x1 - x0), (H - 2 * PAD) / (y1 - y0))
@@ -95,7 +105,8 @@ def draw_flood(ss2d, inp, name):
     ix = ((ox + (c[:, 0] - x0) * sc) / G).astype(int); iy = ((H - (oy + (c[:, 1] - y0) * sc)) / G).astype(int)
     nx, ny = int(W / G) + 1, int(H / G) + 1
     mesh = np.zeros((ny, nx), bool); mesh[iy, ix] = True
-    dep = np.zeros((ny, nx)); np.maximum.at(dep, (iy, ix), env)
+    dep = np.full((ny, nx), np.inf if extra else 0.0)
+    (np.minimum if extra else np.maximum).at(dep, (iy, ix), env)
     def runs(mask, fill):
         d = []
         for r in range(ny):
@@ -107,9 +118,18 @@ def draw_flood(ss2d, inp, name):
                     d.append(f"M{k*G:g} {r*G:g}h{(e-k)*G:g}v{G:g}h{-(e-k)*G:g}z"); k = e
                 else: k += 1
         if d: o.append(f'<path d="{"".join(d)}" fill="{fill}"/>')
-    runs(mesh, "#dbe4ea")
-    for lo, hi, col in ((0.05, 0.3, "#93c5fd"), (0.3, 0.6, "#60a5fa"), (0.6, 1.0, "#2563eb"), (1.0, 99, "#1e3a8a")):
-        runs((dep >= lo) & (dep < hi), col)
+    if nt < 20000:
+        # A coarse mesh leaves gaps on the pixel grid: draw its triangles, one path per shade.
+        def tri_path(sel, fill):
+            d = "".join("M{:g} {:g}L{:g} {:g}L{:g} {:g}z".format(*T(v[a]), *T(v[b_]), *T(v[c_])) for a, b_, c_ in t[sel])
+            if d: o.append(f'<path d="{d}" fill="{fill}" stroke="{fill}" stroke-width="0.4"/>')
+        tri_path(np.ones(nt, bool), "#dbe4ea")
+        for lo, hi, col in bands:
+            tri_path((env >= lo) & (env < hi), col)
+    else:
+        runs(mesh, "#dbe4ea")
+        for lo, hi, col in bands:
+            runs((dep >= lo) & (dep < hi) & mesh, col)
     sec = sections(inp.read_text(errors="replace"))
     xy = {r[0]: (float(r[1]), float(r[2])) for r in sec.get("COORDINATES", []) if len(r) >= 3}
     bends = {}
@@ -125,7 +145,7 @@ def draw_flood(ss2d, inp, name):
     o.append(f'<path d="{"".join(segs)}" stroke="#334155" stroke-opacity="0.55" stroke-width="0.7" fill="none"/>')
     o.append("</svg>")
     (OUT / f"{name}.svg").write_text("".join(o))
-    print(name, int((env >= 0.05).sum()), "flooded cells")
+    print(name, int((env >= 0.05).sum()) if not extra else f"{extra} envelope", "cells")
 
 draw(EX / "bellinge.inp", "bellinge")
 draw(EX / "bellinge-2d/bellinge-2d.inp", "bellinge-2d", flood=True)
@@ -134,4 +154,6 @@ draw(EX / "drexel/drexel.inp", "drexel")
 draw(EX / "philly-sanitary/philly-sanitary.inp", "philly-sanitary")
 draw(EX / "exton/exton.inp", "exton")
 draw(EX / "storage-lid/storage-lid.inp", "storage-lid")
+draw(EX / "green-roof/green-roof.inp", "green-roof")
 draw_flood(EX / "exton-2d/exton-2d.ss2d.gz", EX / "exton-2d/exton-2d.inp", "exton-2d")
+draw_flood(EX / "exton-groundwater/exton-groundwater.ss2d.gz", EX / "exton-groundwater/exton-groundwater.inp", "exton-groundwater", extra="gw_depth", bands=GW_DEPTH_BANDS)

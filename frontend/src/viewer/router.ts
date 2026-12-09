@@ -642,20 +642,24 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         if (path === '/api/2d/metadata') return ok(t.metadata(p.twod!.name))
         if (path === '/api/2d/snapshot' || path === '/api/2d/envelope') {
           const per = Number(q.get('period') ?? 0)
-          const v = path === '/api/2d/envelope' ? t.envelope : t.period(per)
+          const env = path === '/api/2d/envelope'
+          const extra = t.extra((q.get('variable') ?? 'depth').toLowerCase())
+          const v = extra ? t.extraValues(extra.id, env ? null : per) : env ? t.envelope : t.period(per)
           let mn = Infinity, mx = -Infinity
           for (const x of v) {
             if (x < mn) mn = x
             if (x > mx) mx = x
           }
-          return ok({ period: per, time: t.header.times[per] ?? null, triangle_count: v.length, values: Array.from(v), value_min: mn, value_max: mx, variable: 'depth', unit: t.header.unit })
+          return ok({ period: per, time: t.header.times[per] ?? null, triangle_count: v.length, values: Array.from(v), value_min: mn, value_max: mx, variable: extra?.id ?? 'depth', unit: extra?.unit ?? t.header.unit })
         }
         if (path === '/api/2d/snapshot/binary' || path === '/api/2d/envelope/binary') {
           const env = path === '/api/2d/envelope/binary'
           const per = Number(q.get('period') ?? 0)
           const variable = (q.get('variable') ?? 'depth').toLowerCase()
           if ((variable === 'vx' || variable === 'vy') && !t.hasVelocity) return err(404, 'No 2D velocities in this package')
-          const v = env ? new Float32Array(t.envelope) : variable === 'vx' || variable === 'vy' ? t.velocity(per, variable) : t.period(per)
+          const extra = t.extra(variable)
+          if (!extra && !['depth', 'vx', 'vy'].includes(variable)) return err(404, `No 2D ${variable} in this package`)
+          const v = extra ? t.extraValues(variable, env ? null : per) : env ? new Float32Array(t.envelope) : variable === 'vx' || variable === 'vy' ? t.velocity(per, variable) : t.period(per)
           let mn = Infinity, mx = -Infinity
           for (const x of v) {
             if (x < mn) mn = x
@@ -672,7 +676,7 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
                 'X-Value-Min': String(mn),
                 'X-Value-Max': String(mx),
                 'X-Variable': variable,
-                'X-Unit': variable === 'depth' ? t.header.unit : 'm/s',
+                'X-Unit': extra ? extra.unit : variable === 'depth' ? t.header.unit : 'm/s',
                 'X-Time': env ? '' : (t.header.times[per] ?? ''),
               },
             },
@@ -681,7 +685,7 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         if (seg[1] === 'faces' && seg.length >= 3) {
           const i = Number(seg[2])
           if (!Number.isInteger(i) || i < 0 || i >= t.header.triangle_count) return err(404, 'No such 2D cell')
-          if (seg[3] === 'series') return ok(t.faceSeriesResponse(i))
+          if (seg[3] === 'series') return ok(t.faceSeriesResponse(i, (q.get('variable') ?? 'depth').toLowerCase()))
           return ok(t.faceInfo(i))
         }
       }
