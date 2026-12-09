@@ -33,6 +33,7 @@ import {
   Network3DCustomLayer,
 } from './layers/Network3DCustomLayer'
 import { pinMeshLayersAboveSubs, pinNetwork3DLayer } from './layers/NetworkLayer'
+import { DEFAULT_TERRAIN_EXAGGERATION, groundGrid, onGroundChange, syncHillshade, syncTerrain } from './layers/terrain'
 import {
   boundsToViewState,
   boundsToWgs84,
@@ -183,6 +184,12 @@ interface NetworkMapProps {
   twodVelocity?: { vx: Float32Array; vy: Float32Array } | null
   /** Extruded OpenStreetMap buildings (OpenFreeMap vector tiles). */
   show3DBuildings?: boolean
+  /** Shaded relief from streamed elevation tiles, under the model (Google-style Terrain). */
+  showHillshade?: boolean
+  /** 3D terrain: the ground rises when the map is tilted; the model sits on it. */
+  show3DTerrain?: boolean
+  /** Height multiplier for 3D terrain. */
+  terrainExaggeration?: number
   /** Measure tool; map selection and editing pause while it is on. */
   measureMode?: MeasureMode | null
   onMeasureChange?: (r: MeasureResult) => void
@@ -1463,6 +1470,9 @@ export function NetworkMap({
   twodWaterLook = false,
   twodVelocity = null,
   show3DBuildings = false,
+  showHillshade = false,
+  show3DTerrain = false,
+  terrainExaggeration = DEFAULT_TERRAIN_EXAGGERATION,
   measureMode = null,
   onMeasureChange,
   showNetwork3D = false,
@@ -2780,6 +2790,29 @@ export function NetworkMap({
     return whenMapStyleReady(map, apply)
   }, [show3DBuildings, basemap, showNetwork3D])
 
+  // Terrain shading: streamed elevation tiles, drawn right above the basemap.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    return whenMapStyleReady(map, () => syncHillshade(map, showHillshade, isLightBasemap(basemap)))
+  }, [showHillshade, basemap, backgroundLayers])
+
+  // 3D terrain. Off under 3D pipes, which show the network below a flat ground.
+  const terrainOn = show3DTerrain && !showNetwork3D
+  const terrainTiltedRef = useRef(false)
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    return whenMapStyleReady(map, () => {
+      syncTerrain(map, terrainOn, terrainExaggeration)
+      // The ground only reads tilted: tilt once when it is first turned on.
+      if (terrainOn && !terrainTiltedRef.current && map.getPitch() < 20) {
+        terrainTiltedRef.current = true
+        map.easeTo({ pitch: 60, duration: 700 })
+      }
+    })
+  }, [terrainOn, terrainExaggeration])
+
   // 2D surface-flow tracers (canvas overlay), while Flow is on and depths show.
   const surfaceFlowRef = useRef<SurfaceFlow | null>(null)
   const surfaceOn = Boolean(surfaceFlow && compactMeshWgs && !showNetwork3D)
@@ -3143,6 +3176,27 @@ export function NetworkMap({
     twodVelocity,
     changeMode,
   ])
+
+  // 3D terrain: lay the large-mesh custom layer on the ground (MapLibre drapes the
+  // small-mesh fills, the network and the circles itself). Heights are sampled
+  // once on a grid and refreshed when terrain tiles or the zoom level change.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !terrainOn || !useCustomMesh || !compactMeshWgs) return
+    const apply = () => {
+      const layer = customMeshLayerRef.current
+      const box = layer?.bounds
+      if (!layer || !box) return
+      layer.setGround(groundGrid(map, box))
+    }
+    const cancel = whenMapStyleReady(map, apply)
+    const detach = onGroundChange(map, apply)
+    return () => {
+      cancel()
+      detach()
+      customMeshLayerRef.current?.setGround(null)
+    }
+  }, [terrainOn, terrainExaggeration, useCustomMesh, compactMeshWgs])
 
   // Small meshes are plain fill/line layers: same opacity setting.
   useEffect(() => {

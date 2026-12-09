@@ -22,6 +22,7 @@ const VS_BODY = `
 uniform mat4 u_matrix;
 uniform float u_mix;
 ATTR vec2 a_pos;
+ATTR float a_z;
 ATTR vec2 a_local;
 ATTR vec2 a_w;
 ATTR vec2 a_wprev;
@@ -29,7 +30,7 @@ VARY vec2 v_local;
 VARY float v_depth;
 VARY float v_speed;
 void main() {
-  gl_Position = u_matrix * vec4(a_pos, 0.0, 1.0);
+  gl_Position = u_matrix * vec4(a_pos, a_z, 1.0);
   v_local = a_local;
   float e = mix(a_wprev.x, a_w.x, u_mix);
   v_depth = e * e * ${DEPTH_RANGE.toFixed(1)};
