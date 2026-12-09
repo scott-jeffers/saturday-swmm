@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Map flies to a model when you open it**
+- Opening another model while one is open now moves the map to the new model with the same fly-over animation as Zoom to model extent, so there's no need to press it yourself. Before, Saturday-SWMM Online stayed on the old model's view and the desktop jumped with no transition. A model with a saved start view flies to that view instead. Reloading still opens in place, and the flight is skipped when the system asks for reduced motion.
+
 **Saturday-SWMM Online: three new examples on the start page**
 - **Bioretention cell on a storage node**: the storage-node LID example's three OpenSWMM 6 runs (smart valve, passive underdrain, plain pond), opened as scenarios and ready to compare.
 - **Green roof: Richards 1D vs layered**: both runs of the green roof example, ready to compare.
