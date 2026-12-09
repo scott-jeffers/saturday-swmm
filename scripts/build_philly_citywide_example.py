@@ -436,6 +436,291 @@ def tree_in_polygon(poly, outlet: tuple[float, float], dem: Grid, grid_ft: float
     return nodes, edges, pieces
 
 
+# ---------------------------------------------------------------- sewers under the streets
+#: A sewer is modelled where it drains at least this much (acres); the smaller branches are
+#: left out and their blocks drain to the first modelled manhole below them.
+KEEP_AC = 12.0
+#: Modelled manholes: at every junction of modelled sewers, and at most this far apart (ft).
+MANHOLE_FT = 1200.0
+#: Half the paved cartway (ft) of the streets around a block: each block holds half of each.
+HALF_CARTWAY_FT = 15.0
+#: Overland flow length across a block to its street (ft): about half a Philadelphia block.
+BLOCK_FLOW_FT = 120.0
+#: A storm outfall is modelled if the streets reaching it drain at least this much (acres).
+SEP_MIN_AC = 15.0
+#: Regulators within this distance (ft) of their river or creek sit on the interceptor's main line.
+MAIN_LINE_FT = 3500.0
+
+
+class StreetNet:
+    """The city's street centrelines as a graph (nodes at the segment ends), its blocks, and
+    each block's roof and street area."""
+
+    def __init__(self, dem: Grid, city):
+        from scipy.sparse import coo_matrix
+        from shapely import STRtree, contains_xy
+        from shapely.geometry import LineString, shape
+        from shapely.ops import polygonize, unary_union
+
+        t0 = time.time()
+        feats = read_fc("streets.geojson")
+        key: dict[tuple[int, int], int] = {}
+        xy: list[tuple[float, float]] = []
+        self.edges: list[tuple[int, int, LineString]] = []
+        all_lines = []
+
+        def nid(c) -> int:
+            k = (round(c[0]), round(c[1]))
+            if k not in key:
+                key[k] = len(xy)
+                xy.append((float(c[0]), float(c[1])))
+            return key[k]
+
+        for f in feats:
+            g = shape(f["geometry"])
+            for part in getattr(g, "geoms", [g]):
+                if part.length < 1:
+                    continue
+                all_lines.append(part)
+                if f["properties"]["c"] not in SEWER_STREET_CLASSES:
+                    continue
+                a, b = nid(part.coords[0]), nid(part.coords[-1])
+                if a != b:
+                    self.edges.append((a, b, part))
+        self.xy = np.array(xy)
+        self.z = np.array([dem.at(x, y) for x, y in xy])
+        n = len(xy)
+        # Directed costs for growing a tree from an outlet: the step u -> v means water flows
+        # v -> u; laying it uphill costs 25 ft of pipe per foot of rise.
+        ia = np.array([e[0] for e in self.edges])
+        ib = np.array([e[1] for e in self.edges])
+        L = np.array([e[2].length for e in self.edges])
+        self.L = L
+        up_ab = np.maximum(0.0, self.z[ia] - self.z[ib])  # step a -> b (water b -> a) rising
+        up_ba = np.maximum(0.0, self.z[ib] - self.z[ia])
+        self.G = coo_matrix((np.concatenate([L + 25 * up_ab, L + 25 * up_ba]), (np.concatenate([ia, ib]), np.concatenate([ib, ia]))), shape=(n, n)).tocsr()
+        self.eid = {}
+        for k, (a, b, _) in enumerate(self.edges):
+            for u, v in ((a, b), (b, a)):
+                if (u, v) not in self.eid or L[k] < L[self.eid[(u, v)]]:
+                    self.eid[(u, v)] = k
+        # Blocks: the polygons between all the centrelines, and what's left of the city (parks, rail yards).
+        polys = [p for p in polygonize(unary_union(all_lines)) if p.area > 500]
+        cityb = city.buffer(0)
+        blocks = [p.intersection(cityb) for p in polys if p.intersects(cityb)]
+        blocks = [b for b in blocks if not b.is_empty and b.area > 500]
+        rest = cityb.difference(unary_union(blocks).buffer(1)).buffer(-1)
+        for g in getattr(rest, "geoms", [rest]):
+            if g.geom_type == "Polygon" and g.area > 5000:
+                blocks.append(g)
+        self.blocks = blocks
+        # Roofs: footprint areas by their centres.
+        bx, by, ba = np.loadtxt(SRC / "buildings.csv", delimiter=",", skiprows=1, unpack=True)
+        tree = STRtree(blocks)
+        roof = np.zeros(len(blocks))
+        for k, b in enumerate(blocks):
+            x0, y0, x1, y1 = b.bounds
+            m = (bx >= x0) & (bx <= x1) & (by >= y0) & (by <= y1)
+            if m.any():
+                inside = contains_xy(b, bx[m], by[m])
+                roof[k] = ba[m][inside].sum()
+        self.roof = np.minimum(roof, np.array([b.area for b in blocks]) * 0.95)
+        perim = np.array([b.exterior.length if b.geom_type == "Polygon" else b.length for b in blocks])
+        self.cartway = np.minimum(perim * HALF_CARTWAY_FT, np.array([b.area for b in blocks]) * 0.6)
+        self.cartway[len(polys):] = 0.0
+        self.block_tree = tree
+        self.node_tree = STRtree([__import__("shapely").Point(p) for p in xy])
+        print(f"  streets: {n:,} street nodes, {len(self.edges):,} sewer street segments, {len(blocks):,} blocks "
+              f"({roof.sum() / 43560:,.0f} ac of roof) in {time.time() - t0:.0f} s")
+
+    def route(self, a_xy, b_xy, max_ratio: float = 1.8):
+        """The shortest street path between the street nodes nearest two points, as a polyline
+        [(x, y)], or None when the streets wander too far (over max_ratio x straight + 600 ft)."""
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import dijkstra
+
+        if not hasattr(self, "_Glen"):
+            ia = np.array([e[0] for e in self.edges])
+            ib = np.array([e[1] for e in self.edges])
+            n = len(self.xy)
+            self._Glen = coo_matrix((np.concatenate([self.L, self.L]), (np.concatenate([ia, ib]), np.concatenate([ib, ia]))), shape=(n, n)).tocsr()
+        ka = int(np.argmin(((self.xy - a_xy) ** 2).sum(1)))
+        kb = int(np.argmin(((self.xy - b_xy) ** 2).sum(1)))
+        if ka == kb:
+            return None
+        straight = math.dist(a_xy, b_xy)
+        d, pred = dijkstra(self._Glen, indices=ka, return_predecessors=True, limit=max_ratio * straight + 600)
+        if not np.isfinite(d[kb]):
+            return None
+        path = [tuple(self.xy[kb])]
+        u = kb
+        while u != ka:
+            p = int(pred[u])
+            cs = list(self.edges[self.eid[(u, p)]][2].coords)
+            if math.dist(cs[0], self.xy[u]) > math.dist(cs[-1], self.xy[u]):
+                cs = cs[::-1]
+            path += [tuple(c[:2]) for c in cs[1:]]
+            u = p
+        return path[::-1]
+
+    def nodes_in(self, poly) -> np.ndarray:
+        from shapely import contains_xy
+
+        x0, y0, x1, y1 = poly.bounds
+        m = (self.xy[:, 0] >= x0) & (self.xy[:, 0] <= x1) & (self.xy[:, 1] >= y0) & (self.xy[:, 1] <= y1)
+        idx = np.nonzero(m)[0]
+        return idx[contains_xy(poly, self.xy[idx, 0], self.xy[idx, 1])]
+
+    def blocks_in(self, poly) -> list[tuple[int, object]]:
+        out = []
+        for k in self.block_tree.query(poly):
+            g = self.blocks[k].intersection(poly)
+            if not g.is_empty and g.area > 500:
+                out.append((int(k), g))
+        return out
+
+
+def _min_sparse(a, b):
+    """Elementwise minimum of two sparse cost matrices, where a missing entry means no edge."""
+    big = 1e12
+    a2, b2 = a.copy(), b.copy()
+    a2.data = big - a2.data
+    b2.data = big - b2.data
+    m = a2.maximum(b2)
+    m.data = big - m.data
+    return m.tocsr()
+
+
+def _street_cost(net, k: int, u: int, v: int) -> float:
+    """The tree cost of stepping u -> v along street edge k (water v -> u)."""
+    return float(net.L[k] + 25 * max(0.0, net.z[u] - net.z[v]))
+
+
+def street_tree(net: StreetNet, poly, outlet_xy, nodeset=None):
+    """The sewers under the streets of ``poly`` draining to ``outlet_xy``: a tree grown from the
+    outlet along the streets, preferring to run downhill; each block drains to the lowest street
+    node on its edge; then only sewers draining KEEP_AC or more are kept, with manholes at their
+    junctions and at most MANHOLE_FT apart. Same return as before: (nodes [(x, y)],
+    edges [(upstream, downstream, [(x, y) path])], pieces {node: (polygon, roof ft2, street ft2)})."""
+    from scipy.sparse.csgraph import dijkstra
+    from shapely.ops import unary_union
+
+    idx = net.nodes_in(poly) if nodeset is None else np.asarray(sorted(nodeset))
+    blocks = net.blocks_in(poly)
+    if len(idx) == 0:
+        c = poly.representative_point()
+        return [(c.x, c.y)], [], {0: (poly, sum(net.roof[k] * g.area / net.blocks[k].area for k, g in blocks),
+                                      sum(net.cartway[k] * g.area / net.blocks[k].area for k, g in blocks))}
+    sub = net.G[idx][:, idx]
+    o = int(np.argmin((net.xy[idx, 0] - outlet_xy[0]) ** 2 + (net.xy[idx, 1] - outlet_xy[1]) ** 2))
+    dist, pred = dijkstra(sub, indices=o, return_predecessors=True)
+    reach = np.isfinite(dist)
+    gid = idx  # local -> global
+    link_geom: dict[tuple[int, int], list] = {}
+    if not reach.all():
+        # Streets the sewershed's own streets don't join up (across a railway, a park, a
+        # sewershed's edge): short cross-country sewers between near nodes, at three times the cost.
+        from scipy.sparse import coo_matrix
+        from scipy.spatial import cKDTree
+
+        P = net.xy[idx]
+        pairs = np.array(sorted(cKDTree(P).query_pairs(800.0)))
+        if len(pairs):
+            a, b = pairs[:, 0], pairs[:, 1]
+            d = np.hypot(*(P[a] - P[b]).T)
+            za, zb = net.z[idx[a]], net.z[idx[b]]
+            extra = coo_matrix((np.concatenate([3 * d + 25 * np.maximum(0, za - zb), 3 * d + 25 * np.maximum(0, zb - za)]),
+                                (np.concatenate([a, b]), np.concatenate([b, a]))), shape=sub.shape).tocsr()
+            sub = _min_sparse(sub, extra)
+            dist, pred = dijkstra(sub, indices=o, return_predecessors=True)
+            reach = np.isfinite(dist)
+    # Each block to the lowest reached street node on its edge (else the nearest reached one).
+    rx, ry = net.xy[gid[reach], 0], net.xy[gid[reach], 1]
+    rloc = np.nonzero(reach)[0]
+    rz = net.z[gid[reach]]
+    local_area = np.zeros(len(idx))
+    owner: list[int] = []
+    for k, g in blocks:
+        x0, y0, x1, y1 = g.buffer(60).bounds
+        m = (rx >= x0) & (rx <= x1) & (ry >= y0) & (ry <= y1)
+        cand = np.nonzero(m)[0]
+        if len(cand):
+            from shapely import distance, points
+
+            d = distance(g, points(rx[cand], ry[cand]))
+            cand = cand[d <= 60]
+        if len(cand):
+            j = cand[np.argmin(rz[cand])]
+        else:
+            c = g.representative_point()
+            j = int(np.argmin((rx - c.x) ** 2 + (ry - c.y) ** 2))
+        owner.append(int(rloc[j]))
+        local_area[rloc[j]] += g.area
+    # Tributary area down the tree.
+    order = np.argsort(-dist[reach])  # far first
+    acc = local_area.copy()
+    for j in rloc[order]:
+        p = pred[j]
+        if j != o and p >= 0:
+            acc[p] += acc[j]
+    keep = (acc >= KEEP_AC * 43560) & reach
+    keep[o] = True
+    kids: dict[int, list[int]] = defaultdict(list)
+    for j in np.nonzero(keep)[0]:
+        if j != o:
+            kids[int(pred[j])].append(int(j))
+    # Manholes: the outlet, the heads, the junctions, and every MANHOLE_FT along the way.
+    hole = {o}
+    since = {o: 0.0}
+    stack = [o]
+    while stack:
+        u = stack.pop()
+        for v in kids.get(u, []):
+            k = net.eid.get((gid[v], gid[u]))
+            L = net.L[k] if k is not None else math.dist(net.xy[gid[v]], net.xy[gid[u]])
+            d = (0.0 if u in hole else since[u]) + L
+            if len(kids.get(v, [])) != 1 or d >= MANHOLE_FT:
+                hole.add(v)
+                d = 0.0
+            since[v] = d
+            stack.append(v)
+
+    def down_hole(j: int) -> int:
+        # The first manhole at or below j (pruned branches run down to the kept tree first).
+        while j not in hole:
+            j = int(pred[j])
+        return j
+
+    holes = [o] + sorted(hole - {o})
+    num = {j: k for k, j in enumerate(holes)}
+    nodes = [(float(net.xy[gid[j], 0]), float(net.xy[gid[j], 1])) for j in holes]
+    edges = []
+    for j in holes[1:]:
+        path = [tuple(net.xy[gid[j]])]
+        u = j
+        while True:
+            p = int(pred[u])
+            k = net.eid.get((gid[u], gid[p]))
+            cs = list(net.edges[k][2].coords) if k is not None and _street_cost(net, k, gid[p], gid[u]) <= sub[p, u] + 1e-6 else [tuple(net.xy[gid[u]]), tuple(net.xy[gid[p]])]
+            if math.dist(cs[0], net.xy[gid[u]]) > math.dist(cs[-1], net.xy[gid[u]]):
+                cs = cs[::-1]
+            path += [tuple(c[:2]) for c in cs[1:]]
+            u = p
+            if u in hole:
+                break
+        edges.append((num[j], num[u], path))
+    groups: dict[int, list] = defaultdict(list)
+    for (k, g), j in zip(blocks, owner):
+        groups[num[down_hole(j)]].append((k, g))
+    pieces = {}
+    for h, bl in groups.items():
+        g = unary_union([b for _, b in bl]).buffer(0.5).buffer(-0.5)
+        roof = sum(net.roof[k] * b.area / net.blocks[k].area for k, b in bl)
+        street = sum(net.cartway[k] * b.area / net.blocks[k].area for k, b in bl)
+        pieces[h] = (g, roof, street)
+    return nodes, edges, pieces
+
+
 # ---------------------------------------------------------------- the model's settings
 DAY = "2024-04-24"
 START, END = "11:00", "17:00"
@@ -478,7 +763,6 @@ INT_COVER_FT = 12.0
 SMIN = 0.001
 SMIN_INT = 0.0004
 N_PIPE = 0.015  # old brick and concrete
-DESIGN_IN_HR = 1.5
 CIRC = [1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 9, 10, 11, 12, 13, 14, 15, 16]
 LOAD_RATIO = 10.0
 #: How many of the largest GSI clusters sit on storage nodes (each costs routing time).
@@ -592,6 +876,60 @@ def safe(s: str) -> str:
 
 
 # ---------------------------------------------------------------- building the network
+#: Street classes a sewer runs under (PWD Street_Centerline): arterials, collectors, local
+#: streets, alleys and driveways the city maintains. Expressways, ramps and trails carry none.
+SEWER_STREET_CLASSES = {2, 3, 4, 5, 6, 12}
+
+
+def fetch_streets() -> None:
+    """The city's street centrelines (every segment, about 41,000), for the sewers under them."""
+    from shapely.geometry import mapping, shape
+
+    fs = phl_layer("Street_Centerline", "objectid,class,st_name,st_type,seg_id")
+    out = []
+    for f in fs:
+        p = f["properties"]
+        g = shape(f["geometry"])
+        out.append({"type": "Feature", "properties": {"c": p["class"], "n": f"{p.get('st_name') or ''} {p.get('st_type') or ''}".strip().title()},
+                    "geometry": {"type": "MultiLineString" if g.geom_type == "MultiLineString" else "LineString",
+                                 "coordinates": [[[round(x, 1), round(y, 1)] for x, y in part.coords] for part in g.geoms]
+                                 if g.geom_type == "MultiLineString" else [[round(x, 1), round(y, 1)] for x, y in g.coords]}})
+    write_fc(SRC / "streets.geojson", out)
+    print(f"  streets: {len(out):,} segments")
+
+
+def fetch_buildings() -> None:
+    """Every building footprint in the city (L&I, about 546,000): its centre and true area,
+    for each block's roof area. Stored as a CSV (x, y in EPSG:2272 ft; area in ft2)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from pyproj import Transformer
+
+    url = f"{PHL}/LI_BUILDING_FOOTPRINTS/FeatureServer/0/query"
+    n = json.loads(_get(url, {"where": "1=1", "returnCountOnly": "true", "f": "json"}))["count"]
+    to_ll = Transformer.from_crs(CRS, "EPSG:4326", always_xy=True).transform
+
+    def page(off: int) -> list[str]:
+        p = {"where": "1=1", "outFields": "objectid,Shape__Area", "returnGeometry": "false", "returnCentroid": "true",
+             "outSR": "2272", "f": "json", "resultOffset": off, "resultRecordCount": 2000, "orderByFields": "objectid"}
+        rows = []
+        for f in json.loads(_get(url, p))["features"]:
+            c = f.get("centroid")
+            if not c:
+                continue
+            # Shape__Area is in Web Mercator square metres: scale by cos^2(latitude) to the ground.
+            lat = to_ll(c["x"], c["y"])[1]
+            a = f["attributes"]["Shape__Area"] * math.cos(math.radians(lat)) ** 2 / 0.3048 ** 2
+            rows.append(f"{c['x']:.0f},{c['y']:.0f},{a:.0f}")
+        return rows
+
+    with ThreadPoolExecutor(8) as ex:
+        pages = list(ex.map(page, range(0, n, 2000)))
+    rows = [r for pg in pages for r in pg]
+    (SRC / "buildings.csv").write_text("x,y,area_ft2\n" + "\n".join(rows) + "\n")
+    print(f"  buildings: {len(rows):,} footprints")
+
+
 def nlcd_sampler():
     """Mean NLCD imperviousness (%) of a polygon in EPSG:2272."""
     import rasterio
@@ -727,13 +1065,14 @@ def build() -> Model:
                 M.nodes[nm]["tidal"] = True
         M.inflows[creek_head[key]] = (BASEFLOW[key], f"Baseflow at the city line, rounded from USGS statistics")
         M.tags[f"CH_{key}_00"] = key
-    ctx = dict(dem=dem, imperv=imperv, city=city, combined=combined, sheds=sheds, wsheds=wsheds, com_pts=com_pts,
+    ctx = dict(net=StreetNet(dem, city), dem=dem, imperv=imperv, city=city, combined=combined, sheds=sheds, wsheds=wsheds, com_pts=com_pts,
                    sep_pts=sep_pts, delaware=delaware, schuylkill=schuylkill, water_at=water_at, creek_nodes=creek_nodes,
                    creek_head=creek_head, creek_mouth=creek_mouth, creek_lines=creek_lines, dam_s=dam_s)
     add_combined(M, ctx)
     add_separate(M, ctx)
     add_upstream(M, ctx)
     add_interceptors(M, ctx)
+    streets_for_interceptors(M, ctx)
     if "--no-gsi" not in sys.argv:
         add_gsi(M, ctx)
     grade_and_size(M, ctx)
@@ -751,20 +1090,21 @@ def nearest_creek_node(ctx, x: float, y: float, within: float, creek: str | None
     return best[1] if best else None
 
 
-def add_tree(M: Model, ctx, prefix: str, poly, outlet_xy, group: str, unit: str, max_branches: int = 60) -> tuple[str, list[str]]:
-    """A sewer tree in poly; its nodes, conduits and subcatchments. Returns (outlet node, all nodes)."""
+def add_tree(M: Model, ctx, prefix: str, poly, outlet_xy, group: str, unit: str, nodeset=None) -> tuple[str, list[str]]:
+    """The sewers under the streets of poly; their manholes, pipes and the subcatchments (city
+    blocks) draining to each. Returns (outlet node, all nodes)."""
     dem, imperv = ctx["dem"], ctx["imperv"]
-    nodes, edges, pieces = tree_in_polygon(poly, outlet_xy, dem, GRID_FT, SEG_FT, SPAN_FT, max_branches)
+    nodes, edges, pieces = street_tree(ctx["net"], poly, outlet_xy, nodeset)
     names = []
     for k, (x, y) in enumerate(nodes):
-        nm = f"{prefix}_{k:02d}" if k else f"{prefix}"
+        nm = f"{prefix}_{k:03d}" if k else f"{prefix}"
         M.node(nm, x, y, "J", ground=dem.at(x, y), group=group, unit=unit)
         names.append(nm)
     for k, (a, b, verts) in enumerate(edges):
         L = sum(math.dist(u, v) for u, v in zip(verts, verts[1:]))
-        M.link(f"{prefix}_P{k:02d}", names[a], names[b], "C", verts=verts[1:-1][::3], length=max(L, MIN_PIPE_FT), group=group, unit=unit)
-    for k, p in pieces.items():
-        if p.area < 43560 * 0.5:
+        M.link(f"{prefix}_P{k:03d}", names[a], names[b], "C", verts=verts[1:-1], length=max(L, 50.0), group=group, unit=unit)
+    for k, (p, roof, street) in pieces.items():
+        if p.area < 43560 * 0.25:
             continue
         ps = [q for q in getattr(p, "geoms", [p]) if q.area > 1000]
         if not ps:
@@ -772,31 +1112,56 @@ def add_tree(M: Model, ctx, prefix: str, poly, outlet_xy, group: str, unit: str,
         zs = [dem.at(*c) for q in ps for c in q.exterior.coords[::4]]
         a_ac = p.area / 43560
         slope = min(8.0, max(0.5, 100 * (max(zs) - min(zs)) / max(300.0, math.sqrt(p.area))))
-        M.subs[f"S_{names[k]}"] = {"outlet": names[k], "area": a_ac, "imperv": round(imperv(p), 1), "width": p.area / 400.0,
+        # Impervious: the roofs and the streets themselves, or NLCD where it sees more (lots, yards, sidewalks).
+        built = 100 * (roof + street) / p.area
+        imp = min(95.0, max(built, imperv(p)))
+        M.subs[f"S_{names[k]}"] = {"outlet": names[k], "area": a_ac, "imperv": round(imp, 1), "width": p.area / BLOCK_FLOW_FT,
                                    "slope": round(slope, 2), "poly": max(ps, key=lambda q: q.area), "x": p.centroid.x, "y": p.centroid.y,
-                                   "group": group, "unit": unit, "geom": p}
+                                   "group": group, "unit": unit, "geom": p, "roof_pct": round(100 * roof / p.area, 1)}
     return names[0], names
 
 
 def add_combined(M: Model, ctx) -> None:
-    """Every PWD combined sewershed: a trunk sewer tree to a regulator, a dry-weather outlet to
-    the interceptor and an overflow weir through a tide gate to its CSO outfall."""
+    """Every PWD combined sewershed: sewers under its streets to a regulator by its CSO outfall
+    (with a trunk from the sewershed's edge when the outfall lies beyond it), a dry-weather
+    outlet to the interceptor and an overflow weir through a tide gate to the outfall.
+    Sewersheds PWD names after several outfalls with none of their own (D19_D20, D25_SFRM ...)
+    drain into the first one's sewers instead."""
     from shapely.geometry import Point
     from shapely.ops import nearest_points
 
     used: dict[tuple[float, float], int] = defaultdict(int)
     ctx["regs"] = []
-    for name, poly in sorted(ctx["sheds"], key=lambda t: t[0]):
+    net = ctx["net"]
+    sheds = dict(ctx["sheds"])
+    upstream = {name for name, poly in sheds.items()
+                if "_" in name and min(p.distance(poly) for p in ctx["com_pts"]) > 500}
+    trees: dict[str, list[str]] = {}
+    for name in sorted(n for n in sheds if n not in upstream):
+        poly = sheds[name]
         nm = safe(name)
         # Its outfall: the nearest published combined outfall.
         of = min(ctx["com_pts"], key=lambda p: p.distance(poly))
         if of.distance(poly) > 2500:
             of = nearest_points(poly.boundary, ctx["delaware"] if name[0] == "D" else ctx["schuylkill"])[0]
-        # The regulator: just inside the sewershed, nearest the outfall.
+        # The sewers: from the point of the sewershed nearest its outfall.
         b = nearest_points(poly.boundary, of)[0]
         inside = poly.buffer(-60)
-        reg = nearest_points(inside if not inside.is_empty else poly, b)[0]
-        out, names = add_tree(M, ctx, f"R_{nm}", poly, (reg.x, reg.y), "combined", nm)
+        t = nearest_points(inside if not inside.is_empty else poly, b)[0]
+        out, names = add_tree(M, ctx, f"R_{nm}", poly, (t.x, t.y), "combined", nm)
+        trees[name] = names
+        if of.distance(poly) > 300:
+            # The regulator chamber sits by the outfall; a trunk sewer runs to it under the streets.
+            n0 = M.nodes[out]
+            dx, dy = n0["x"] - of.x, n0["y"] - of.y
+            L = math.hypot(dx, dy) or 1.0
+            rx, ry = of.x + 120 * dx / L, of.y + 120 * dy / L
+            reg_n = M.node(f"R_{nm}_REG", rx, ry, "J", ground=ctx["dem"].at(rx, ry), group="combined", unit=nm)
+            path = net.route(np.array([n0["x"], n0["y"]]), np.array([rx, ry]), max_ratio=2.0)
+            full = [(n0["x"], n0["y"])] + (path or []) + [(rx, ry)]
+            M.link(f"R_{nm}_TRUNK", out, reg_n, "C", verts=path or [], group="combined", unit=nm,
+                   length=max(MIN_PIPE_FT, sum(math.dist(u, v) for u, v in zip(full, full[1:]))))
+            out = reg_n
         n = M.nodes[out]
         n["regulator"] = True
         key = (round(of.x), round(of.y))
@@ -812,60 +1177,122 @@ def add_combined(M: Model, ctx) -> None:
             dest = M.node(f"CSO_{nm}", ox, oy, "O", ground=ctx["dem"].at(ox, oy), otype=typ, stage=stage, gated=True, group="cso", unit=nm)
         ctx["regs"].append({"name": nm, "shed": name, "node": out, "dest": dest, "poly": poly, "x": n["x"], "y": n["y"],
                             "letter": name[0], "num": int("".join(ch for ch in name[1:4] if ch.isdigit()) or 0), "area": poly.area / 43560})
-    print(f"  combined: {len(ctx['regs'])} sewersheds, {sum(1 for n in M.nodes.values() if n.get('group') == 'combined')} nodes")
+    # The upstream sewersheds, each into the sewers of the first sewershed it is named after
+    # that we have (else the nearest), at the manhole nearest where they meet.
+    todo = sorted(upstream)
+    while todo:
+        name = todo.pop(0)
+        poly = sheds[name]
+        tgt = next((t for t in name.split("_") if t in trees), None)
+        if tgt is None:
+            pending = [t for t in name.split("_")[1:] if t in upstream and t not in trees]
+            if pending:
+                todo.append(name)
+                continue
+            tgt = min(trees, key=lambda t: sheds[t].distance(poly))
+        nm = safe(name)
+        tn = [M.nodes[k] for k in trees[tgt]]
+        b, _ = nearest_points(poly, sheds[tgt])
+        inside = poly.buffer(-60)
+        t = nearest_points(inside if not inside.is_empty else poly, b)[0]
+        out, names = add_tree(M, ctx, f"R_{nm}", poly, (t.x, t.y), "combined", nm)
+        trees[name] = names
+        ctx.setdefault("via", {})[nm] = safe(tgt)
+        n0 = M.nodes[out]
+        j = min(trees[tgt], key=lambda k: math.hypot(M.nodes[k]["x"] - n0["x"], M.nodes[k]["y"] - n0["y"]))
+        nj = M.nodes[j]
+        path = net.route(np.array([n0["x"], n0["y"]]), np.array([nj["x"], nj["y"]]), max_ratio=2.0)
+        full = [(n0["x"], n0["y"])] + (path or []) + [(nj["x"], nj["y"])]
+        M.link(f"R_{nm}_TO_{safe(tgt)}", out, j, "C", verts=path or [], group="combined", unit=nm,
+               length=max(MIN_PIPE_FT, sum(math.dist(u, v) for u, v in zip(full, full[1:]))))
+        del tn
+    print(f"  combined: {len(ctx['regs'])} regulated sewersheds, {len(upstream)} draining through others, "
+          f"{sum(1 for n in M.nodes.values() if n.get('group') == 'combined')} manholes")
 
 
 def add_separate(M: Model, ctx) -> None:
-    """The separate-sewer city: storm sewers in drainage units around clusters of PWD's storm
-    outfalls, each draining to a creek or the river."""
-    from scipy.cluster.vq import kmeans2
-    from shapely.geometry import MultiPoint, Point
-    from shapely.ops import unary_union, voronoi_diagram
+    """The separate-sewer city: every PWD storm outfall gathers the streets that reach it most
+    easily downhill (outfalls gathering under SEP_MIN_AC are dropped), and a storm sewer tree
+    runs under those streets to it."""
+    from scipy.sparse.csgraph import dijkstra
+    from shapely import STRtree, contains_xy
+    from shapely.geometry import Point
+    from shapely.ops import unary_union
 
+    net = ctx["net"]
     sep = ctx["city"].difference(ctx["combined"].buffer(1)).buffer(-1).buffer(1)
     pts = ctx["sep_pts"]
     ctx["sep_units"] = []
     k_unit = 0
-    rng = np.random.default_rng(7)
     for ws, wpoly in ctx["wsheds"]:
         part = sep.intersection(wpoly)
         for comp in getattr(part, "geoms", [part]):
-            if comp.geom_type != "Polygon" or comp.area < 43560 * 20:
+            if comp.geom_type != "Polygon" or comp.area < 43560 * 5:
                 continue
-            near = np.array([p for p in pts if comp.buffer(600).contains(Point(p))])
-            k = max(1, round(comp.area / 43560 / 450))
-            if len(near) >= k and k > 1:
-                cents, _ = kmeans2(near, k, seed=rng, minit="++")
-                cells = voronoi_diagram(MultiPoint([tuple(c) for c in cents]), envelope=comp.buffer(5000))
-                regions = [comp.intersection(c) for c in cells.geoms]
-            else:
-                regions = [comp]
-            for reg in regions:
-                for unit in getattr(reg, "geoms", [reg]):
-                    if unit.geom_type != "Polygon" or unit.area < 43560 * 5:
+            idx = net.nodes_in(comp)
+            near = [p for p in pts if comp.buffer(600).contains(Point(p))]
+            units: list[tuple[object, tuple[float, float], set | None]] = []
+            if len(idx) >= 3 and near:
+                sub = net.G[idx][:, idx]
+                snap = sorted({int(np.argmin((net.xy[idx, 0] - x) ** 2 + (net.xy[idx, 1] - y) ** 2)) for x, y in near})
+                of_at = {j: min(near, key=lambda q: (q[0] - net.xy[idx[j], 0]) ** 2 + (q[1] - net.xy[idx[j], 1]) ** 2) for j in snap}
+                per_node = comp.area / len(idx)
+                while True:
+                    _, _, src = dijkstra(sub, indices=snap, min_only=True, return_predecessors=True)
+                    cnt = defaultdict(int)
+                    for v in src:
+                        if v >= 0:
+                            cnt[int(v)] += 1
+                    small = [j for j in snap if cnt[j] * per_node < SEP_MIN_AC * 43560]
+                    if not small or len(snap) == len(small):
+                        snap = [j for j in snap if cnt[j] > 0] or snap[:1]
+                        break
+                    snap = [j for j in snap if j not in small[:max(1, len(small) // 3)]]
+                # Each block to the outfall of the street node nearest its centre.
+                blocks = net.blocks_in(comp)
+                cx = np.array([g.representative_point().x for _, g in blocks])
+                cy = np.array([g.representative_point().y for _, g in blocks])
+                from scipy.spatial import cKDTree
+
+                kt = cKDTree(net.xy[idx])
+                _, nn = kt.query(np.c_[cx, cy])
+                bsrc = np.array([src[j] for j in nn])
+                for j in snap:
+                    mine = [g for (_, g), sj in zip(blocks, bsrc) if sj == j]
+                    if not mine:
                         continue
-                    # Outlet: its lowest published outfall, else its lowest ground.
-                    cand = [p for p in near if unit.buffer(400).contains(Point(p))] if len(near) else []
-                    if cand:
-                        ox, oy = min(cand, key=lambda p: ctx["dem"].at(*p))
-                    else:
-                        ring = list(unit.exterior.coords)
-                        ox, oy = min(ring, key=lambda c: ctx["dem"].at(*c))
-                    k_unit += 1
-                    nm = f"ST{k_unit:03d}"
-                    out, names = add_tree(M, ctx, nm, unit, (ox, oy), "storm", nm)
-                    ctx["sep_units"].append({"name": nm, "ws": ws, "poly": unit, "node": out})
-                    n = M.nodes[out]
-                    ck = nearest_creek_node(ctx, n["x"], n["y"], 3000)
-                    p = Point(n["x"], n["y"])
-                    if ck:
-                        M.link(f"{nm}_OUT", out, ck, "C", length=max(MIN_PIPE_FT, math.hypot(n["x"] - M.nodes[ck]["x"], n["y"] - M.nodes[ck]["y"])), group="storm", unit=nm, to_creek=True)
-                    else:
-                        river = min(ctx["delaware"].distance(p), ctx["schuylkill"].distance(p))
-                        typ, stage = ctx["water_at"](ox, oy) if river < 4000 else ("FREE", "")
-                        o = M.node(f"OF_{nm}", ox + 30, oy, "O", ground=ctx["dem"].at(ox, oy), otype=typ, stage=stage, gated=typ != "FREE", group="storm", unit=nm)
-                        M.link(f"{nm}_OUT", out, o, "C", length=max(MIN_PIPE_FT, math.hypot(n["x"] - ox, n["y"] - oy)), group="storm", unit=nm)
-    print(f"  separate storm: {len(ctx['sep_units'])} drainage units")
+                    upoly = unary_union(mine).buffer(1).buffer(-1)
+                    nodeset = {int(idx[v]) for v in np.nonzero(src == j)[0]}
+                    units.append((upoly, of_at[j], nodeset))
+                orphan = [g for (_, g), sj in zip(blocks, bsrc) if sj < 0]
+                if orphan:
+                    for g in getattr(unary_union(orphan), "geoms", [unary_union(orphan)]):
+                        if g.area > 43560 * 2:
+                            ring = list(g.exterior.coords)
+                            units.append((g, min(ring, key=lambda c: ctx["dem"].at(*c)), None))
+            else:
+                ring = list(comp.exterior.coords)
+                units.append((comp, min(ring, key=lambda c: ctx["dem"].at(*c)), None))
+            for unit, (ox, oy), nodeset in units:
+                if unit.is_empty or unit.area < 43560 * 2:
+                    continue
+                k_unit += 1
+                nm = f"ST{k_unit:03d}"
+                ns = {v for v in nodeset} if nodeset else None
+                out, names = add_tree(M, ctx, nm, unit, (ox, oy), "storm", nm, nodeset=ns)
+                ctx["sep_units"].append({"name": nm, "ws": ws, "poly": unit, "node": out})
+                n = M.nodes[out]
+                ck = nearest_creek_node(ctx, ox, oy, 2500)
+                p = Point(ox, oy)
+                if ck:
+                    M.link(f"{nm}_OUT", out, ck, "C", length=max(MIN_PIPE_FT, math.hypot(n["x"] - M.nodes[ck]["x"], n["y"] - M.nodes[ck]["y"])), group="storm", unit=nm, to_creek=True)
+                else:
+                    river = min(ctx["delaware"].distance(p), ctx["schuylkill"].distance(p))
+                    typ, stage = ctx["water_at"](ox, oy) if river < 4000 else ("FREE", "")
+                    o = M.node(f"OF_{nm}", ox + 15, oy, "O", ground=ctx["dem"].at(ox, oy), otype=typ, stage=stage, gated=typ != "FREE", group="storm", unit=nm)
+                    M.link(f"{nm}_OUT", out, o, "C", length=max(MIN_PIPE_FT, math.hypot(n["x"] - ox, n["y"] - oy)), group="storm", unit=nm)
+    del STRtree, contains_xy
+    print(f"  separate storm: {len(ctx['sep_units'])} storm outfall drainage areas")
 
 
 def add_upstream(M: Model, ctx) -> None:
@@ -995,7 +1422,22 @@ def add_interceptors(M: Model, ctx) -> None:
     k_int = 0
     ctx["int_links"] = []
     for g, cs in chains.items():
-        for chain in cs:
+        for chain0 in cs:
+            # The main line runs along the river; regulators well inland join it by a branch
+            # sewer to the nearest main-line manhole, so the interceptor doesn't zigzag inland.
+            line = chain0[0]["line"]
+            near = [r for r in chain0 if line.distance(Point(M.nodes[r["int"]]["x"], M.nodes[r["int"]]["y"])) <= MAIN_LINE_FT]
+            chain = near or chain0
+            for r in chain0:
+                if r in chain:
+                    continue
+                ni = M.nodes[r["int"]]
+                tgt = min(chain, key=lambda q: math.hypot(M.nodes[q["int"]]["x"] - ni["x"], M.nodes[q["int"]]["y"] - ni["y"]))
+                nt = M.nodes[tgt["int"]]
+                k_int += 1
+                M.link(f"INT_{g}_{k_int:03d}", r["int"], tgt["int"], "C", length=max(MIN_PIPE_FT, math.hypot(ni["x"] - nt["x"], ni["y"] - nt["y"])),
+                       group="interceptor", unit=g, branch=True)
+                ctx["int_links"].append(f"INT_{g}_{k_int:03d}")
             for a, b in zip(chain, chain[1:] + [None]):
                 bn = b["int"] if b else terminals[g]
                 na, nb = M.nodes[a["int"]], M.nodes[bn]
@@ -1069,6 +1511,12 @@ def add_interceptors(M: Model, ctx) -> None:
         for nm in [r["node"]] + [k for k, v in M.nodes.items() if v.get("unit") == r["name"] and v.get("group") == "combined" and k != r["node"]]:
             pass
     unit_plant = {r["name"]: plant_of[r["group"]] for r in regs}
+    via = ctx.get("via", {})
+    for u in via:
+        t = u
+        while t in via:
+            t = via[t]
+        unit_plant[u] = unit_plant[t]
     for sid, s in M.subs.items():
         if s["group"] == "combined":
             M.dwf[s["outlet"]] += s["area"]
@@ -1132,6 +1580,27 @@ SUB_LIDS = {
 }
 
 
+def streets_for_interceptors(M: Model, ctx) -> None:
+    """Interceptors and sanitary sewers run under the streets too: each one between its two
+    manholes follows the shortest street path, where the streets don't wander far."""
+    net = ctx["net"]
+    k = 0
+    for nm, L in M.links.items():
+        if L["kind"] != "C" or not (L.get("group") in ("interceptor", "sanitary") or nm.endswith("_OUT") or L.get("shape") == "FORCE_MAIN"):
+            continue
+        if L.get("verts") and nm.endswith("_OUT"):
+            continue
+        a, b = M.nodes[L["a"]], M.nodes[L["b"]]
+        path = net.route(np.array([a["x"], a["y"]]), np.array([b["x"], b["y"]]))
+        if not path:
+            continue
+        full = [(a["x"], a["y"])] + path + [(b["x"], b["y"])]
+        L["verts"] = path
+        L["length"] = max(L["length"] * 0 + sum(math.dist(u, v) for u, v in zip(full, full[1:])), MIN_PIPE_FT)
+        k += 1
+    print(f"  {k} interceptors, sanitary sewers, outfall pipes and force mains laid under the streets")
+
+
 def add_gsi(M: Model, ctx) -> None:
     """PWD's green stormwater infrastructure where it is built (complete, verified or under
     construction): vegetated and stone systems as storage-node LIDs, one pair per sewershed or
@@ -1186,8 +1655,9 @@ def add_gsi(M: Model, ctx) -> None:
             take_ac = min(take_ac, imp_ac * 0.95)
             s["area"] -= take_ac
             s["imperv"] = round(100 * (imp_ac - take_ac) / s["area"], 1) if s["area"] > 0 else 0
-        cx = sum(p.x * a for _, p, a in syss) / foot
-        cy = sum(p.y * a for _, p, a in syss) / foot
+        # The storage node stands in for the systems, beside the manhole they drain to.
+        to_n = M.nodes[M.subs[host]["outlet"]]
+        cx, cy = to_n["x"] + (90 if design == "Trench" else -90), to_n["y"] + 90
         tag = "T" if design == "Trench" else "B"
         g = M.node(f"G{tag}_{unit}", cx, cy, "S", ground=ctx["dem"].at(cx, cy), group="gsi", unit=unit, area_ft2=foot,
                    depth=NODE_LIDS[design]["depth_in"] / 12, design=design, count=len(syss),
@@ -1223,18 +1693,39 @@ def add_gsi(M: Model, ctx) -> None:
     print(f"  GSI: {len(rows)} built systems -> {n_nodes} storage-node LIDs, {n_sub} subcatchment LID rows ({skipped} outside the subcatchments)")
 
 
+#: NOAA Atlas 14 (vol. 2) 5-year depths at Philadelphia (in) by duration (min): what the
+#: sewers are sized for, the usual design storm for city sewers.
+ATLAS14_5YR = {5: 0.491, 10: 0.785, 15: 0.986, 30: 1.35, 60: 1.70, 120: 2.10, 180: 2.29, 360: 2.81}
+TC_INLET_MIN = 10.0
+DESIGN_V_FPS = 3.0
+
+
+def design_intensity(tc_min: float) -> float:
+    """The 5-year intensity (in/hr) for a storm lasting tc_min, log-log between Atlas 14 durations."""
+    d = sorted(ATLAS14_5YR)
+    t = min(max(tc_min, d[0]), d[-1])
+    for a, b in zip(d, d[1:]):
+        if t <= b:
+            f = math.log(t / a) / math.log(b / a)
+            depth = math.exp(math.log(ATLAS14_5YR[a]) + f * (math.log(ATLAS14_5YR[b]) - math.log(ATLAS14_5YR[a])))
+            return depth * 60 / t
+    return ATLAS14_5YR[d[-1]] * 60 / d[-1]
+
+
 def grade_and_size(M: Model, ctx) -> None:
     """Design flows down every gravity sewer, then inverts from the top down (cover and a minimum
     slope) and the smallest standard section that carries the flow."""
     from graphlib import TopologicalSorter
 
-    # Design flow: rational method on each subcatchment, accumulated downstream.
+    # Design flow: the rational method, Q = C A i(Tc), with C A accumulated downstream and the
+    # time of concentration growing by the travel time down each pipe (at DESIGN_V_FPS).
     local = defaultdict(float)
+    ca_local = defaultdict(float)
     for s in M.subs.values():
         if s["group"] == "upstream":
             continue
         c = 0.25 + 0.65 * s["imperv"] / 100
-        local[s["outlet"]] += c * DESIGN_IN_HR * s["area"]
+        ca_local[s["outlet"]] += c * s["area"]
     regs = {r["node"]: r for r in ctx["regs"]}
     for r in ctx["regs"]:
         local[r["int"]] += r["qcap"]
@@ -1253,10 +1744,16 @@ def grade_and_size(M: Model, ctx) -> None:
     ts = TopologicalSorter(deps)
     order = list(ts.static_order())
     flow = defaultdict(float)
+    ca = defaultdict(float)
+    tc = defaultdict(lambda: TC_INLET_MIN)
+    extra = defaultdict(float)
     for n in order:
-        q = local[n] + sum(flow[grav[k]["a"]] for k in ups[n])
         # A regulator passes only its dry-weather outlet's share on; the interceptor gets qcap (local).
-        flow[n] = q
+        ins = [k for k in ups[n] if grav[k]["a"] not in regs]
+        ca[n] = ca_local[n] + sum(ca[grav[k]["a"]] for k in ins)
+        tc[n] = max([TC_INLET_MIN] + [tc[grav[k]["a"]] + grav[k]["length"] / DESIGN_V_FPS / 60 for k in ins])
+        extra[n] = local[n] + sum(extra[grav[k]["a"]] for k in ins)
+        flow[n] = ca[n] * design_intensity(tc[n]) + extra[n]
     for k, l in grav.items():
         l["q"] = flow[l["a"]] if l["a"] not in regs else 0
     # Inverts, top down.
@@ -1776,6 +2273,10 @@ def main() -> int:
         fetch_topobathy()
     if FETCH or not (SRC / "noaa_8545240_tide.json").exists():
         fetch_tide(DAY)
+    if FETCH or not (SRC / "streets.geojson").exists():
+        fetch_streets()
+    if FETCH or not (SRC / "buildings.csv").exists():
+        fetch_buildings()
     M, ctx = build()
     # The Central Schuylkill station: sized for what the east-side regulators pass on.
     ctx["csps_q"] = 1.1 * sum(r["qcap"] for r in ctx["regs"] if r["group"] == "SW_SCHE") / 3
@@ -1785,9 +2286,16 @@ def main() -> int:
     inp = OUT / f"{NAME}.inp"
     twod = "--no-2d" not in sys.argv
     if twod:
-        verts, tris, n, wet, start, _ = build_surface(M, ctx)
+        if FETCH or not (SRC / "coned_creeks_25ft.tif").exists():
+            fetch_creek_lidar()
+        domain = build_surface(M, ctx, {}, domain_only=True)
+        prof = creeks_onto_surface(M, ctx, domain)
+        print("  creek inlets on the 2D surface:", {k: len(v) for k, v in prof.items()})
+        verts, tris, n, wet, start, _ = build_surface(M, ctx, prof)
+        if "--mesh-only" in sys.argv:
+            return 0
         bcs = surface_boundaries(verts, tris, wet, ctx)
-        coupling = couple(M, verts)
+        coupling = couple(M, verts, tris)
         for _, nm in coupling:
             M.nodes[nm]["coupled"] = True
         write_2dm(OUT / f"{NAME}.2dm", verts, tris, n, start, bcs, coupling)
@@ -1849,29 +2357,198 @@ def surface_terrain(ctx):
     return z_s, T, dela, sch, water_level
 
 
-def build_surface(M: Model, ctx):
-    """A MeshKit mesh of the city and the full width of its two rivers."""
-    import meshkit
+#: The surface terrain grid (ft): the citywide one at half its cell size.
+RES = 25.0
+#: Lidar is read within this distance of each creek (ft).
+CORRIDOR_FT = 1500.0
+#: Mesh cell sizes (ft): down the channel, across the valley floor, and how wide that floor is.
+CH_CELL_FT = 70.0
+FP_CELL_FT = 150.0
+FP_HALF_WIDTH_FT = 450.0
+N_CHANNEL = 0.040
+N_FLOODPLAIN = 0.080  # the creek parks: wooded valley floors
+#: Baseflow depth in the channels at the start (ft).
+START_DEPTH_FT = 0.6
+#: Each creek node's rim sits this far above its invert, on the 2D channel bed.
+RIM_FT = 0.5
+#: Drainage areas (sq mi) at the creek mouths, for the bankfull channel (Piedmont regional curves).
+DA_SQMI = {"Wissahickon": 64, "Pennypack": 56, "Poquessing": 21, "Tacony": 33, "Cobbs": 22}
+
+
+
+
+def bankfull(key: str) -> tuple[float, float]:
+    da = DA_SQMI[key]
+    return 14.7 * da ** 0.38, 1.18 * da ** 0.32
+
+
+def fetch_creek_lidar() -> None:
+    """USGS CoNED NJ/DE topobathy (lidar), averaged to RES ft within CORRIDOR_FT of each creek
+    inside the city. Stored as decimetres (int16) to keep the file small."""
+    import rasterio
     import rasterio.features
-    from shapely.geometry import LineString, shape
+    from rasterio.transform import from_origin
+    from rasterio.warp import Resampling, reproject, transform_bounds
+    from shapely.geometry import shape
     from shapely.ops import unary_union
 
-    z, T, dela, sch, wl = surface_terrain(ctx)
+    x0, y0, x1, y1 = DEM_BOX
+    w, h = math.ceil((x1 - x0) / RES), math.ceil((y1 - y0) / RES)
+    T = from_origin(x0, y1, RES, RES)
+    city = unary_union([shape(f["geometry"]) for f in read_fc("city_limits.geojson")]).buffer(0)
+    dst = np.full((h, w), np.nan, dtype="float32")
+    t0 = time.time()
+    with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_NUM_THREADS="4"), rasterio.open(CONED) as s:
+        for key in CREEKS:
+            g = unary_union([shape(f["geometry"]) for f in read_fc("creeks.geojson") if f["properties"]["creek"] == key])
+            corridor = g.intersection(city.buffer(2000)).buffer(CORRIDOR_FT)
+            bx0, by0, bx1, by1 = corridor.bounds
+            b = transform_bounds(CRS, s.crs, bx0, by0, bx1, by1)
+            win = s.window(*b).round_offsets().round_lengths()
+            k = RES * 0.3048 / s.res[0] / 1.5  # a little finer than the target, then averaged
+            a = s.read(1, window=win, masked=True, out_shape=(int(win.height / k), int(win.width / k)),
+                       resampling=Resampling.average).filled(np.nan).astype("float32")
+            st = s.window_transform(win) * rasterio.Affine.scale(win.width / a.shape[1], win.height / a.shape[0])
+            part = np.full((h, w), np.nan, dtype="float32")
+            reproject(a, part, src_transform=st, src_crs=s.crs, src_nodata=np.nan, dst_transform=T, dst_crs=CRS,
+                      dst_nodata=np.nan, resampling=Resampling.average)
+            m = rasterio.features.rasterize([(corridor, 1)], out_shape=(h, w), transform=T).astype(bool) & np.isfinite(part)
+            dst[m] = part[m]
+            print(f"  lidar {key}: {int(m.sum()):,} cells, {time.time() - t0:.0f} s")
+    SRC.mkdir(parents=True, exist_ok=True)
+    dm = np.where(np.isfinite(dst), np.round(dst / 0.3048 * 10), -32768).astype("int16")
+    with rasterio.open(SRC / "coned_creeks_25ft.tif", "w", driver="GTiff", width=w, height=h, count=1, dtype="int16",
+                       crs=CRS, transform=T, nodata=-32768, compress="deflate", predictor=2, tiled=True) as d:
+        d.write(dm, 1)
+
+
+def creeks_onto_surface(M, ctx, domain) -> dict[str, list[tuple[float, float, float]]]:
+    """Take the creek channels out of the 1D model inside the mesh. Each creek node inside it
+    stays as an inlet on the 2D channel, so what drains to it spills onto the surface. The reach
+    upstream of the city line stays 1D and delivers into the first node inside.
+    Returns each creek's bed profile [(x, y, bed)] for cutting the channel into the terrain."""
+    from shapely.geometry import Point
+
+    inside = domain.buffer(-300)
+    prof: dict[str, list[tuple[float, float, float]]] = {}
+    for key in CREEKS:
+        names = sorted(n for n in M.nodes if n.startswith(f"CK_{key}_"))
+        prof[key] = []
+        for nm in names:
+            n = M.nodes[nm]
+            if inside.contains(Point(n["x"], n["y"])):
+                n["coupled_creek"] = True
+                n["maxdepth"] = RIM_FT
+                n["tidal"] = False
+                prof[key].append((n["x"], n["y"], n["invert"] + RIM_FT))
+        for lk in [k for k in M.links if k.startswith(f"CH_{key}_")]:
+            L = M.links[lk]
+            if M.nodes[L["a"]].get("coupled_creek"):
+                del M.links[lk]
+                M.tags.pop(lk, None)
+                if L.get("geom") and L["geom"][0] in M.transects:
+                    del M.transects[L["geom"][0]]
+        mouth = f"OF_{key}_mouth"
+        if mouth in M.nodes and not any(l["b"] == mouth or l["a"] == mouth for l in M.links.values()):
+            del M.nodes[mouth]
+    return prof
+
+
+def surface_terrain_fine(ctx, prof):
+    """The citywide surface terrain at RES ft, the creek lidar laid over it, and each creek's
+    bankfull channel cut in. Returns z, its transform, the river masks, the river start levels,
+    and per-cell distance to the nearest creek centre line (ft, inf away from creeks)."""
+    import rasterio
+    import rasterio.features
+    from rasterio.transform import from_origin
+    from scipy.ndimage import zoom
+    from shapely import distance, line_locate_point, points
+
+    z50, T50, dela50, sch50, wl50 = surface_terrain(ctx)
+    f = round(T50.a / RES)
+    z = zoom(np.where(np.isfinite(z50), z50, np.nanmean(z50)), f, order=1)
+    dela = np.kron(dela50, np.ones((f, f), bool))
+    sch = np.kron(sch50, np.ones((f, f), bool))
+    wl = np.kron(wl50, np.ones((f, f)))
+    T = from_origin(T50.c, T50.f, RES, RES)
+    with rasterio.open(SRC / "coned_creeks_25ft.tif") as s:
+        lid = s.read(1).astype("float64")
+        assert s.transform == T and lid.shape == z.shape, "creek lidar grid does not match"
+    ok = lid != -32768
+    # The lidar where we have it, except on the rivers (their beds come from the citywide terrain).
+    use = ok & ~dela & ~sch
+    z[use] = lid[use] / 10.0
+    dist = np.full(z.shape, np.inf)
+    rows, cols = np.indices(z.shape)
+    for key, pts in prof.items():
+        if len(pts) < 2:
+            continue
+        line = ctx["creek_lines"][key]
+        bf_w, bf_d = bankfull(key)
+        band = line.buffer(bf_w / 2 + 2 * bf_d + RES)
+        m = rasterio.features.rasterize([(band, 1)], out_shape=z.shape, transform=T).astype(bool) & ~dela & ~sch
+        r, c = rows[m], cols[m]
+        x = T.c + (c + 0.5) * RES
+        y = T.f - (r + 0.5) * RES
+        P = points(x, y)
+        d = distance(line, P)
+        s_ = line_locate_point(line, P)
+        # The bed profile along the line from the creek nodes, never rising downstream.
+        ps = line_locate_point(line, points([(px, py) for px, py, _ in pts]))
+        bz = np.array([b for _, _, b in pts])
+        o = np.argsort(ps)
+        ps, bz = ps[o], np.minimum.accumulate(bz[o])
+        bed = np.interp(s_, ps, bz, left=bz[0], right=bz[-1])
+        # Trapezoid: flat bed across 60% of the bankfull width, then 2:1 up to the banks.
+        flat = 0.3 * bf_w
+        cut = bed + np.maximum(0.0, d - flat) * (bf_d / (0.5 * bf_w - flat + 1e-6)) * 0.5
+        cut = np.where(d <= bf_w / 2 + 2 * bf_d, cut, np.inf)
+        z[r, c] = np.minimum(z[r, c], cut)
+        dist[r, c] = np.minimum(dist[r, c], d)
+    return z, T, dela, sch, wl, dist
+
+
+def build_surface(M, ctx, prof, domain_only=False):
+    """MeshKit: the citywide surface, with fine cells down each creek and across its valley."""
+    import meshkit
+    import rasterio.features
+    from shapely.geometry import LineString, box, shape
+    from shapely.ops import unary_union
+
+    _, T50, dela50, *_ = surface_terrain(ctx)
     city = ctx["city"]
 
-    def polys(mask, min_area):
+    def polys(mask, T, min_area):
         return [shape(g) for g, v in rasterio.features.shapes(mask.astype("uint8"), mask=mask, transform=T) if v == 1 and shape(g).area >= min_area]
 
-    river = unary_union(polys(dela, 1e6)).buffer(0)
+    river = unary_union(polys(dela50, T50, 1e6)).buffer(0)
     river_near = river.intersection(city.buffer(4000))
-    domain = unary_union([city, river_near]).buffer(50).buffer(-50).simplify(80, preserve_topology=True)
+    # The city, its rivers, and both banks of the creeks that form its edge (Cobbs, Poquessing, Pennypack's mouth).
+    valleys = unary_union([cl.buffer(FP_HALF_WIDTH_FT + 300) for cl in ctx["creek_lines"].values()]).intersection(city.buffer(1200))
+    domain = unary_union([city, river_near, valleys]).buffer(50).buffer(-50).simplify(80, preserve_topology=True)
     domain = max(getattr(domain, "geoms", [domain]), key=lambda g: g.area)
-    # Break lines: the Delaware's banks, the creeks, the Schuylkill's centre line.
+    # No spikes or necks narrower than 100 ft, and no outline vertices closer than 50 ft: they
+    # leave sliver cells that crush the time step.
+    domain = domain.buffer(-50).buffer(50)
+    domain = max(getattr(domain, "geoms", [domain]), key=lambda g: g.area).simplify(80, preserve_topology=True)
+
+    def spaced(ring):
+        out = [ring[0]]
+        for c in ring[1:]:
+            if math.dist(c, out[-1]) >= 50:
+                out.append(c)
+        return out
+
+    from shapely.geometry import Polygon
+    domain = Polygon(spaced(list(domain.exterior.coords)), [spaced(list(h.coords)) for h in domain.interiors if h.envelope.area > 1e6]).buffer(0)
+    if domain_only:
+        return domain
+    z, T, dela, sch, wl, dist = surface_terrain_fine(ctx, prof)
+
     lines: list[LineString] = []
     taken = None
 
-    def take(geom, min_len: float) -> None:
-        # Break lines may not cross each other or the outline: keep each one clear of the rest.
+    def take(geom, min_len: float, clear: float = 150) -> None:
         nonlocal taken
         geom = geom.intersection(domain.buffer(-250))
         if taken is not None:
@@ -1879,15 +2556,16 @@ def build_surface(M: Model, ctx):
         for g in getattr(geom, "geoms", [geom]):
             if isinstance(g, LineString) and g.length > min_len:
                 lines.append(g)
-                taken = g.buffer(150) if taken is None else taken.union(g.buffer(150))
+                taken = g.buffer(clear) if taken is None else taken.union(g.buffer(clear))
 
     bank = river_near.simplify(60, preserve_topology=True).boundary
     take(bank, 2000)
-    # The Schuylkill's two banks, so its narrow channel gets cells of its own.
     for side_ in (1, -1):
         take(ctx["schuylkill"].offset_curve(side_ * SCH_HALF_WIDTH_FT * 0.8).simplify(40), 1000)
     for key, cl in ctx["creek_lines"].items():
-        take(cl.simplify(40), 1000)
+        # Vertices at least ~60 ft apart: closer ones leave sliver cells that crush the time step.
+        cs = cl.simplify(15)
+        take(LineString([cs.interpolate(d) for d in np.arange(0, cs.length, 60.0)] + [cs.interpolate(cs.length)]), 500, clear=200)
     points: list[tuple[float, float]] = []
     paths: list[dict] = []
 
@@ -1909,6 +2587,23 @@ def build_surface(M: Model, ctx):
     for g in getattr(river_near, "geoms", [river_near]):
         if g.geom_type == "Polygon" and g.area > 1e6:
             regions.append({"ring": [list(c) for c in g.simplify(100).exterior.coords[:-1]], "size": MESH_RIVER_FT})
+    inner = domain.buffer(-100)
+    for key, cl in ctx["creek_lines"].items():
+        bf_w, _ = bankfull(key)
+        for band, size in ((cl.buffer(FP_HALF_WIDTH_FT), FP_CELL_FT), (cl.buffer(bf_w / 2 + 20), CH_CELL_FT)):
+            # Not near the rivers: the tidal creek mouths are deep, and small cells there would
+            # set the time step.
+            band = band.intersection(inner).difference(river_near.buffer(1500 if size == CH_CELL_FT else 300))
+            # MeshKit sizes a region over its whole bounding box, so a long winding band is cut
+            # into small tiles, each its own region.
+            step = 150.0 if size == CH_CELL_FT else 500.0
+            x0, y0, x1, y1 = band.bounds
+            for gx in np.arange(x0, x1, step):
+                for gy in np.arange(y0, y1, step):
+                    tile = band.intersection(box(gx, gy, gx + step, gy + step))
+                    for g in getattr(tile, "geoms", [tile]):
+                        if g.geom_type == "Polygon" and g.area > 200:
+                            regions.append({"ring": [list(c) for c in g.exterior.coords[:-1]], "size": size})
     raster = {"heights": np.ascontiguousarray(z[::-1].astype("float64")),
               "origin": [T.c + T.a / 2, T.f + T.e * (z.shape[0] - 0.5)], "spacing": [T.a, -T.e]}
     request = {
@@ -1918,11 +2613,14 @@ def build_surface(M: Model, ctx):
                     "terrain_policy": {"mode": "target_size", "reference_size": MESH_NEAR_FT, "maximum_tolerance": 4 * MESH_TERRAIN_TOL_FT},
                     "coarsen_passes": 3},
         "metadata": {"horizontal_metres_per_unit": 0.3048, "vertical_metres_per_unit": 0.3048, "crs": CRS,
-                     "description": "Philadelphia citywide (Saturday-SWMM example)"},
+                     "description": "Philadelphia creeks (Saturday-SWMM example)"},
         "size_field": {"near_size": MESH_NEAR_FT, "gradation": MESH_GRADATION, "max_size": MESH_MAX_FT, "regions": regions},
     }
+    if "--dump-mesh-request" in sys.argv:  # for tuning the mesh offline
+        import pickle
+        pickle.dump((request, raster), open("mesh_request.pkl", "wb"))
     t0 = time.time()
-    res = meshkit.run(request, raster=raster, provider_identity="USGS CoNED NJ/DE topobathy 2015, 50 ft")
+    res = meshkit.run(request, raster=raster, provider_identity="USGS CoNED NJ/DE topobathy 2015, 25 ft, creek channels cut in")
     rep = res.report
     if rep.get("status") not in ("ok", "complete", "success") and not rep.get("complete"):
         raise SystemExit(f"MeshKit: {rep.get('status')} {rep.get('code')} {rep.get('message')}")
@@ -1930,7 +2628,7 @@ def build_surface(M: Model, ctx):
     cells = np.array(res.cells, copy=True)
     tris = cells[np.array(res.cell_types) == 3][:, :3].astype(np.int64)
     print(f"  MeshKit {meshkit.__version__}: {len(tris):,} triangles, {len(verts):,} vertices in {time.time() - t0:.0f} s")
-    # Cell centres: open water or land.
+    verts, tris = collapse_short_edges(verts, tris, MIN_EDGE_FT)
     cx = verts[tris, 0].mean(axis=1)
     cy = verts[tris, 1].mean(axis=1)
     col = np.clip(((cx - T.c) / T.a).astype(int), 0, z.shape[1] - 1)
@@ -1938,8 +2636,100 @@ def build_surface(M: Model, ctx):
     wet = dela[row, col] | sch[row, col]
     lvl = wl[row, col]
     zc = verts[tris, 2].mean(axis=1)
-    n = np.where(wet, N_WATER, N_LAND)
-    return verts, tris, n, wet, np.where(wet & np.isfinite(lvl) & (zc < lvl), lvl, np.nan), domain
+    dc = dist[row, col]
+    chan = np.zeros(len(tris), bool)
+    for key in ctx["creek_lines"]:
+        chan |= dc <= bankfull(key)[0] / 2
+    n = np.where(wet, N_WATER, np.where(chan, N_CHANNEL, np.where(dc <= FP_HALF_WIDTH_FT, N_FLOODPLAIN, N_LAND)))
+    start = np.where(wet & np.isfinite(lvl) & (zc < lvl), lvl, np.nan)
+    start = np.where(chan & ~wet, zc + START_DEPTH_FT, start)
+    print(f"  creek channel cells: {int(chan.sum()):,}; valley-floor cells: {int(((dc <= FP_HALF_WIDTH_FT) & ~chan).sum()):,}")
+    return verts, tris, n, wet, start, domain
+
+
+#: Edges shorter than this (ft) are collapsed after meshing: a handful of sliver cells where
+#: break lines end near each other would otherwise set the 2D time step for the whole city.
+MIN_EDGE_FT = 30.0
+
+
+def collapse_short_edges(verts, tris, min_len: float):
+    """Merge the two ends of every edge shorter than min_len (at their midpoint) where that
+    leaves every neighbouring triangle the right way round; drop the triangles that vanish."""
+    verts = verts.copy()
+    tris = tris.copy()
+
+    def area2(t):
+        p = verts[t]
+        return (p[:, 1, 0] - p[:, 0, 0]) * (p[:, 2, 1] - p[:, 0, 1]) - (p[:, 2, 0] - p[:, 0, 0]) * (p[:, 1, 1] - p[:, 0, 1])
+
+    sign = np.sign(np.median(area2(tris)))
+    n_done = 0
+    for _ in range(5):
+        p = verts[tris]
+        el = np.stack([np.hypot(*(p[:, k, :2] - p[:, (k + 1) % 3, :2]).T) for k in range(3)], 1)
+        bad = np.argwhere(el < min_len)
+        if not len(bad):
+            break
+        vt = defaultdict(list)
+        for ti, t in enumerate(tris):
+            for v in t:
+                vt[int(v)].append(ti)
+        dead = np.zeros(len(tris), bool)
+        touched: set[int] = set()
+        for ti, k in bad:
+            if dead[ti]:
+                continue
+            a, b = int(tris[ti, k]), int(tris[ti, (k + 1) % 3])
+            if a in touched or b in touched:
+                continue
+            around = sorted(set(vt[a]) | set(vt[b]))
+            around = [t for t in around if not dead[t]]
+            keep_xy = (verts[a] + verts[b]) / 2
+            old_a, old_b = verts[a].copy(), verts[b].copy()
+            verts[a] = keep_xy
+            trial = tris[around].copy()
+            trial[trial == b] = a
+            gone = np.array([len(set(t)) < 3 for t in trial])
+            ok = np.all(np.sign(area2(trial[~gone])) == sign) if (~gone).any() else True
+            if not ok:
+                verts[a], verts[b] = old_a, old_b
+                continue
+            tris[around] = trial
+            dead[np.array(around)[gone]] = True
+            touched |= {a, b}
+            n_done += 1
+        tris = tris[~dead]
+    used = np.unique(tris)
+    remap = -np.ones(len(verts), dtype=np.int64)
+    remap[used] = np.arange(len(used))
+    if n_done:
+        print(f"  collapsed {n_done} edges under {min_len:.0f} ft")
+    return verts[used], remap[tris]
+
+
+def couple(M, verts, tris) -> list[tuple[int, str]]:
+    """Sewer manholes and regulators to their nearest free vertex; creek inlets to the lowest
+    vertex near them, so they sit in the channel."""
+    from scipy.spatial import cKDTree
+
+    tree = cKDTree(verts[:, :2])
+    used: set[int] = set()
+    out = []
+    for nm, n in M.nodes.items():
+        if n["kind"] != "J":
+            continue
+        if n.get("coupled_creek"):
+            idx = tree.query_ball_point((n["x"], n["y"]), 60.0) or [int(tree.query((n["x"], n["y"]))[1])]
+            idx = sorted((int(v) for v in idx if int(v) not in used), key=lambda v: verts[v, 2])
+        elif n.get("group") in ("combined", "storm"):
+            _, idx = tree.query((n["x"], n["y"]), k=6)
+            idx = [int(v) for v in idx if int(v) not in used]
+        else:
+            continue
+        if idx:
+            used.add(idx[0])
+            out.append((idx[0], nm))
+    return out
 
 
 def surface_boundaries(verts, tris, wet, ctx):
@@ -1964,25 +2754,6 @@ def surface_boundaries(verts, tris, wet, ctx):
         else:
             bcs[(ti, k)] = "NORMAL_FLOW 0.003"
     return bcs
-
-
-def couple(M: Model, verts) -> list[tuple[int, str]]:
-    """Every sewer manhole, regulator and creek node exchanges water with the surface."""
-    from scipy.spatial import cKDTree
-
-    tree = cKDTree(verts[:, :2])
-    used: set[int] = set()
-    out = []
-    for nm, n in M.nodes.items():
-        if n["kind"] != "J" or n.get("group") not in ("combined", "storm", "creek"):
-            continue
-        _, idx = tree.query((n["x"], n["y"]), k=6)
-        vid = next((int(v) for v in idx if int(v) not in used), None)
-        if vid is None:
-            continue
-        used.add(vid)
-        out.append((vid, nm))
-    return out
 
 
 def write_2dm(path: Path, verts, tris, n, start, bcs, coupling) -> None:
