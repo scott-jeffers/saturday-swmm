@@ -47,6 +47,8 @@ const EXAMPLES = {
   ],
   // One run, no sewers: the two tidal rivers' 2D surface only.
   phr: ['philly-rivers/philly-rivers.inp', 'philly-rivers/philly-rivers.rpt', 'philly-rivers/philly-rivers.out', 'philly-rivers/philly-rivers.ss2d.gz'],
+  // The whole city: every sewer, pump and LID, coupled to a 2D surface of the city and both rivers.
+  phc: ['philly-citywide/philly-citywide.inp', 'philly-citywide/philly-citywide.rpt', 'philly-citywide/philly-citywide.out', 'philly-citywide/philly-citywide.ss2d.gz'],
   slid: ['storage-lid/storage-lid.inp', 'storage-lid/storage-lid-pond.rpt', 'storage-lid/storage-lid-pond.out', 'storage-lid/storage-lid-passive.rpt', 'storage-lid/storage-lid-passive.out', 'storage-lid/storage-lid.rpt', 'storage-lid/storage-lid.out'],
   // The 10-year run last, so it opens as the current run (Design checks read it).
   tour: ['tools-tour/tools-tour.inp', 'tools-tour/tools-tour-year.rpt', 'tools-tour/tools-tour-year.out', 'tools-tour/tools-tour-100yr.rpt', 'tools-tour/tools-tour-100yr.out', 'tools-tour/tools-tour-2yr.rpt', 'tools-tour/tools-tour-2yr.out', 'tools-tour/tools-tour.rpt', 'tools-tour/tools-tour.out'],
@@ -69,6 +71,7 @@ const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   tour: 'EPSG:2272',
   nfk: 'EPSG:2284',
   phr: 'EPSG:2272',
+  phc: 'EPSG:2272',
 }
 
 /** Background GIS layers some examples open with (GeoJSON in lon/lat, under examples/). */
@@ -196,6 +199,11 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     key: 'phr', thumb: 'philly-rivers', title: 'Philadelphia’s two rivers', place: 'Philadelphia, United States', size: 'About 12 MB',
     about: 'The Delaware from the airport to Torresdale and the Schuylkill from its mouth to Manayunk on a spring tide, built for looks: real channel depths from USGS topobathy, the Philadelphia tide gauge and the Penn’s Landing tidal flow. Press play to watch the flood run up through the whole city, turn at high water and ebb back out, while the Schuylkill pours over the Fairmount Dam.',
     tags: ['2D surface mesh', 'Tidal rivers', 'Water look', 'MeshKit mesh', 'OpenSWMM 6'],
+  },
+  {
+    key: 'phc', thumb: 'philly-citywide', title: 'All of Philadelphia', place: 'Philadelphia, United States', size: 'About 15 MB',
+    about: 'The whole 135-square-mile city in one model: its combined and separate sewersheds, the interceptors to the three treatment plants with their pumps and control rules, 7,700 built green stormwater sites as LIDs, five creeks, and a 2D surface of every street and both tidal rivers. Watch a spring storm cross the city on a rising tide.',
+    tags: ['Whole city', 'Pumps and control rules', 'Storage-node LIDs', '2D surface mesh', 'OpenSWMM 6'],
   },
   {
     key: 'nfk', thumb: 'norfolk-coastal', title: 'Norfolk coastal flooding', place: 'Norfolk, Virginia, United States', size: 'About 16 MB',
