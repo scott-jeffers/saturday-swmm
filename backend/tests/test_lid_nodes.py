@@ -132,3 +132,35 @@ def test_openswmm_runs_the_example(tmp_path):
                 break
     rpt = (proj / "m.rpt").read_text(errors="replace")
     assert "LID Storage Moisture Profile: BIO1" in rpt
+
+
+def _richards_issues(lines: str) -> list[str]:
+    from app.services import lid_nodes
+    from app.services.inp_model_service import InpModelService
+    import tempfile, pathlib
+
+    with tempfile.TemporaryDirectory() as d:
+        p = pathlib.Path(d) / "m.inp"
+        p.write_text(
+            "[LID_CONTROLS]\nRoof NODE\nRoof SURFACE 25 0.8\nRoof MEDIA 100 0.45 0.30 0.10 150 10 60\n"
+            "Roof AGGREGATE 25 0.40 2000\nRoof BOTTOM 0 0\n\n[LID_RICHARDS]\n" + lines + "\n"
+        )
+        model = InpModelService().parse_file_uncached(p)
+    out: list[str] = []
+    lid_nodes.check_richards(model, lambda sev, msg, *a: out.append(msg), lid_nodes.lid_designs(model))
+    return out
+
+
+def test_richards_rows_that_the_engine_accepts_pass():
+    assert _richards_issues("Roof OPTIONS 8 1e-7 1e-5 30\nRoof 2 0.05 25 2.0 0.5 1e-4\nRoof 3 0.02 30 2.5 0.5 1e-4") == []
+
+
+def test_richards_rows_the_engine_refuses_are_reported():
+    msgs = _richards_issues("Roof OPTIONS 0 1e-7 1e-5 30\nRoof 2 0.2 25 1.0 0.5 1e-4\nRoof 1 0.05 25 2 0.5 1e-4\nGhost 2 0.05 25 2 0.5 1e-4")
+    text = " | ".join(msgs)
+    assert "OPTIONS row needs cells" in text
+    assert "below the wilting point" in text
+    assert "n > 1" in text
+    assert "layer 1, which isn't a media or aggregate layer" in text
+    assert "Ghost, which isn't a storage-node" in text
+    assert "layer(s) 3 have no retention values" in text

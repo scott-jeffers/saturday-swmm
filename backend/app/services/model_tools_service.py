@@ -38,6 +38,7 @@ COLUMNS: dict[str, list[str]] = {
     "LID_NODES": ["Storage node", "LID control", "Init. sat. %", "Bottom", "Mode"],
     "LID_NODE_OUTLETS": ["Link", "Layer", "Top / bottom"],
     "LID_LAYER_TREATMENT": ["LID control", "Layer", "Pollutant", "Removal %", "Decay /day", "Expression"],
+    "LID_RICHARDS": ["LID control", "Layer / OPTIONS", "θr / Cells", "α 1/m / Abs. tol.", "n / Rel. tol.", "l / Max step s", "Ss 1/m"],
     "AQUIFERS": ["Name", "Porosity", "Wilting pt", "Field cap", "Ksat", "K slope", "Tension slope", "ET fraction", "Seepage", "Bottom elev", "Water table", "Unsat. moisture", "Upper evap pattern"],
     "GROUNDWATER": ["Subcatchment", "Aquifer", "Node", "Surface elev", "A1", "B1", "A2", "B2", "A3", "Surface depth", "Threshold elev", "Bottom elev", "Water table", "Unsat. moisture"],
     "GWF": ["Subcatchment", "Flow type", "Expression"],

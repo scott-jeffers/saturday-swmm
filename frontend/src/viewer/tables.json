@@ -115,6 +115,15 @@
    "Decay /day",
    "Expression"
   ],
+  "LID_RICHARDS": [
+   "LID control",
+   "Layer / OPTIONS",
+   "θr / Cells",
+   "α 1/m / Abs. tol.",
+   "n / Rel. tol.",
+   "l / Max step s",
+   "Ss 1/m"
+  ],
   "AQUIFERS": [
    "Name",
    "Porosity",

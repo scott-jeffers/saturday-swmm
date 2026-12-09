@@ -5,6 +5,7 @@ will, so Check model reports problems before a run fails.
     [LID_CONTROLS]      Name NODE / Name SURFACE|MEDIA|AGGREGATE|BOTTOM values…
     [LID_NODES]         Node Control InitialSaturation% [BOTTOM CURRENT|SEALED|MESH_AQUIFER]
     [LID_NODE_OUTLETS]  Link Layer TOP|BOTTOM
+    [LID_RICHARDS]      Control OPTIONS Cells AbsTol RelTol MaxStep / Control Layer θr α n l Ss
 """
 
 from __future__ import annotations
@@ -102,6 +103,8 @@ def check(model: Any, add: Callable[..., None], *, us: bool, engine: str) -> Non
                 except ValueError:
                     add("error", f"Storage-node LID {d.name}: a media value isn't a number.", None, d.name)
 
+    check_richards(model, add, designs)
+
     if not assigned:
         return
 
@@ -185,3 +188,64 @@ def check(model: Any, add: Callable[..., None], *, us: bool, engine: str) -> Non
             add("error", f"Link {lk}: {d.name} has layers 1 to {n}; the anchor names layer {layer}.", "link", lk)
         if len(t) > 2 and t[2].upper() not in ("TOP", "BOTTOM"):
             add("error", f"Link {lk}: the anchor position must be TOP or BOTTOM.", "link", lk)
+
+
+def check_richards(model: Any, add: Callable[..., None], designs: dict[str, NodeDesign]) -> None:
+    """[LID_RICHARDS]: the Richards 1D flow model and van Genuchten retention rows, checked as the engine reads them."""
+    rows = _rows(model, "LID_RICHARDS")
+    if not rows:
+        return
+    enabled: set[str] = set()
+    materials: dict[str, set[int]] = {}
+    for t in rows:
+        name = t[0]
+        d = designs.get(name)
+        if not d or d.type != "NODE":
+            add("error", f"[LID_RICHARDS] names {name}, which isn't a storage-node (NODE) LID design.", None, name)
+            continue
+        if len(t) > 1 and t[1].upper() == "OPTIONS":
+            if name in enabled:
+                add("error", f"Storage-node LID {name} has more than one Richards OPTIONS row.", None, name)
+            enabled.add(name)
+            try:
+                cells, atol, rtol, step = int(t[2]), float(t[3]), float(t[4]), float(t[5])
+                if not (1 <= cells <= 256 and atol > 0 and rtol > 0 and step > 0) or len(t) != 6:
+                    raise ValueError
+            except (IndexError, ValueError):
+                add("error", f"Storage-node LID {name}: the Richards OPTIONS row needs cells (1 to 256), then positive tolerances and max step.", None, name)
+            continue
+        phys = {n: (k, d.layers) for n, k, _ in d.physical()}
+        try:
+            layer = int(t[1])
+            tr, alpha, n, ell, ss = (float(x) for x in t[2:7])
+            if len(t) != 7:
+                raise ValueError
+        except (IndexError, ValueError):
+            add("error", f"Storage-node LID {name}: a Richards retention row needs a layer number and five values (θr, α, n, l, Ss).", None, name)
+            continue
+        if layer not in phys or phys[layer][0] not in ("MEDIA", "AGGREGATE"):
+            add("error", f"Storage-node LID {name}: Richards retention row for layer {layer}, which isn't a media or aggregate layer.", None, name)
+            continue
+        if layer in materials.setdefault(name, set()):
+            add("error", f"Storage-node LID {name}: layer {layer} has more than one Richards retention row.", None, name)
+        materials[name].add(layer)
+        vals = [v for k, v in [x for x in d.layers if x[0] != "BOTTOM"]][layer - 1]
+        try:
+            por = float(vals[1])
+            wp = float(vals[3]) if phys[layer][0] == "MEDIA" else None
+        except (IndexError, ValueError):
+            continue
+        if not (0 <= tr < por) or (wp is not None and not tr < wp):
+            limit = f"the wilting point ({wp:g})" if wp is not None else f"the porosity ({por:g})"
+            add("error", f"Storage-node LID {name}: layer {layer}'s residual moisture θr ({tr:g}) must be below {limit}.", None, name)
+        if not (alpha > 0 and n > 1 and ell >= 0 and ss > 0):
+            add("error", f"Storage-node LID {name}: layer {layer} needs α > 0, n > 1, l ≥ 0 and Ss > 0.", None, name)
+    for name in enabled:
+        missing = [n for n, k, _ in designs[name].physical() if k in ("MEDIA", "AGGREGATE") and n not in materials.get(name, set())]
+        if missing:
+            add(
+                "error",
+                f"Storage-node LID {name} uses Richards flow but layer(s) {', '.join(map(str, missing))} have no retention values. Set them on the LID page.",
+                None,
+                name,
+            )
