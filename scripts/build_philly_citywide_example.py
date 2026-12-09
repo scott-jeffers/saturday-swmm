@@ -1,0 +1,1738 @@
+"""Build the citywide Philadelphia example: every sewershed, creek, interceptor and plant in the city.
+
+    python scripts/build_philly_citywide_example.py            # build from cached data and run
+    python scripts/build_philly_citywide_example.py --fetch    # download the public data again
+    python scripts/build_philly_citywide_example.py --no-run   # write the model, skip the run
+
+One SWMM model of all of Philadelphia (135 square miles), skeletonized so a storm runs in
+seconds. What is real and what is assumed:
+
+* Real (public data): PWD's 176 combined-sewer sewersheds and the combined sewer service area;
+  PWD's combined, separate-storm and plant outfalls; the city limits and PWD's major watersheds;
+  PWD's creek centrelines; 9,000+ green stormwater infrastructure systems (PWD GSI SMP types);
+  USGS 3DEP ground (1/3 arc-second, averaged to 50 ft); NLCD 2021 imperviousness; USGS WBD
+  watersheds upstream of the city; the NOAA Philadelphia tide gauge (8545240); the three water
+  pollution control plants and their capacities from PWD's Long Term Control Plan Update.
+* Assumed (the sewers themselves are not public): every pipe, its route, size, depth and slope;
+  the interceptors' routes; regulator, pump and wet-well sizes; dry-weather flows (shared out
+  from each plant's average flow by area); creek channel shapes; the storm.
+
+What's in it: subcatchments (each sewershed split along its trunk sewer), combined trunk sewers
+with brick horseshoe sections, regulators (a dry-weather outlet orifice and an overflow weir)
+on every combined sewershed, CSO outfalls with tide gates, interceptors along the Delaware,
+Schuylkill, Cobbs, Tacony-Frankford and Pennypack to the three plants, plant influent pump
+stations and the Central Schuylkill pumping station with control rules, separate storm sewers
+draining to the creeks, separate sanitary interceptors with RDII, creeks as natural channels
+(cross-sections cut from the terrain) fed by their watersheds upstream of the city, GSI as
+storage-node LIDs (tree trenches, rain gardens) and subcatchment LIDs (green roofs, porous
+paving, cisterns), smart regulator and GSI rules, dry-weather flow patterns, TSS and E. coli,
+nine rain gauges carrying a storm cell across the city, and the Delaware tide on every
+tidal outfall.
+
+Outputs: ``examples/Philadelphia_Citywide`` (app).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import shutil
+import sys
+import time
+import urllib.parse
+import urllib.request
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+
+REPO = Path(__file__).resolve().parents[1]
+OUT = REPO / "examples" / "Philadelphia_Citywide"
+SRC = OUT / "source"
+NAME = "Philadelphia_Citywide"
+FETCH = "--fetch" in sys.argv
+RUN = "--no-run" not in sys.argv
+
+CRS = "EPSG:2272"
+H = {"User-Agent": "Saturday-SWMM example builder (https://saturday-swmm.com)"}
+PHL = "https://services.arcgis.com/fLeGjb7u4uXqeF9q/ArcGIS/rest/services"
+NOAA = "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter"
+TIDE_STATION = "8545240"
+#: The terrain grid, EPSG:2272 ft: the city and its upstream creek valleys.
+DEM_BOX = (2650000.0, 195000.0, 2755000.0, 310000.0)
+DEM_RES = 50.0
+NLCD_BOX = (2600000.0, 195000.0, 2760000.0, 340000.0)
+WBD_ZIP = "https://prd-tnm.s3.amazonaws.com/StagedProducts/Hydrography/WBD/HU2/GDB/WBD_02_HU2_GDB.zip"
+#: Creeks modelled as 1D channels, upstream to downstream (PWD creek names), and the WBD
+#: HUC12s upstream of the city that feed each one.
+CREEKS = {
+    "Wissahickon": (["Wissahickon Creek"], ["020402030901", "020402030902"]),
+    "Pennypack": (["Pennypack Creek"], ["020402020303", "020402020304"]),
+    "Poquessing": (["Poquessing Creek"], ["020402020301"]),
+    "Tacony": (["Tookany Creek", "Tacony Creek", "Frankford Creek"], ["020402020402"]),
+    "Cobbs": (["Cobbs Creek"], ["020402020504"]),
+}
+#: Gauged median flows at the creek mouths (cfs), rounded from USGS annual statistics: the
+#: dry-weather baseflow entering at each creek's head.
+BASEFLOW = {"Wissahickon": 50.0, "Pennypack": 45.0, "Poquessing": 12.0, "Tacony": 18.0, "Cobbs": 15.0}
+
+# ---------------------------------------------------------------- downloads
+
+
+def _get(url: str, params: dict | None = None, timeout: int = 180) -> bytes:
+    full = url + ("?" + urllib.parse.urlencode(params) if params else "")
+    for k in range(6):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(full, headers=H), timeout=timeout) as r:
+                return r.read()
+        except Exception as e:  # noqa: BLE001  (public servers drop connections now and then)
+            if k == 5:
+                raise
+            print(f"  retry ({e})")
+            time.sleep(5 + 5 * k)
+    raise RuntimeError
+
+
+def phl_layer(service: str, fields: str = "*", where: str = "1=1", offset_ft: float | None = None) -> list[dict]:
+    """Every feature of a City of Philadelphia hosted layer, as GeoJSON in EPSG:2272."""
+    out: list[dict] = []
+    off = 0
+    while True:
+        p = {"where": where, "outFields": fields, "outSR": "2272", "f": "geojson", "resultOffset": off,
+             "resultRecordCount": 2000, "orderByFields": "objectid"}
+        if offset_ft:
+            p["maxAllowableOffset"] = offset_ft
+        fs = json.loads(_get(f"{PHL}/{service}/FeatureServer/0/query", p))["features"]
+        out += [f for f in fs if f.get("geometry")]
+        off += len(fs)
+        if len(fs) < 2000:
+            return out
+
+
+def write_fc(path: Path, feats: list[dict]) -> None:
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": feats}, separators=(",", ":")))
+
+
+def read_fc(name: str) -> list[dict]:
+    return json.loads((SRC / name).read_text())["features"]
+
+
+def fetch_city() -> None:
+    from shapely.geometry import mapping, shape
+    from shapely.ops import linemerge, unary_union
+
+    SRC.mkdir(parents=True, exist_ok=True)
+
+    def simp(fs: list[dict], tol: float, keep: tuple[str, ...]) -> list[dict]:
+        return [{"type": "Feature", "properties": {k: f["properties"].get(k) for k in keep},
+                 "geometry": mapping(shape(f["geometry"]).simplify(tol, preserve_topology=True))} for f in fs]
+
+    write_fc(SRC / "sewersheds.geojson", simp(phl_layer("Sewersheds"), 10, ("cso_outfalls",)))
+    write_fc(SRC / "combined_area.geojson", simp(phl_layer("Combined_Sewer_Service_Area"), 10, ("type",)))
+    write_fc(SRC / "city_limits.geojson", simp(phl_layer("City_Limits"), 10, ()))
+    write_fc(SRC / "watersheds.geojson", simp(phl_layer("Major_Watersheds_Phila"), 20, ("watershed", "watershed_name")))
+    outs = phl_layer("OUTFALLS", "objectid,outfall_type,year_installed")
+    write_fc(SRC / "outfalls.geojson", [{"type": "Feature", "properties": {"type": f["properties"]["outfall_type"]},
+                                         "geometry": {"type": "Point", "coordinates": [round(c, 1) for c in f["geometry"]["coordinates"]]}}
+                                        for f in outs if f["properties"]["outfall_type"] in ("COM", "SEP", "PLT")])
+    # The creeks' main stems, one line each.
+    arcs = phl_layer("Hydrographic_Features_Arc", "objectid,creek_name")
+    stems = []
+    for key, (names, _) in CREEKS.items():
+        for nm in names:
+            lines = [shape(f["geometry"]) for f in arcs if f["properties"]["creek_name"] == nm]
+            merged = linemerge(unary_union(lines))
+            parts = list(getattr(merged, "geoms", [merged]))
+            stems.append({"type": "Feature", "properties": {"creek": key, "name": nm},
+                          "geometry": mapping(unary_union(parts).simplify(10))})
+    # The two rivers' centrelines, for the interceptors along them.
+    for nm in ("Delaware River", "Schuylkill River"):
+        lines = [shape(f["geometry"]) for f in arcs if f["properties"]["creek_name"] == nm]
+        stems.append({"type": "Feature", "properties": {"creek": nm.split()[0], "name": nm},
+                      "geometry": mapping(linemerge(unary_union(lines)).simplify(20))})
+    write_fc(SRC / "creeks.geojson", stems)
+    # Green stormwater infrastructure: one row per system (its footprint's centre and area).
+    gsi = phl_layer("GSI_SMP_TYPES", "objectid,gsi_system_type,status,year_installed", offset_ft=None)
+    rows = ["x,y,type,status,year,area_ft2"]
+    for f in gsi:
+        g = shape(f["geometry"])
+        if g.is_empty:
+            continue
+        c = g.representative_point()
+        p = f["properties"]
+        rows.append(f"{c.x:.0f},{c.y:.0f},{p['gsi_system_type']},{p['status'] or ''},{p['year_installed'] or ''},{g.area:.0f}")
+    (SRC / "gsi_systems.csv").write_text("\n".join(rows) + "\n")
+    print(f"  city layers: {len(outs)} outfalls, {len(gsi)} GSI systems")
+
+
+def fetch_terrain() -> None:
+    """USGS 3DEP 1/3 arc-second, averaged to DEM_RES ft in EPSG:2272, stored as 0.1 ft integers."""
+    import rasterio
+    from rasterio.transform import from_origin
+    from rasterio.warp import Resampling, reproject, transform_bounds
+
+    x0, y0, x1, y1 = DEM_BOX
+    w, h = math.ceil((x1 - x0) / DEM_RES), math.ceil((y1 - y0) / DEM_RES)
+    T = from_origin(x0, y1, DEM_RES, DEM_RES)
+    dst = np.full((h, w), np.nan, dtype="float32")
+    for t in ("n40w076", "n41w076", "n40w075", "n41w075"):
+        u = f"/vsicurl/https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/current/{t}/USGS_13_{t}.tif"
+        with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR"), rasterio.open(u) as s:
+            b = transform_bounds(CRS, s.crs, x0 - 500, y0 - 500, x1 + 500, y1 + 500)
+            win = s.window(*b).intersection(rasterio.windows.Window(0, 0, s.width, s.height)).round_offsets().round_lengths()
+            a = s.read(1, window=win, masked=True).filled(np.nan).astype("float32")
+            tmp = np.full_like(dst, np.nan)
+            reproject(a, tmp, src_transform=s.window_transform(win), src_crs=s.crs, src_nodata=np.nan,
+                      dst_transform=T, dst_crs=CRS, dst_nodata=np.nan, resampling=Resampling.average)
+            dst = np.where(np.isnan(dst), tmp, dst)
+    ft = np.round(dst / 0.3048 * 10)
+    with rasterio.open(SRC / "usgs_3dep_50ft.tif", "w", driver="GTiff", width=w, height=h, count=1, dtype="int16",
+                       crs=CRS, transform=T, nodata=-32768, compress="deflate", predictor=2, tiled=True, scale=0.1) as d:
+        d.write(np.nan_to_num(ft, nan=-32768).astype("int16"), 1)
+
+
+def fetch_nlcd() -> None:
+    from pyproj import Transformer
+
+    t = Transformer.from_crs(CRS, "EPSG:5070", always_xy=True)
+    x0, y0, x1, y1 = NLCD_BOX
+    xs, ys = zip(*[t.transform(x, y) for x, y in ((x0, y0), (x0, y1), (x1, y0), (x1, y1))])
+    q = (f"service=WCS&version=2.0.1&request=GetCoverage&coverageId=mrlc_download__NLCD_2021_Impervious_L48"
+         f"&subset=X({min(xs) - 60:.0f},{max(xs) + 60:.0f})&subset=Y({min(ys) - 60:.0f},{max(ys) + 60:.0f})&format=image/geotiff")
+    raw = _get("https://www.mrlc.gov/geoserver/ows?" + q, timeout=600)
+    if not raw.startswith((b"II*", b"MM\x00*")):
+        raise SystemExit("MRLC did not return NLCD")
+    (SRC / "nlcd_2021_impervious.tif").write_bytes(raw)
+
+
+def fetch_upstream() -> None:
+    """WBD HUC12s upstream of the city, less the city: what each creek brings in at the city line."""
+    import pyogrio
+    from shapely.geometry import mapping, shape
+    from shapely.ops import unary_union
+
+    zp = Path("/tmp/wbd_02.zip")
+    if not zp.exists():
+        zp.write_bytes(_get(WBD_ZIP, timeout=1200))
+    df = pyogrio.read_dataframe(f"/vsizip/{zp}/WBD_02_HU2_GDB.gdb", layer="WBDHU12", bbox=(-75.6, 39.8, -74.85, 40.35)).to_crs(CRS)
+    city = unary_union([shape(f["geometry"]) for f in read_fc("city_limits.geojson")]).buffer(0)
+    feats = []
+    for key, (_, hucs) in CREEKS.items():
+        for _, r in df[df["huc12"].isin(hucs)].iterrows():
+            g = r.geometry.difference(city)
+            g = max(getattr(g, "geoms", [g]), key=lambda p: p.area)
+            if g.area < 43560 * 50:
+                continue
+            feats.append({"type": "Feature", "properties": {"creek": key, "huc12": r["huc12"], "name": r["name"]},
+                          "geometry": mapping(g.simplify(50))})
+    write_fc(SRC / "upstream_watersheds.geojson", feats)
+
+
+def fetch_tide(day: str) -> None:
+    d = json.loads(_get(NOAA, {"station": TIDE_STATION, "product": "water_level", "begin_date": day.replace("-", ""),
+                               "end_date": day.replace("-", ""), "datum": "NAVD", "units": "english", "time_zone": "lst",
+                               "format": "json", "application": "Saturday-SWMM"}))
+    rows = [(r["t"], float(r["v"])) for r in d["data"] if r.get("v") not in (None, "")]
+    (SRC / "noaa_8545240_tide.json").write_text(json.dumps({"station": TIDE_STATION, "name": "Philadelphia, PA",
+                                                           "datum": "NAVD88", "units": "ft", "time_zone": "LST", "rows": rows}))
+
+
+# ---------------------------------------------------------------- terrain helpers
+class Grid:
+    """A north-up raster in EPSG:2272 with bilinear and nearest sampling."""
+
+    def __init__(self, path: Path, scale: float = 1.0):
+        import rasterio
+
+        with rasterio.open(path) as s:
+            self.z = s.read(1).astype("float64")
+            nod = s.nodata
+            self.T = s.transform
+            self.crs = s.crs
+        if nod is not None:
+            self.z[self.z == nod] = np.nan
+        self.z *= scale
+
+    def at(self, x: float, y: float) -> float:
+        c = (x - self.T.c) / self.T.a - 0.5
+        r = (y - self.T.f) / self.T.e - 0.5
+        c0 = int(np.clip(math.floor(c), 0, self.z.shape[1] - 2))
+        r0 = int(np.clip(math.floor(r), 0, self.z.shape[0] - 2))
+        fc, fr = min(max(c - c0, 0), 1), min(max(r - r0, 0), 1)
+        z = self.z
+        v = (z[r0, c0] * (1 - fc) * (1 - fr) + z[r0, c0 + 1] * fc * (1 - fr) + z[r0 + 1, c0] * (1 - fc) * fr + z[r0 + 1, c0 + 1] * fc * fr)
+        return float(v) if np.isfinite(v) else float(np.nanmean(z[r0:r0 + 2, c0:c0 + 2]))
+
+    def min_near(self, x: float, y: float, radius: float) -> float:
+        k = max(1, int(radius / self.T.a))
+        c = int((x - self.T.c) / self.T.a)
+        r = int((y - self.T.f) / self.T.e)
+        w = self.z[max(0, r - k):r + k + 1, max(0, c - k):c + k + 1]
+        return float(np.nanmin(w))
+
+
+def tree_in_polygon(poly, outlet: tuple[float, float], dem: Grid, grid_ft: float, seg_ft: float, span_ft: float, max_branches: int):
+    """A dendritic sewer inside ``poly`` draining to ``outlet``, and the area each node serves.
+
+    Rasterize the polygon at ``grid_ft``; grow the tree from the outlet by repeatedly running a
+    branch from the cell farthest (along paths inside the polygon) from the tree back to it,
+    until every cell is within ``span_ft`` of the tree. Nodes sit every ``seg_ft`` along each
+    branch. Returns (nodes [(x, y)], edges [(upstream node, downstream node, [(x, y) path])],
+    pieces {node: polygon}).
+    """
+    import rasterio.features
+    from rasterio.transform import from_origin
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import dijkstra
+    from shapely.geometry import shape
+
+    x0, y0, x1, y1 = poly.bounds
+    x0, y0 = x0 - grid_ft, y0 - grid_ft
+    w, h = int((x1 - x0) / grid_ft) + 3, int((y1 - y0) / grid_ft) + 3
+    T = from_origin(x0, y0 + h * grid_ft, grid_ft, grid_ft)
+    mask = rasterio.features.rasterize([(poly, 1)], out_shape=(h, w), transform=T, all_touched=False).astype(bool)
+    if mask.sum() < 4:
+        mask = rasterio.features.rasterize([(poly, 1)], out_shape=(h, w), transform=T, all_touched=True).astype(bool)
+    idx = -np.ones((h, w), dtype=np.int64)
+    rr, cc = np.nonzero(mask)
+    idx[rr, cc] = np.arange(len(rr))
+    n = len(rr)
+    xs = T.c + (cc + 0.5) * grid_ft
+    ys = T.f - (rr + 0.5) * grid_ft
+    # 8-connected graph; uphill steps cost a little more so trunks follow the valleys.
+    zc = np.array([dem.at(x, y) for x, y in zip(xs, ys)])
+    src, dst, wt = [], [], []
+    for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1)):
+        r2, c2 = rr + dr, cc + dc
+        ok = (r2 >= 0) & (r2 < h) & (c2 >= 0) & (c2 < w)
+        ok[ok] = mask[r2[ok], c2[ok]]
+        a = np.nonzero(ok)[0]
+        b = idx[r2[ok], c2[ok]]
+        d = grid_ft * math.hypot(dr, dc)
+        dz = np.abs(zc[a] - zc[b])
+        src += [a, b]
+        dst += [b, a]
+        wt += [d + 20 * dz, d + 20 * dz]
+    G = coo_matrix((np.concatenate(wt), (np.concatenate(src), np.concatenate(dst))), shape=(n, n)).tocsr()
+    o = int(np.argmin((xs - outlet[0]) ** 2 + (ys - outlet[1]) ** 2))
+    # Grow the tree.
+    tree_cells = {o}
+    branches: list[list[int]] = []
+    while True:
+        dist, pred = dijkstra(G, indices=sorted(tree_cells), min_only=True, return_predecessors=True)[:2]
+        dist[~np.isfinite(dist)] = -1
+        far = int(np.argmax(dist))
+        # Geometric length of the path, not its cost.
+        path = [far]
+        while path[-1] not in tree_cells and pred[path[-1]] >= 0:
+            path.append(int(pred[path[-1]]))
+        length = sum(math.hypot(xs[a] - xs[b], ys[a] - ys[b]) for a, b in zip(path, path[1:]))
+        if (branches and length <= span_ft) or len(branches) >= max_branches or len(path) < 2:
+            break
+        branches.append(path)
+        tree_cells.update(path)
+    # Nodes: the outlet, each branch's head, its junction with the tree, and every seg_ft.
+    node_of: dict[int, int] = {o: 0}
+    nodes = [(float(xs[o]), float(ys[o]))]
+    edges = []
+    for path in branches:
+        # path runs head -> junction (a tree cell).
+        cum = [0.0]
+        for a, b in zip(path, path[1:]):
+            cum.append(cum[-1] + math.hypot(xs[a] - xs[b], ys[a] - ys[b]))
+        total = cum[-1]
+        nseg = max(1, round(total / seg_ft))
+        stops = {0, len(path) - 1}
+        for k in range(1, nseg):
+            stops.add(int(np.argmin(np.abs(np.array(cum) - total * k / nseg))))
+        stops = sorted(stops)
+        for s in stops:
+            cell = path[s]
+            if cell not in node_of:
+                node_of[cell] = len(nodes)
+                nodes.append((float(xs[cell]), float(ys[cell])))
+        for s0, s1 in zip(stops, stops[1:]):
+            verts = [(float(xs[c]), float(ys[c])) for c in path[s0:s1 + 1]]
+            edges.append((node_of[path[s0]], node_of[path[s1]], verts))
+    # A junction inside an existing edge splits it, so the network stays a tree of nodes.
+    changed = True
+    while changed:
+        changed = False
+        cell_at = {v: k for k, v in node_of.items()}
+        for ei, (a, b, verts) in enumerate(edges):
+            for k in range(1, len(verts) - 1):
+                c = int(np.argmin((xs - verts[k][0]) ** 2 + (ys - verts[k][1]) ** 2))
+                if c in node_of and node_of[c] not in (a, b):
+                    m = node_of[c]
+                    edges[ei] = (a, m, verts[:k + 1])
+                    edges.append((m, b, verts[k:]))
+                    changed = True
+                    break
+            if changed:
+                break
+        del cell_at
+    # Short pipes make the routing work hard: merge any pipe under MIN_PIPE_FT into the node below it.
+    while True:
+        short = [(i, e) for i, e in enumerate(edges) if sum(math.dist(u, v) for u, v in zip(e[2], e[2][1:])) < MIN_PIPE_FT]
+        if not short or len(edges) == 1:
+            break
+        i, (a, b, verts) = short[0]
+        edges.pop(i)
+        edges = [(b if x == a else x, b if y == a else y, vv if x != a else vv[:-1] + [vv[-1]]) for x, y, vv in edges]
+        edges = [(x, y, (vv[:-1] + [nodes[y]]) if y == b else vv) for x, y, vv in edges]
+        for c, k in list(node_of.items()):
+            if k == a:
+                node_of[c] = -1  # its cells go to b below
+    alive = sorted({0} | {x for x, _, _ in edges} | {y for _, y, _ in edges})
+    remap = {k: j for j, k in enumerate(alive)}
+    nodes = [nodes[k] for k in alive]
+    edges = [(remap[x], remap[y], vv) for x, y, vv in edges]
+    node_of = {c: remap[k] for c, k in node_of.items() if k in remap}
+    # Each cell to its nearest node (along paths inside the polygon).
+    ncell = [c for c, _ in sorted(node_of.items(), key=lambda kv: kv[1])]
+    _, _, srcs = dijkstra(G, indices=ncell, min_only=True, return_predecessors=True)
+    lab = -np.ones((h, w), dtype=np.int32)
+    order = {c: k for k, c in enumerate(ncell)}
+    lab[rr, cc] = [order.get(int(s), 0) if s >= 0 else 0 for s in srcs]
+    pieces: dict[int, object] = {}
+    for g, v in rasterio.features.shapes(lab, mask=lab >= 0, transform=T):
+        p = shape(g)
+        k = node_of[ncell[int(v)]]
+        pieces[k] = p if k not in pieces else pieces[k].union(p)
+    for k in list(pieces):
+        p = pieces[k].intersection(poly).buffer(0)
+        if p.is_empty:
+            del pieces[k]
+            continue
+        pieces[k] = p.simplify(grid_ft / 3)
+    return nodes, edges, pieces
+
+
+# ---------------------------------------------------------------- the model's settings
+DAY = "2024-04-24"
+START, END = "11:00", "17:00"
+REPORT_STEP = "00:05:00"
+#: The storm: a cell about the size of the city crossing it from the south-west, its centre on
+#: Center City. Each gauge gets the same 2-hour pattern, later the further it sits along the
+#: track, and less rain the further it is from the track.
+STORM_START = "12:00"
+STORM_DEPTH_IN = 2.4  # about NOAA Atlas 14's 10-year 2-hour depth in Philadelphia
+STORM_HOURS = 2.0
+STORM_HEADING_DEG = 45.0  # moving towards the north-east
+STORM_SPEED_FTPS = 30.0  # about 20 mph
+STORM_HALF_WIDTH_FT = 30000.0
+STORM_CENTRE = (2692000.0, 236000.0)  # City Hall, roughly
+#: Each plant: its PLT outfall (EPSG:2272), average dry-weather flow (MGD, the city's share)
+#: and peak pumping (MGD), from PWD's LTCP Update (Section 8): NE 210 MGD average, 435 MGD
+#: capacity; SE 240 MGD capacity; SW 193 MGD average, 400 MGD capacity.
+PLANTS = {
+    "NE": {"name": "Northeast WPCP", "xy": (2717598.0, 247193.0), "dwf_mgd": 190.0, "peak_mgd": 435.0},
+    "SE": {"name": "Southeast WPCP", "xy": (2701958.0, 219784.0), "dwf_mgd": 90.0, "peak_mgd": 240.0},
+    "SW": {"name": "Southwest WPCP", "xy": (2678610.0, 205301.0), "dwf_mgd": 165.0, "peak_mgd": 400.0},
+}
+#: Flows the plants take from outside the city (MGD, assumed): Bucks County into the Northeast
+#: plant's Poquessing end, Delaware County into the Southwest plant's Cobbs Creek end.
+CONTRACT = {"NE": ("Bucks County force main", 20.0), "SW": ("Delaware County contract flow", 25.0)}
+#: The Fairmount Dam: above it the Schuylkill is a pool (ft NAVD88, assumed), below it tidal.
+FAIRMOUNT_DAM_LL = (-75.1847, 39.9665)
+POOL_FT = 6.0
+MGD = 1.547229
+GRID_FT = 100.0
+MIN_PIPE_FT = 300.0
+#: Creek sections: the terrain cut off this far (ft) above the channel bed.
+CREEK_DEPTH = 18.0
+#: The tide when the run starts (ft NAVD88): water below it starts full.
+TIDE_START_FT = 1.5
+SEG_FT = 2000.0
+SPAN_FT = 2400.0
+COVER_FT = 7.0
+INT_COVER_FT = 12.0
+SMIN = 0.001
+SMIN_INT = 0.0004
+N_PIPE = 0.015  # old brick and concrete
+DESIGN_IN_HR = 1.5
+CIRC = [1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+LOAD_RATIO = 10.0
+#: How many of the largest GSI clusters sit on storage nodes (each costs routing time).
+NODE_LID_COUNT = 30  # greened area per square foot of GSI footprint (PWD loading ratios run about 10-20)
+GSI_BUILT = {"Complete", "Complete & Verified", "Construction", ""}
+GSI_NODE_TYPES = {
+    # storage-node LIDs: which design each SMP type gets
+    "Tree Trench": "Trench", "Trench": "Trench", "Subsurface Basin": "Trench", "Stormwater Tree": "Trench",
+    "Drainage Well": "Trench", "Pending System Type": "Trench",
+    "Rain Garden": "Bioretention", "Planter": "Bioretention", "Bumpout": "Bioretention", "Swale": "Bioretention",
+    "Basin": "Bioretention", "Wetland": "Bioretention", "Green Gutter": "Bioretention",
+}
+GSI_SUB_TYPES = {"Green Roof": "GreenRoof", "Porous Surface": "PorousPave", "Permeable Pavement": "PorousPave",
+                 "Blue Roof": "BlueRoof", "Cistern": "Cistern", "Depaving": None}
+
+
+def ll_to_ft(lon: float, lat: float) -> tuple[float, float]:
+    from pyproj import Transformer
+
+    return Transformer.from_crs("EPSG:4326", CRS, always_xy=True).transform(lon, lat)
+
+
+def mannings_full(d: float, s: float, n: float = N_PIPE) -> float:
+    a = math.pi * d * d / 4
+    return 1.49 / n * a * (d / 4) ** (2 / 3) * math.sqrt(max(s, 1e-5))
+
+
+def size_pipe(q: float, s: float) -> tuple[str, list[float]]:
+    """Smallest standard section that carries q (cfs) full at slope s: circular up to 6 ft,
+    brick horseshoe up to 16 ft, then a multi-cell box."""
+    for d in CIRC:
+        if mannings_full(d, s) * (1.0 if d <= 6 else 1.04) >= q:
+            return ("CIRCULAR", [d]) if d <= 6 else ("HORSESHOE", [d])
+    # Box culverts, 10 ft high, as many 12 ft cells as it takes.
+    cells = 2
+    while True:
+        b, hgt = 12.0 * cells, 10.0
+        a = b * hgt
+        r = a / (2 * (b + hgt))
+        if 1.49 / N_PIPE * a * r ** (2 / 3) * math.sqrt(max(s, 1e-5)) >= q or cells > 8:
+            return "RECT_CLOSED", [hgt, b]
+        cells += 1
+
+
+def full_capacity(shape: str, dims: list[float], s: float) -> float:
+    if shape in ("CIRCULAR", "HORSESHOE"):
+        return mannings_full(dims[0], s)
+    hgt, b = dims[0], dims[1]
+    a = b * hgt
+    return 1.49 / N_PIPE * a * (a / (2 * (b + hgt))) ** (2 / 3) * math.sqrt(max(s, 1e-5))
+
+
+def ordered_line(geom, ends_hint=None):
+    """One LineString from a (Multi)LineString: parts joined end to end, nearest first."""
+    from shapely.geometry import LineString
+    from shapely.ops import linemerge
+
+    g = linemerge(geom) if geom.geom_type == "MultiLineString" else geom
+    parts = [list(p.coords) for p in getattr(g, "geoms", [g]) if p.length > 50]
+    if not parts:
+        return None
+    parts.sort(key=lambda c: -LineString(c).length)
+    line = parts.pop(0)
+    while parts:
+        best = None
+        for i, p in enumerate(parts):
+            for rev_p in (False, True):
+                q = p[::-1] if rev_p else p
+                for at_end in (True, False):
+                    d = math.dist(line[-1], q[0]) if at_end else math.dist(q[-1], line[0])
+                    if best is None or d < best[0]:
+                        best = (d, i, q, at_end)
+        d, i, q, at_end = best
+        parts.pop(i)
+        if d > 3000:
+            continue
+        line = line + q if at_end else q + line
+    return LineString(line)
+
+
+class Model:
+    def __init__(self):
+        self.nodes: dict[str, dict] = {}
+        self.links: dict[str, dict] = {}
+        self.subs: dict[str, dict] = {}
+        self.dwf: dict[str, float] = defaultdict(float)  # node -> cfs
+        self.rdii: dict[str, float] = defaultdict(float)  # node -> acres
+        self.inflows: dict[str, tuple[float, str]] = {}
+        self.lid_usage: list[tuple] = []
+        self.lid_nodes: dict[str, str] = {}
+        self.lid_node_outlets: list[tuple[str, int]] = []
+        self.transects: dict[str, list[tuple[float, float]]] = {}
+        self.rules: list[str] = []
+        self.tags: dict[str, str] = {}
+
+    def node(self, name: str, x: float, y: float, kind: str = "J", **kw) -> str:
+        if name in self.nodes:
+            raise SystemExit(f"duplicate node {name}")
+        self.nodes[name] = {"x": x, "y": y, "kind": kind, **kw}
+        return name
+
+    def link(self, name: str, a: str, b: str, kind: str = "C", verts=None, **kw) -> str:
+        if name in self.links:
+            raise SystemExit(f"duplicate link {name}")
+        self.links[name] = {"a": a, "b": b, "kind": kind, "verts": verts or [], **kw}
+        return name
+
+
+def safe(s: str) -> str:
+    return "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in s)
+
+
+# ---------------------------------------------------------------- building the network
+def nlcd_sampler():
+    """Mean NLCD imperviousness (%) of a polygon in EPSG:2272."""
+    import rasterio
+    import rasterio.features
+    from pyproj import Transformer
+    from shapely.ops import transform as shp_transform
+
+    src = rasterio.open(SRC / "nlcd_2021_impervious.tif")
+    a = src.read(1).astype("float64")
+    a[(a > 100) | (a < 0)] = np.nan
+    to = Transformer.from_crs(CRS, src.crs, always_xy=True).transform
+    T = src.transform
+
+    def mean(poly) -> float:
+        p = shp_transform(to, poly)
+        x0, y0, x1, y1 = p.bounds
+        c0, r0 = ~T * (x0, y1)
+        c1, r1 = ~T * (x1, y0)
+        c0, r0 = max(0, int(c0) - 1), max(0, int(r0) - 1)
+        c1, r1 = min(a.shape[1], int(c1) + 2), min(a.shape[0], int(r1) + 2)
+        if c1 <= c0 or r1 <= r0:
+            return 40.0
+        win = a[r0:r1, c0:c1]
+        wt = T * rasterio.Affine.translation(c0, r0)
+        m = rasterio.features.rasterize([(p, 1)], out_shape=win.shape, transform=wt, all_touched=True).astype(bool)
+        v = win[m]
+        v = v[np.isfinite(v)]
+        return float(v.mean()) if len(v) else 40.0
+
+    return mean
+
+
+def build() -> Model:
+    from scipy.cluster.vq import kmeans2
+    from shapely.geometry import LineString, MultiPoint, Point, shape
+    from shapely.ops import nearest_points, unary_union, voronoi_diagram
+
+    M = Model()
+    dem = Grid(SRC / "usgs_3dep_50ft.tif", 0.1)
+    imperv = nlcd_sampler()
+    city = unary_union([shape(f["geometry"]) for f in read_fc("city_limits.geojson")]).buffer(0)
+    combined = unary_union([shape(f["geometry"]) for f in read_fc("combined_area.geojson")]).buffer(0).intersection(city)
+    sheds = [(f["properties"]["cso_outfalls"], shape(f["geometry"]).buffer(0)) for f in read_fc("sewersheds.geojson")]
+    wsheds = [(f["properties"]["watershed"], shape(f["geometry"]).buffer(0)) for f in read_fc("watersheds.geojson")]
+    outs = read_fc("outfalls.geojson")
+    com_pts = [Point(f["geometry"]["coordinates"]) for f in outs if f["properties"]["type"] == "COM"]
+    sep_pts = np.array([f["geometry"]["coordinates"] for f in outs if f["properties"]["type"] == "SEP"])
+    creeks_fc = read_fc("creeks.geojson")
+    delaware = ordered_line(unary_union([shape(f["geometry"]) for f in creeks_fc if f["properties"]["creek"] == "Delaware"]))
+    schuylkill = ordered_line(unary_union([shape(f["geometry"]) for f in creeks_fc if f["properties"]["creek"] == "Schuylkill"]))
+    # Schuylkill runs downstream (north-west to south-east); Delaware too (north-east to south-west).
+    if schuylkill.coords[0][1] < schuylkill.coords[-1][1]:
+        schuylkill = LineString(schuylkill.coords[::-1])
+    if delaware.coords[0][1] < delaware.coords[-1][1]:
+        delaware = LineString(delaware.coords[::-1])
+    dam = Point(ll_to_ft(*FAIRMOUNT_DAM_LL))
+    dam_s = schuylkill.project(dam)
+
+    def water_at(x: float, y: float) -> tuple[str, str]:
+        """Which water a point by the rivers drains to: (outfall type, stage) for SWMM."""
+        p = Point(x, y)
+        if schuylkill.distance(p) < delaware.distance(p) and schuylkill.project(p) < dam_s:
+            return "FIXED", f"{POOL_FT}"
+        return "TIMESERIES", "TIDE"
+
+    # ---- creeks: 1D channels, nodes every ~1500 ft, cross-sections cut from the terrain
+    creek_nodes: list[tuple[str, float, float]] = []  # (node, x, y) for snapping
+    creek_head: dict[str, str] = {}
+    creek_mouth: dict[str, str] = {}
+    creek_lines: dict[str, LineString] = {}
+    cbuf = city.buffer(1500)
+    for key in CREEKS:
+        g = unary_union([shape(f["geometry"]) for f in creeks_fc if f["properties"]["creek"] == key]).intersection(cbuf)
+        line = ordered_line(g)
+        if dem.at(*line.coords[0]) < dem.at(*line.coords[-1]):
+            line = LineString(line.coords[::-1])
+        # Stop at the river's bank: PWD's creek lines run on out into the river.
+        river, half = (schuylkill, 250.0) if key == "Wissahickon" else (delaware, 1500.0)
+        cut = next((d for d in np.arange(0, line.length, 25.0) if river.distance(line.interpolate(d)) < half), line.length)
+        line = LineString([line.interpolate(d) for d in np.arange(0, cut, 50.0)] + [line.interpolate(cut)])
+        creek_lines[key] = line
+        n = max(2, round(line.length / 1500))
+        pts = [line.interpolate(line.length * k / n) for k in range(n + 1)]
+        # Bed: the lowest ground near the creek, less bankfull depth; never rising downstream.
+        da_sqmi = {"Wissahickon": 64, "Pennypack": 56, "Poquessing": 21, "Tacony": 33, "Cobbs": 22}[key]
+        bf_w = 14.7 * da_sqmi ** 0.38  # Piedmont regional curves (assumed)
+        bf_d = 1.18 * da_sqmi ** 0.32
+        prev = None
+        names = []
+        for k, p in enumerate(pts):
+            bed = dem.min_near(p.x, p.y, 100) - bf_d
+            if prev is not None:
+                bed = min(bed, prev - 0.0003 * line.length / n)
+            prev = bed
+            nm = M.node(f"CK_{key}_{k:02d}", p.x, p.y, "J", invert=bed, ground=bed + CREEK_DEPTH + 2, maxdepth=CREEK_DEPTH + 2, group="creek", creek=key)
+            names.append(nm)
+            creek_nodes.append((nm, p.x, p.y))
+        creek_head[key], creek_mouth[key] = names[0], names[-1]
+        for k in range(n):
+            a, b = names[k], names[k + 1]
+            seg = LineString([pts[k], pts[k + 1]])
+            mid = seg.interpolate(0.5, normalized=True)
+            dx, dy = pts[k + 1].x - pts[k].x, pts[k + 1].y - pts[k].y
+            L = math.hypot(dx, dy)
+            nx, ny = -dy / L, dx / L
+            # The section: 40 stations over +-300 ft from the terrain, with the bankfull channel cut in.
+            bank = dem.min_near(mid.x, mid.y, 60)
+            sta = []
+            for off in np.linspace(-300, 300, 25):
+                z = dem.at(mid.x + nx * off, mid.y + ny * off)
+                if abs(off) <= bf_w / 2:
+                    z = min(z, bank - bf_d)
+                sta.append((float(off + 300), round(min(z, bank - bf_d + CREEK_DEPTH), 2)))
+            # Flatten the channel's own bottom into a simple trapezoid.
+            sta = [(s, z) for s, z in sta if abs(s - 300) > bf_w / 2 + 1]
+            sta += [(300 - bf_w / 2, bank - bf_d), (300 + bf_w / 2, bank - bf_d)]
+            sta.sort()
+            tname = f"XS_{key}_{k:02d}"
+            M.transects[tname] = sta
+            path = [c for c in line.coords if line.project(Point(c)) > line.project(pts[k]) and line.project(Point(c)) < line.project(pts[k + 1])]
+            M.link(f"CH_{key}_{k:02d}", a, b, "C", verts=path, length=max(L, sum(math.dist(u, v) for u, v in zip([pts[k].coords[0]] + path, path + [pts[k + 1].coords[0]]))),
+                   shape="IRREGULAR", geom=[tname], n=0.045, group="creek")
+        # Where the creek ends: the tide, or the pool above the Fairmount Dam.
+        mx, my = pts[-1].x, pts[-1].y
+        typ, stage = ("FIXED", f"{POOL_FT}") if key == "Wissahickon" else ("TIMESERIES", "TIDE")
+        o = M.node(f"OF_{key}_mouth", mx + nx * 0 + 80 * dx / L, my + 80 * dy / L, "O", invert=prev - 0.5, ground=prev + 15, otype=typ, stage=stage, gated=False, group="creek")
+        M.link(f"CH_{key}_mouth", names[-1], o, "C", length=100, shape="TRAPEZOIDAL", geom=[CREEK_DEPTH, bf_w, 2, 2], n=0.035, group="creek")
+        if typ == "TIMESERIES":
+            for nm in names:
+                M.nodes[nm]["tidal"] = True
+        M.inflows[creek_head[key]] = (BASEFLOW[key], f"Baseflow at the city line, rounded from USGS statistics")
+        M.tags[f"CH_{key}_00"] = key
+    ctx = dict(dem=dem, imperv=imperv, city=city, combined=combined, sheds=sheds, wsheds=wsheds, com_pts=com_pts,
+                   sep_pts=sep_pts, delaware=delaware, schuylkill=schuylkill, water_at=water_at, creek_nodes=creek_nodes,
+                   creek_head=creek_head, creek_mouth=creek_mouth, creek_lines=creek_lines, dam_s=dam_s)
+    add_combined(M, ctx)
+    add_separate(M, ctx)
+    add_upstream(M, ctx)
+    add_interceptors(M, ctx)
+    if "--no-gsi" not in sys.argv:
+        add_gsi(M, ctx)
+    grade_and_size(M, ctx)
+    return M, ctx
+
+
+def nearest_creek_node(ctx, x: float, y: float, within: float, creek: str | None = None) -> str | None:
+    best = None
+    for nm, cx, cy in ctx["creek_nodes"]:
+        if creek and not nm.startswith(f"CK_{creek}_"):
+            continue
+        d = math.hypot(cx - x, cy - y)
+        if d <= within and (best is None or d < best[0]):
+            best = (d, nm)
+    return best[1] if best else None
+
+
+def add_tree(M: Model, ctx, prefix: str, poly, outlet_xy, group: str, unit: str, max_branches: int = 60) -> tuple[str, list[str]]:
+    """A sewer tree in poly; its nodes, conduits and subcatchments. Returns (outlet node, all nodes)."""
+    dem, imperv = ctx["dem"], ctx["imperv"]
+    nodes, edges, pieces = tree_in_polygon(poly, outlet_xy, dem, GRID_FT, SEG_FT, SPAN_FT, max_branches)
+    names = []
+    for k, (x, y) in enumerate(nodes):
+        nm = f"{prefix}_{k:02d}" if k else f"{prefix}"
+        M.node(nm, x, y, "J", ground=dem.at(x, y), group=group, unit=unit)
+        names.append(nm)
+    for k, (a, b, verts) in enumerate(edges):
+        L = sum(math.dist(u, v) for u, v in zip(verts, verts[1:]))
+        M.link(f"{prefix}_P{k:02d}", names[a], names[b], "C", verts=verts[1:-1][::3], length=max(L, MIN_PIPE_FT), group=group, unit=unit)
+    for k, p in pieces.items():
+        if p.area < 43560 * 0.5:
+            continue
+        ps = [q for q in getattr(p, "geoms", [p]) if q.area > 1000]
+        if not ps:
+            continue
+        zs = [dem.at(*c) for q in ps for c in q.exterior.coords[::4]]
+        a_ac = p.area / 43560
+        slope = min(8.0, max(0.5, 100 * (max(zs) - min(zs)) / max(300.0, math.sqrt(p.area))))
+        M.subs[f"S_{names[k]}"] = {"outlet": names[k], "area": a_ac, "imperv": round(imperv(p), 1), "width": p.area / 400.0,
+                                   "slope": round(slope, 2), "poly": max(ps, key=lambda q: q.area), "x": p.centroid.x, "y": p.centroid.y,
+                                   "group": group, "unit": unit, "geom": p}
+    return names[0], names
+
+
+def add_combined(M: Model, ctx) -> None:
+    """Every PWD combined sewershed: a trunk sewer tree to a regulator, a dry-weather outlet to
+    the interceptor and an overflow weir through a tide gate to its CSO outfall."""
+    from shapely.geometry import Point
+    from shapely.ops import nearest_points
+
+    used: dict[tuple[float, float], int] = defaultdict(int)
+    ctx["regs"] = []
+    for name, poly in sorted(ctx["sheds"], key=lambda t: t[0]):
+        nm = safe(name)
+        # Its outfall: the nearest published combined outfall.
+        of = min(ctx["com_pts"], key=lambda p: p.distance(poly))
+        if of.distance(poly) > 2500:
+            of = nearest_points(poly.boundary, ctx["delaware"] if name[0] == "D" else ctx["schuylkill"])[0]
+        # The regulator: just inside the sewershed, nearest the outfall.
+        b = nearest_points(poly.boundary, of)[0]
+        inside = poly.buffer(-60)
+        reg = nearest_points(inside if not inside.is_empty else poly, b)[0]
+        out, names = add_tree(M, ctx, f"R_{nm}", poly, (reg.x, reg.y), "combined", nm)
+        n = M.nodes[out]
+        n["regulator"] = True
+        key = (round(of.x), round(of.y))
+        used[key] += 1
+        ox, oy = of.x + 25 * (used[key] - 1), of.y
+        # Where the overflow goes: a creek for Cobbs, Tacony-Frankford and Pennypack sewersheds, else the river.
+        creek = {"C": "Cobbs", "T": "Tacony", "F": "Tacony", "P": "Pennypack"}.get(name[0])
+        ck = nearest_creek_node(ctx, ox, oy, 2500, creek) if creek else None
+        if ck:
+            dest = ck
+        else:
+            typ, stage = ctx["water_at"](ox, oy)
+            dest = M.node(f"CSO_{nm}", ox, oy, "O", ground=ctx["dem"].at(ox, oy), otype=typ, stage=stage, gated=True, group="cso", unit=nm)
+        ctx["regs"].append({"name": nm, "shed": name, "node": out, "dest": dest, "poly": poly, "x": n["x"], "y": n["y"],
+                            "letter": name[0], "num": int("".join(ch for ch in name[1:4] if ch.isdigit()) or 0), "area": poly.area / 43560})
+    print(f"  combined: {len(ctx['regs'])} sewersheds, {sum(1 for n in M.nodes.values() if n.get('group') == 'combined')} nodes")
+
+
+def add_separate(M: Model, ctx) -> None:
+    """The separate-sewer city: storm sewers in drainage units around clusters of PWD's storm
+    outfalls, each draining to a creek or the river."""
+    from scipy.cluster.vq import kmeans2
+    from shapely.geometry import MultiPoint, Point
+    from shapely.ops import unary_union, voronoi_diagram
+
+    sep = ctx["city"].difference(ctx["combined"].buffer(1)).buffer(-1).buffer(1)
+    pts = ctx["sep_pts"]
+    ctx["sep_units"] = []
+    k_unit = 0
+    rng = np.random.default_rng(7)
+    for ws, wpoly in ctx["wsheds"]:
+        part = sep.intersection(wpoly)
+        for comp in getattr(part, "geoms", [part]):
+            if comp.geom_type != "Polygon" or comp.area < 43560 * 20:
+                continue
+            near = np.array([p for p in pts if comp.buffer(600).contains(Point(p))])
+            k = max(1, round(comp.area / 43560 / 450))
+            if len(near) >= k and k > 1:
+                cents, _ = kmeans2(near, k, seed=rng, minit="++")
+                cells = voronoi_diagram(MultiPoint([tuple(c) for c in cents]), envelope=comp.buffer(5000))
+                regions = [comp.intersection(c) for c in cells.geoms]
+            else:
+                regions = [comp]
+            for reg in regions:
+                for unit in getattr(reg, "geoms", [reg]):
+                    if unit.geom_type != "Polygon" or unit.area < 43560 * 5:
+                        continue
+                    # Outlet: its lowest published outfall, else its lowest ground.
+                    cand = [p for p in near if unit.buffer(400).contains(Point(p))] if len(near) else []
+                    if cand:
+                        ox, oy = min(cand, key=lambda p: ctx["dem"].at(*p))
+                    else:
+                        ring = list(unit.exterior.coords)
+                        ox, oy = min(ring, key=lambda c: ctx["dem"].at(*c))
+                    k_unit += 1
+                    nm = f"ST{k_unit:03d}"
+                    out, names = add_tree(M, ctx, nm, unit, (ox, oy), "storm", nm)
+                    ctx["sep_units"].append({"name": nm, "ws": ws, "poly": unit, "node": out})
+                    n = M.nodes[out]
+                    ck = nearest_creek_node(ctx, n["x"], n["y"], 3000)
+                    p = Point(n["x"], n["y"])
+                    if ck:
+                        M.link(f"{nm}_OUT", out, ck, "C", length=max(MIN_PIPE_FT, math.hypot(n["x"] - M.nodes[ck]["x"], n["y"] - M.nodes[ck]["y"])), group="storm", unit=nm, to_creek=True)
+                    else:
+                        river = min(ctx["delaware"].distance(p), ctx["schuylkill"].distance(p))
+                        typ, stage = ctx["water_at"](ox, oy) if river < 4000 else ("FREE", "")
+                        o = M.node(f"OF_{nm}", ox + 30, oy, "O", ground=ctx["dem"].at(ox, oy), otype=typ, stage=stage, gated=typ != "FREE", group="storm", unit=nm)
+                        M.link(f"{nm}_OUT", out, o, "C", length=max(MIN_PIPE_FT, math.hypot(n["x"] - ox, n["y"] - oy)), group="storm", unit=nm)
+    print(f"  separate storm: {len(ctx['sep_units'])} drainage units")
+
+
+def add_upstream(M: Model, ctx) -> None:
+    """Each creek's watershed upstream of the city, one subcatchment per WBD HUC12, into the creek's head."""
+    from shapely.geometry import shape
+
+    for f in read_fc("upstream_watersheds.geojson"):
+        p = shape(f["geometry"])
+        key = f["properties"]["creek"]
+        head = ctx["creek_head"][key]
+        a = p.area / 43560
+        M.subs[f"UP_{key}_{f['properties']['huc12'][-4:]}"] = {
+            "outlet": head, "area": a, "imperv": round(ctx["imperv"](p), 1), "width": p.area / 2500.0, "slope": 2.0,
+            "poly": p, "x": p.centroid.x, "y": p.centroid.y, "group": "upstream", "unit": key, "geom": p,
+            "desc": f"{f['properties']['name']} (USGS WBD HUC12 {f['properties']['huc12']}), outside the city"}
+
+
+def add_interceptors(M: Model, ctx) -> None:
+    """Interceptors along the rivers and creeks to the three plants; the plants' influent pump
+    stations; the Central Schuylkill pumping station; separate sanitary interceptors up the
+    creeks; dry-weather flow and RDII."""
+    from shapely.geometry import LineString, Point
+
+    dem = ctx["dem"]
+    regs = ctx["regs"]
+    D, S = ctx["delaware"], ctx["schuylkill"]
+
+    def side(line: LineString, p: Point) -> float:
+        s = line.project(p)
+        a, b = line.interpolate(max(0, s - 50)), line.interpolate(min(line.length, s + 50))
+        f = line.interpolate(s)
+        return (b.x - a.x) * (p.y - f.y) - (b.y - a.y) * (p.x - f.x)
+
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for r in regs:
+        p = Point(r["x"], r["y"])
+        L = r["letter"]
+        if L == "D" and r["num"] <= 25 or L == "P":
+            g, line = "NE_DEL", D
+        elif L == "D":
+            g, line = "SE_DEL", D
+        elif L in "TF":
+            g, line = "NE_TF", ctx["creek_lines"]["Tacony"]
+        elif L == "C":
+            g, line = "SW_COBBS", ctx["creek_lines"]["Cobbs"]
+        else:
+            g, line = ("SW_SCHE" if side(S, p) > 0 else "SW_SCHW"), S
+        r["group"], r["s"] = g, line.project(p)
+        r["line"] = line
+        groups[g].append(r)
+    plant_of = {"NE_DEL": "NE", "SE_DEL": "SE", "NE_TF": "NE", "SW_COBBS": "SW", "SW_SCHE": "SW", "SW_SCHW": "SW"}
+
+    # The plants: influent wet well, four pumps, headworks.
+    city_c = ctx["city"].centroid
+    for key, pl in PLANTS.items():
+        x, y = pl["xy"]
+        dx, dy = city_c.x - x, city_c.y - y
+        L = math.hypot(dx, dy)
+        wx, wy = x + 500 * dx / L, y + 500 * dy / L
+        g = dem.at(wx, wy)
+        M.node(f"{key}_WETWELL", wx, wy, "S", ground=g, group="plant", unit=key, desc=f"{pl['name']}: influent pump station wet well")
+        hx, hy = x + 900 * dx / L, y + 900 * dy / L
+        M.node(f"{key}_HEADWORKS", hx, hy, "J", ground=g + 35, invert=g + 25, maxdepth=10.0, group="plant", unit=key)
+        typ, stage = ctx["water_at"](x, y)
+        M.node(f"{key}_EFFLUENT", x, y, "O", ground=dem.at(x, y), invert=-2.0, otype=typ, stage=stage, gated=False, group="plant", unit=key,
+               desc=f"{pl['name']}: treated effluent outfall")
+        M.link(f"{key}_OUTFALL_PIPE", f"{key}_HEADWORKS", f"{key}_EFFLUENT", "C", length=max(200.0, math.hypot(hx - x, hy - y)), group="plant", unit=key,
+               shape="CIRCULAR", geom=[12.0], fixed=True)
+        q = pl["peak_mgd"] * MGD / 4
+        for k in range(1, 5):
+            M.link(f"{key}_PUMP{k}", f"{key}_WETWELL", f"{key}_HEADWORKS", "P", curve=f"{key}_PUMPS", group="plant", unit=key)
+        pl["pump_cfs"] = q
+
+    # Interceptors along the Schuylkill and the creeks follow the bank: a guide line offset
+    # from the river's or creek's centre line to the side most of its regulators are on.
+    from shapely.ops import substring
+
+    guides: dict[str, LineString] = {}
+    for g, rs in groups.items():
+        if g in ("NE_DEL", "SE_DEL"):
+            continue
+        line = rs[0]["line"]
+        sgn = 1 if sum(1 if side(line, Point(r["x"], r["y"])) > 0 else -1 for r in rs) >= 0 else -1
+        d = 350.0 if line is S else 120.0
+        gl = ordered_line(line.offset_curve(sgn * d, join_style="round"))
+        if Point(gl.coords[0]).distance(Point(line.coords[0])) > Point(gl.coords[-1]).distance(Point(line.coords[0])):
+            gl = LineString(gl.coords[::-1])
+        guides[g] = gl
+        for r in rs:
+            r["s"] = gl.project(Point(r["x"], r["y"]))
+            r["line"] = gl
+    # Interceptor nodes beside each regulator (on the guide line where there is one); dry-weather
+    # outlet orifice and overflow weir.
+    for r in regs:
+        n = M.nodes[r["node"]]
+        if r["group"] in guides:
+            f = r["line"].interpolate(r["s"])
+            ix, iy = f.x, f.y
+        else:
+            f = r["line"].interpolate(r["s"])
+            dx, dy = f.x - n["x"], f.y - n["y"]
+            L = math.hypot(dx, dy) or 1
+            ix, iy = n["x"] + 80 * dx / L, n["y"] + 80 * dy / L
+        r["int"] = M.node(f"I_{r['name']}", ix, iy, "J", ground=dem.at(ix, iy), group="interceptor", unit=r["group"])
+    terminals: dict[str, str] = {}
+    # Central Schuylkill pumping station: at the downstream end of the east-side interceptor.
+    east = sorted(groups["SW_SCHE"], key=lambda r: r["s"])
+    last = M.nodes[east[-1]["int"]]
+    M.node("CSPS_WETWELL", last["x"] + 150, last["y"] - 150, "S", ground=dem.at(last["x"], last["y"]), group="plant", unit="CSPS",
+           desc="Central Schuylkill pumping station (location assumed): lifts the east-side interceptor across the river")
+    terminals["SW_SCHE"] = "CSPS_WETWELL"
+    for g in ("NE_DEL", "NE_TF"):
+        terminals[g] = "NE_WETWELL"
+    terminals["SE_DEL"] = "SE_WETWELL"
+    terminals["SW_COBBS"] = terminals["SW_SCHW"] = "SW_WETWELL"
+    plant_xy = {k: Point(*v["xy"]) for k, v in PLANTS.items()}
+    chains: dict[str, list[list[dict]]] = {}
+    for g, rs in groups.items():
+        line = rs[0]["line"]
+        if g in ("NE_DEL", "SE_DEL"):
+            st = line.project(plant_xy[plant_of[g]])
+        else:
+            st = line.length + 1
+        up = sorted([r for r in rs if r["s"] <= st], key=lambda r: r["s"])
+        dn = sorted([r for r in rs if r["s"] > st], key=lambda r: -r["s"])
+        chains[g] = [c for c in (up, dn) if c]
+    k_int = 0
+    ctx["int_links"] = []
+    for g, cs in chains.items():
+        for chain in cs:
+            for a, b in zip(chain, chain[1:] + [None]):
+                bn = b["int"] if b else terminals[g]
+                na, nb = M.nodes[a["int"]], M.nodes[bn]
+                k_int += 1
+                L = math.hypot(na["x"] - nb["x"], na["y"] - nb["y"])
+                verts = []
+                if g in guides and b is not None and abs(b["s"] - a["s"]) > 100:
+                    seg = substring(guides[g], min(a["s"], b["s"]), max(a["s"], b["s"]))
+                    verts = list(seg.coords)[1:-1]
+                    if b["s"] < a["s"]:
+                        verts = verts[::-1]
+                    L = max(L, seg.length)
+                M.link(f"INT_{g}_{k_int:03d}", a["int"], bn, "C", verts=verts, length=max(L, MIN_PIPE_FT), group="interceptor", unit=g)
+                ctx["int_links"].append(f"INT_{g}_{k_int:03d}")
+    # The force main from the Central Schuylkill pumping station to the west-side interceptor.
+    west = groups["SW_SCHW"]
+    cs = M.nodes["CSPS_WETWELL"]
+    tgt = min(west, key=lambda r: math.hypot(M.nodes[r["int"]]["x"] - cs["x"], M.nodes[r["int"]]["y"] - cs["y"]) if r["s"] >= east[-1]["s"] - 3000 else 1e12)
+    M.node("CSPS_DISCHARGE", cs["x"] - 200, cs["y"] - 100, "J", ground=cs["ground"], group="plant", unit="CSPS")
+    for k in range(1, 4):
+        M.link(f"CSPS_PUMP{k}", "CSPS_WETWELL", "CSPS_DISCHARGE", "P", curve="CSPS_PUMPS", group="plant", unit="CSPS")
+    tn = M.nodes[tgt["int"]]
+    M.link("CSPS_FORCE_MAIN", "CSPS_DISCHARGE", tgt["int"], "C", length=max(200, math.hypot(cs["x"] - tn["x"], cs["y"] - tn["y"])),
+           shape="FORCE_MAIN", group="plant", unit="CSPS")
+
+    # Separate sanitary interceptors up the creeks, into the nearest combined interceptor.
+    all_int = [(r["int"], M.nodes[r["int"]]["x"], M.nodes[r["int"]]["y"], plant_of[r["group"]]) for r in regs]
+    san_nodes: list[tuple[str, float, float]] = []
+    target = {"Wissahickon": "SW_SCHE", "Pennypack": "NE_DEL", "Poquessing": "NE_DEL", "Tacony": "NE_TF", "Cobbs": "SW_COBBS"}
+    for key, line in ctx["creek_lines"].items():
+        cands = [r for r in groups[target[key]]]
+        # Where it joins: the interceptor node nearest the creek, the one furthest upstream along it.
+        best = min(cands, key=lambda r: (line.distance(Point(M.nodes[r["int"]]["x"], M.nodes[r["int"]]["y"])) > 3000, line.project(Point(M.nodes[r["int"]]["x"], M.nodes[r["int"]]["y"]))))
+        bnode = M.nodes[best["int"]]
+        s_end = line.project(Point(bnode["x"], bnode["y"]))
+        n = max(1, round(s_end / 2500))
+        prev = None
+        for k in range(n + 1):
+            s = s_end * k / n
+            if k == n:
+                break
+            p = line.interpolate(s)
+            a, b = line.interpolate(max(0, s - 50)), line.interpolate(min(line.length, s + 50))
+            tx, ty = b.x - a.x, b.y - a.y
+            tl = math.hypot(tx, ty) or 1
+            x, y = p.x - 150 * ty / tl, p.y + 150 * tx / tl
+            nm = M.node(f"SAN_{key}_{k:02d}", x, y, "J", ground=dem.at(x, y), group="sanitary", unit=key)
+            san_nodes.append((nm, x, y))
+            if prev:
+                M.link(f"SAN_{key}_P{k:02d}", prev, nm, "C", length=max(100, math.hypot(x - M.nodes[prev]["x"], y - M.nodes[prev]["y"])), group="sanitary", unit=key)
+            prev = nm
+        # The last reach: along the river's interceptor route where there is one.
+        verts = []
+        tg = guides.get(target[key])
+        pn = M.nodes[prev]
+        if tg is not None:
+            s0 = tg.project(Point(pn["x"], pn["y"]))
+            if abs(s0 - best["s"]) > 200:
+                seg = substring(tg, min(s0, best["s"]), max(s0, best["s"]))
+                verts = list(seg.coords)[:-1] if s0 < best["s"] else list(seg.coords)[::-1][:-1]
+        Lv = sum(math.dist(u, v) for u, v in zip([(pn["x"], pn["y"])] + verts, verts + [(bnode["x"], bnode["y"])]))
+        M.link(f"SAN_{key}_P{n:02d}", prev, best["int"], "C", verts=verts, length=max(MIN_PIPE_FT, Lv), group="sanitary", unit=key)
+        for nm, *_ in san_nodes:
+            if nm.startswith(f"SAN_{key}_"):
+                M.nodes[nm]["plant"] = plant_of[target[key]]
+
+    # Dry-weather flow by area: each combined trunk node for its own piece; each separate
+    # drainage unit at the nearest sanitary or interceptor node. Scaled per plant afterwards.
+    plant_area: dict[str, float] = defaultdict(float)
+    for r in regs:
+        for nm in [r["node"]] + [k for k, v in M.nodes.items() if v.get("unit") == r["name"] and v.get("group") == "combined" and k != r["node"]]:
+            pass
+    unit_plant = {r["name"]: plant_of[r["group"]] for r in regs}
+    for sid, s in M.subs.items():
+        if s["group"] == "combined":
+            M.dwf[s["outlet"]] += s["area"]
+            plant_area[unit_plant[s["unit"]]] += s["area"]
+    san_and_int = san_nodes + [(i, x, y) for i, x, y, _ in all_int]
+    plant_by_node = {i: p for i, x, y, p in all_int}
+    plant_by_node.update({nm: M.nodes[nm]["plant"] for nm, *_ in san_nodes})
+    for u in ctx["sep_units"]:
+        c = u["poly"].centroid
+        nm = min(san_and_int, key=lambda t: (t[1] - c.x) ** 2 + (t[2] - c.y) ** 2)[0]
+        a = u["poly"].area / 43560
+        M.dwf[nm] += a
+        plant_area[plant_by_node[nm]] += a
+        if nm.startswith("SAN_"):
+            M.rdii[nm] += a
+    node_plant = dict(plant_by_node)
+    for sid, s in M.subs.items():
+        if s["group"] == "combined":
+            node_plant[s["outlet"]] = unit_plant[s["unit"]]
+    for nm in list(M.dwf):
+        p = node_plant[nm]
+        M.dwf[nm] = M.dwf[nm] / plant_area[p] * PLANTS[p]["dwf_mgd"] * MGD
+    ctx["plant_area"] = plant_area
+    # Suburban contract flows, at the far ends of the system.
+    M.dwf["SAN_Poquessing_00"] += CONTRACT["NE"][1] * MGD
+    M.tags["SAN_Poquessing_00"] = CONTRACT["NE"][0]
+    M.dwf["SAN_Cobbs_00"] += CONTRACT["SW"][1] * MGD
+    M.tags["SAN_Cobbs_00"] = CONTRACT["SW"][0]
+
+    # What each regulator lets through to the interceptor: the plant's peak shared by area.
+    for r in regs:
+        p = plant_of[r["group"]]
+        r["qcap"] = PLANTS[p]["peak_mgd"] * MGD * r["area"] / plant_area[p]
+        d = (r["qcap"] / (0.65 * math.pi / 4 * math.sqrt(64.4))) ** 0.4
+        r["dwo_d"] = round(max(0.5, d), 2)
+        M.link(f"DWO_{r['name']}", r["node"], r["int"], "O", geom=[r["dwo_d"]], group="regulator", unit=r["name"],
+               desc="Dry-weather outlet to the interceptor")
+        M.link(f"OVF_{r['name']}", r["node"], r["dest"], "W", group="regulator", unit=r["name"], desc="Regulator overflow weir (CSO)")
+    ctx["groups"], ctx["chains"], ctx["plant_of"], ctx["san_nodes"] = groups, chains, plant_of, san_nodes
+    print(f"  interceptors: {k_int} reaches, {len(san_nodes)} sanitary nodes; areas by plant (ac): "
+          + ", ".join(f"{k} {v:,.0f}" for k, v in plant_area.items()))
+
+
+#: Storage-node LID designs (OpenSWMM 6) and subcatchment LID designs (SWMM 5).
+NODE_LIDS = {
+    "Trench": {"layers": [("SURFACE", "6 0.1"), ("AGGREGATE", "36 0.40 100"), ("BOTTOM", "0.2 0")], "depth_in": 42, "ud_layer": 2,
+               "about": "Tree trenches, infiltration trenches and subsurface basins: stone under the street, a slow-release underdrain"},
+    "Bioretention": {"layers": [("SURFACE", "9 0.1"), ("MEDIA", "18 0.45 0.20 0.08 2 10 3"), ("AGGREGATE", "12 0.40 100"), ("BOTTOM", "0.1 0")],
+                     "depth_in": 39, "ud_layer": 3, "about": "Rain gardens, planters, bumpouts, swales and basins: ponding over soil over stone"},
+}
+SUB_LIDS = {
+    "GreenRoof": ("GR", ["SURFACE    3   0     0.1   1.0  5", "SOIL       4   0.5   0.2   0.1  1.0  10  3.5", "DRAINMAT   1   0.5   0.1"], "Green roofs: 4 in of growing medium over a drainage mat"),
+    "PorousPave": ("PP", ["SURFACE    0.05  0  0.012  1.0  5", "PAVEMENT   6  0.15  0  100  0", "STORAGE    12  0.75  0.2  0", "DRAIN      0.5  0.5  6  6"],
+                   "Porous asphalt, concrete and pavers over 12 in of stone"),
+    "BlueRoof": ("RB", ["STORAGE    3  1.0  0  0", "DRAIN      0.05  0.5  0  0"], "Blue roofs: up to 3 in held on the roof, let off slowly"),
+    "Cistern": ("RB", ["STORAGE    48  1.0  0  0", "DRAIN      0.5  0.5  0  24"], "Cisterns: roof water held a day before it drains"),
+    "TrenchLid": ("IT", ["SURFACE    6  0  0.1  1.0  5", "STORAGE    36  0.40  0.2  0", "DRAIN      0.5  0.5  6  6"],
+                  "Smaller tree trenches, trenches and subsurface basins, on their subcatchment"),
+    "BioretentionLid": ("BC", ["SURFACE    9  0  0.1  1.0  5", "SOIL       18  0.45  0.20  0.08  2  10  3", "STORAGE    12  0.40  0.2  0", "DRAIN      0.5  0.5  6  6"],
+                        "Smaller rain gardens, planters, bumpouts and swales, on their subcatchment"),
+}
+
+
+def add_gsi(M: Model, ctx) -> None:
+    """PWD's green stormwater infrastructure where it is built (complete, verified or under
+    construction): vegetated and stone systems as storage-node LIDs, one pair per sewershed or
+    storm unit, each fed by its greened area; roofs, porous paving and cisterns as subcatchment LIDs."""
+    import csv
+
+    from shapely import STRtree
+    from shapely.geometry import MultiPoint, Point
+
+    rows = [r for r in csv.DictReader((SRC / "gsi_systems.csv").open()) if r["status"] in GSI_BUILT]
+    ids = [k for k, s in M.subs.items() if s["group"] in ("combined", "storm")]
+    tree = STRtree([M.subs[k]["geom"] for k in ids])
+    node_sys: dict[tuple[str, str], list] = defaultdict(list)
+    sub_sys: dict[tuple[str, str], list] = defaultdict(list)
+    skipped = 0
+    for r in rows:
+        p = Point(float(r["x"]), float(r["y"]))
+        hit = tree.query(p, predicate="intersects")
+        if not len(hit):
+            skipped += 1
+            continue
+        sid = ids[int(hit[0])]
+        a = max(20.0, float(r["area_ft2"] or 0))
+        if r["type"] in GSI_NODE_TYPES:
+            node_sys[(M.subs[sid]["unit"], GSI_NODE_TYPES[r["type"]])].append((sid, p, a))
+        elif GSI_SUB_TYPES.get(r["type"]):
+            sub_sys[(sid, GSI_SUB_TYPES[r["type"]])].append(a)
+    n_nodes = 0
+    # The biggest clusters go on storage nodes (OpenSWMM 6 storage-node LIDs, the costly kind to
+    # route); every other system is an ordinary LID on the subcatchment it sits in.
+    ranked = sorted(node_sys.items(), key=lambda kv: -sum(a for _, _, a in kv[1]))
+    on_nodes = dict(ranked[:NODE_LID_COUNT])
+    for (unit, design), syss in ranked[NODE_LID_COUNT:]:
+        for sid, _, a in syss:
+            sub_sys[(sid, design + "Lid")].append(a)
+    for (unit, design), syss in sorted(on_nodes.items()):
+        foot = sum(a for _, _, a in syss)
+        # The piece holding the most footprint is where it drains.
+        by_sub: dict[str, float] = defaultdict(float)
+        for sid, _, a in syss:
+            by_sub[sid] += a
+        host = max(by_sub, key=by_sub.get)
+        imp_area = sum(M.subs[s]["area"] * 43560 * M.subs[s]["imperv"] / 100 for s in by_sub)
+        greened = min(LOAD_RATIO * foot, 0.6 * imp_area)
+        if greened < 2000:
+            continue
+        # Take the greened area out of the pieces it comes from (it is impervious).
+        for sid, a in by_sub.items():
+            s = M.subs[sid]
+            take_ac = greened * a / foot / 43560
+            imp_ac = s["area"] * s["imperv"] / 100
+            take_ac = min(take_ac, imp_ac * 0.95)
+            s["area"] -= take_ac
+            s["imperv"] = round(100 * (imp_ac - take_ac) / s["area"], 1) if s["area"] > 0 else 0
+        cx = sum(p.x * a for _, p, a in syss) / foot
+        cy = sum(p.y * a for _, p, a in syss) / foot
+        tag = "T" if design == "Trench" else "B"
+        g = M.node(f"G{tag}_{unit}", cx, cy, "S", ground=ctx["dem"].at(cx, cy), group="gsi", unit=unit, area_ft2=foot,
+                   depth=NODE_LIDS[design]["depth_in"] / 12, design=design, count=len(syss),
+                   desc=f"{len(syss)} PWD {design.lower()} systems, {foot:,.0f} sq ft")
+        M.lid_nodes[g] = design
+        poly = MultiPoint([p for _, p, _ in syss]).buffer(60).intersection(ctx["combined"].union(ctx["city"]))
+        M.subs[f"S_{g}"] = {"outlet": g, "area": greened / 43560, "imperv": 100.0, "width": math.sqrt(greened) * 2, "slope": 1.0,
+                            "poly": max(getattr(poly, "geoms", [poly]), key=lambda q: q.area), "x": cx, "y": cy, "group": "gsi", "unit": unit,
+                            "geom": poly, "desc": f"Greened area draining to {g}"}
+        to = M.subs[host]["outlet"]
+        nsys = len(syss)
+        M.link(f"UD_{g}", g, to, "O", geom=[round(min(2.0, 0.33 * math.sqrt(nsys)), 2)], group="gsi", unit=unit, gsi_ud=True,
+               desc="Underdrain (slow release)")
+        M.link(f"OV_{g}", g, to, "W", group="gsi", unit=unit, crest=NODE_LIDS[design]["depth_in"] / 12 - 0.15,
+               length=round(min(40.0, 2.0 * math.sqrt(nsys)), 1), desc="Overflow back to the sewer")
+        M.lid_node_outlets.append((f"UD_{g}", NODE_LIDS[design]["ud_layer"]))
+        n_nodes += 1
+    n_sub = 0
+    for (sid, design), areas in sorted(sub_sys.items()):
+        s = M.subs[sid]
+        total = sum(areas)
+        if total > 0.5 * s["area"] * 43560:
+            total = 0.5 * s["area"] * 43560
+        n = len(areas)
+        imp = s["area"] * 43560 * s["imperv"] / 100
+        from_imp = {"GreenRoof": 0.0, "BlueRoof": 0.0, "PorousPave": min(100.0, 200 * total / max(imp, 1)),
+                    "Cistern": min(100.0, 100 * 2500 * n / max(imp, 1)),
+                    "TrenchLid": min(95.0, 100 * LOAD_RATIO * total / max(imp, 1)),
+                    "BioretentionLid": min(95.0, 100 * LOAD_RATIO * total / max(imp, 1))}[design]
+        M.lid_usage.append((sid, design, n, total / n, round(from_imp, 2)))
+        n_sub += 1
+    ctx["gsi_counts"] = {"systems": len(rows), "outside": skipped, "nodes": n_nodes, "sub_lids": n_sub}
+    print(f"  GSI: {len(rows)} built systems -> {n_nodes} storage-node LIDs, {n_sub} subcatchment LID rows ({skipped} outside the subcatchments)")
+
+
+def grade_and_size(M: Model, ctx) -> None:
+    """Design flows down every gravity sewer, then inverts from the top down (cover and a minimum
+    slope) and the smallest standard section that carries the flow."""
+    from graphlib import TopologicalSorter
+
+    # Design flow: rational method on each subcatchment, accumulated downstream.
+    local = defaultdict(float)
+    for s in M.subs.values():
+        if s["group"] == "upstream":
+            continue
+        c = 0.25 + 0.65 * s["imperv"] / 100
+        local[s["outlet"]] += c * DESIGN_IN_HR * s["area"]
+    regs = {r["node"]: r for r in ctx["regs"]}
+    for r in ctx["regs"]:
+        local[r["int"]] += r["qcap"]
+    for nm, q in M.dwf.items():
+        if nm.startswith("SAN_"):
+            local[nm] += 3.0 * q
+    grav = {k: l for k, l in M.links.items() if l["kind"] == "C" and l.get("group") not in ("creek",) and l.get("shape") != "FORCE_MAIN" and not l.get("fixed")}
+    down = defaultdict(list)
+    ups = defaultdict(list)
+    for k, l in grav.items():
+        down[l["a"]].append(k)
+        ups[l["b"]].append(k)
+    deps = {n: [grav[k]["a"] for k in ups[n]] for n in M.nodes}
+    for r in ctx["regs"]:
+        deps[r["int"]].append(r["node"])
+    ts = TopologicalSorter(deps)
+    order = list(ts.static_order())
+    flow = defaultdict(float)
+    for n in order:
+        q = local[n] + sum(flow[grav[k]["a"]] for k in ups[n])
+        # A regulator passes only its dry-weather outlet's share on; the interceptor gets qcap (local).
+        flow[n] = q
+    for k, l in grav.items():
+        l["q"] = flow[l["a"]] if l["a"] not in regs else 0
+    # Inverts, top down.
+    for n in order:
+        nd = M.nodes[n]
+        if nd["kind"] == "O" or "invert" in nd and nd.get("group") in ("creek", "plant"):
+            continue
+        g = nd.get("ground", 0.0)
+        cover = INT_COVER_FT if nd.get("group") in ("interceptor", "sanitary") else COVER_FT
+        if nd["kind"] == "S":
+            continue
+        out = [grav[k] for k in down[n]]
+        dmax = 0.0
+        for l in out:
+            b = M.nodes[l["b"]]
+            sg = max(SMIN, (g - b.get("ground", g)) / l["length"])
+            shp, dims = size_pipe(max(l["q"], 0.5), sg)
+            dmax = max(dmax, dims[0])
+        inv = g - cover - dmax
+        for k in ups[n]:
+            l = grav[k]
+            a = M.nodes[l["a"]]
+            smin = SMIN_INT if l.get("group") in ("interceptor", "sanitary") else SMIN
+            inv = min(inv, a["invert"] - smin * l["length"])
+        if n in {r["int"] for r in ctx["regs"]}:
+            reg = M.nodes[[r["node"] for r in ctx["regs"] if r["int"] == n][0]]
+            inv = min(inv, reg["invert"] - 1.0)
+        nd["invert"] = inv
+    # Wet wells: below whatever comes in.
+    for n, nd in M.nodes.items():
+        if nd["kind"] == "S" and nd.get("group") == "plant":
+            ins = [M.nodes[l["a"]]["invert"] - SMIN_INT * l["length"] for l in M.links.values() if l["b"] == n and l["kind"] == "C"]
+            nd["invert"] = min(ins) - 3.0 if ins else nd["ground"] - 30
+            nd["depth"] = max(30.0, nd["ground"] - nd["invert"] + 5)
+        elif nd["kind"] == "S":
+            nd["invert"] = nd["ground"] - nd["depth"]
+    # Sections.
+    adverse = 0
+    for k, l in grav.items():
+        a, b = M.nodes[l["a"]], M.nodes[l["b"]]
+        if b["kind"] == "O" and "invert" not in b:
+            b["invert"] = a["invert"] - SMIN * l["length"]
+        s = (a["invert"] - b["invert"]) / l["length"]
+        if s <= 0:
+            adverse += 1
+        l["slope"] = s
+        shp, dims = size_pipe(max(l["q"], 0.5), max(s, SMIN_INT))
+        l["shape"], l["geom"] = shp, dims
+        l["n"] = N_PIPE
+    # Junction depth: up to the ground (or the creek's top).
+    for n, nd in M.nodes.items():
+        if nd["kind"] == "J" and "maxdepth" not in nd:
+            nd["maxdepth"] = max(nd["ground"] - nd["invert"], 2.0)
+    # Regulators: the outlet orifice at the bottom, the overflow weir above it.
+    for r in ctx["regs"]:
+        reg = M.nodes[r["node"]]
+        trunk_q = sum(grav[k]["q"] for k in ups[r["node"]]) + local[r["node"]]
+        w = M.links[f"OVF_{r['name']}"]
+        w["crest"] = round(1.5 * r["dwo_d"], 2)
+        w["length"] = round(max(4.0, trunk_q / (3.33 * 2.0 ** 1.5)), 1)
+        d = M.nodes[r["dest"]]
+        if d["kind"] == "O":
+            d["invert"] = reg["invert"] + w["crest"] - 0.5
+    ctx["adverse"] = adverse
+    sizes = [l["geom"][0] for l in grav.values()]
+    print(f"  graded {len(grav)} sewers ({adverse} adverse), largest {max(sizes):.0f} ft")
+
+
+# ---------------------------------------------------------------- the storm
+def gauges(city) -> list[tuple[str, float, float, str]]:
+    """Nine rain gauges on a 3 x 3 grid over the city."""
+    x0, y0, x1, y1 = city.bounds
+    names = [["Southwest", "South", "Navy Yard"], ["West", "Center City", "Port Richmond"], ["Roxborough", "Olney", "Far Northeast"]]
+    out = []
+    for j, yy in enumerate(np.linspace(y0 + (y1 - y0) / 6, y1 - (y1 - y0) / 6, 3)):
+        for i, xx in enumerate(np.linspace(x0 + (x1 - x0) / 6, x1 - (x1 - x0) / 6, 3)):
+            out.append((f"RG_{safe(names[j][i])}", float(xx), float(yy), names[j][i]))
+    return out
+
+
+def hyetograph(depth_in: float, hours: float, step_min: int = 5) -> list[float]:
+    """Alternating-block intensities (in/hr): depth in any duration D within the storm about
+    depth * (D / storm)^0.5, the peak a little before the middle."""
+    n = int(hours * 60 / step_min)
+    cum = [depth_in * ((k * step_min) / (hours * 60)) ** 0.5 for k in range(n + 1)]
+    blocks = sorted([cum[k + 1] - cum[k] for k in range(n)], reverse=True)
+    out = [0.0] * n
+    centre = int(n * 0.4)
+    order = [centre]
+    for k in range(1, n):
+        c = centre + ((k + 1) // 2) * (1 if k % 2 else -1)
+        if 0 <= c < n:
+            order.append(c)
+    for k in range(n):
+        if k not in order:
+            order.append(k)
+    for b, pos in zip(blocks, order):
+        out[pos] = b * 60 / step_min
+    return out
+
+
+# ---------------------------------------------------------------- writing the .inp
+def fmt(v: float, d: int = 2) -> str:
+    return f"{v:.{d}f}"
+
+
+def inp_text(M: Model, ctx) -> str:
+    from datetime import datetime, timedelta
+
+    L: list[str] = []
+    a = L.append
+    t0 = datetime.strptime(f"{DAY} {START}", "%Y-%m-%d %H:%M")  # noqa: DTZ007
+    t1 = datetime.strptime(f"{DAY} {END}", "%Y-%m-%d %H:%M")  # noqa: DTZ007
+    md = lambda t: t.strftime("%m/%d/%Y")  # noqa: E731
+    a("[TITLE]")
+    a("Philadelphia, citywide: every PWD sewershed, its regulator and CSO outfall, the interceptors, the three plants,")
+    a("the creeks, PWD's green stormwater infrastructure and the Delaware tide, in a storm cell crossing the city.")
+    a("Sewersheds, outfalls, GSI, creeks, terrain, imperviousness and the tide are public data; the pipes are ASSUMED.")
+    a("")
+    a("[OPTIONS]")
+    for k, v in [("FLOW_UNITS", "CFS"), ("INFILTRATION", "HORTON"), ("FLOW_ROUTING", "DYNWAVE"), ("LINK_OFFSETS", "DEPTH"),
+                 ("MIN_SLOPE", "0"), ("ALLOW_PONDING", "YES"), ("SKIP_STEADY_STATE", "NO"),
+                 ("START_DATE", md(t0)), ("START_TIME", t0.strftime("%H:%M:00")), ("REPORT_START_DATE", md(t0)),
+                 ("REPORT_START_TIME", t0.strftime("%H:%M:00")), ("END_DATE", md(t1)), ("END_TIME", t1.strftime("%H:%M:00")),
+                 ("SWEEP_START", "01/01"), ("SWEEP_END", "12/31"), ("DRY_DAYS", "3"), ("REPORT_STEP", REPORT_STEP),
+                 ("WET_STEP", "00:01:00"), ("DRY_STEP", "00:05:00"), ("ROUTING_STEP", "0:00:10"), ("RULE_STEP", "00:00:30"),
+                 ("INERTIAL_DAMPING", "PARTIAL"), ("NORMAL_FLOW_LIMITED", "BOTH"), ("FORCE_MAIN_EQUATION", "H-W"),
+                 ("VARIABLE_STEP", "0.75"), ("LENGTHENING_STEP", "10"), ("MIN_SURFAREA", "12.566"), ("MAX_TRIALS", "8"),
+                 ("HEAD_TOLERANCE", "0.005"), ("SYS_FLOW_TOL", "5"), ("LAT_FLOW_TOL", "5"), ("MINIMUM_STEP", "0.5"), ("THREADS", "4")]:
+        a(f"{k:<20} {v}")
+    a("")
+    a("[EVAPORATION]")
+    a("CONSTANT         0.15")
+    a("DRY_ONLY         NO")
+    a("")
+    G = gauges(ctx["city"])
+    a("[RAINGAGES]")
+    a(";;Name                 Format    Interval SCF      Source")
+    for g, x, y, label in G:
+        a(f";{label}")
+        a(f"{g:<22} INTENSITY 0:05     1.0      TIMESERIES {g}")
+    a("")
+
+    def gauge_of(x: float, y: float) -> str:
+        return min(G, key=lambda t: (t[1] - x) ** 2 + (t[2] - y) ** 2)[0]
+
+    subs = M.subs
+    a("[SUBCATCHMENTS]")
+    a(";;Name                 Rain Gage              Outlet                 Area     %Imperv  Width    %Slope   CurbLen")
+    for sid, s in subs.items():
+        if s.get("desc"):
+            a(f";{s['desc']}")
+        a(f"{sid:<22} {gauge_of(s['x'], s['y']):<22} {s['outlet']:<22} {s['area']:<8.3f} {s['imperv']:<8.1f} {s['width']:<8.0f} {s['slope']:<8.2f} 0")
+    a("")
+    a("[SUBAREAS]")
+    a(";;Subcatchment         N-Imperv   N-Perv     S-Imperv   S-Perv     PctZero    RouteTo")
+    for sid in subs:
+        a(f"{sid:<22} 0.015      0.24       0.06       0.2        25         OUTLET")
+    a("")
+    a("[INFILTRATION]")
+    a(";;Subcatchment         MaxRate    MinRate    Decay      DryTime    MaxInfil")
+    for sid in subs:
+        a(f"{sid:<22} 3          0.3        4          7          0")
+    a("")
+    a("[LID_CONTROLS]")
+    a(";;Name           Type/Layer Parameters")
+    for nm, (typ, layers, about) in SUB_LIDS.items():
+        a(f";; {about}")
+        a(f"{nm:<16} {typ}")
+        for ly in layers:
+            a(f"{nm:<16} {ly}")
+    for nm, d in NODE_LIDS.items():
+        a(f";; {d['about']} (on a storage node: OpenSWMM 6)")
+        a(f"{nm:<16} NODE")
+        for kind, vals in d["layers"]:
+            a(f"{nm:<16} {kind:<10} {vals}")
+    a("")
+    a("[LID_USAGE]")
+    a(";;Subcatchment         LID Process      Number  Area       Width      InitSat    FromImp    ToPerv")
+    for sid, design, n, area, from_imp in M.lid_usage:
+        a(f"{sid:<22} {design:<16} {n:<7} {area:<10.0f} 0.0        0          {from_imp:<10.2f} 0")
+    a("")
+    a("[LID_NODES]")
+    a(";;Node                 Control          InitSat%")
+    for nm, d in M.lid_nodes.items():
+        a(f"{nm:<22} {d:<16} 0")
+    a("")
+    a("[LID_NODE_OUTLETS]")
+    a(";;Link                 Layer  Position")
+    for ln, layer in M.lid_node_outlets:
+        a(f"{ln:<22} {layer:<6} BOTTOM")
+    a("")
+    nodes = M.nodes
+    a("[JUNCTIONS]")
+    a(";;Name                 Elevation  MaxDepth   InitDepth  SurDepth   Aponded")
+    for nm, n in nodes.items():
+        if n["kind"] == "J":
+            init = max(0.0, min(n["maxdepth"], TIDE_START_FT - n["invert"])) if n.get("group") == "creek" and n.get("tidal") else 0.0
+            a(f"{nm:<22} {fmt(n['invert']):<10} {fmt(n['maxdepth']):<10} {fmt(init):<10} 0          5000")
+    a("")
+    a("[OUTFALLS]")
+    a(";;Name                 Elevation  Type       Stage Data       Gated    Route To")
+    for nm, n in nodes.items():
+        if n["kind"] == "O":
+            if n.get("desc"):
+                a(f";{n['desc']}")
+            a(f"{nm:<22} {fmt(n['invert']):<10} {n['otype']:<10} {n['stage']:<16} {'YES' if n.get('gated') else 'NO'}")
+    a("")
+    a("[STORAGE]")
+    a(";;Name                 Elev.    MaxDepth   InitDepth  Shape      Curve Type/Params            SurDepth  Fevap")
+    for nm, n in nodes.items():
+        if n["kind"] == "S":
+            if n.get("desc"):
+                a(f";{n['desc']}")
+            area = n.get("area_ft2") or (8000 if nm.startswith("CSPS") else 20000)
+            init = 6.0 if n.get("group") == "plant" else 0
+            a(f"{nm:<22} {fmt(n['invert']):<8} {fmt(n['depth']):<10} {init:<10} FUNCTIONAL 0         0         {area:<10.0f} 0        0")
+    a("")
+    links = M.links
+    a("[CONDUITS]")
+    a(";;Name                 From Node              To Node                Length     Roughness  InOffset   OutOffset  InitFlow   MaxFlow")
+    for nm, l in links.items():
+        if l["kind"] == "C":
+            n = 120 if l.get("shape") == "FORCE_MAIN" else l.get("n", N_PIPE)
+            a(f"{nm:<22} {l['a']:<22} {l['b']:<22} {l['length']:<10.0f} {n:<10} 0          0          0          0")
+    a("")
+    a("[PUMPS]")
+    a(";;Name                 From Node              To Node                Pump Curve       Status   Startup Shutoff")
+    for nm, l in links.items():
+        if l["kind"] == "P":
+            a(f"{nm:<22} {l['a']:<22} {l['b']:<22} {l['curve']:<16} OFF      0       0")
+    a("")
+    a("[ORIFICES]")
+    a(";;Name                 From Node              To Node                Type         Offset     Qcoeff     Gated    CloseTime")
+    for nm, l in links.items():
+        if l["kind"] == "O":
+            if l.get("desc"):
+                a(f";{l['desc']}")
+            a(f"{nm:<22} {l['a']:<22} {l['b']:<22} SIDE         0          {0.65 if nm.startswith('DWO') else 0.6:<10} NO       0")
+    a("")
+    a("[WEIRS]")
+    a(";;Name                 From Node              To Node                Type         CrestHt    Qcoeff     Gated    EndCon   EndCoeff   Surcharge")
+    for nm, l in links.items():
+        if l["kind"] == "W":
+            if l.get("desc"):
+                a(f";{l['desc']}")
+            gated = "YES" if nm.startswith("OVF") else "NO"
+            a(f"{nm:<22} {l['a']:<22} {l['b']:<22} TRANSVERSE   {fmt(l['crest']):<10} 3.33       {gated:<8} 0        0          YES")
+    a("")
+    a("[XSECTIONS]")
+    a(";;Link                 Shape        Geom1            Geom2      Geom3      Geom4      Barrels    Culvert")
+    for nm, l in links.items():
+        k = l["kind"]
+        if k == "C":
+            shp = l["shape"]
+            if shp == "IRREGULAR":
+                a(f"{nm:<22} IRREGULAR    {l['geom'][0]:<16} 0          0          0          1")
+            elif shp == "FORCE_MAIN":
+                a(f"{nm:<22} FORCE_MAIN   {fmt(l['geom'][0]):<16} 120        0          0          1")
+            else:
+                g = list(l["geom"]) + [0, 0, 0]
+                a(f"{nm:<22} {shp:<12} {fmt(g[0]):<16} {fmt(g[1]):<10} {fmt(g[2]):<10} {fmt(g[3]):<10} 1          0")
+        elif k == "O":
+            a(f"{nm:<22} CIRCULAR     {fmt(l['geom'][0]):<16} 0          0          0")
+        elif k == "W":
+            h = max(l["crest"] + 4.0, 6.0) if nm.startswith("OVF") else 1.0
+            a(f"{nm:<22} RECT_OPEN    {fmt(h):<16} {fmt(l['length']):<10} 0          0")
+    a("")
+    a("[TRANSECTS]")
+    a(";;Transect Data in HEC-2 format")
+    for nm, sta in M.transects.items():
+        a(f"NC 0.06     0.06     0.045")
+        a(f"X1 {nm:<16} {len(sta):<8} {sta[0][0]:<8.1f} {sta[-1][0]:<8.1f} 0.0      0.0      0.0      0.0      0.0")
+        row = []
+        for s, z in sta:
+            row.append(f"{z:<8.2f} {s:<8.1f}")
+            if len(row) == 5:
+                a("GR " + " ".join(row))
+                row = []
+        if row:
+            a("GR " + " ".join(row))
+    a("")
+    a("[CONTROLS]")
+    L.extend(M.rules)
+    a("")
+    a("[POLLUTANTS]")
+    a(";;Name           Units  Crain      Cgw        Crdii      Kdecay     SnowOnly   Co-Pollutant     Co-Frac    Cdwf       Cinit")
+    a("TSS              MG/L   0          0          0          0          NO         *                0          200        0")
+    a("Ecoli            #/L    0          0          0          0.5        NO         *                0          1e7        0")
+    a("")
+    a("[LANDUSES]")
+    a(";;Name           Sweeping   Fraction   Last")
+    a("Urban            0          0          0")
+    a("")
+    a("[COVERAGES]")
+    for sid in subs:
+        a(f"{sid:<22} Urban            100")
+    a("")
+    a("[BUILDUP]")
+    a("Urban            TSS              EXP        50         0.5        0          AREA")
+    a("Urban            Ecoli            NONE       0          0          0          AREA")
+    a("")
+    a("[WASHOFF]")
+    a("Urban            TSS              EXP        3          1.5        0          0")
+    a("Urban            Ecoli            EMC        5000       0          0          0")
+    a("")
+    a("[INFLOWS]")
+    a(";;Node                 Constituent      Time Series      Type     Mfactor  Sfactor  Baseline Pattern")
+    for nm, (q, why) in M.inflows.items():
+        a(f";{why}")
+        a(f"{nm:<22} FLOW             \"\"               FLOW     1.0      1.0      {q}")
+    a("")
+    a("[DWF]")
+    a(";;Node                 Constituent      Baseline   Patterns")
+    pats = '"DWF_MONTHLY" "DWF_DAILY" "DWF_WEEKDAY" "DWF_WEEKEND"'
+    for nm, q in M.dwf.items():
+        if nm in M.tags:
+            a(f";{M.tags[nm]} included")
+        a(f"{nm:<22} FLOW             {q:<10.4f} {pats}")
+    a("")
+    a("[HYDROGRAPHS]")
+    a(";;Hydrograph     Rain Gage/Month  Response R        T        K        Dmax     Drecov   Dinit")
+    a("UH_SEPARATE      RG_Olney")
+    a("UH_SEPARATE      ALL              SHORT    0.0080   0.75     1.5")
+    a("UH_SEPARATE      ALL              MEDIUM   0.0100   3.0      3.0")
+    a("UH_SEPARATE      ALL              LONG     0.0120   10.0     5.0      0.3      0.05     0.0")
+    a("")
+    a("[RDII]")
+    a(";;Node                 Unit Hydrograph  Sewer Area")
+    for nm, ac in M.rdii.items():
+        a(f"{nm:<22} UH_SEPARATE      {ac:.1f}")
+    a("")
+    a("[CURVES]")
+    a(";;Name           Type       X-Value    Y-Value")
+    for key, pl in PLANTS.items():
+        ww, hw = M.nodes[f"{key}_WETWELL"], M.nodes[f"{key}_HEADWORKS"]
+        H = hw["invert"] - (ww["invert"] + 10)
+        q = pl["pump_cfs"]
+        a(f"{key}_PUMPS         PUMP3      {0.5 * H:<10.1f} {1.2 * q:.1f}")
+        a(f"{key}_PUMPS                    {H:<10.1f} {q:.1f}")
+        a(f"{key}_PUMPS                    {1.6 * H:<10.1f} 0")
+    cs = ctx["csps_q"]
+    a(f"CSPS_PUMPS       PUMP3      20         {1.2 * cs:.1f}")
+    a(f"CSPS_PUMPS                  40         {cs:.1f}")
+    a(f"CSPS_PUMPS                  64         0")
+    a("")
+    a("[TIMESERIES]")
+    a(";;Name                 Date       Time       Value")
+    tide = json.loads((SRC / "noaa_8545240_tide.json").read_text())["rows"]
+    a(f";NOAA CO-OPS {TIDE_STATION} Philadelphia, PA: verified 6-minute water level, ft NAVD88 (LST)")
+    for t, v in tide:
+        tt = datetime.strptime(t, "%Y-%m-%d %H:%M")  # noqa: DTZ007
+        if t0 - timedelta(minutes=30) <= tt <= t1 + timedelta(minutes=30):
+            a(f"TIDE                   {md(tt)} {tt.strftime('%H:%M')}      {v:.3f}")
+    hy = hyetograph(STORM_DEPTH_IN, STORM_HOURS)
+    ux, uy = math.sin(math.radians(STORM_HEADING_DEG)), math.cos(math.radians(STORM_HEADING_DEG))
+    cx, cy = STORM_CENTRE
+    s0 = datetime.strptime(f"{DAY} {STORM_START}", "%Y-%m-%d %H:%M")  # noqa: DTZ007
+    for g, x, y, label in G:
+        along = (x - cx) * ux + (y - cy) * uy
+        across = -(x - cx) * uy + (y - cy) * ux
+        delay = timedelta(seconds=round(along / STORM_SPEED_FTPS / 300) * 300)
+        f = 0.55 + 0.45 * math.exp(-((across / STORM_HALF_WIDTH_FT) ** 2))
+        a(f";{label}: {STORM_DEPTH_IN * f:.2f} in, starting {(s0 + delay).strftime('%H:%M')}")
+        start = s0 + delay
+        a(f"{g:<22} {md(t0)} {t0.strftime('%H:%M')}      0")
+        for k, v in enumerate(hy):
+            tt = start + timedelta(minutes=5 * k)
+            a(f"{g:<22} {md(tt)} {tt.strftime('%H:%M')}      {v * f:.3f}")
+        tt = start + timedelta(minutes=5 * len(hy))
+        a(f"{g:<22} {md(tt)} {tt.strftime('%H:%M')}      0")
+    a("")
+    a("[PATTERNS]")
+    a(";;Name           Type       Multipliers")
+    for row in [
+        "DWF_WEEKDAY      HOURLY     0.629 0.487 0.416 0.385 0.406 0.527", "DWF_WEEKDAY                 0.872 1.339 1.542 1.440 1.298 1.197",
+        "DWF_WEEKDAY                 1.136 1.085 1.035 1.004 1.055 1.177", "DWF_WEEKDAY                 1.329 1.380 1.319 1.177 0.974 0.791",
+        "DWF_WEEKEND      WEEKEND    0.757 0.593 0.501 0.450 0.429 0.440", "DWF_WEEKEND                 0.532 0.736 1.043 1.370 1.513 1.473",
+        "DWF_WEEKEND                 1.370 1.268 1.176 1.125 1.125 1.176", "DWF_WEEKEND                 1.278 1.329 1.278 1.166 1.012 0.859",
+        "DWF_DAILY        DAILY      1.040 0.980 0.990 0.990 1.000 0.980", "DWF_DAILY                   1.020",
+        "DWF_MONTHLY      MONTHLY    1.020 1.020 1.010 1.000 0.990 0.980", "DWF_MONTHLY                 0.960 0.960 0.990 1.010 1.020 1.040"]:
+        a(row)
+    a("")
+    a("[REPORT]")
+    a("INPUT      NO")
+    a("CONTROLS   NO")
+    a("SUBCATCHMENTS ALL")
+    a("NODES ALL")
+    a("LINKS ALL")
+    a("")
+    a("[TAGS]")
+    for nm, n in nodes.items():
+        if n.get("group") in ("plant", "gsi", "interceptor", "sanitary", "creek", "cso", "storm", "combined"):
+            a(f"Node       {nm:<22} {n['group']}")
+    for nm, l in links.items():
+        if l.get("group"):
+            a(f"Link       {nm:<22} {l['group']}")
+    a("")
+    xs = [n["x"] for n in nodes.values()] + [s["poly"].bounds[0] for s in subs.values()] + [s["poly"].bounds[2] for s in subs.values()]
+    ys = [n["y"] for n in nodes.values()] + [s["poly"].bounds[1] for s in subs.values()] + [s["poly"].bounds[3] for s in subs.values()]
+    a("[MAP]")
+    a(f"DIMENSIONS {min(xs):.0f} {min(ys):.0f} {max(xs):.0f} {max(ys):.0f}")
+    a("Units      Feet")
+    a("")
+    a("[COORDINATES]")
+    a(";;Node                 X-Coord            Y-Coord")
+    for nm, n in nodes.items():
+        a(f"{nm:<22} {n['x']:<18.1f} {n['y']:.1f}")
+    a("")
+    a("[VERTICES]")
+    a(";;Link                 X-Coord            Y-Coord")
+    for nm, l in links.items():
+        for x, y in l["verts"]:
+            a(f"{nm:<22} {x:<18.1f} {y:.1f}")
+    a("")
+    a("[Polygons]")
+    a(";;Subcatchment         X-Coord            Y-Coord")
+    for sid, s in subs.items():
+        ring = list(s["poly"].simplify(25).exterior.coords)[:-1]
+        for x, y in ring:
+            a(f"{sid:<22} {x:<18.1f} {y:.1f}")
+    a("")
+    a("[SYMBOLS]")
+    a(";;Gage                 X-Coord            Y-Coord")
+    for g, x, y, _ in G:
+        a(f"{g:<22} {x:<18.1f} {y:.1f}")
+    a("")
+    return "\n".join(L) + "\n"
+
+
+def write_rules(M: Model, ctx) -> None:
+    """Pump staging at the plants and the Central Schuylkill station; the biggest regulators
+    throttle when their interceptor runs full; GSI underdrains hold while the plant is busy."""
+    R = M.rules
+    R.append(";; Plant influent pump stations: lead, lag and two lag-lag pumps by wet-well level.")
+    stations = [(k, f"{k}_WETWELL", [f"{k}_PUMP{i}" for i in range(1, 5)]) for k in PLANTS] + [("CSPS", "CSPS_WETWELL", [f"CSPS_PUMP{i}" for i in range(1, 4)])]
+    for key, ww, pumps in stations:
+        for i, p in enumerate(pumps):
+            on, off = 4.0 + 4.0 * i, 2.0 + 4.0 * i
+            R += [f"RULE {p}_ON", f"IF NODE {ww} DEPTH > {on}", f"THEN PUMP {p} STATUS = ON", "PRIORITY 2", ""]
+            R += [f"RULE {p}_OFF", f"IF NODE {ww} DEPTH < {off}", f"THEN PUMP {p} STATUS = OFF", "PRIORITY 1", ""]
+    R.append(";; Smart regulators: the 20 largest sewersheds throttle their dry-weather outlet while")
+    R.append(";; the interceptor beside them runs full, so the sewersheds downstream keep their share.")
+    big = sorted(ctx["regs"], key=lambda r: -r["area"])[:20]
+    for r in big:
+        out = [l for l in M.links.values() if l["a"] == r["int"] and l["kind"] == "C"]
+        full = out[0]["geom"][0] if out else 6.0
+        R += [f"RULE SMART_{r['name']}", f"IF NODE {r['int']} DEPTH > {full:.1f}", f"THEN ORIFICE DWO_{r['name']} SETTING = 0.4",
+              f"ELSE ORIFICE DWO_{r['name']} SETTING = 1.0", "PRIORITY 3", ""]
+    R.append(";; Smart GSI: in each plant's combined area, tree trenches and rain gardens hold their")
+    R.append(";; underdrains shut while the plant's pumps are all running, and let go when it eases.")
+    unit_plant = {r["name"]: ctx["plant_of"][r["group"]] for r in ctx["regs"]}
+    for key in PLANTS:
+        uds = [nm for nm, l in M.links.items() if l.get("gsi_ud") and unit_plant.get(l["unit"]) == key]
+        if not uds:
+            continue
+        thr = 4.0 + 4.0 * 3
+        R.append(f"RULE GSI_HOLD_{key}")
+        R.append(f"IF NODE {key}_WETWELL DEPTH > {thr}")
+        R.append(f"THEN ORIFICE {uds[0]} SETTING = 0")
+        R += [f"AND ORIFICE {u} SETTING = 0" for u in uds[1:]]
+        R.append(f"ELSE ORIFICE {uds[0]} SETTING = 1")
+        R += [f"AND ORIFICE {u} SETTING = 1" for u in uds[1:]]
+        R += ["PRIORITY 1", ""]
+
+
+def run(inp: Path) -> float:
+    from openswmm.engine import Solver
+
+    t0 = time.time()
+    with Solver(str(inp), str(inp.with_suffix(".rpt")), str(inp.with_suffix(".out"))) as s:
+        while True:
+            el = s.step()
+            if not el or el.total_seconds() <= 0:
+                break
+    dt = time.time() - t0
+    print(f"  ran {inp.name} in {dt:.0f} s")
+    return dt
+
+
+def main() -> int:
+    OUT.mkdir(parents=True, exist_ok=True)
+    SRC.mkdir(exist_ok=True)
+    if FETCH or not (SRC / "sewersheds.geojson").exists():
+        fetch_city()
+    if FETCH or not (SRC / "upstream_watersheds.geojson").exists():
+        fetch_upstream()
+    if FETCH or not (SRC / "usgs_3dep_50ft.tif").exists():
+        fetch_terrain()
+    if FETCH or not (SRC / "nlcd_2021_impervious.tif").exists():
+        fetch_nlcd()
+    if FETCH or not (SRC / "noaa_8545240_tide.json").exists():
+        fetch_tide(DAY)
+    M, ctx = build()
+    # The Central Schuylkill station: sized for what the east-side regulators pass on.
+    ctx["csps_q"] = 1.1 * sum(r["qcap"] for r in ctx["regs"] if r["group"] == "SW_SCHE") / 3
+    fm = M.links["CSPS_FORCE_MAIN"]
+    fm["geom"] = [round(math.sqrt(3 * ctx["csps_q"] / 6.0 * 4 / math.pi), 1)]
+    write_rules(M, ctx)
+    inp = OUT / f"{NAME}.inp"
+    inp.write_text(inp_text(M, ctx), newline="\n")
+    (OUT / ".saturday-swmm.json").write_text(json.dumps({"crs": CRS, "crs_source": "user"}, indent=2) + "\n")
+    print(f"  wrote {inp.relative_to(REPO)}: {len(M.nodes)} nodes, {len(M.links)} links, {len(M.subs)} subcatchments")
+    if RUN:
+        run(inp)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
