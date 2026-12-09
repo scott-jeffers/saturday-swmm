@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Statistics**
+- New **Statistics** tab in Results, as EPA SWMM 5's Statistics report: pick any node, link, subcatchment or system series, set an event threshold and inter-event time, and the run is split into events. Rank them by peak, total (volume or rain depth), mean, duration or time since the last event, with exceedance frequency and, for runs of a year or more, return period. A frequency chart and a duration curve (share of time each value is exceeded) sit above the table; save the events as CSV.
+- **Scatter plot**: any series against any other over the run, with a least-squares line and R² (for example a pipe's flow against its upstream depth).
+
 **Worst case across storms**
 - New section in Runs: **Worst case**. Pick a scenario and the storms it has run under, and every node, link, storage unit and subcatchment shows its worst result over those storms (max depth and HGL, flooding, surcharge, max/full flow, velocity, storage % full, peak runoff) with the storm that gave it.
 - Each storm says how many links and nodes it governs, and the four headline numbers (flood volume, flooded and surcharged nodes, surcharged conduits) name their storm too. Tick storms off to leave them out.
