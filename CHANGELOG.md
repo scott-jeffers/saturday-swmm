@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Fixes**
+- Radio: the station button in the status bar now opens the station list above it. It used to open below the bottom of the window, so no stations showed. Clicking the button again now closes the list instead of reopening it.
+
 ## [0.63.0] - 2026-12-08
 
 A redesigned Graphs tab, quick graphs and profiles on the map, scenario delete, a simpler Rainfall page with design storms and climate adjustments, a Profile and LID upgrade, the Downtown Exton 2D flood example, and fixes from an end-to-end check of the whole app.
