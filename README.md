@@ -67,6 +67,9 @@ npm ci
 - `examples/Exton_Stormwater` and `examples/Exton_2D` — downtown Exton, Pennsylvania, built from
   public GIS (see the `ATTRIBUTION.md` files). Exton 2D adds a 90,000-cell lidar surface along
   Valley Creek and floods it with a 100-year cloudburst; a run takes about 2 minutes.
+- `examples/Exton_Groundwater` — the same valley floor with OpenSWMM 6's aquifer under the 2D
+  mesh: rain soaks in, the water table rises and feeds the creeks. Two days of a 2-year storm, about
+  5 minutes; compare it with its "Classic infiltration" scenario.
 
 What you get:
 

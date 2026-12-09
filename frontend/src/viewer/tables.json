@@ -901,7 +901,9 @@
   "Runoff Quality Continuity",
   "Groundwater Continuity",
   "Flow Routing Continuity",
-  "Quality Routing Continuity"
+  "Quality Routing Continuity",
+  "2D Surface Routing Continuity",
+  "2D Aquifer Continuity"
  ],
  "rpt_diagnostic_titles": [
   "Highest Continuity Errors",

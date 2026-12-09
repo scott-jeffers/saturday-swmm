@@ -60,6 +60,19 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 **Model library**
 - The 78 models in Bob Dickinson's library whose stored results (.out) come from a failed SWMM run are greyed out with a "Can't open" button, and hovering one says which SWMM error the run hit. The catalog builder now reads the last 8 bytes of each .out to find them. The "Only models with results" filter leaves them out.
 
+**Groundwater under the 2D mesh (OpenSWMM 6)**
+- OpenSWMM 6's new groundwater kernel, a two-zone aquifer under every 2D cell (`[2D_AQUIFER]` and its sections; hydrology reference chapter 9), now shows in the app. Rain that soaks in raises the water table, water moves cell to cell by Darcy's law, a full aquifer pushes water back onto the surface, and creeks and pipes trade water with the aquifer beneath them.
+- Map: when a run has an aquifer under the mesh, the 2D surface's Layers panel gets **Colour by**: Flood depth, Depth to water table, Water table rise, Groundwater surfacing and Soaking into the ground, each with its own colours and legend, in the model's units. Playback and All peaks work for each (for depth to water table, All peaks is the shallowest it got).
+- Click a 2D cell: its graph lists the groundwater variables too, including water table elevation, saturated thickness and seepage into creeks and pipes.
+- Run report: the 2D surface and 2D aquifer continuity blocks are in the status details. "Saturation Excess Return ." (one dot) is read correctly.
+- Model data: the 2D sections are listed together under **2D surface & groundwater**, with names and descriptions of the aquifer sections.
+- The engine runs coupled groundwater on the CPU only: its GPU plugin doesn't implement it yet, and says so in the report.
+
+**New example: Valley Creek groundwater**
+- Downtown Exton's valley floor (the Exton 2D terrain, on a 100 ft mesh) with rain on the mesh and an aquifer under it, the water table starting shallow beside the creeks and deeper on the terraces, and Valley Creek and Lionville Run trading water with it through their beds. NOAA Atlas 14 2-year 24-hour storm, run for two days (about 5 minutes).
+- A second scenario, **Classic infiltration**, switches the aquifer off, so infiltrated water is lost as in a 2D model without the new kernel. Compare the two in Graphs.
+- In the app it's in the examples list as "Valley Creek groundwater (2D aquifer)". Rebuild with `python scripts/build_exton_groundwater_example.py`.
+
 ## [0.63.0] - 2026-12-08
 
 A redesigned Graphs tab, quick graphs and profiles on the map, scenario delete, a simpler Rainfall page with design storms and climate adjustments, a Profile and LID upgrade, the Downtown Exton 2D flood example, and fixes from an end-to-end check of the whole app.

@@ -23,6 +23,7 @@ import { ColourModeSwitch, defaultGraduated, GradLegend, GraduatedEditor, LIVE_A
 /** What the time bar colours each element type by. */
 const LIVE_LABEL: Record<'node' | 'link' | 'subcatchment', string> = { node: 'Depth', link: 'Flow', subcatchment: 'Runoff' }
 import type { LegendRow } from '../../lib/graduated'
+import type { SurfaceVariable } from '../../lib/surfaceVariables'
 
 /** Little painted previews, so the choice reads at a glance without loading tiles. */
 const BACKGROUNDS: { mode: BasemapMode; label: string; swatch: CSSProperties }[] = [
@@ -121,6 +122,10 @@ export type LayersButtonProps = {
     onMesh: (v: boolean) => void
     depth: boolean
     onDepth: (v: boolean) => void
+    /** What the colours show; groundwater choices appear when the run has an aquifer under the mesh. */
+    variable?: SurfaceVariable
+    variables?: { id: SurfaceVariable; label: string; hint: string }[]
+    onVariable?: (v: SurfaceVariable) => void
     hasResults: boolean
     opacity: number
     onOpacity: (v: number) => void
@@ -407,9 +412,29 @@ function LayersBody(p: LayersButtonProps) {
                     <Switch checked={sf.mesh} onCheckedChange={sf.onMesh} />
                   </label>
                   <label className={cn('flex items-center justify-between gap-2 text-[12px] text-fg-soft', !sf.hasResults && 'opacity-50')}>
-                    Flood depth
+                    {(sf.variables?.length ?? 0) > 1 ? 'Results colours' : 'Flood depth'}
                     <Switch checked={sf.depth && sf.hasResults} disabled={!sf.hasResults} onCheckedChange={sf.onDepth} />
                   </label>
+                  {sf.hasResults && sf.onVariable && (sf.variables?.length ?? 0) > 1 && (
+                    <div className="space-y-1">
+                      <label className="block space-y-1 text-[12px] text-fg-soft">
+                        <span>Colour by</span>
+                        <select
+                          className="field h-7 w-full py-0 text-[12px]"
+                          value={sf.variable ?? 'depth'}
+                          onChange={(e) => sf.onVariable?.(e.target.value as SurfaceVariable)}
+                          aria-label="What the 2D surface colours show"
+                        >
+                          {sf.variables!.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <p className="m-0 text-[11px] text-muted">{sf.variables!.find((v) => v.id === (sf.variable ?? 'depth'))?.hint}</p>
+                    </div>
+                  )}
                   {!sf.hasResults && <p className="m-0 text-[11px] text-muted">Depths show after a 2D run, in Results.</p>}
                   {sf.onBoundaries && (
                     <label className="flex items-center justify-between gap-2 text-[12px] text-fg-soft" title="Open mesh edges and their boundary conditions; click an edge to edit it">

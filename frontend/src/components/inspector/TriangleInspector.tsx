@@ -12,6 +12,7 @@ export function TriangleInspector({
   couplingArea,
   currentDepth,
   depthUnit,
+  valueLabel = 'Depth',
   loading,
   onClear,
 }: {
@@ -26,6 +27,8 @@ export function TriangleInspector({
   couplingArea?: number | null
   currentDepth?: number | null
   depthUnit?: string
+  /** What currentDepth is: flood depth, or the groundwater variable the map shows. */
+  valueLabel?: string
   loading?: boolean
   onClear: () => void
 }) {
@@ -41,7 +44,7 @@ export function TriangleInspector({
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs">
             <dt className="text-muted">Triangle</dt>
             <dd className="font-mono text-fg">{triangleIndex}</dd>
-            <dt className="text-muted">Depth</dt>
+            <dt className="text-muted">{valueLabel}</dt>
             <dd className="font-mono text-fg">
               {fmt(currentDepth, 4)}
               {depthUnit ? ` ${depthUnit}` : ''}

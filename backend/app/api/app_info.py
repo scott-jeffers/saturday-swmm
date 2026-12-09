@@ -91,7 +91,7 @@ def _examples_dir() -> Path | None:
     return None
 
 
-_EXAMPLE_LABELS = {"Bellinge_SWMM": "Bellinge", "Bellinge-2D": "Bellinge 2D", "LID_Sample": "LID sample", "Drexel_Campus": "Drexel campus (LID)", "Philadelphia_Sanitary": "Northeast Philadelphia sanitary sewers", "Exton_Stormwater": "Downtown Exton stormwater", "Exton_2D": "Downtown Exton 2D flooding", "Storage_LID": "Storage-node LID (bioretention cell)"}
+_EXAMPLE_LABELS = {"Bellinge_SWMM": "Bellinge", "Bellinge-2D": "Bellinge 2D", "LID_Sample": "LID sample", "Drexel_Campus": "Drexel campus (LID)", "Philadelphia_Sanitary": "Northeast Philadelphia sanitary sewers", "Exton_Stormwater": "Downtown Exton stormwater", "Exton_2D": "Downtown Exton 2D flooding", "Storage_LID": "Storage-node LID (bioretention cell)", "Exton_Groundwater": "Valley Creek groundwater (2D aquifer)"}
 
 
 @router.get("/examples")
@@ -107,7 +107,7 @@ def examples() -> list[dict[str, Any]]:
             continue
         name = "Sample model" if folder == root else _EXAMPLE_LABELS.get(folder.name, folder.name.replace("_", " "))
         out.append({"name": name, "path": str(folder)})
-    order = {"Sample model": 0, "LID sample": 1, "Drexel campus (LID)": 2, "Storage-node LID (bioretention cell)": 2.5, "Northeast Philadelphia sanitary sewers": 3, "Downtown Exton stormwater": 4, "Downtown Exton 2D flooding": 5, "Bellinge": 6, "Bellinge 2D": 7}
+    order = {"Sample model": 0, "LID sample": 1, "Drexel campus (LID)": 2, "Storage-node LID (bioretention cell)": 2.5, "Northeast Philadelphia sanitary sewers": 3, "Downtown Exton stormwater": 4, "Downtown Exton 2D flooding": 5, "Valley Creek groundwater (2D aquifer)": 6, "Bellinge": 7, "Bellinge 2D": 8}
     return sorted(out, key=lambda e: (order.get(e["name"], 9), e["name"]))
 
 
