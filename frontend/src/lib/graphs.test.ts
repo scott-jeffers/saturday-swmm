@@ -110,3 +110,19 @@ describe('reading a line', () => {
     expect(valueAt(line('line'), 3.5)).toBeNull()
   })
 })
+
+describe('format helpers', () => {
+  it('log ticks run over whole decades', async () => {
+    const { logTicks } = await import('./graphs')
+    expect(logTicks(0.01, 10)).toEqual([0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10])
+    expect(logTicks(1, 1e6)).toEqual([1, 10, 100, 1000, 10000, 100000, 1e6])
+  })
+  it('a series in its own pane gets a pane of its own', async () => {
+    const { groupPanes, parseKey } = await import('./graphs')
+    const a = { key: 'node:A', ref: parseKey('node:A')!, label: 'Depth', unit: 'ft' }
+    const b = { key: 'node:B', ref: parseKey('node:B')!, label: 'Depth', unit: 'ft', own: true }
+    const panes = groupPanes([a, b])
+    expect(panes.map((p) => p.key)).toEqual(['ft', 'own:node:B'])
+    expect(panes[1]!.title).toBe('B depth (ft)')
+  })
+})
