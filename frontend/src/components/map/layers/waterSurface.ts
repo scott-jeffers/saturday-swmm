@@ -42,6 +42,8 @@ uniform float u_time;
 uniform float u_opacity;
 uniform float u_scale;
 uniform float u_light;
+// 0 = the default, see-through look; 1 = nearly opaque water that reads over busy imagery.
+uniform float u_strength;
 VARY vec2 v_local;
 VARY float v_depth;
 VARY float v_speed;
@@ -97,7 +99,13 @@ void main() {
   // Shallow water is see-through, deep water nearly opaque, and the waterline
   // fades out over a few centimetres instead of a hard edge.
   float alpha = mix(0.55, 0.9, smoothstep(0.0, 1.5, d));
-  alpha *= smoothstep(${WATER_DRY.toFixed(3)}, ${(WATER_DRY + 0.08).toFixed(3)}, d);
+  // Stronger water: shallows stop being see-through first, then deep water fills in.
+  alpha = mix(alpha, mix(0.9, 0.98, smoothstep(0.0, 0.4, d)), u_strength);
+  // and the soft waterline tightens, so thin sheets of water show too.
+  float feather = mix(0.08, 0.015, u_strength);
+  alpha *= smoothstep(${WATER_DRY.toFixed(3)}, ${WATER_DRY.toFixed(3)} + feather, d);
+  // A touch deeper in colour, so it holds against bright imagery.
+  col = mix(col, col * 0.88, u_strength * 0.6);
   FRAG = vec4(min(col, vec3(1.0)), alpha * u_opacity);
 }
 `

@@ -208,6 +208,9 @@ export type LayersButtonProps = {
     /** Flood depth drawn as water (ripples, foam, caustics) instead of a colour ramp. */
     waterLook?: boolean
     onWaterLook?: (v: boolean) => void
+    /** Water look strength, 0 (default) to 1 (nearly opaque). */
+    waterStrength?: number
+    onWaterStrength?: (v: number) => void
     /** Open mesh edges and their boundary conditions. */
     boundaries?: boolean
     onBoundaries?: (v: boolean) => void
@@ -517,6 +520,19 @@ function LayersBody(p: LayersButtonProps) {
                       Water look
                       <Switch checked={Boolean(sf.waterLook)} disabled={!sf.depth} onCheckedChange={sf.onWaterLook} />
                     </label>
+                  )}
+                  {sf.hasResults && sf.waterLook && sf.depth && sf.onWaterStrength && (sf.variable ?? 'depth') === 'depth' && (
+                    <div title="How solid the water looks. Raise it when imagery shows through too much.">
+                      <Slider
+                        label="Water strength"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={sf.waterStrength ?? 0}
+                        format={(v) => (v <= 0 ? 'Default' : `+${Math.round(v * 100)}%`)}
+                        onChange={sf.onWaterStrength}
+                      />
+                    </div>
                   )}
                   {!sf.hasResults && <p className="m-0 text-[11px] text-muted">Depths show after a 2D run, in Results.</p>}
                   {sf.onBoundaries && (

@@ -177,9 +177,11 @@ export class Mesh2DCustomLayer {
   private waterOn = false
   private waterProgram: WebGLProgram | null = null
   private wLoc = { pos: -1, z: -1, local: -1, w: -1, wprev: -1 }
-  private wUni: Record<'matrix' | 'mix' | 'time' | 'opacity' | 'scale' | 'light', WebGLUniformLocation | null> = {
-    matrix: null, mix: null, time: null, opacity: null, scale: null, light: null,
+  private wUni: Record<'matrix' | 'mix' | 'time' | 'opacity' | 'scale' | 'light' | 'strength', WebGLUniformLocation | null> = {
+    matrix: null, mix: null, time: null, opacity: null, scale: null, light: null, strength: null,
   }
+  /** Water look strength, 0 (default, see-through) to 1 (nearly opaque). */
+  private waterStrength = 0
   private localBuffer: WebGLBuffer | null = null
   private wBuffer: WebGLBuffer | null = null
   private wPrevBuffer: WebGLBuffer | null = null
@@ -199,6 +201,14 @@ export class Mesh2DCustomLayer {
    * Draw flood depths as water (ripples, glints, foam, caustics) instead of a colour
    * ramp. Only for depth: another variable's palette always uses the ramp.
    */
+  /** How opaque the water look is: 0 is the default, 1 is nearly solid water. */
+  setWaterStrength(v: number) {
+    const s = Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0))
+    if (s === this.waterStrength) return
+    this.waterStrength = s
+    this.map?.triggerRepaint()
+  }
+
   setWaterLook(on: boolean, lightBasemap = true) {
     this.lightBasemap = lightBasemap
     if (on === this.waterOn) {
@@ -567,6 +577,7 @@ export class Mesh2DCustomLayer {
     gl.uniform1f(this.wUni.mix, mixT)
     gl.uniform1f(this.wUni.opacity, Math.min(1, this.opacity * 1.05))
     gl.uniform1f(this.wUni.light, this.lightBasemap ? 1 : 0)
+    gl.uniform1f(this.wUni.strength, this.waterStrength)
     const still = prefersReducedMotion()
     gl.uniform1f(this.wUni.time, still ? 0 : ((performance.now() - this.t0) / 1000) % 3600)
     // Ripples about 14 px across at any zoom, never smaller than about 1.5 m.
