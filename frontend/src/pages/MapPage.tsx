@@ -2796,6 +2796,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 projectKey={projectPath}
                 visible={visible}
                 fitExtentNonce={fitExtentNonce}
+                networkUpdatedAt={network.dataUpdatedAt}
                 autoFitNonce={autoFitNonce}
                 fitWgsBoundsRequest={fitWgsBoundsRequest}
                 zoomToSelectionNonce={zoomNonce}
