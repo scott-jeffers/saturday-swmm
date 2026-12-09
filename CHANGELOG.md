@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Lighter, calmer flow lines**
+- Flow lines now run on the graphics card. Pipe droplets and the 2D surface tracers are each one draw call, and the computer does no per-droplet work, so they cost about the same on all of Philadelphia as on a small model. On the citywide model's tilted Center City view they used to take about 80% of the browser's time and dropped the map from 7 to 1 frame per second. They now take about 0.1 ms a frame.
+- A new look that suits the water: slim white streaks with sky-blue tails. The pipes lose the blurred glow under every pipe, and their droplets get a faint dark rim so they read on pale pipes. Zoomed out, only the busiest pipes carry droplets. Surface tracers are spread evenly over the wet, moving water and point downstream.
+- 3D buildings now hide the flow lines behind them.
+
 **2D boundary conditions on the right edges**
 - Boundary conditions set under Settings → 2D boundaries were saved against the wrong side of each triangle: OpenSWMM numbers a triangle's edges by the vertex opposite them, and the app numbered them corner to corner. Most rows landed on interior sides, which OpenSWMM ignores, so water couldn't leave the mesh there and the edge stayed a wall.
 - Models saved before the fix are recognised and show their boundaries where they were drawn. **Check model** warns about them, and **Settings → 2D boundaries → Fix edge numbering** rewrites the file (one step to undo).

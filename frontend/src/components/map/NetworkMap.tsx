@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { FlowParticles } from './FlowParticles'
-import { SurfaceFlow, type SurfaceField } from './SurfaceFlow'
+import { PIPE_FLOW_LAYER_ID, PipeFlowLayer } from './layers/PipeFlowLayer'
+import { SURFACE_FLOW_LAYER_ID, SurfaceFlowLayer, type SurfaceField } from './layers/SurfaceFlowLayer'
 import { MapLabels } from './MapLabels'
 import { MeasureTool, type MeasureMode, type MeasureResult } from './MeasureTool'
 import { GeometryEditor, type GeomEditCommit, type GeomEditSession } from './GeometryEditor'
@@ -553,59 +553,6 @@ function splitByType(fc: FeatureCollection) {
 /** Min |flow| to show a marching dash (m³/s or CFS — tiny residual). */
 const FLOW_ANIM_EPS = 1e-6
 
-const FLOW_GLOW_LAYER = 'links-flow-glow'
-/** The flow halo is the only map layer; droplets are drawn by FlowParticles. */
-const FLOW_LAYERS = [FLOW_GLOW_LAYER]
-
-const FLOW_RATIO: maplibregl.ExpressionSpecification = ['coalesce', ['get', 'flow_ratio'], 0.4]
-
-/** Halo and droplet colours: deep blue halo on light maps, cyan glow on dark ones. */
-function flowPaint(light: boolean) {
-  return {
-    glow: ['interpolate', ['linear'], FLOW_RATIO, 0, light ? '#0369a1' : '#0891b2', 1, light ? '#1d4ed8' : '#67e8f9'] as maplibregl.ExpressionSpecification,
-    glowOpacity: ['+', light ? 0.32 : 0.28, ['*', light ? 0.3 : 0.4, FLOW_RATIO]] as maplibregl.ExpressionSpecification,
-  }
-}
-
-/** Re-tint the flow layers when the basemap switches between light and dark. */
-function applyFlowTheme(map: MapLibreMap, light: boolean): void {
-  const p = flowPaint(light)
-  if (map.getLayer(FLOW_GLOW_LAYER)) {
-    map.setPaintProperty(FLOW_GLOW_LAYER, 'line-color', p.glow)
-    map.setPaintProperty(FLOW_GLOW_LAYER, 'line-opacity', p.glowOpacity)
-  }
-}
-
-function addFlowLayers(map: MapLibreMap, beforeId?: string): void {
-  if (!map.getLayer(FLOW_GLOW_LAYER)) {
-    map.addLayer(
-      {
-        id: FLOW_GLOW_LAYER,
-        type: 'line',
-        source: 'links-flow-anim',
-        layout: { 'line-cap': 'round', 'line-join': 'round', visibility: 'none' },
-        paint: {
-          'line-color': flowPaint(false).glow,
-          'line-width': [
-            'interpolate', ['linear'], ['zoom'],
-            11, ['+', 5, ['*', 5, FLOW_RATIO]],
-            17, ['+', 10, ['*', 12, FLOW_RATIO]],
-          ],
-          'line-blur': ['interpolate', ['linear'], ['zoom'], 11, 3, 17, 7],
-          'line-opacity': flowPaint(false).glowOpacity,
-        },
-      },
-      // Halo sits under the pipe so the pipe keeps its results colour.
-      map.getLayer('links') ? 'links' : beforeId,
-    )
-  }
-}
-
-/**
- * Build oriented link geometries for flow dashes.
- * With a snapshot: only links with |flow| above epsilon; reverse coords when flow < 0.
- * Without: all LineString links (gentle ambient animation).
- */
 function buildFlowAnimLinks(
   links: FeatureCollection,
   snapshot: OutSnapshotResponse | null | undefined,
@@ -639,10 +586,7 @@ function buildFlowAnimLinks(
 
     features.push({
       type: 'Feature',
-      properties: {
-        ...(f.properties ?? {}),
-        flow_ratio: ratio,
-      },
+      properties: { link_kind: f.properties?.link_kind ?? 'conduit', flow_ratio: ratio },
       geometry: { type: 'LineString', coordinates: coords },
     })
   }
@@ -716,7 +660,7 @@ function applyLinkKindFilter(
             ['get', 'link_kind'],
             ['literal', enabled],
           ] as maplibregl.FilterSpecification)
-  for (const layerId of ['links', 'links-hit', FLOW_GLOW_LAYER]) {
+  for (const layerId of ['links', 'links-hit']) {
     if (map.getLayer(layerId)) map.setFilter(layerId, filter)
   }
 }
@@ -866,12 +810,6 @@ function addLayers(
   }
   if (!map.getSource('links')) {
     map.addSource('links', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
-  }
-  if (!map.getSource('links-flow-anim')) {
-    map.addSource('links-flow-anim', {
-      type: 'geojson',
-      data: { type: 'FeatureCollection', features: [] },
-    })
   }
   if (!map.getSource('nodes')) {
     map.addSource('nodes', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
@@ -1075,7 +1013,6 @@ function addLayers(
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': '#1d4ed8', 'line-width': 2.5, 'line-opacity': 0.95 },
     })
-    addFlowLayers(map)
     map.addLayer({
       id: 'links-selected',
       type: 'line',
@@ -1090,11 +1027,6 @@ function addLayers(
       filter: ['==', 'id', ''],
       paint: { 'line-color': '#f59e0b', 'line-width': 5 },
     })
-  }
-
-  // Hot-add the flow layers if links already existed from an older session
-  if (map.getLayer('links') && !map.getLayer(FLOW_GLOW_LAYER) && map.getSource('links-flow-anim')) {
-    addFlowLayers(map, map.getLayer('links-selected') ? 'links-selected' : undefined)
   }
 
   // Rebuild node layers when migrating off SDF/halo (black squares) to baked-border icons
@@ -2625,7 +2557,6 @@ export function NetworkMap({
     applyScenarioOverlay(map, scenarioOverlay)
     applyMapStyle(map, layerStyle, resultsSymbology, flowMax, basemap)
     applyThematic(map, thematicRef.current, layerStyleRef.current)
-    applyFlowTheme(map, isLightBasemap(basemap))
     ;(map.getSource('subs') as GeoJSONSource)?.setData(
       showSubcatchments ? subs : { type: 'FeatureCollection', features: [] },
     )
@@ -2634,19 +2565,6 @@ export function NetworkMap({
     )
     if (map.getLayer('sub-outlets')) map.setPaintProperty('sub-outlets', 'line-color', isLightBasemap(basemap) ? '#166534' : '#86efac')
     ;(map.getSource('links') as GeoJSONSource)?.setData(showLinks ? links : { type: 'FeatureCollection', features: [] })
-    ;(map.getSource('links-flow-anim') as GeoJSONSource)?.setData(
-      showFlowAnim && showLinks && !showNetwork3D
-        ? flowAnimLinks
-        : { type: 'FeatureCollection', features: [] },
-    )
-    for (const id of FLOW_LAYERS) {
-      if (!map.getLayer(id)) continue
-      map.setLayoutProperty(
-        id,
-        'visibility',
-        showFlowAnim && showLinks && !showNetwork3D ? 'visible' : 'none',
-      )
-    }
     // 3D pipes hang below the map: keep a thin dashed trace of each pipe and the
     // manholes on the ground, so the shafts visibly drop from where the network is.
     if (map.getLayer('links')) {
@@ -2685,7 +2603,6 @@ export function NetworkMap({
     layerStyle,
     nodes,
     links,
-    flowAnimLinks,
     subs,
     subOutlets,
     showSubcatchments,
@@ -2704,26 +2621,35 @@ export function NetworkMap({
     visibleLinkKinds,
   ])
 
-  // Droplet flow animation on a canvas overlay (no per-frame style changes).
-  const flowParticlesRef = useRef<FlowParticles | null>(null)
+  // Flow lines along the pipes: a GPU layer drawn just above the pipes.
+  const pipeFlowRef = useRef<PipeFlowLayer | null>(null)
   const flowOn = showFlowAnim && showLinks && !showNetwork3D
   useEffect(() => {
     const map = mapRef.current
     if (!map || !flowOn) return
-    const fp = new FlowParticles(map)
-    flowParticlesRef.current = fp
+    const layer = new PipeFlowLayer()
+    pipeFlowRef.current = layer
+    // Re-added if a basemap change drops it with the rest of the style.
+    const place = () => {
+      if (!styleReady(map) || map.getLayer(PIPE_FLOW_LAYER_ID)) return
+      map.addLayer(layer, map.getLayer('links-selected') ? 'links-selected' : undefined)
+    }
+    const cancel = whenMapStyleReady(map, place)
+    map.on('styledata', place)
     return () => {
-      fp.destroy()
-      flowParticlesRef.current = null
+      cancel()
+      map.off('styledata', place)
+      if (map.getLayer(PIPE_FLOW_LAYER_ID)) map.removeLayer(PIPE_FLOW_LAYER_ID)
+      pipeFlowRef.current = null
     }
   }, [flowOn])
   useEffect(() => {
-    const fp = flowParticlesRef.current
-    if (!fp) return
-    fp.setData(flowAnimLinks)
+    const layer = pipeFlowRef.current
+    if (!layer) return
+    layer.setData(flowAnimLinks)
     const enabled = enabledLinkKinds(visibleLinkKinds)
-    fp.setKinds(enabled.length >= 5 ? null : enabled)
-    fp.setOptions({
+    layer.setKinds(enabled.length >= 5 ? null : enabled)
+    layer.setOptions({
       light: isLightBasemap(basemap),
       still: !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
     })
@@ -2811,23 +2737,55 @@ export function NetworkMap({
     })
   }, [terrainOn, terrainExaggeration])
 
-  // 2D surface-flow tracers (canvas overlay), while Flow is on and depths show.
-  const surfaceFlowRef = useRef<SurfaceFlow | null>(null)
+  // 2D surface flow lines (a GPU layer just above the mesh), while Flow lines is on and depths show.
+  const surfaceFlowRef = useRef<SurfaceFlowLayer | null>(null)
   const surfaceOn = Boolean(surfaceFlow && compactMeshWgs && !showNetwork3D)
   useEffect(() => {
     const map = mapRef.current
     if (!map || !surfaceOn || !compactMeshWgs) return
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
-    const sf = new SurfaceFlow(map, compactMeshWgs)
-    surfaceFlowRef.current = sf
+    const layer = new SurfaceFlowLayer()
+    layer.setMesh(compactMeshWgs)
+    surfaceFlowRef.current = layer
+    const place = () => {
+      if (!styleReady(map) || map.getLayer(SURFACE_FLOW_LAYER_ID)) return
+      map.addLayer(layer, map.getLayer('links') ? 'links' : undefined)
+      pinMeshLayersAboveSubs(map)
+    }
+    const cancel = whenMapStyleReady(map, place)
+    map.on('styledata', place)
     return () => {
-      sf.destroy()
+      cancel()
+      map.off('styledata', place)
+      if (map.getLayer(SURFACE_FLOW_LAYER_ID)) map.removeLayer(SURFACE_FLOW_LAYER_ID)
       surfaceFlowRef.current = null
     }
   }, [surfaceOn, compactMeshWgs])
   useEffect(() => {
-    surfaceFlowRef.current?.setField(surfaceFlow ?? null)
-  }, [surfaceFlow, surfaceOn])
+    const layer = surfaceFlowRef.current
+    if (!layer) return
+    layer.setField(surfaceFlow ?? null)
+    layer.setOptions({
+      light: isLightBasemap(basemap),
+      still: !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+    })
+  }, [surfaceFlow, surfaceOn, basemap])
+  // Under 3D terrain the tracers ride on the ground, like the mesh.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !terrainOn || !surfaceOn) return
+    const apply = () => {
+      const layer = surfaceFlowRef.current
+      const box = layer?.bounds
+      if (layer && box) layer.setGround(groundGrid(map, box))
+    }
+    const cancel = whenMapStyleReady(map, apply)
+    const detach = onGroundChange(map, apply)
+    return () => {
+      cancel()
+      detach()
+      surfaceFlowRef.current?.setGround(null)
+    }
+  }, [terrainOn, surfaceOn])
 
   // Scale bar follows the model's length unit.
   useEffect(() => {
@@ -3270,7 +3228,7 @@ export function NetworkMap({
       layer.setVisible(true)
       // Flow animation and depth halos off in 3D; the pipes keep a thin dashed
       // trace on the ground (styled in geometry sync) under which they hang.
-      for (const id of ['nodes-junction-depth', ...FLOW_LAYERS]) {
+      for (const id of ['nodes-junction-depth']) {
         if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none')
       }
       if (map.getLayer('links')) {
