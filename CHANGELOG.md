@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Playback speed**
+- The time bar has a speed button next to the step arrows: click it for ½×, 1×, 2× or 4× (Shift+click or right-click goes back). The choice is remembered.
+- At 2× and 4×, a model that can't draw every step in time (a large 2D mesh) skips steps to hold the speed. At 1× and ½× every step is shown. The 2D depth fade shortens to match.
+
 **New example: blue-green roofs vs green roofs**
 - A synthetic city block with three identical streets: conventional roofs, green roofs and blue-green roofs (storage-node LIDs with a smart, rule-run restrictor), each over an undersized sewer coupled to a 2D street surface. Play the 100-year storm and watch the conventional and green streets flood while the blue-green street stays almost dry.
 - Scenarios for contributing area (1:1, 2:1, 4:1, 8:1), a passive outlet, Richards 1D and SWMM 5 style subcatchment LIDs; three storms each. On the start page as **Blue-green roofs vs green roofs**.

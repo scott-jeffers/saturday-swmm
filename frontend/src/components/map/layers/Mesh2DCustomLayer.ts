@@ -71,7 +71,7 @@ void main() {
 }
 `
 
-/** Fade between periods; a little under the default 450 ms playback step. */
+/** Longest fade between periods: a little under the 1× playback step (450 ms). */
 export const BLEND_MS = 400
 
 const prefersReducedMotion = () =>
@@ -134,6 +134,9 @@ export class Mesh2DCustomLayer {
   /** Colours being faded out, and when the fade started (0 = no fade). */
   private prevBytes: Uint8Array | null = null
   private blendStart = 0
+  /** This fade's length: shorter when periods arrive faster (2× and 4× playback). */
+  private blendMs = BLEND_MS
+  private lastPeriodAt = 0
   private shownDepths: Float32Array | null = null
   private uMatrix: WebGLUniformLocation | null = null
   private uOpacity: WebGLUniformLocation | null = null
@@ -290,12 +293,14 @@ export class Mesh2DCustomLayer {
       const now = performance.now()
       if (this.blendStart > 0) {
         // Mid-fade: start the next fade from the mix now on screen.
-        const t = Math.min(1, (now - this.blendStart) / BLEND_MS)
+        const t = Math.min(1, (now - this.blendStart) / this.blendMs)
         mixRgba8(this.prevBytes, this.colorBytes, t)
       } else {
         this.prevBytes.set(this.colorBytes)
       }
       this.blendStart = now
+      this.blendMs = Math.max(60, Math.min(BLEND_MS, 0.9 * (now - this.lastPeriodAt)))
+      this.lastPeriodAt = now
       this.uploadPrevColors()
     } else {
       this.blendStart = 0
@@ -471,7 +476,7 @@ export class Mesh2DCustomLayer {
     gl.uniform1f(this.uOpacity, this.opacity)
     let mixT = 1
     if (this.blendStart > 0) {
-      mixT = Math.min(1, (performance.now() - this.blendStart) / BLEND_MS)
+      mixT = Math.min(1, (performance.now() - this.blendStart) / this.blendMs)
       if (mixT >= 1) this.blendStart = 0
       else this.map?.triggerRepaint()
     }
