@@ -61,11 +61,19 @@ const BACKGROUNDS: { mode: BasemapMode; label: string; swatch: CSSProperties }[]
     },
   },
   {
-    mode: 'hybrid',
+    mode: 'satellite',
     label: 'Satellite',
     swatch: {
       background:
         'radial-gradient(circle at 25% 30%, #5d7a3f 0 22%, transparent 23%), radial-gradient(circle at 75% 70%, #3f5a2d 0 26%, transparent 27%), linear-gradient(115deg, transparent 46%, #b9ad94 46% 50%, transparent 50%), #6b6a4c',
+    },
+  },
+  {
+    mode: 'hybrid',
+    label: 'Hybrid',
+    swatch: {
+      background:
+        'linear-gradient(20deg, transparent 62%, #f5f0e0 62% 65%, transparent 65%), radial-gradient(circle at 25% 30%, #5d7a3f 0 22%, transparent 23%), radial-gradient(circle at 75% 70%, #3f5a2d 0 26%, transparent 27%), linear-gradient(115deg, transparent 46%, #b9ad94 46% 50%, transparent 50%), #6b6a4c',
     },
   },
   {

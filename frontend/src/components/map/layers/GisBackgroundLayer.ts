@@ -10,7 +10,7 @@ import type { Map as MapLibreMap, GeoJSONSource } from 'maplibre-gl'
 import type { GisLayer } from '../../../api/client'
 import { GLYPHS_URL, LABEL_FONT, LAYER_COLORS, tileTemplate } from '../../../lib/gisSources'
 
-const BASEMAP_IDS = new Set(['background', 'osm', 'esri-imagery', 'esri-labels'])
+const BASEMAP_IDS = new Set(['background', 'osm', 'esri-imagery', 'esri-roads', 'esri-labels'])
 const isBg = (id: string) => /^bg-(dem|tile|vec-(fill|line|pt|lbl))-/.test(id)
 const isRasterBg = (id: string) => id.startsWith('bg-dem-') || id.startsWith('bg-tile-')
 

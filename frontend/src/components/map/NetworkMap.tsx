@@ -61,7 +61,7 @@ import {
   isChangeSymbology,
 } from '../../lib/resultsSymbology'
 import type { DrawMode } from './MapToolbar'
-import { BLANK_DARK, BLANK_LIGHT, CANVAS_MAXZOOM, CARTO_ATTRIBUTION, CARTO_TILES, effectiveBasemap, emptyStyle, isLightBasemap, TOPO_PAPER, type BasemapMode, type MapBackground } from './MapCanvas'
+import { BLANK_DARK, BLANK_LIGHT, CANVAS_MAXZOOM, CARTO_ATTRIBUTION, CARTO_TILES, effectiveBasemap, emptyStyle, ESRI_IMAGERY, ESRI_LABELS, ESRI_ROADS, isLightBasemap, TOPO_PAPER, type BasemapMode, type MapBackground } from './MapCanvas'
 import { syncTopo, TOPO_HILLSHADE_PAINT } from './layers/topo'
 import { followTilt, syncHaze } from './layers/haze'
 import { useResolvedTheme } from '../../lib/theme'
@@ -2511,49 +2511,14 @@ export function NetworkMap({
       }
     }
 
-    const ensureHybrid = () => {
-      if (!map.getSource('esri-imagery')) {
-        map.addSource('esri-imagery', {
-          type: 'raster',
-          tiles: [
-            'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-          ],
-          tileSize: 256,
-          attribution: '© Esri, Maxar, Earthstar Geographics',
-        })
-      }
-      if (!map.getSource('esri-labels')) {
-        map.addSource('esri-labels', {
-          type: 'raster',
-          tiles: [
-            'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-          ],
-          tileSize: 256,
-          attribution: '© Esri',
-        })
-      }
-      if (!map.getLayer('esri-imagery')) {
-        map.addLayer(
-          {
-            id: 'esri-imagery',
-            type: 'raster',
-            source: 'esri-imagery',
-            paint: { 'raster-opacity': 1 },
-          },
-          insertBefore,
-        )
-      }
-      if (!map.getLayer('esri-labels')) {
-        map.addLayer(
-          {
-            id: 'esri-labels',
-            type: 'raster',
-            source: 'esri-labels',
-            paint: { 'raster-opacity': 0.95 },
-          },
-          insertBefore,
-        )
-      }
+    const ensureImagery = (refs: boolean) => {
+      if (!map.getSource('esri-imagery')) map.addSource('esri-imagery', ESRI_IMAGERY)
+      if (!map.getLayer('esri-imagery')) map.addLayer({ id: 'esri-imagery', type: 'raster', source: 'esri-imagery', paint: { 'raster-opacity': 1 } }, insertBefore)
+      if (!refs) return
+      if (!map.getSource('esri-roads')) map.addSource('esri-roads', ESRI_ROADS)
+      if (!map.getSource('esri-labels')) map.addSource('esri-labels', ESRI_LABELS)
+      if (!map.getLayer('esri-roads')) map.addLayer({ id: 'esri-roads', type: 'raster', source: 'esri-roads', paint: { 'raster-opacity': 0.9 } }, insertBefore)
+      if (!map.getLayer('esri-labels')) map.addLayer({ id: 'esri-labels', type: 'raster', source: 'esri-labels', paint: { 'raster-opacity': 0.95 } }, insertBefore)
     }
 
     const setVis = (id: string, visible: boolean) => {
@@ -2586,12 +2551,14 @@ export function NetworkMap({
       setVis('osm', false)
       setVis('esri-imagery', false)
       setVis('esri-labels', false)
+      setVis('esri-roads', false)
       map.setPaintProperty('background', 'background-color', TOPO_PAPER)
     } else if (basemap === 'light' || basemap === 'dark') {
       ensureCarto(basemap)
       setVis('osm', false)
       setVis('esri-imagery', false)
       setVis('esri-labels', false)
+      setVis('esri-roads', false)
       setVis(`canvas-${basemap}`, true)
       map.setPaintProperty('background', 'background-color', basemap === 'light' ? '#f2f3f0' : '#0e0e10')
     } else if (basemap === 'custom') {
@@ -2599,6 +2566,7 @@ export function NetworkMap({
       setVis('osm', false)
       setVis('esri-imagery', false)
       setVis('esri-labels', false)
+      setVis('esri-roads', false)
       setVis('custom-tiles', true)
       map.setPaintProperty('background', 'background-color', '#dbe4ee')
     } else if (basemap === 'osm') {
@@ -2606,17 +2574,21 @@ export function NetworkMap({
       setVis('osm', true)
       setVis('esri-imagery', false)
       setVis('esri-labels', false)
+      setVis('esri-roads', false)
       map.setPaintProperty('background', 'background-color', '#dbe4ee')
-    } else if (basemap === 'hybrid') {
-      ensureHybrid()
+    } else if (basemap === 'satellite' || basemap === 'hybrid') {
+      const refs = basemap === 'hybrid'
+      ensureImagery(refs)
       setVis('osm', false)
       setVis('esri-imagery', true)
-      setVis('esri-labels', true)
+      setVis('esri-labels', refs)
+      setVis('esri-roads', refs)
       map.setPaintProperty('background', 'background-color', '#0b1220')
     } else {
       setVis('osm', false)
       setVis('esri-imagery', false)
       setVis('esri-labels', false)
+      setVis('esri-roads', false)
       map.setPaintProperty('background', 'background-color', basemap === 'projected-light' ? BLANK_LIGHT : BLANK_DARK)
     }
     if (map.getLayer('subs-fill')) {
@@ -2998,7 +2970,7 @@ export function NetworkMap({
         map.setPaintProperty(
           'mesh-2d-outline',
           'line-color',
-          basemap === 'hybrid' || basemap === 'osm' ? '#64748b' : '#94a3b8',
+          basemap === 'satellite' || basemap === 'hybrid' || basemap === 'osm' ? '#64748b' : '#94a3b8',
         )
         map.setLayerZoomRange('mesh-2d-outline', 0, 24)
       }
