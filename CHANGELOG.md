@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Downtown Exton 2D example remeshed with MeshKit**
+- The Downtown Exton 2D flood example now uses a HydroCouple MeshKit mesh in place of the regular 20 ft grid. It has 11,000 cells instead of 90,000: fine along the creeks and at every storm-sewer structure, and coarse on open ground. The run window is now 11:00 to 14:30, ending after the 13:45 peak. A run takes under a minute (47 s, or 29 s for Wider creek), where it used to take 2.5 minutes. The flooded area (38 vs 36 acres over 0.5 ft) and peak water levels (median difference 0.02 ft) match the old grid. The online example is now about 18 MB to download instead of 26 MB.
+- Fixed outflow at the edges of the Exton 2D mesh. The build numbered each triangle's edges v1-v2, v2-v3, v3-v1, but OpenSWMM numbers them by the opposite vertex, so most of the normal-depth outflow edges landed on interior edges and were ignored (only 112 of 1,140 worked). With all of them working, water leaves the downstream end of the valley as intended. Exton Groundwater shares this code and picks up the fix the next time it is rebuilt.
+
 **Terrain on the map**
 - Two new rows under Layers → Reference layers, both off every time a model opens:
   - **Terrain shading**: soft shaded relief of the ground under the model, like a terrain map. Tuned for light and dark basemaps.

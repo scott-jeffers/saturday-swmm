@@ -14,14 +14,18 @@ there. This example adds:
 - **Surface roughness**: Manning's n from NLCD 2021 fractional impervious surface (MRLC), from
   0.016 on pavement to 0.06 on open ground.
 - **Storm**: NOAA Atlas 14, Volume 2, 100-year 1-hour depth (2.83 in) at 40.0282 N 75.6282 W,
-  as an alternating-block cloudburst from 11:30 to 12:30.
+  as an alternating-block cloudburst from 11:30 to 12:30, run to 14:30 (the flooding peaks
+  around 13:45).
+- **Mesh**: made with HydroCouple MeshKit (Saturday-SWMM's mesher): about 11,000 triangles, about
+  30 ft along the creeks and at each storm-sewer structure, up to 120 ft on open ground, and
+  finer where the lidar bends.
 
 ## Assumed, not real
 
 Everything assumed in the 1D example, and also: the mesh area (hand-drawn on the valley floor),
-the 20 ft regular triangle mesh, bank heights taken from where each lidar cross-section first
-rises 2.5 ft above its bed, the coupling of every junction on the mesh to its nearest vertex and
-its exchange area, normal-depth outflow on every outer edge of the mesh, and no rain or
+the mesh sizes, bank heights taken from where each lidar cross-section first
+rises 2.5 ft above its bed, the coupling of every junction on the mesh to its own (or the nearest) vertex
+and its exchange area, normal-depth outflow on every outer edge of the mesh, and no rain or
 infiltration on the mesh itself (rain falls on the subcatchments). Buildings are not cut out of
 the mesh. The lidar is bare earth, so bridges and culverts appear as solid road embankments on
 the surface; water passes under them only in the 1D network.

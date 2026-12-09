@@ -11,23 +11,30 @@ around the crossroads of Lincoln Highway (Business US 30) and Pottstown Pike (PA
 * Terrain: USGS 3DEP 1 m lidar (2024, ``PA_17County_D24``), read straight from the
   USGS staged-products bucket and averaged to 5 ft. Each mesh vertex takes the
   ground height under it.
-* Mesh: a regular 20 ft triangle grid, clipped to the valley floor (the app's mesh layout
-  when this example was made; the app now meshes with HydroCouple MeshKit). Manning's n
-  follows NLCD 2021 imperviousness: about 0.016 on pavement, up to 0.06 on grass and woods.
+* Mesh: HydroCouple MeshKit, the app's mesher (about 11,000 cells). Cells are about 30 ft
+  along the creeks, which the mesh follows as break lines, and at each storm-sewer
+  structure, which gets its own vertex. They grow to 120 ft on the open floodplain and
+  shrink where the lidar bends. The outline gets a vertex in every channel it crosses, so
+  it never dams a creek. Manning's n follows NLCD 2021 imperviousness: about 0.016 on
+  pavement, up to 0.06 on grass and woods. (Until December 2026 this was a regular 20 ft
+  grid of 90,000 cells. The flooded area and peak levels match it closely, and the run
+  takes about a third of the time.)
 * Coupling: every storm-sewer structure and creek node on the mesh exchanges water
   with the surface, both ways. Creek cross-sections stop at their banks inside the
   mesh, so water that leaves the channel runs out over the floodplain in 2D
   instead of being held in a 15 ft deep 1D section.
-* Edges: water leaves the mesh at normal depth on every outer edge.
+* Edges: water leaves the mesh at normal depth on every outer edge (OpenSWMM numbers a
+  triangle's edges by the vertex opposite them; see ``boundary_edges``).
 * Rain falls on the subcatchments only (``RAINFALL_MODE NONE``); the surface gets
   what the sewers and creeks can't carry.
 * Storm: the NOAA Atlas 14 100-year 1-hour cloudburst (2.83 in), 11:30 to 12:30,
-  run 11:00 to 16:00 with 5-minute reporting.
+  run 11:00 to 14:30 with 5-minute reporting. The flooding peaks around 13:45, as the
+  creek brings down the upstream runoff; the short window keeps the run under a minute.
 
 A second scenario, **Wider creek**, widens every creek channel on the mesh (Valley Creek,
 Lionville Run and the short tributary reaches) 2.5 times at bank-full, with the same depth
 and slope: benched channels, the kind of restoration that keeps more of a storm in the
-creek. It roughly halves the flooded area.
+creek. It cuts the flooded area by more than half.
 
 Outputs: ``examples/Exton_2D`` (app). For the browser viewer, package each run with
 ``scripts/build_viewer_2d_example.py``::
@@ -71,7 +78,15 @@ AOI = [
     (2563500, 261300), (2565200, 262400), (2566300, 262400), (2566300, 261400),
     (2564700, 260400), (2563600, 259500), (2562300, 259000), (2560600, 258300),
 ]
+#: Nodes closer than 1.5 × CELL_FT to the mesh edge stay 1D.
 CELL_FT = 20.0
+#: MeshKit sizing (ft): smallest cell along the creeks and at structures, largest on the
+#: open floodplain, the lidar fit that splits a cell, and how fast cells grow away from
+#: the creeks and structures.
+MESH_MIN_FT = 30.0
+MESH_MAX_FT = 120.0
+MESH_TERRAIN_TOL_FT = 3.0
+MESH_GRADATION = 0.5
 DEM_RES_FT = 5.0
 LIDAR = (
     "/vsicurl/https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/"
@@ -80,7 +95,7 @@ LIDAR = (
 LIDAR_TILES = ("x44y443", "x44y444")
 
 STORM_FILE = "100-year-1-hour-cloudburst.dat"
-START, END = "11:00:00", "16:00:00"
+START, END = "11:00:00", "14:30:00"
 REPORT_START, REPORT_STEP = "11:00:00", "00:05:00"
 
 #: Exchange area at a creek node, as a share of its bank-full channel area: the
@@ -189,40 +204,106 @@ def mannings_from_nlcd(xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
 
 
 # ---------------------------------------------------------------- mesh
-def build_mesh(dem: Path):
-    """The shipped example's regular 20 ft grid, kept here so the example rebuilds as published.
+def _ring_with_low_points(poly: Polygon, dem: Path) -> list[tuple[float, float]]:
+    """The mesh outline with a vertex at every channel it crosses.
 
-    The app itself now meshes with HydroCouple MeshKit (app/services/mesh_generate_service.py);
-    this example predates that and keeps its uniform grid so its results stay comparable.
+    Vertex heights come from the lidar under each vertex, so an outline edge that steps from
+    bank to bank over a creek or swale would dam it, and water reaching that edge of the mesh
+    could not leave. Walking the outline every 5 ft, each spot at least 1 ft lower than the
+    ground 40 ft to either side becomes an outline vertex.
     """
+    edge = poly.exterior
+    ds = np.arange(0.0, edge.length, 5.0)
+    pts = [edge.interpolate(d) for d in ds]
+    z = sample(dem, np.array([q.x for q in pts]), np.array([q.y for q in pts]))
+    k = 8  # 40 ft either side
+    zz = np.concatenate([z[-k:], z, z[:k]])
+    cuts = []
+    for i in range(len(z)):
+        w = zz[i:i + 2 * k + 1]
+        if np.isfinite(z[i]) and z[i] <= np.nanmin(w) and min(np.nanmax(w[:k]), np.nanmax(w[k + 1:])) - z[i] >= 1.0:
+            cuts.append(float(ds[i]))
+    corners = [(edge.project(Point(c)), c) for c in list(edge.coords)[:-1]]
+    extra = [(d, tuple(edge.interpolate(d).coords[0])) for d in cuts]
+    ring, last = [], None
+    for d, c in sorted(corners + extra, key=lambda r: r[0]):
+        if last is None or d - last > 1.0:
+            ring.append(c)
+            last = d
+    return ring
+
+
+def build_mesh(dem: Path, src: "Inp"):
+    """Mesh the valley floor with HydroCouple MeshKit, the app's mesher.
+
+    Cells are about MESH_MIN_FT along the creeks (which the mesh follows as break lines) and
+    at every storm-sewer structure (each becomes a mesh vertex, so it couples to the ground
+    right above it), and grow to MESH_MAX_FT on the open floodplain. Where the lidar bends
+    more than MESH_TERRAIN_TOL_FT away from a flat cell, MeshKit splits the cell further.
+    No fine corridor is forced along the creeks: small cells in deep water set the 2D time
+    step, and a corridor of them made the run slower than the old 20 ft grid.
+    """
+    from app.services import meshkit_adapter as mk
+    from app.services.mesh_generate_service import (
+        _clean_breaklines, _thread_points, read_dem_raster,
+    )
+
     poly = Polygon(AOI)
-    minx, miny, maxx, maxy = poly.bounds
-    nx = int((maxx - minx) / CELL_FT) + 1
-    ny = int((maxy - miny) / CELL_FT) + 1
-    gx = minx + np.arange(nx) * CELL_FT
-    gy = miny + np.arange(ny) * CELL_FT
-    X, Y = np.meshgrid(gx, gy)
-    tris = []
-    for iy in range(ny - 1):
-        for ix in range(nx - 1):
-            v00, v10 = iy * nx + ix, iy * nx + ix + 1
-            v01, v11 = (iy + 1) * nx + ix, (iy + 1) * nx + ix + 1
-            if (ix + iy) % 2 == 0:
-                tris += [(v00, v10, v11), (v00, v11, v01)]
-            else:
-                tris += [(v00, v10, v01), (v10, v11, v01)]
-    tris = np.array(tris, dtype="int64")
-    xs, ys = X.ravel(), Y.ravel()
-    # Keep triangles whose centroid is on the valley floor, then renumber their vertices.
-    cx, cy = xs[tris].mean(axis=1), ys[tris].mean(axis=1)
-    keep = np.array([poly.covers(Point(x, y)) for x, y in zip(cx, cy)])
-    tris = tris[keep]
-    used = np.unique(tris)
-    renum = np.full(len(xs), -1, dtype="int64")
-    renum[used] = np.arange(len(used))
-    tris = renum[tris]
-    z = sample(dem, xs[used], ys[used])
-    verts = np.column_stack([xs[used], ys[used], z]).astype("float64")
+    inner = poly.buffer(-1.5 * CELL_FT)
+    co = {t[0]: (float(t[1]), float(t[2])) for _, t in src.rows("COORDINATES")}
+    bends: dict[str, list[tuple[float, float]]] = {}
+    for _, t in src.rows("VERTICES"):
+        bends.setdefault(t[0], []).append((float(t[1]), float(t[2])))
+    shape = {t[0]: t[1] for _, t in src.rows("XSECTIONS")}
+    creeks = [
+        [co[t[1]], *bends.get(lid, []), co[t[2]]]
+        for _, t in src.rows("CONDUITS")
+        for lid in (t[0],)
+        if shape.get(lid) == "IRREGULAR" and t[1] in co and t[2] in co
+    ]
+    on_mesh = sorted(n for _, t in src.rows("JUNCTIONS") for n in (t[0],) if n in co and inner.contains(Point(co[n])))
+    creek_nodes = {t[i] for _, t in src.rows("CONDUITS") if shape.get(t[0]) == "IRREGULAR" for i in (1, 2)}
+    lines = _clean_breaklines(creeks, inner, MESH_MIN_FT)
+    # A structure becomes a mesh vertex only when it is at least a smallest cell from the
+    # structures already placed and from the creek lines (creek nodes first, they sit on
+    # them). Closer ones would leave slivers whose short time step slows the whole 2D run;
+    # they couple to the nearest free vertex instead.
+    from scipy.spatial import cKDTree
+    from shapely.geometry import MultiLineString
+
+    creek_geom = MultiLineString(lines) if lines else None
+    nodes: list[str] = []
+    for nd in sorted(on_mesh, key=lambda k: (k not in creek_nodes, k)):
+        p = co[nd]
+        if nodes and cKDTree([co[k] for k in nodes]).query(p)[0] < MESH_MIN_FT:
+            continue
+        if nd not in creek_nodes and creek_geom is not None and creek_geom.distance(Point(p)) < MESH_MIN_FT:
+            continue
+        nodes.append(nd)
+    points = {n: co[n] for n in nodes}
+    lines = _thread_points(lines, points, MESH_MIN_FT)
+    ring = _ring_with_low_points(poly, dem)
+    ft = 0.3048006096  # US survey foot
+    out = mk.run(mk.MeshJob(
+        outer=ring,
+        max_size=MESH_MAX_FT,
+        min_size=MESH_MIN_FT,
+        breaklines=lines,
+        fixed_points=[points[n] for n in nodes],
+        near_size=1.5 * MESH_MIN_FT,
+        raster=read_dem_raster(dem, poly.buffer(50).bounds, min_spacing=MESH_MIN_FT),
+        terrain_tolerance=MESH_TERRAIN_TOL_FT,
+        gradation=MESH_GRADATION,
+        horizontal_metres_per_unit=ft,
+        vertical_metres_per_unit=ft,
+        crs="EPSG:2272",
+    ))
+    for w in out.warnings:
+        print(f"  MeshKit: {w}")
+    tris = np.asarray(out.triangles, dtype="int64")
+    xy = np.asarray(out.vertices, dtype="float64")[:, :2]
+    z = sample(dem, xy[:, 0], xy[:, 1])
+    verts = np.column_stack([xy, z])
     cx = verts[tris, 0].mean(axis=1)
     cy = verts[tris, 1].mean(axis=1)
     n = mannings_from_nlcd(cx, cy)
@@ -230,9 +311,15 @@ def build_mesh(dem: Path):
 
 
 def boundary_edges(tris: np.ndarray) -> list[tuple[int, int]]:
+    """Exterior edges as (triangle, OpenSWMM local edge).
+
+    OpenSWMM numbers a triangle's edges by the vertex opposite them: edge k joins the two
+    vertices other than vertex k (edge 0 = v2-v3). Numbering them v1-v2, v2-v3, v3-v1 instead
+    put most of the outflow edges on interior edges, where the engine ignores them.
+    """
     occ: dict[tuple[int, int], list[tuple[int, int]]] = {}
     for ti, (a, b, c) in enumerate(tris):
-        for e, (p, q) in enumerate(((a, b), (b, c), (c, a))):
+        for e, (p, q) in enumerate(((b, c), (c, a), (a, b))):
             occ.setdefault((min(p, q), max(p, q)), []).append((ti, e))
     return sorted(v[0] for v in occ.values() if len(v) == 1)
 
@@ -434,11 +521,10 @@ def main() -> int:
         fetch_lidar(dem, (x0 - 100, y0 - 100, x1 + 100, y1 + 100))
         print(f"  lidar: {dem.stat().st_size / 1e6:.1f} MB")
 
-    verts, tris, n = build_mesh(dem)
+    base_text = SRC_INP.read_text()
+    verts, tris, n = build_mesh(dem, Inp(base_text))
     edges = boundary_edges(tris)
     print(f"  mesh: {len(verts):,} vertices, {len(tris):,} triangles, {len(edges):,} outer edges")
-
-    base_text = SRC_INP.read_text()
 
     # storms and map extras
     shutil.copytree(SRC_DIR / "storms", OUT / "storms", dirs_exist_ok=True)
