@@ -371,7 +371,14 @@ class RunService:
             from app.services.lid_reports import prepare_run_inp
 
             engine_inp = prepare_run_inp(inp_path)
+            from app.services.lid_node_record import LidNodeRecorder
+
             with Solver(str(engine_inp), str(rpt_path), str(out_path)) as solver:
+                # Storage-node LIDs layer by layer (the .out has only their depth).
+                try:
+                    lid_layers: LidNodeRecorder | None = LidNodeRecorder(solver)
+                except Exception:
+                    lid_layers = None
                 expected_steps = _estimate_expected_steps(inp_path, solver)
                 total_sim_s = max(
                     (solver.end_datetime - solver.start_datetime).total_seconds(),
@@ -414,6 +421,11 @@ class RunService:
                     step_count += 1
                     if not elapsed_td or elapsed_td.total_seconds() <= 0:
                         break
+                    if lid_layers is not None:
+                        try:
+                            lid_layers.sample()
+                        except Exception:
+                            lid_layers = None
 
                     now = time.monotonic()
                     if now - last_update_wall >= MIN_UPDATE_INTERVAL_S:
@@ -465,6 +477,16 @@ class RunService:
                             expected_steps=expected_steps,
                         )
                         return
+
+            try:
+                if lid_layers is not None:
+                    lid_layers.write(out_path)
+                else:
+                    from app.services.lid_node_record import path_for
+
+                    path_for(out_path).unlink(missing_ok=True)
+            except Exception:
+                pass
 
             # Ensure next results read picks up the new HDF5 / OUT, not a stale handle.
             try:

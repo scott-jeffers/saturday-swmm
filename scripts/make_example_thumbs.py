@@ -147,6 +147,56 @@ def draw_flood(ss2d, inp, name, extra=None, bands=FLOOD_BANDS):
     (OUT / f"{name}.svg").write_text("".join(o))
     print(name, int((env >= 0.05).sum()) if not extra else f"{extra} envelope", "cells")
 
+def draw_roof_block(ss2d, inp, name):
+    """The blue-green roof example: each street's roofs in its roof colour, and the peak flood in the streets."""
+    import gzip, json, struct
+    import numpy as np
+    b = gzip.open(ss2d).read()
+    n = struct.unpack("<I", b[8:12])[0]
+    h = json.loads(b[12:12 + n]); off = 12 + n; off += (-off) % 8
+    nv, nt = h["vertex_count"], h["triangle_count"]
+    v = np.frombuffer(b, "<f8", nv * 2, off).reshape(-1, 2); off += nv * 16
+    t = np.frombuffer(b, "<u4", nt * 3, off).reshape(-1, 3); off += nt * 12
+    env = np.frombuffer(b, "<f4", nt, off)
+    sec = sections(inp.read_text(errors="replace"))
+    polys = {}
+    for r in sec.get("POLYGONS", []):
+        if len(r) >= 3 and "STREET" not in r[0]: polys.setdefault(r[0], []).append((float(r[1]), float(r[2])))
+    pts = np.array([p for ps in polys.values() for p in ps] + v.tolist())
+    x0, y0 = pts.min(axis=0); x1, y1 = pts.max(axis=0)
+    sc = min((W - 2 * PAD) / (x1 - x0), (H - 2 * PAD) / (y1 - y0))
+    ox = (W - (x1 - x0) * sc) / 2; oy = (H - (y1 - y0) * sc) / 2
+    T = lambda p: (round(ox + (p[0] - x0) * sc, 1), round(H - (oy + (p[1] - y0) * sc), 1))
+    o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}">', f'<rect width="{W}" height="{H}" fill="#eef2f5"/>']
+    col = {"CONV": "#9aa0a8", "GREEN": "#4f9d4a", "BLUE": "#2c9fb8"}
+    # The streets, then peak depth (m) on a 2 px grid in three shades.
+    G = 2.0
+    c = v[t].mean(axis=1)
+    ix = ((ox + (c[:, 0] - x0) * sc) / G).astype(int); iy = ((H - (oy + (c[:, 1] - y0) * sc)) / G).astype(int)
+    nx, ny = int(W / G) + 1, int(H / G) + 1
+    mesh = np.zeros((ny, nx), bool); mesh[iy, ix] = True
+    dep = np.zeros((ny, nx)); np.maximum.at(dep, (iy, ix), env)
+    def runs(mask, fill):
+        d = []
+        for r in range(ny):
+            row = mask[r]; k = 0
+            while k < nx:
+                if row[k]:
+                    e = k
+                    while e < nx and row[e]: e += 1
+                    d.append(f"M{k*G:g} {r*G:g}h{(e-k)*G:g}v{G:g}h{-(e-k)*G:g}z"); k = e
+                else: k += 1
+        if d: o.append(f'<path d="{"".join(d)}" fill="{fill}"/>')
+    runs(mesh, "#cbd5dd")
+    for lo, hi, fill in ((0.03, 0.15, "#93c5fd"), (0.15, 0.3, "#3b82f6"), (0.3, 99, "#1e3a8a")):
+        runs((dep >= lo) & (dep < hi), fill)
+    for k, ps in polys.items():
+        q = [T(p) for p in ps]
+        o.append(f'<path d="M{"L".join(f"{a} {b}" for a, b in q)}Z" fill="{col[k.split("_")[0]]}" stroke="#eef2f5" stroke-width="0.8"/>')
+    o.append("</svg>")
+    (OUT / f"{name}.svg").write_text("".join(o))
+    print(name, int((env >= 0.03).sum()), "flooded cells")
+
 draw(EX / "bellinge.inp", "bellinge")
 draw(EX / "bellinge-2d/bellinge-2d.inp", "bellinge-2d", flood=True)
 draw(EX / "lid-sample/lid-sample.inp", "lid")
@@ -157,3 +207,4 @@ draw(EX / "storage-lid/storage-lid.inp", "storage-lid")
 draw(EX / "green-roof/green-roof.inp", "green-roof")
 draw_flood(EX / "exton-2d/exton-2d.ss2d.gz", EX / "exton-2d/exton-2d.inp", "exton-2d")
 draw_flood(EX / "exton-groundwater/exton-groundwater.ss2d.gz", EX / "exton-groundwater/exton-groundwater.inp", "exton-groundwater", extra="gw_depth", bands=GW_DEPTH_BANDS)
+draw_roof_block(EX / "blue-green-roof/blue-green-roof.ss2d.gz", EX / "blue-green-roof/blue-green-roof.inp", "blue-green-roof")

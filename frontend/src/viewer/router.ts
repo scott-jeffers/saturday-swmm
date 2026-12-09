@@ -17,6 +17,7 @@ import T from './tables.json'
 import { BACKEND_PREFIXES, backendStarted, callBackend } from './py/backend'
 import { noaaPfdsCsv, openMeteoArchive, openMeteoForecast, WebDataError } from './web'
 import { checkModel, getOptions, getSection, listSections } from './tools'
+import { readLidLayers } from '../lib/lidLayers'
 
 declare const __APP_VERSION__: string
 const VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'
@@ -725,6 +726,10 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
       if (seg[0] === 'runs' && seg[1] === 'archive' && seg.length === 4 && seg[3] === 'lid-reports') {
         const r = resultSet(seg[2])
         return ok({ reports: (r.lidReports ?? []).map((x) => ({ file: x.name, text: x.text, subcatchment: null, lid: null, note: null })) })
+      }
+      // /api/runs/archive/{id}/lid-node-layers: storage-node LIDs cell by cell
+      if (seg[0] === 'runs' && seg[1] === 'archive' && seg.length === 4 && seg[3] === 'lid-node-layers') {
+        return ok(readLidLayers(resultSet(seg[2]).lidLayers, q.get('node')))
       }
       // /api/runs/archive/{id}/series/{kind}/{oid}
       if (seg[0] === 'runs' && seg[1] === 'archive' && seg[3] === 'series' && seg.length === 6)
