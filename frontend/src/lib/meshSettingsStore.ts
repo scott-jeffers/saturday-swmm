@@ -1,7 +1,16 @@
-/** Shared 2D mesh generation UI state (Map AOI + Settings page). */
+/** Shared 2D mesh generation UI state (Map AOI + Settings page). Meshes come from HydroCouple MeshKit. */
 
 export type MeshSettingsState = {
+  /** Largest cell (nominal edge length, project CRS units). */
   cellSize: number
+  /** Smallest cell, along creeks and break lines; null = half the largest. */
+  minCellSize: number | null
+  /** Largest gap between mesh and DEM, model length units; null = 0.1 m / 0.33 ft. */
+  terrainTolerance: number | null
+  followChannels: boolean
+  pinNodes: boolean
+  /** GIS vector layers whose lines the mesh follows (streets, curbs, walls). */
+  breaklineLayerIds: string[]
   mannings: number
   demId: string
   aoiPolygon: number[][] | null
@@ -11,6 +20,11 @@ export type MeshSettingsState = {
 
 const defaultState: MeshSettingsState = {
   cellSize: 10,
+  minCellSize: null,
+  terrainTolerance: null,
+  followChannels: true,
+  pinNodes: true,
+  breaklineLayerIds: [],
   mannings: 0.03,
   demId: '',
   aoiPolygon: null,

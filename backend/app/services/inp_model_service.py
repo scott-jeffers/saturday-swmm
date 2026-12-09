@@ -3008,12 +3008,14 @@ class InpModelService:
         *,
         vertices: list[tuple[float, float, float]],
         triangles: list[tuple[int, int, int, float]],
+        vertex_node_map: Optional[list[tuple[int, str, float]]] = None,
         output_file: Optional[str] = None,
         dry_depth: Optional[float] = None,
         report_2d: bool = True,
         replace: bool = True,
     ) -> dict[str, Any]:
-        """Write/replace [2D_OPTIONS], [2D_VERTICES], [2D_TRIANGLES]."""
+        """Write/replace [2D_OPTIONS], [2D_VERTICES], [2D_TRIANGLES] and, when given,
+        [2D_VERTEX_NODE_MAP] rows (vertex, node, discharge coefficient)."""
         from app.services.twod_mesh_service import twod_mesh_service
 
         model = self.load(inp_path)
@@ -3073,11 +3075,17 @@ class InpModelService:
         lines = self._insert_section(lines, "2D_OPTIONS", options_body)
         lines = self._insert_section(lines, "2D_VERTICES", vert_body)
         lines = self._insert_section(lines, "2D_TRIANGLES", tri_body)
+        if vertex_node_map:
+            map_body = [";;  VERTEX   SWMM_NODE_NAME   CD\n"]
+            for vid, node, cd in sorted(vertex_node_map):
+                map_body.append(f"{vid:8d}  {node}  {cd:g}\n")
+            lines = self._insert_section(lines, "2D_VERTEX_NODE_MAP", map_body)
         self._write_lines(inp_path, lines)
         twod_mesh_service.invalidate()
         return {
             "vertex_count": len(vertices),
             "triangle_count": len(triangles),
+            "coupled_nodes": len(vertex_node_map or []),
             "output_file": out_name,
         }
 
