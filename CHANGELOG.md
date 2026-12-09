@@ -5,6 +5,8 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+- Model library: the 78 models in Bob Dickinson's library whose stored results (.out) come from a failed SWMM run are greyed out with a "Can't open" button, and hovering one says which SWMM error the run hit. The catalog builder now reads the last 8 bytes of each .out to find them. The "Only models with results" filter leaves them out.
+
 ## [0.63.0] - 2026-12-08
 
 A redesigned Graphs tab, quick graphs and profiles on the map, scenario delete, a simpler Rainfall page with design storms and climate adjustments, a Profile and LID upgrade, the Downtown Exton 2D flood example, and fixes from an end-to-end check of the whole app.

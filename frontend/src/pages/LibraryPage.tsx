@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, BookOpen, ExternalLink, FolderGit2, Loader2, Plus, Search, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useDeferredValue, useMemo, useState } from 'react'
-import { Button, useToast } from '../components/ui'
+import { Button, Tooltip, useToast } from '../components/ui'
 import { useViewerOpen } from '../hooks/useViewerOpen'
 import { cn } from '../lib/cn'
 import {
@@ -27,6 +27,7 @@ import {
   type LibraryCatalog,
   type LibraryFilter,
   type LibraryModel,
+  unopenableReason,
 } from '../viewer/library'
 
 const PAGE = 60
@@ -370,8 +371,13 @@ function ModelCard({ m, repo, branch, busy, disabled, onOpen }: { m: LibraryMode
     m.s ? `${m.s.toLocaleString('en-US')} subcatchments` : null,
   ].filter(Boolean)
   const st = m.st ? STATUS[m.st] : null
-  return (
-    <li className="flex flex-col rounded-xl border border-border bg-elevated p-3.5 transition-colors hover:border-border-strong">
+  const blocked = unopenableReason(m)
+  const card = (
+    <li
+      className={cn('flex flex-col rounded-xl border border-border p-3.5 transition-colors', blocked ? 'bg-fg/[0.03] opacity-55 grayscale' : 'bg-elevated hover:border-border-strong')}
+      aria-disabled={blocked ? true : undefined}
+      aria-description={blocked ?? undefined}
+    >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="truncate font-mono text-[13px] font-semibold text-fg" title={m.p}>
@@ -392,9 +398,9 @@ function ModelCard({ m, repo, branch, busy, disabled, onOpen }: { m: LibraryMode
         </div>
       )}
       <div className="mt-auto flex items-center gap-1 pt-3">
-        <Button size="sm" variant="primary" onClick={onOpen} disabled={disabled}>
+        <Button size="sm" variant={blocked ? 'outline' : 'primary'} onClick={onOpen} disabled={disabled || Boolean(blocked)}>
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-          {busy ? 'Opening…' : 'Open'}
+          {blocked ? 'Can’t open' : busy ? 'Opening…' : 'Open'}
         </Button>
         {m.md && (
           <a href={githubUrl(repo, branch, m.p.slice(0, -4) + '.md')} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-muted hover:bg-fg/[0.06] hover:text-fg">
@@ -407,6 +413,7 @@ function ModelCard({ m, repo, branch, busy, disabled, onOpen }: { m: LibraryMode
       </div>
     </li>
   )
+  return blocked ? <Tooltip content={blocked} side="top">{card}</Tooltip> : card
 }
 
 function Tag({ children, strong }: { children: React.ReactNode; strong?: boolean }) {
