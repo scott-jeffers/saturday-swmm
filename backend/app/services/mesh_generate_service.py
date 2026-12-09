@@ -161,10 +161,10 @@ def bbox_polygon(minx: float, miny: float, maxx: float, maxy: float) -> list[tup
     return [(minx, miny), (maxx, miny), (maxx, maxy), (minx, maxy)]
 
 
-def _domain(polygon: Sequence[tuple[float, float]]):
+def _domain(polygon: Sequence[tuple[float, float]], holes: Sequence[Sequence[tuple[float, float]]] = ()):
     from shapely.geometry import Polygon
 
-    poly = Polygon(polygon)
+    poly = Polygon(polygon, [h for h in holes if len(h) >= 3])
     if not poly.is_valid:
         poly = poly.buffer(0)
     if poly.is_empty or poly.area <= 0:
@@ -179,6 +179,7 @@ def prepare_sources(
     breaklines: Sequence[Sequence[tuple[float, float]]],
     fixed_points: dict[str, tuple[float, float]],
     min_size: float,
+    holes: Sequence[Sequence[tuple[float, float]]] = (),
 ) -> tuple[list[tuple[float, float]], list[list[tuple[float, float]]], list[list[tuple[float, float]]], dict[str, tuple[float, float]], list[str]]:
     """Clean the geometry for MeshKit.
 
@@ -192,7 +193,7 @@ def prepare_sources(
     from shapely.geometry import Point
 
     warnings: list[str] = []
-    domain = _domain(polygon)
+    domain = _domain(polygon, holes)
     inset = domain.buffer(-0.5 * min_size)
     if inset.is_empty:
         inset = domain
@@ -587,6 +588,7 @@ class MeshGenerateService:
         terrain_tolerance: Optional[float] = None,
         breaklines: Sequence[Sequence[tuple[float, float]]] = (),
         fixed_points: Optional[dict[str, tuple[float, float]]] = None,
+        holes: Sequence[Sequence[tuple[float, float]]] = (),
         gradation: float = 0.25,
         horizontal_unit: str = "m",
         vertical_unit: str = "m",
@@ -598,7 +600,8 @@ class MeshGenerateService:
         ``max_size``/``min_size`` are nominal cell edge lengths in XY units (``min_size`` defaults
         to half ``max_size``). Terrain comes from
         ``raster``, else ``dem_path``, else the project DEM ``dem_layer_id``; ``constant_z``
-        meshes a flat surface. ``fixed_points`` (name → XY) become vertices, reported in
+        meshes a flat surface. ``holes`` are rings left out of the mesh (buildings, islands).
+        ``fixed_points`` (name → XY) become vertices, reported in
         ``node_vertices``. ``terrain_tolerance`` is in Z units (default 0.1 m).
         """
         if max_size <= 0:
@@ -609,7 +612,7 @@ class MeshGenerateService:
         mannings = mannings_n if mannings_n > 0 else 0.03
 
         outer, holes, lines, pins, warnings = prepare_sources(
-            polygon, breaklines, dict(fixed_points or {}), min_size
+            polygon, breaklines, dict(fixed_points or {}), min_size, holes=holes
         )
 
         if raster is None and constant_z is None:

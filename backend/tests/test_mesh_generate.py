@@ -65,6 +65,16 @@ def test_flat_mesh_follows_the_polygon_exactly():
     assert mesh.report["status"].startswith("complete")
 
 
+def test_holes_are_left_out():
+    hole = [(80.0, 80.0), (120.0, 80.0), (120.0, 120.0), (80.0, 120.0)]
+    mesh = MeshGenerateService().build(polygon=SQUARE, holes=[hole], max_size=15.0, constant_z=0.0)
+    v = np.asarray(mesh.vertices)
+    t = np.asarray([tri[:3] for tri in mesh.triangles])
+    c = v[t].mean(axis=1)
+    assert not ((c[:, 0] > 80) & (c[:, 0] < 120) & (c[:, 1] > 80) & (c[:, 1] < 120)).any()
+    assert len(mesh.triangles) > 50
+
+
 def test_triangles_are_counter_clockwise():
     mesh = MeshGenerateService().build(polygon=SQUARE, max_size=20.0, constant_z=0.0)
     v = np.asarray(mesh.vertices)
