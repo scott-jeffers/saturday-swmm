@@ -1961,11 +1961,11 @@ class InpModelService:
     # Deleting the object removes these rows. TAGS rows are "<Kind> <id> <tag>".
     _NODE_KEYED = (
         "JUNCTIONS", "OUTFALLS", "STORAGE", "DIVIDERS", "COORDINATES",
-        "INFLOWS", "DWF", "RDII", "TREATMENT",
+        "INFLOWS", "DWF", "RDII", "TREATMENT", "LID_NODES",
     )
     _LINK_KEYED = (
         "CONDUITS", "PUMPS", "ORIFICES", "WEIRS", "OUTLETS",
-        "XSECTIONS", "LOSSES", "VERTICES",
+        "XSECTIONS", "LOSSES", "VERTICES", "LID_NODE_OUTLETS",
     )
     _SUBCATCH_KEYED = (
         "SUBCATCHMENTS", "SUBAREAS", "INFILTRATION", "Polygons",

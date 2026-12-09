@@ -12,9 +12,9 @@ type Row = { values: string[]; comment: string }
 
 export type BottomMode = 'CURRENT' | 'SEALED' | 'MESH_AQUIFER'
 export const BOTTOM_MODES: { id: BottomMode; label: string; help: string }[] = [
-  { id: 'CURRENT', label: 'Seep to native soil', help: 'Uses the design’s bottom seepage rate (the default)' },
-  { id: 'SEALED', label: 'Sealed liner', help: 'No water leaves through the bottom' },
-  { id: 'MESH_AQUIFER', label: '2D mesh aquifer', help: 'Exchanges with the 2D groundwater layer (Richards designs only)' },
+  { id: 'CURRENT', label: 'Seeps to soil', help: 'Uses the design’s bottom seepage rate (the default)' },
+  { id: 'SEALED', label: 'Sealed', help: 'No water leaves through the bottom' },
+  { id: 'MESH_AQUIFER', label: 'Mesh aquifer', help: 'Exchanges with the 2D groundwater layer (Richards designs only)' },
 ]
 
 export type LidNode = { node: string; lid: string; initSat: string; bottom: BottomMode; comment: string }
@@ -73,10 +73,11 @@ export function parseLidTreatments(rows: Row[]): LidTreatment[] {
 
 /**
  * [LID_LAYER_TREATMENT] as section text. Written as text rather than rows so an
- * expression with spaces is not quoted (the engine reads it unquoted).
+ * expression with spaces is not quoted (the engine reads it unquoted). No
+ * column-header comment: OpenSWMM 6.0.0a4 rejects comment lines in this section.
  */
 export function serializeLidTreatmentsText(list: LidTreatment[]): string {
-  const head = [';;Control       Layer Pollutant   Removal%  Decay/day Expression', ';;------------- ----- ----------- --------- --------- ----------']
+  const head: string[] = []
   const body = list.map((t) => {
     const line = [t.lid.padEnd(15), t.layer.padEnd(5), t.pollutant.padEnd(11), (t.removal || '0').padEnd(9), (t.decay || '0').padEnd(9), t.expression.trim() || '-'].join(' ')
     return t.comment ? `${line} ;${t.comment}` : line
