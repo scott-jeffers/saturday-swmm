@@ -17,6 +17,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - **Subcatchments** is a table of every subcatchment's groundwater: aquifer, receiving node, surface elevation and the lateral and deep flow coefficients, with optional aquifer overrides. **Add groundwater** gives many subcatchments groundwater at once, draining to their outlet nodes, with starting levels taken from the node's invert and rim. A panel shows the lateral flow equation and what each row will send to its node at the start of a run.
 - A banner shows when the simulation options ignore groundwater, with a button to turn it back on.
 
+**Fixes**
+- Radio: the station button in the status bar now opens the station list above it. It used to open below the bottom of the window, so no stations showed. Clicking the button again now closes the list instead of reopening it.
+- Saturday-SWMM Online: the "Drag to pan, scroll to zoom, click an element to see its properties" hint is gone from the bottom of the map.
+
 **Storage-node LIDs (OpenSWMM 6)**
 - OpenSWMM 6 can put a layered LID on a storage node: a ponding surface, any number of media and aggregate layers, and a seeping or sealed bottom. Ordinary pipes, orifices and weirs connect to it at any layer, so control rules can run valves and each outlet drains its own layer. Saturday-SWMM now reads, edits and saves these models (`[LID_NODES]`, `[LID_NODE_OUTLETS]`, `[LID_LAYER_TREATMENT]` and NODE designs in `[LID_CONTROLS]`). Before, the LID page dropped NODE designs when it saved.
 - **LID controls → Designs**: New design → Storage node LID gives a layer-stack editor. Add, reorder and remove media and aggregate layers, with a to-scale section drawing numbered the way OpenSWMM counts layers, and **Treatment by layer** for each pollutant (removal %, decay and an optional R = or C = expression).
@@ -31,6 +35,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - A synthetic 2-acre parking lot and roof drain to a 6,000 ft² bioretention cell on a storage node: 12 in of ponding, 18 in of media, 12 in of stone and a seeping bottom. Its underdrain orifice is anchored to the bottom of the stone and a control rule holds it nearly closed for 30 hours. The NOAA Atlas 14 2-year 24-hour storm (3.26 in) is the same as the Drexel example's.
 - Three scenarios: **Smart valve** (base), **Passive underdrain** and **Plain detention pond**. Against the pond, the smart valve cuts the peak outflow from 0.55 to 0.44 cfs, the runoff volume by 32 % and TSS by 61 %. The passive underdrain removes the most TSS but peaks at 1.19 cfs. Illustrative values, not a design.
 - Rebuild and re-run with `python scripts/build_storage_lid_example.py`.
+
+**Model library**
+- The 78 models in Bob Dickinson's library whose stored results (.out) come from a failed SWMM run are greyed out with a "Can't open" button, and hovering one says which SWMM error the run hit. The catalog builder now reads the last 8 bytes of each .out to find them. The "Only models with results" filter leaves them out.
 
 ## [0.63.0] - 2026-12-08
 

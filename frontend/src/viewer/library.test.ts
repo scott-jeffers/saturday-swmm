@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EMPTY_FILTER, matches, parseRepo, rawUrl, type LibraryModel } from './library'
+import { EMPTY_FILTER, matches, parseRepo, rawUrl, unopenableReason, type LibraryModel } from './library'
 
 const lid: LibraryModel = { p: 'LID/lid2_evap timeseries.inp', t: 'LID with evaporation', u: 'CFS', r: 'DYNWAVE', n: 1, s: 2, st: 'ok', g: ['lid'], rpt: '.rpt', out: '.out', md: 1 }
 const big: LibraryModel = { p: 'SWMM5_NCIMM/12350_H_Elements.inp', u: 'CMS', r: 'DYNWAVE', n: 6153, l: 6239, st: 'warn', g: ['pumps', 'storage'] }
@@ -15,6 +15,13 @@ describe('model library', () => {
     expect(matches(big, { ...EMPTY_FILTER, units: 'US' })).toBe(false)
     expect(matches(big, { ...EMPTY_FILTER, size: 'large', features: ['pumps', 'storage'] })).toBe(true)
     expect(matches(big, { ...EMPTY_FILTER, results: true })).toBe(false)
+  })
+  it('says why a model whose stored results come from a failed run can’t be opened', () => {
+    const failed: LibraryModel = { p: 'Weirs/extran4.inp', st: 'err', rpt: '.rpt', out: '.out', xe: 351 }
+    expect(unopenableReason(lid)).toBeNull()
+    expect(unopenableReason(failed)).toContain('SWMM error 351, because it could not open a routing interface file')
+    expect(unopenableReason({ ...failed, xe: 999 })).toContain('SWMM error 999.')
+    expect(matches(failed, { ...EMPTY_FILTER, results: true })).toBe(false)
   })
   it('reads repositories from text or URLs', () => {
     expect(parseRepo('SWMMBobSWMM6/1729-SWMM5-Models-2030')).toEqual({ repo: 'SWMMBobSWMM6/1729-SWMM5-Models-2030', branch: undefined })

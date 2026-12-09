@@ -1,4 +1,3 @@
-import { IS_VIEWER } from '../../lib/mode'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FlowParticles } from './FlowParticles'
 import { SurfaceFlow, type SurfaceField } from './SurfaceFlow'
@@ -43,7 +42,6 @@ import {
   wgs84ToProject,
 } from '../../lib/projection'
 import { clearCamera, getSavedCamera, getStartView, saveCamera, setStartView } from '../../lib/mapViewStore'
-import { useCoarsePointer } from '../../lib/useMedia'
 import { ensureNodeIcons, NODE_ICON_IDS, NODE_ICON_SHAPE_RADIUS, NODE_ICON_STROKE_PX } from '../../lib/nodeIcons'
 import {
   defaultVisibleLinkKinds,
@@ -1478,7 +1476,6 @@ export function NetworkMap({
   autoFitNonce = 0,
   fitWgsBoundsRequest = null,
 }: NetworkMapProps) {
-  const coarse = useCoarsePointer()
   // "None" follows the theme: dark in dark mode, light in light mode.
   const theme = useResolvedTheme()
   const basemap = effectiveBasemap(basemapPref, theme)
@@ -3681,11 +3678,6 @@ export function NetworkMap({
               <span className="block text-[11.5px] text-muted">{hasStartView ? 'Click to replace it with the current view' : 'Where the map is now, at this zoom'}</span>
             </span>
           </button>
-        </div>
-      )}
-      {IS_VIEWER && !editing && (
-        <div className="pointer-events-none absolute bottom-3 left-3 z-10 map-overlay px-2.5 py-1 text-[11px] text-muted max-md:hidden">
-          {coarse ? 'Drag to pan, pinch to zoom, tap an element for its properties' : 'Drag to pan, scroll to zoom, click an element to see its properties'}
         </div>
       )}
     </div>

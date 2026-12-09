@@ -30,6 +30,9 @@ export type LibraryModel = {
   out?: string
   /** 1 when a Markdown summary sits next to it. */
   md?: 1
+  /** SWMM error code of the failed run that wrote the library's .out. That .out
+   *  can't be read, so the model can't be opened from the library. */
+  xe?: number
 }
 
 export type LibraryCatalog = {
@@ -60,6 +63,25 @@ export const FEATURE_LABEL: Record<string, string> = {
   weirs: 'Weirs',
   orifices: 'Orifices',
   outlets: 'Outlets',
+}
+
+/** What SWMM's error codes seen in library .out files mean. */
+const SWMM_ERRORS: Record<number, string> = {
+  131: 'some links form a cyclic loop',
+  134: 'a node has illegal dummy link connections',
+  141: 'an outfall has more than one inlet link',
+  145: 'the drainage system has no outlet node',
+  323: 'it could not open a runoff interface file',
+  331: 'it could not open a hot start file',
+  333: 'its hot start file did not match the model',
+  351: 'it could not open a routing interface file',
+}
+
+/** Why a library model can't be opened here, or null when it can. */
+export function unopenableReason(m: LibraryModel): string | null {
+  if (!m.xe) return null
+  const what = SWMM_ERRORS[m.xe]
+  return `Can’t open: the results file (.out) stored with this model is from a run that failed with SWMM error ${m.xe}${what ? `, because ${what}` : ''}. Saturday-SWMM Online can’t read results from a failed run.`
 }
 
 export const ROUTING_LABEL: Record<string, string> = { DYNWAVE: 'Dynamic wave', KINWAVE: 'Kinematic wave', STEADY: 'Steady' }
@@ -150,7 +172,7 @@ export function matches(m: LibraryModel, f: LibraryFilter): boolean {
   if (f.units === 'SI' && !(m.u && !US.has(m.u))) return false
   if (f.routing && m.r !== f.routing) return false
   if (f.status && m.st !== f.status) return false
-  if (f.results && !m.out) return false
+  if (f.results && (!m.out || m.xe)) return false
   if (f.size) {
     const n = (m.n ?? 0) + (m.s ?? 0)
     if (f.size === 'small' && !(m.n != null && n < 50)) return false
