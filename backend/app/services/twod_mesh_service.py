@@ -5,10 +5,12 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
+import re
 from typing import Any, Optional
 
 from fastapi import HTTPException
 
+from app.services.fs_utils import atomic_write_text
 from app.services.inp_model_service import ParsedModel, _f, _is_comment, _tokenize, inp_model_service
 
 # Above this triangle count, skip per-feature GeoJSON and ship indexed arrays.
@@ -36,6 +38,10 @@ class TwoDMesh:
     # (triangle_index, edge 0..2) -> {bc_type, param1, param2, group}
     boundary_conditions: dict[tuple[int, int], dict[str, Any]] = field(default_factory=dict)
     mesh_file: Optional[str] = None
+    # The boundary rows were written with the old v1-v2, v2-v3, v3-v1 edge numbering
+    # (Saturday-SWMM's boundary editor before the fix). boundary_conditions holds them
+    # renumbered; the file on disk still has the old numbers until renumbered.
+    legacy_edge_numbering: bool = False
 
     @property
     def has_mesh(self) -> bool:
@@ -60,6 +66,47 @@ BC_TYPES = (
     "TS_FLOW",
 )
 DEFAULT_BC_TYPE = "WALL"
+
+# The edge number of a data row in [2D_BOUNDARY_CONDITIONS]: the second token.
+_BC_EDGE_RE = re.compile(r"^(\s*\S+\s+)([0-2])(?=\s|$)")
+
+
+def triangle_edge_vertices(v1: int, v2: int, v3: int) -> tuple[tuple[int, int], ...]:
+    """A triangle's sides in OpenSWMM's local edge order.
+
+    OpenSWMM numbers a triangle's edges by the vertex opposite them: edge k joins
+    the two vertices other than vertex k, so edge 0 = v2-v3, 1 = v3-v1, 2 = v1-v2
+    (the order Surface2D.get_cell_neighbours reports).
+    """
+    return ((v2, v3), (v3, v1), (v1, v2))
+
+
+def legacy_edge_to_engine(edge: int) -> int:
+    """The engine's number for the side the old editor numbered ``edge``.
+
+    The old numbering was 0 = v1-v2, 1 = v2-v3, 2 = v3-v1.
+    """
+    return (edge + 2) % 3
+
+
+def uses_legacy_edge_numbering(
+    open_edges: set[tuple[int, int]], rows: Any
+) -> bool:
+    """Whether boundary rows were numbered the old way.
+
+    True when every row sits on an exterior side under the old numbering and at
+    least one does not under the engine's. The old editor only accepted exterior
+    sides, so a file it wrote passes the first test; a correctly numbered file
+    fails the first test as soon as one row lands on a side the old numbering
+    called interior.
+    """
+    keys = list(rows)
+    if not keys:
+        return False
+    legacy_open = {(ti, (k + 1) % 3) for ti, k in open_edges}
+    return all(key in legacy_open for key in keys) and any(
+        key not in open_edges for key in keys
+    )
 
 
 class TwoDMeshService:
@@ -226,7 +273,7 @@ class TwoDMeshService:
     ) -> list[tuple[int, int, int, int]]:
         """Return exterior edges as (triangle_index, edge, va, vb).
 
-        Edge 0 = v1-v2, 1 = v2-v3, 2 = v3-v1 (matches OpenSWMM local edge order).
+        Edges use OpenSWMM's numbering; see ``triangle_edge_vertices``.
         """
         n_verts = len(mesh.vertices)
         # undirected key -> list of (tri, edge, va, vb)
@@ -234,7 +281,7 @@ class TwoDMeshService:
         for ti, (v1, v2, v3, _) in enumerate(mesh.triangles):
             if min(v1, v2, v3) < 0 or max(v1, v2, v3) >= n_verts:
                 continue
-            for edge, (a, b) in enumerate(((v1, v2), (v2, v3), (v3, v1))):
+            for edge, (a, b) in enumerate(triangle_edge_vertices(v1, v2, v3)):
                 key = (a, b) if a < b else (b, a)
                 occ.setdefault(key, []).append((ti, edge, a, b))
         open_edges: list[tuple[int, int, int, int]] = []
@@ -270,7 +317,7 @@ class TwoDMeshService:
                 # Keep reference visible in info even when the sidecar is missing.
                 mesh_file = str(mesh_path)
 
-        return TwoDMesh(
+        mesh = TwoDMesh(
             path=model.path,
             mtime=cache_mtime,
             options=options,
@@ -280,6 +327,57 @@ class TwoDMeshService:
             boundary_conditions=boundary_conditions,
             mesh_file=mesh_file,
         )
+        if boundary_conditions and mesh.has_mesh:
+            open_set = {(ti, k) for ti, k, _a, _b in self.open_boundary_edges(mesh)}
+            if uses_legacy_edge_numbering(open_set, boundary_conditions):
+                mesh.legacy_edge_numbering = True
+                mesh.boundary_conditions = {
+                    (ti, legacy_edge_to_engine(k)): entry
+                    for (ti, k), entry in boundary_conditions.items()
+                }
+        return mesh
+
+    def renumber_legacy_boundary_edges(self, inp_path: Path) -> dict[str, Any]:
+        """Rewrite old-numbered [2D_BOUNDARY_CONDITIONS] rows to the engine's numbering.
+
+        Checks the INP and its mesh file separately and rewrites only the edge
+        number of each row in a file whose rows are numbered the old way, leaving
+        the rest of each line as it was. Returns the files changed and row counts.
+        """
+        model = inp_model_service.load(inp_path)
+        mesh = self.load(inp_path)
+        files: list[dict[str, Any]] = []
+        if not mesh.has_mesh:
+            return {"files": files, "rows": 0}
+        open_set = {(ti, k) for ti, k, _a, _b in self.open_boundary_edges(mesh)}
+        targets: list[ParsedModel] = [model]
+        mesh_path = self.resolve_mesh_file(model)
+        if mesh_path is not None and mesh_path.is_file():
+            targets.append(
+                inp_model_service.parse_file_uncached(mesh_path, sections_only=True)
+            )
+        for parsed in targets:
+            rows = self.parse_2d_boundary_conditions(parsed)
+            if not uses_legacy_edge_numbering(open_set, rows):
+                continue
+            lines = list(parsed.lines)
+            changed = 0
+            for idx, raw in parsed.sections.get("2D_BOUNDARY_CONDITIONS", []):
+                if _is_comment(raw):
+                    continue
+                m = _BC_EDGE_RE.match(raw)
+                if not m:
+                    continue
+                new_edge = legacy_edge_to_engine(int(m.group(2)))
+                lines[idx] = f"{m.group(1)}{new_edge}{raw[m.end():]}"
+                changed += 1
+            if changed:
+                atomic_write_text(Path(parsed.path), "".join(lines))
+                files.append({"path": str(parsed.path), "rows": changed})
+        if files:
+            inp_model_service.invalidate()
+            self.invalidate()
+        return {"files": files, "rows": sum(f["rows"] for f in files)}
 
     def resolve_h5_path(self, inp_path: Path) -> Optional[Path]:
         """Resolve OUTPUT_FILE relative to the INP directory, if configured."""
@@ -311,6 +409,7 @@ class TwoDMeshService:
             "has_results": bool(h5 and h5.is_file()),
             "mesh_file": mesh.mesh_file,
             "boundary_edge_count": boundary_edge_count,
+            "legacy_edge_numbering": mesh.legacy_edge_numbering,
         }
 
     def face_info(self, inp_path: Path, face_index: int) -> dict[str, Any]:

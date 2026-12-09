@@ -10,6 +10,7 @@ from app.models.schemas import (
     MeshGenerateResponse,
     MeshPreviewResponse,
     TimeSeriesResponse,
+    TwoDBoundariesRenumberResponse,
     TwoDBoundariesResponse,
     TwoDBoundariesWriteRequest,
     TwoDFaceInfo,
@@ -85,6 +86,16 @@ def twod_boundaries_write(body: TwoDBoundariesWriteRequest) -> TwoDBoundariesRes
         count=payload["count"],
         bc_types=payload.get("bc_types", []),
     )
+
+
+@router.post("/boundaries/renumber", response_model=TwoDBoundariesRenumberResponse)
+def twod_boundaries_renumber() -> TwoDBoundariesRenumberResponse:
+    """Rewrite boundary rows saved with the old edge numbering to OpenSWMM's."""
+    from app.services.edit_history import edit_history
+
+    inp = project_service.require_inp()
+    edit_history.set_label("Fix 2D boundary edge numbering")
+    return TwoDBoundariesRenumberResponse(**twod_mesh_service.renumber_legacy_boundary_edges(inp))
 
 
 @router.get("/metadata", response_model=TwoDMetadata)

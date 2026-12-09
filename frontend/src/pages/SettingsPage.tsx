@@ -208,6 +208,26 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
       }),
   })
 
+  const renumberBoundaries = useMutation({
+    mutationFn: api.renumberTwoDBoundaries,
+    onSuccess: (res) => {
+      void queryClient.invalidateQueries({ queryKey: ['2d-boundaries'] })
+      void queryClient.invalidateQueries({ queryKey: ['2d-info'] })
+      void queryClient.invalidateQueries({ queryKey: ['inp'] })
+      toast({
+        title: 'Boundary edges renumbered',
+        description: `${res.rows.toLocaleString()} rows now sit on the edges they were drawn on.`,
+        tone: 'success',
+      })
+    },
+    onError: (err) =>
+      toast({
+        title: 'Could not renumber boundaries',
+        description: (err as Error).message,
+        tone: 'danger',
+      }),
+  })
+
   const buildAllNormalFlowItems = (): TwoDBoundaryItem[] => {
     const features = twodBoundaries.data?.geojson?.features
     if (!features?.length) {
@@ -404,6 +424,23 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
                 ).toLocaleString()} open edges.`
               : ' No mesh yet — generate one under 2D meshing first.'}
           </p>
+          {twodInfo.data?.legacy_edge_numbering && (
+            <div className="mb-3 flex flex-wrap items-center gap-3 rounded-[var(--radius-panel)] border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] text-fg-soft">
+              <span className="min-w-0 flex-1">
+                These boundary conditions were saved with an older edge numbering, so OpenSWMM
+                reads most of them as other sides of their triangles and the mesh edge stays a
+                wall. Renumber them to put each one back on the edge it was drawn on.
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={renumberBoundaries.isPending}
+                onClick={() => renumberBoundaries.mutate()}
+              >
+                {renumberBoundaries.isPending ? 'Fixing…' : 'Fix edge numbering'}
+              </Button>
+            </div>
+          )}
           <label className="mb-3 block text-[12px] font-medium text-fg-soft">
             Bed slope for Normal flow (optional)
             <input
