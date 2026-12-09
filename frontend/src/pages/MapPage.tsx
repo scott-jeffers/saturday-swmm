@@ -276,6 +276,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   }, [])
   const showLabels = usePref('map-labels2', '0') === '1'
   const meshOpacity = Number(usePref('mesh-opacity', '1')) || 1
+  /** Flood depths drawn as water (ripples, foam, caustics); off = the colour ramp. */
+  const waterLook = usePref('mesh-water-look', '1') === '1'
   const [measureMode, setMeasureMode] = useState<MeasureMode | null>(null)
   const [measure, setMeasure] = useState<MeasureResult | null>(null)
   /** Drawing a transect across a channel (the measure tool's line), for a conduit and to replace a transect. */
@@ -1085,6 +1087,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   // Flow particles start on the first time a model's 2D depths are shown and the
   // run wrote velocities; after that the toolbar toggle is the person's to keep.
   const hasVelocity = Boolean(twodVariables.data?.some((v) => v.id === 'vx'))
+  // The water look foams where the water runs fast, so it reads the velocities too.
+  const waterVelWanted = Boolean(waterLook && hasVelocity && show2dDepthActive && twodVariable === 'depth' && velPeriod != null && compactMeshWgs)
   const flowAutoOnRef = useRef<string | null>(null)
   useEffect(() => {
     const key = project.data?.inp_path ?? ''
@@ -1098,7 +1102,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       const [x, y] = await Promise.all([api.fetchTwoDSnapshotBinary(velPeriod!, 'vx'), api.fetchTwoDSnapshotBinary(velPeriod!, 'vy')])
       return { vx: x.values, vy: y.values }
     },
-    enabled: surfaceFlowWanted,
+    enabled: surfaceFlowWanted || waterVelWanted,
     staleTime: Infinity,
     retry: false,
     placeholderData: (prev) => prev,
@@ -2260,6 +2264,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
           },
           hasResults: Boolean(hasTwoDResults),
           opacity: meshOpacity,
+          waterLook,
+          onWaterLook: (v: boolean) => setPref('mesh-water-look', v ? '1' : '0'),
           boundaries: show2dBoundaries,
           onBoundaries: (v: boolean) => {
             setShow2dBoundaries(v)
@@ -2625,6 +2631,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 layerStyle={mapStyle.style}
                 meshOpacity={meshOpacity}
                 surfaceFlow={surfaceFlow}
+                twodWaterLook={waterLook && !showAllPeaks}
+                twodVelocity={waterVelWanted && velocity.data && displayTwodBinary?.values && velocity.data.vx.length === displayTwodBinary.values.length ? velocity.data : null}
                 showLabels={showLabels}
                 show3DBuildings={show3DBuildings && !crsUnconfirmed}
                 measureMode={measureMode}

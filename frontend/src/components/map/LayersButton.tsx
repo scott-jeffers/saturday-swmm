@@ -129,6 +129,9 @@ export type LayersButtonProps = {
     hasResults: boolean
     opacity: number
     onOpacity: (v: number) => void
+    /** Flood depth drawn as water (ripples, foam, caustics) instead of a colour ramp. */
+    waterLook?: boolean
+    onWaterLook?: (v: boolean) => void
     /** Open mesh edges and their boundary conditions. */
     boundaries?: boolean
     onBoundaries?: (v: boolean) => void
@@ -434,6 +437,12 @@ function LayersBody(p: LayersButtonProps) {
                       </label>
                       <p className="m-0 text-[11px] text-muted">{sf.variables!.find((v) => v.id === (sf.variable ?? 'depth'))?.hint}</p>
                     </div>
+                  )}
+                  {sf.hasResults && sf.onWaterLook && (sf.variable ?? 'depth') === 'depth' && (
+                    <label className="flex items-center justify-between gap-2 text-[12px] text-fg-soft" title="Draw flood depth as water: shallow turquoise to deep blue, ripples, foam where it runs fast and at the waterline. Off shows the depth colour scale.">
+                      Water look
+                      <Switch checked={Boolean(sf.waterLook)} disabled={!sf.depth} onCheckedChange={sf.onWaterLook} />
+                    </label>
                   )}
                   {!sf.hasResults && <p className="m-0 text-[11px] text-muted">Depths show after a 2D run, in Results.</p>}
                   {sf.onBoundaries && (

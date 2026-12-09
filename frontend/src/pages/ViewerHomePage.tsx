@@ -28,6 +28,23 @@ const EXAMPLES = {
   ext2d: ['exton-2d/exton-2d.inp', 'exton-2d/exton-2d-wider.rpt', 'exton-2d/exton-2d-wider.out', 'exton-2d/exton-2d.rpt', 'exton-2d/exton-2d.out', 'exton-2d/exton-2d.ss2d.gz'],
   gr: ['green-roof/green-roof.inp', 'green-roof/green-roof-richards.rpt', 'green-roof/green-roof-richards.out', 'green-roof/green-roof.rpt', 'green-roof/green-roof.out'],
   gw: ['exton-groundwater/exton-groundwater.inp', 'exton-groundwater/exton-groundwater.rpt', 'exton-groundwater/exton-groundwater.out', 'exton-groundwater/exton-groundwater.ss2d.gz'],
+  // Six runs, each with its own 2D surface; the king tide (the .inp itself) last, so it opens current.
+  nfk: [
+    'norfolk-coastal/norfolk-coastal.inp',
+    'norfolk-coastal/norfolk-coastal-gate.rpt',
+    'norfolk-coastal/norfolk-coastal-gate.out',
+    'norfolk-coastal/norfolk-coastal-ophelia.rpt',
+    'norfolk-coastal/norfolk-coastal-ophelia.out',
+    'norfolk-coastal/norfolk-coastal-2100.rpt',
+    'norfolk-coastal/norfolk-coastal-2100.out',
+    'norfolk-coastal/norfolk-coastal-2050.rpt',
+    'norfolk-coastal/norfolk-coastal-2050.out',
+    'norfolk-coastal/norfolk-coastal-valves.rpt',
+    'norfolk-coastal/norfolk-coastal-valves.out',
+    'norfolk-coastal/norfolk-coastal.rpt',
+    'norfolk-coastal/norfolk-coastal.out',
+    'norfolk-coastal/norfolk-coastal.ss2d.gz',
+  ],
   slid: ['storage-lid/storage-lid.inp', 'storage-lid/storage-lid-pond.rpt', 'storage-lid/storage-lid-pond.out', 'storage-lid/storage-lid-passive.rpt', 'storage-lid/storage-lid-passive.out', 'storage-lid/storage-lid.rpt', 'storage-lid/storage-lid.out'],
   // The 10-year run last, so it opens as the current run (Design checks read it).
   tour: ['tools-tour/tools-tour.inp', 'tools-tour/tools-tour-year.rpt', 'tools-tour/tools-tour-year.out', 'tools-tour/tools-tour-100yr.rpt', 'tools-tour/tools-tour-100yr.out', 'tools-tour/tools-tour-2yr.rpt', 'tools-tour/tools-tour-2yr.out', 'tools-tour/tools-tour.rpt', 'tools-tour/tools-tour.out'],
@@ -48,6 +65,7 @@ const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   gr: 'EPSG:2272',
   bgr: 'EPSG:2272',
   tour: 'EPSG:2272',
+  nfk: 'EPSG:2284',
 }
 
 /** Background GIS layers some examples open with (GeoJSON in lon/lat, under examples/). */
@@ -97,6 +115,12 @@ const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>> = {
     { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
     { web: { kind: 'arcgis', url: 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:14' }, name: 'Buildings (Chester County, PASDA)', visible: false, opacity: 0.8 },
   ],
+  nfk: [
+    { file: 'norfolk-coastal/gis/tide_gate.geojson', name: 'Tide gate across The Hague (proposed)', visible: false, style: { color: '#f97316', line_width: 4, label_field: 'name' } },
+    { file: 'norfolk-coastal/gis/outfalls.geojson', name: 'Storm outfalls, as published (City of Norfolk)', visible: false, style: { color: '#e4572e', point_radius: 4, label_field: 'id' } },
+    { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: false, opacity: 0.5 },
+    { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
+  ],
   gw: [
     { file: 'exton/gis/streams.geojson', name: 'Streams (USGS NHD)', visible: true, style: { color: '#38bdf8', line_width: 2.5, label_field: 'name' } },
     { file: 'exton/gis/soils.geojson', name: 'Soils, hydrologic group (NRCS SSURGO)', visible: false, style: { color: '#a16207', fill_opacity: 0.15, line_width: 1, label_field: 'hsg' } },
@@ -107,7 +131,7 @@ const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>> = {
 /**
  * Examples with two or more runs (a design and its alternatives), opened named and ready to compare.
  * `other` is the run compared against; `more` are further alternatives, in the order of their scenarios.
- * `twod`: the alternative has its own 2D results, <stem><other>.ss2d.gz.
+ * `twod`: each alternative has its own 2D results, <stem><other>.ss2d.gz.
  * A run with a `storm` is the base model under that storm (from the example's storms/), not a scenario.
  */
 type PairRun = { other: string; otherLabel: string; storm?: string }
@@ -120,6 +144,17 @@ const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: string; 
   ext2d: { dir: 'exton-2d', stem: 'exton-2d', label: 'Existing creek', other: '-wider', otherLabel: 'Wider creek', lid: false, twod: true },
   // Storage-node LIDs have no per-unit LID reports, so lid is false.
   gr: { dir: 'green-roof', stem: 'green-roof', label: 'Layered (SWMM style)', other: '-richards', otherLabel: 'Richards 1D', lid: false },
+  nfk: {
+    dir: 'norfolk-coastal', stem: 'norfolk-coastal', label: 'King tide, no rain', other: '-valves', otherLabel: 'King tide with check valves',
+    more: [
+      { other: '-2050', otherLabel: 'King tide in 2050' },
+      { other: '-2100', otherLabel: 'King tide in 2100' },
+      { other: '-ophelia', otherLabel: 'Ophelia: surge plus rain' },
+      { other: '-gate', otherLabel: 'Ophelia with a tide gate and check valves' },
+    ],
+    lid: false,
+    twod: true,
+  },
   slid: { dir: 'storage-lid', stem: 'storage-lid', label: 'Smart valve', other: '-passive', otherLabel: 'Passive underdrain', more: [{ other: '-pond', otherLabel: 'Plain detention pond' }], lid: false },
   tour: {
     dir: 'tools-tour', stem: 'tools-tour', label: '10-year storm', other: '-2yr', otherLabel: '2-year storm', otherStorm: '2-year-24-hour', storms: true,
@@ -173,6 +208,11 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     key: 'ext2d', thumb: 'exton-2d', title: 'Downtown Exton 2D flood', place: 'Exton, Pennsylvania, United States', size: 'About 26 MB',
     about: 'The Exton model with a 90,000-cell street and floodplain surface on 2024 USGS lidar. In a 100-year cloudburst Valley Creek leaves its banks through downtown and Lionville Run ponds behind Lincoln Highway. A second run widens the creek channels, and the flooded area halves.',
     tags: ['2D surface mesh', 'Creek floodplain flooding', 'Lidar terrain', 'OpenSWMM 6', '2 runs to compare'],
+  },
+  {
+    key: 'nfk', thumb: 'norfolk-coastal', title: 'Norfolk coastal flooding', place: 'Norfolk, Virginia, United States', size: 'About 16 MB',
+    about: 'The Hague and Ghent on a 24,000-cell lidar surface, with the city’s real storm sewers and the Sewells Point tide. Watch the 2024 king tide push up through the drains, Ophelia’s surge meet 4 inches of rain, and what check valves, a tide gate and 2050 and 2100 sea levels change.',
+    tags: ['2D surface mesh', 'Tidal boundary', 'Sea level rise', '6 runs to compare', 'OpenSWMM 6'],
   },
   {
     key: 'gw', thumb: 'exton-groundwater', title: 'Valley Creek groundwater', place: 'Exton, Pennsylvania, United States', size: 'About 21 MB',
@@ -248,13 +288,18 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
             /* the example still opens without them */
           }
         }
-        if (nolid && pair.twod) {
-          try {
-            const name = `${pair.stem}${pair.other}.ss2d.gz`
-            const r = await fetch(`${import.meta.env.BASE_URL}examples/${pair.dir}/${name}`)
-            if (r.ok) await setResultTwoD(nolid.id, new File([await r.blob()], name))
-          } catch {
-            /* the example still opens, with the base run's 2D results only */
+        if (pair.twod) {
+          const runs = [{ other: pair.other, run: nolid }, ...(pair.more ?? []).map((m) => ({ other: m.other, run: p?.results.find((r) => r.rptName === `${pair.stem}${m.other}.rpt`) }))]
+          // One at a time: each one saves the project.
+          for (const { other, run } of runs) {
+            if (!run) continue
+            try {
+              const name = `${pair.stem}${other}.ss2d.gz`
+              const r = await fetch(`${import.meta.env.BASE_URL}examples/${pair.dir}/${name}`)
+              if (r.ok) await setResultTwoD(run.id, new File([await r.blob()], name))
+            } catch {
+              /* the example still opens, with the base run's 2D results only */
+            }
           }
         }
         if (nolid) {
