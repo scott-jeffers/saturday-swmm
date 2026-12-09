@@ -135,6 +135,15 @@ dist-viewer/
 !frontend/public/examples/exton/
 !frontend/public/examples/exton/*.out
 !frontend/public/examples/exton/*.rpt
+!frontend/public/examples/storage-lid/
+!frontend/public/examples/storage-lid/*.out
+!frontend/public/examples/storage-lid/*.rpt
+!frontend/public/examples/green-roof/
+!frontend/public/examples/green-roof/*.out
+!frontend/public/examples/green-roof/*.rpt
+!frontend/public/examples/exton-groundwater/
+!frontend/public/examples/exton-groundwater/*.out
+!frontend/public/examples/exton-groundwater/*.rpt
 
 
 # Runs of a scenario under a library storm (made by the app)

@@ -40,4 +40,29 @@ describe('2D package', () => {
   it('rejects other files', () => {
     expect(() => new TwoDPackage(new ArrayBuffer(16))).toThrow(TwoDPackageError)
   })
+  it('reads extra surface variables (version 3), padded after an odd-length block', () => {
+    // One triangle, three periods: depths and velocities end 2 bytes off a 4-byte boundary.
+    const header = {
+      crs: 'EPSG:2272', vertex_count: 3, triangle_count: 1, period_count: 3,
+      times: ['a', 'b', 'c'], times_sec: [0, 60, 120], report_step_sec: 60, dry_depth: 0.0001, depth_scale: 0.001,
+      velocity_scale: 0.01, unit: 'm', period_max: [0, 0, 0], peak_depth_max: 0, extra: [{ id: 'gw_depth', label: 'Depth to water table', unit: 'ft' }],
+    }
+    const hb = new TextEncoder().encode(JSON.stringify(header))
+    const off = Math.ceil((12 + hb.length) / 8) * 8
+    const ex = off + 48 + 12 + 4 + 6 + 12 + 2
+    const buf = new ArrayBuffer(ex + 4 + 12)
+    const dv = new DataView(buf)
+    ;[...'SS2D'].forEach((c, i) => dv.setUint8(i, c.charCodeAt(0)))
+    dv.setUint32(4, 3, true)
+    dv.setUint32(8, hb.length, true)
+    new Uint8Array(buf, 12, hb.length).set(hb)
+    new Float32Array(buf, ex, 4).set([0.5, 3, 1.5, 0.5])
+    const p3 = new TwoDPackage(buf)
+    expect(p3.extra('gw_depth')?.unit).toBe('ft')
+    expect(p3.extra('gw_rise')).toBeNull()
+    expect(Array.from(p3.extraValues('gw_depth', null))).toEqual([0.5])
+    expect(Array.from(p3.extraValues('gw_depth', 1))).toEqual([1.5])
+    expect(p3.faceSeriesResponse(0, 'gw_depth').values).toEqual([3, 1.5, 0.5])
+    expect(p3.metadata('x').variables.map((v) => v.id)).toEqual(['depth', 'vx', 'vy', 'gw_depth'])
+  })
 })

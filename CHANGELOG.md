@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Saturday-SWMM Online: three new examples on the start page**
+- **Bioretention cell on a storage node**: the storage-node LID example's three OpenSWMM 6 runs (smart valve, passive underdrain, plain pond), opened as scenarios and ready to compare.
+- **Green roof: Richards 1D vs layered**: both runs of the green roof example, ready to compare.
+- **Valley Creek groundwater**: the 2D aquifer example with its run. Colour the 2D surface by depth to water table, water table rise, groundwater surfacing or soaking into the ground, as on the desktop. (2D packages for the browser now carry these groundwater variables.)
+- The online Model → Examples menu now lists every start-page example.
+
 **Runs → Problems: the elements behind them**
 - Under the problem runs, a table of every node and link that any run's status report names: highest continuity errors, flow instability indexes, time-step critical elements and nodes that don't converge. Elements named by the most runs come first, each with its worst value, the run it was in (hover) and how many runs name it. Click one to see it on the map, or right-click for Show in Graphs. Works online and on the desktop.
 
