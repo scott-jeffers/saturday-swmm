@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Design checks: resize pipes that are over capacity**
+- In Design checks and cost, a failing **Pipe capacity** check has a **Fix** link. It lists each pipe over the limit with its size, max/full flow and the next standard size (inches or millimetres) that should bring it under, keeping its inverts. A size that would cut cover below the minimum-cover rule is flagged. Untick any you want to leave, then **Resize**: one edit, one Undo. Run again to check.
+
 **Build the model from GIS layers**
 - A vector layer (shapefile, GeoPackage, GeoJSON, KML, DXF, a feature service…) can now become model elements: right-click it in Layers, or open its options, and pick **Add to the model**. Points become junctions, outfalls or storage units; lines become conduits; polygons become subcatchments.
 - Map the layer's fields to SWMM attributes (name, invert, rim, depth; from/to node, diameter in the model's unit or in inches/millimetres, inverts, roughness, length; outlet, % impervious, slope, width). Fields are guessed from their names.
