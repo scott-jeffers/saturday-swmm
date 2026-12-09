@@ -48,18 +48,18 @@ deepest water on the 2D surface; wet area is the street wetter than 1 in.
 
 | Scenario | Roof | Roof peak flow | Most water held on roofs | Street max depth | Street wet area |
 |---|---|---|---|---|---|
-| Base (1:1) | Conventional | 29.0 cfs | none | 1.66 ft | 24,000 ft² |
-| | Green | 29.9 cfs | 227,000 gal | 1.46 ft | 23,500 ft² |
+| Base (1:1) | Conventional | 29.0 cfs | none | 1.23 ft | 21,000 ft² |
+| | Green | 29.9 cfs | 227,000 gal | 1.21 ft | 20,900 ft² |
 | | Blue-green | **10.7 cfs** | **505,000 gal** | **0.38 ft** | **5,200 ft²** |
 | Passive outlet | Blue-green | 11.4 cfs | 472,000 gal | 0.46 ft | 6,300 ft² |
-| 2:1 | Green / Blue-green | 29.0 / 29.0 cfs | 113,000 / 267,000 gal | 1.64 / 1.64 ft | 24,000 ft² each |
-| Richards 1D | Green / Blue-green | 29.0 / 7.3 cfs | 228,000 / 508,000 gal | 1.62 / 0.09 ft | 24,000 / 200 ft² |
+| 2:1 | Green / Blue-green | 29.0 / 29.0 cfs | 113,000 / 267,000 gal | 1.23 / 1.23 ft | 21,000 ft² each |
+| Richards 1D | Green / Blue-green | 29.0 / 7.3 cfs | 228,000 / 508,000 gal | 1.23 / 0.09 ft | 21,000 / 200 ft² |
 | SWMM 5 style | Green / Blue-green | 11.3 / 1.3 cfs | not reported | 0.57 / 0.00 ft | 7,300 / 0 ft² |
 
 - The blue-green roofs cut their street's roof peak by 63 % and moved the centre of mass of roof
   runoff from hour 12 to hour 39, after the storm. The green roofs fill before the peak of a
   storm this size and then pass it on.
-- In the 100-year 1-hour cloudburst the conventional street floods 0.98 ft deep over 18,500 ft²;
+- In the 100-year 1-hour cloudburst the conventional street floods 0.98 ft deep over 16,700 ft²;
   neither of the other two floods. In the 2-year 24-hour storm only the conventional street
   ponds (0.19 ft).
 - **Contributing area matters most.** At 2:1 the blue-green advantage in the 100-year 24-hour

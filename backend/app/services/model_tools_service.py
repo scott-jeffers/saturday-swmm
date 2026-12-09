@@ -463,6 +463,25 @@ def check_model() -> dict[str, Any]:
         flow = next((_tokenize(r)[1].upper() for _, r in model.sections.get("OPTIONS", []) if not _is_comment(r) and len(_tokenize(r)) > 1 and _tokenize(r)[0].upper() == "FLOW_UNITS"), "CFS")
         lid_nodes.check(model, add, us=flow in ("CFS", "GPM", "MGD"), engine=sim_engine)
 
+    # 2D boundary rows written with the old edge numbering land on the wrong side
+    # of their triangles, and OpenSWMM ignores the ones that land inside the mesh.
+    if model.sections.get("2D_BOUNDARY_CONDITIONS") or model.sections.get("2D_MESH_FILE"):
+        try:
+            from app.services.twod_mesh_service import twod_mesh_service
+
+            twod = twod_mesh_service.load(inp)
+        except Exception:
+            twod = None
+        if twod is not None and twod.legacy_edge_numbering:
+            add(
+                "warning",
+                f"The {len(twod.boundary_conditions):,} 2D boundary conditions use an older edge numbering, so "
+                "OpenSWMM puts most of them on the wrong side of their triangles and the mesh edge stays a wall. "
+                "Fix them under Settings > 2D boundaries > Fix edge numbering.",
+                None,
+                None,
+            )
+
     order = {"error": 0, "warning": 1, "info": 2}
     issues.sort(key=lambda i: order[i["severity"]])
     return {

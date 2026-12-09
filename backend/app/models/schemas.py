@@ -796,6 +796,7 @@ class TwoDInfo(BaseModel):
     has_results: bool = False
     mesh_file: Optional[str] = None
     boundary_edge_count: int = 0
+    legacy_edge_numbering: bool = False
 
 
 class TwoDBoundaryFeatureProps(BaseModel):
@@ -824,6 +825,11 @@ class TwoDBoundariesResponse(BaseModel):
     geojson: dict[str, Any]
     count: int = 0
     bc_types: list[str] = Field(default_factory=list)
+
+
+class TwoDBoundariesRenumberResponse(BaseModel):
+    files: list[dict[str, Any]] = Field(default_factory=list)
+    rows: int = 0
 
 
 class TwoDBoundariesWriteRequest(BaseModel):

@@ -577,6 +577,8 @@ export interface TwoDInfo {
   has_results: boolean
   mesh_file?: string | null
   boundary_edge_count?: number
+  /** Boundary rows saved with the old edge numbering, which OpenSWMM reads as other sides. */
+  legacy_edge_numbering?: boolean
 }
 
 export interface TwoDBoundaryItem {
@@ -1391,6 +1393,11 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(body),
     }),
+  renumberTwoDBoundaries: () =>
+    request<{ files: Array<{ path: string; rows: number }>; rows: number }>(
+      '/api/2d/boundaries/renumber',
+      { method: 'POST' },
+    ),
   getTwoDMetadata: () => request<TwoDMetadata>('/api/2d/metadata'),
   getTwoDPeriods: () => request<TwoDPeriodsResponse>('/api/2d/periods'),
   getTwoDSnapshot: (period: number, variable = 'depth') =>

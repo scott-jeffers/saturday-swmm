@@ -242,8 +242,9 @@ def build_mesh():
                 else:
                     t1, t2 = (a, b, d), (b, c, d)
                 if iy == 0:
-                    # edge 0 of t1 is a-b, the south edge
-                    south_edges.append((len(tris), 0))
+                    # a-b is t1's south edge. OpenSWMM numbers edges by the opposite
+                    # vertex, and a-b is opposite t1's third vertex: edge 2.
+                    south_edges.append((len(tris), 2))
                 tris.append(t1)
                 tris.append(t2)
     return np.array(verts), np.array(tris, dtype=np.int64), south_edges
