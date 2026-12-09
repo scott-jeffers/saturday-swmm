@@ -86,15 +86,15 @@
   Wet Weather Inflow .......         7.834         2.553
   Groundwater Inflow .......         0.000         0.000
   RDII Inflow ..............         0.000         0.000
-  External Inflow ..........         0.686         0.223
-  External Outflow .........         7.374         2.403
+  External Inflow ..........         0.273         0.089
+  External Outflow .........         6.974         2.273
   Flooding Loss ............         0.046         0.015
-  2D Coupling Outflow ......         0.711         0.232
+  2D Coupling Outflow ......         0.699         0.228
   Evaporation Loss .........         0.000         0.000
   Exfiltration Loss ........         0.000         0.000
   Initial Stored Volume ....         0.413         0.135
   Final Stored Volume ......         0.787         0.256
-  Continuity Error (%) .....         0.182
+  Continuity Error (%) .....         0.183
   
   
   **************************        Volume        Volume
@@ -102,38 +102,38 @@
   **************************     ---------     ---------
   Initial Stored Volume ....         0.000         0.000
   Rainfall Inflow ..........         0.000         0.000
-  1D -> 2D Spill Inflow ....       876.409         0.876
+  1D -> 2D Spill Inflow ....       862.754         0.863
   Outfall Inflow ...........         0.000         0.000
   Boundary Inflow ..........         0.000         0.000
-  2D -> 1D Drain Outflow ...       845.926         0.846
+  2D -> 1D Drain Outflow ...       337.255         0.337
   Outfall Withdrawal .......         0.000         0.000
-  Boundary Outflow .........         0.000         0.000
+  Boundary Outflow .........       519.458         0.519
   Evaporation Loss .........         0.000         0.000
   Infiltration Loss ........         0.000         0.000
-  Final Stored Volume ......        30.483         0.030
-  Continuity Error (%) .....        -0.000
+  Final Stored Volume ......         6.041         0.006
+  Continuity Error (%) .....         0.000
   
   
   *************************
   2D Solver Statistics
   *************************
-  Internal Steps ...........       1116091
-  Face-Kernel Evals ........    1940864354
-  Avg Internal Step (s) ....        0.2322
-  Last Internal Step (s) ...        0.1505
-  Active Cells min/mean/max      6.7 / 18.5 / 78.2  (%)
-  LTS Tier 0 Occupancy (%) .          76.2
-  LTS Tier 1 Occupancy (%) .          17.8
-  LTS Tier 2 Occupancy (%) .           5.3
-  LTS Tier 3 Occupancy (%) .           0.7
+  Internal Steps ...........        790921
+  Face-Kernel Evals ........    1172908452
+  Avg Internal Step (s) ....        0.3277
+  Last Internal Step (s) ...        0.2857
+  Active Cells min/mean/max      9.2 / 15.0 / 79.1  (%)
+  LTS Tier 0 Occupancy (%) .          83.4
+  LTS Tier 1 Occupancy (%) .          13.3
+  LTS Tier 2 Occupancy (%) .           3.0
+  LTS Tier 3 Occupancy (%) .           0.4
   
   
   **************************        Volume        Volume
   1D <-> 2D Exchange Reconcil.   acre-feet      10^6 gal
   **************************     ---------     ---------
-  1D -> 2D Spill ...........         0.710         0.232
-  2D -> 1D Drain ...........         0.686         0.223
-  Net 1D -> 2D .............         0.025         0.008
+  1D -> 2D Spill ...........         0.699         0.228
+  2D -> 1D Drain ...........         0.273         0.089
+  Net 1D -> 2D .............         0.426         0.139
   
   
   
@@ -153,11 +153,11 @@
   *********************************
   Most Frequent Nonconverging Nodes
   *********************************
-  Node CONV_MH3 (0.12%)
-  Node GREEN_MH3 (0.08%)
+  Node CONV_MH3 (0.08%)
   Node GREEN_E1_LID (0.08%)
   Node GREEN_W4_LID (0.08%)
   Node GREEN_W2_LID (0.08%)
+  Node GREEN_E2_LID (0.08%)
   
   
   *************************
@@ -168,12 +168,12 @@
   Maximum Time Step           :     2.00 sec
   % of Time in Steady State   :     0.00
   Average Iterations per Step :     2.03
-  % of Steps Not Converging   :     0.41
+  % of Steps Not Converging   :     0.39
   Time Step Frequencies       :
       2.000 -  1.516 sec      :    99.75 %
       1.516 -  1.149 sec      :     0.10 %
       1.149 -  0.871 sec      :     0.10 %
-      0.871 -  0.660 sec      :     0.00 %
+      0.871 -  0.660 sec      :     0.01 %
       0.660 -  0.500 sec      :     0.05 %
   
   
@@ -246,22 +246,22 @@
                                    Depth    Depth      HGL   Occurrence   Max Depth
   Node                 Type         Feet     Feet     Feet  days hr:min        Feet
   ---------------------------------------------------------------------------------
-  CONV_MH1             JUNCTION     0.09     6.82   105.32     0  11:57        6.74
-  CONV_MH2             JUNCTION     0.12     6.96   103.96     0  11:57        6.89
-  CONV_MH3             JUNCTION     0.13     6.87   102.37     0  11:57        6.82
-  CONV_MH4             JUNCTION     0.17     7.55   101.55     0  12:00        7.54
+  CONV_MH1             JUNCTION     0.09     6.81   105.31     0  11:57        6.74
+  CONV_MH2             JUNCTION     0.11     6.96   103.96     0  11:57        6.88
+  CONV_MH3             JUNCTION     0.12     6.85   102.35     0  11:57        6.78
+  CONV_MH4             JUNCTION     0.15     7.29   101.29     0  12:00        7.29
   CONV_W1_RD           JUNCTION     0.02     0.32   138.32     0  12:00        0.32
-  CONV_E1_RD           JUNCTION     0.02     0.44   138.44     0  12:00        0.44
+  CONV_E1_RD           JUNCTION     0.02     0.43   138.43     0  12:00        0.43
   CONV_W2_RD           JUNCTION     0.02     0.34   138.34     0  11:57        0.34
   CONV_E2_RD           JUNCTION     0.02     2.00   140.00     0  11:49        2.00
   CONV_W3_RD           JUNCTION     0.02     0.36   138.36     0  11:57        0.36
   CONV_E3_RD           JUNCTION     0.03     2.00   140.00     0  11:48        2.00
   CONV_W4_RD           JUNCTION     0.02     0.38   138.38     0  11:57        0.38
   CONV_E4_RD           JUNCTION     0.03     2.00   140.00     0  11:47        2.00
-  GREEN_MH1            JUNCTION     0.10     6.83   105.33     0  11:57        6.75
-  GREEN_MH2            JUNCTION     0.12     6.97   103.97     0  11:57        6.89
-  GREEN_MH3            JUNCTION     0.13     6.83   102.33     0  11:57        6.78
-  GREEN_MH4            JUNCTION     0.17     7.32   101.32     0  12:00        7.31
+  GREEN_MH1            JUNCTION     0.09     6.83   105.33     0  11:57        6.76
+  GREEN_MH2            JUNCTION     0.11     6.96   103.96     0  11:57        6.89
+  GREEN_MH3            JUNCTION     0.12     6.83   102.33     0  11:57        6.77
+  GREEN_MH4            JUNCTION     0.16     7.27   101.27     0  12:00        7.27
   GREEN_W1_RD          JUNCTION     0.02     0.37   138.37     0  11:54        0.34
   GREEN_E1_RD          JUNCTION     0.02     2.00   140.00     0  11:53        2.00
   GREEN_W2_RD          JUNCTION     0.02     0.40   138.40     0  11:54        0.37
@@ -282,8 +282,8 @@
   BLUE_E3_RD           JUNCTION     0.02     0.21   138.21     0  12:00        0.21
   BLUE_W4_RD           JUNCTION     0.02     0.19   138.19     0  12:00        0.19
   BLUE_E4_RD           JUNCTION     0.03     0.22   138.22     0  12:00        0.22
-  CONV_OF              OUTFALL      0.12     1.50    94.50     0  11:46        1.50
-  GREEN_OF             OUTFALL      0.12     1.50    94.50     0  11:49        1.50
+  CONV_OF              OUTFALL      0.11     1.50    94.50     0  11:46        1.50
+  GREEN_OF             OUTFALL      0.11     1.50    94.50     0  11:49        1.50
   BLUE_OF              OUTFALL      0.17     1.50    94.50     0  11:56        1.50
   GREEN_W1_LID         STORAGE      0.02     0.52   140.52     0  11:52        0.47
   GREEN_E1_LID         STORAGE      0.02     0.52   140.52     0  11:52        0.47
@@ -313,34 +313,34 @@
                                    Inflow   Inflow   Occurrence      Volume      Volume       Error
   Node                 Type           CFS      CFS  days hr:min    10^6 gal    10^6 gal     Percent
   -------------------------------------------------------------------------------------------------
-  CONV_MH1             JUNCTION     -9.01     8.05     0  11:57      0.0147       0.197      -0.352
-  CONV_MH2             JUNCTION     -7.95    11.08     0  11:57      0.0051       0.364      -0.188
-  CONV_MH3             JUNCTION    -11.80    14.26     0  11:48    -0.00189       0.532      -0.035
-  CONV_MH4             JUNCTION     27.29    32.31     0  12:17       0.174       0.837       0.080
-  CONV_W1_RD           JUNCTION      3.80     3.80     0  12:00      0.0816      0.0816       0.008
+  CONV_MH1             JUNCTION     -9.01     8.05     0  11:57      0.0147       0.197      -0.350
+  CONV_MH2             JUNCTION     -7.90    11.08     0  11:57     0.00532       0.364      -0.178
+  CONV_MH3             JUNCTION    -11.29    14.26     0  11:48    -0.00107       0.531      -0.089
+  CONV_MH4             JUNCTION     26.14    31.73     0  12:06      0.0958        0.76       0.244
+  CONV_W1_RD           JUNCTION      3.80     3.80     0  12:00      0.0816      0.0816       0.009
   CONV_E1_RD           JUNCTION      3.80     3.80     0  12:00      0.0816      0.0816       0.024
   CONV_W2_RD           JUNCTION      3.80     3.80     0  12:00      0.0816      0.0816       0.017
   CONV_E2_RD           JUNCTION      3.80     3.80     0  12:00      0.0816      0.0816       0.033
   CONV_W3_RD           JUNCTION      3.80     3.80     0  12:00      0.0816      0.0816       0.021
-  CONV_E3_RD           JUNCTION      3.80     3.80     0  12:00      0.0816      0.0816       0.042
+  CONV_E3_RD           JUNCTION      3.80     3.80     0  12:00      0.0816      0.0816       0.041
   CONV_W4_RD           JUNCTION      3.80     3.80     0  12:00      0.0816      0.0816       0.023
-  CONV_E4_RD           JUNCTION      3.80     3.80     0  12:00      0.0816      0.0816       0.042
-  GREEN_MH1            JUNCTION     -9.18     8.12     0  11:57       0.022       0.187      -0.318
-  GREEN_MH2            JUNCTION     -8.01    11.16     0  11:57      0.0122       0.348      -0.203
-  GREEN_MH3            JUNCTION    -10.75    14.69     0  11:54     0.00668       0.509      -0.116
-  GREEN_MH4            JUNCTION     25.58    31.64     0  12:18       0.151       0.785       0.283
-  GREEN_W1_RD          JUNCTION      0.00     4.39     0  11:54           0      0.0751      -0.024
-  GREEN_E1_RD          JUNCTION      0.00     4.39     0  11:54           0      0.0751      -0.030
+  CONV_E4_RD           JUNCTION      3.80     3.80     0  12:00      0.0816      0.0816       0.041
+  GREEN_MH1            JUNCTION     -9.18     8.13     0  11:57       0.022       0.187      -0.308
+  GREEN_MH2            JUNCTION     -8.00    11.17     0  11:57      0.0124       0.348      -0.189
+  GREEN_MH3            JUNCTION    -10.74    14.69     0  11:54     0.00824        0.51      -0.109
+  GREEN_MH4            JUNCTION     24.41    31.36     0  12:10      0.0958       0.732       0.338
+  GREEN_W1_RD          JUNCTION      0.00     4.39     0  11:54           0      0.0751      -0.023
+  GREEN_E1_RD          JUNCTION      0.00     4.39     0  11:54           0      0.0751      -0.034
   GREEN_W2_RD          JUNCTION      0.00     4.39     0  11:54           0      0.0751      -0.017
-  GREEN_E2_RD          JUNCTION      0.00     4.39     0  11:54           0      0.0751      -0.021
-  GREEN_W3_RD          JUNCTION      0.00     4.39     0  11:54           0      0.0751      -0.013
+  GREEN_E2_RD          JUNCTION      0.00     4.39     0  11:54           0      0.0751      -0.022
+  GREEN_W3_RD          JUNCTION      0.00     4.39     0  11:54           0      0.0751      -0.014
   GREEN_E3_RD          JUNCTION      0.00     4.39     0  11:54           0      0.0751      -0.025
-  GREEN_W4_RD          JUNCTION      0.00     4.39     0  11:54           0      0.0751      -0.081
-  GREEN_E4_RD          JUNCTION      0.00     4.39     0  11:54           0      0.0751      -0.028
-  BLUE_MH1             JUNCTION      2.39     4.72     0  11:57       0.047       0.195      -0.236
-  BLUE_MH2             JUNCTION      2.72     7.75     0  11:57      0.0379       0.381      -0.071
-  BLUE_MH3             JUNCTION      2.64    11.89     0  11:55      0.0411       0.569      -0.072
-  BLUE_MH4             JUNCTION     12.47    21.21     0  12:01      0.0692       0.787      -0.059
+  GREEN_W4_RD          JUNCTION      0.00     4.39     0  11:54           0      0.0751      -0.083
+  GREEN_E4_RD          JUNCTION      0.00     4.39     0  11:54           0      0.0751      -0.027
+  BLUE_MH1             JUNCTION      2.39     4.72     0  11:57       0.047       0.195      -0.229
+  BLUE_MH2             JUNCTION      2.71     7.75     0  11:57      0.0379       0.381      -0.068
+  BLUE_MH3             JUNCTION      2.65    11.89     0  11:55      0.0411       0.569      -0.071
+  BLUE_MH4             JUNCTION     12.44    21.31     0  12:01      0.0692       0.786      -0.060
   BLUE_W1_RD           JUNCTION      0.00     1.34     0  12:00           0      0.0738      -0.098
   BLUE_E1_RD           JUNCTION      0.00     1.34     0  12:00           0      0.0738      -0.068
   BLUE_W2_RD           JUNCTION      0.00     1.34     0  12:00           0      0.0738      -0.086
@@ -349,17 +349,17 @@
   BLUE_E3_RD           JUNCTION      0.00     1.34     0  12:00           0      0.0738      -0.053
   BLUE_W4_RD           JUNCTION      0.00     1.34     0  12:00           0      0.0738      -0.077
   BLUE_E4_RD           JUNCTION      0.00     1.34     0  12:00           0      0.0738      -0.053
-  CONV_OF              OUTFALL       0.00    19.24     0  12:00           0       0.834       0.000
-  GREEN_OF             OUTFALL       0.00    18.92     0  12:00           0       0.782       0.000
+  CONV_OF              OUTFALL       0.00    18.89     0  12:00           0       0.757       0.000
+  GREEN_OF             OUTFALL       0.00    18.85     0  12:00           0       0.729       0.000
   BLUE_OF              OUTFALL       0.00    17.50     0  12:00           0       0.787       0.000
   GREEN_W1_LID         STORAGE       3.80     3.73     0  11:54       0.082     0.00471     -93.722
-  GREEN_E1_LID         STORAGE       3.80     3.73     0  11:54       0.082     0.00469     -93.756
+  GREEN_E1_LID         STORAGE       3.80     3.73     0  11:54       0.082     0.00469     -93.755
   GREEN_W2_LID         STORAGE       3.80     3.73     0  11:54       0.082     0.00471     -93.722
-  GREEN_E2_LID         STORAGE       3.80     3.73     0  11:54       0.082     0.00469     -93.756
+  GREEN_E2_LID         STORAGE       3.80     3.73     0  11:54       0.082      0.0047     -93.739
   GREEN_W3_LID         STORAGE       3.80     3.73     0  11:54       0.082     0.00471     -93.722
-  GREEN_E3_LID         STORAGE       3.80     3.73     0  11:54       0.082     0.00469     -93.756
+  GREEN_E3_LID         STORAGE       3.80     3.73     0  11:54       0.082     0.00469     -93.755
   GREEN_W4_LID         STORAGE       3.80     3.73     0  11:54       0.082     0.00469     -93.755
-  GREEN_E4_LID         STORAGE       3.80     3.73     0  11:54       0.082     0.00469     -93.756
+  GREEN_E4_LID         STORAGE       3.80     3.73     0  11:54       0.082     0.00469     -93.755
   BLUE_W1_LID          STORAGE       3.80     1.34     0  12:00       0.082     0.00671     -91.501
   BLUE_E1_LID          STORAGE       3.80     1.34     0  12:00       0.082     0.00671     -91.501
   BLUE_W2_LID          STORAGE       3.80     1.34     0  12:00       0.082     0.00671     -91.501
@@ -380,26 +380,26 @@
                                    Hours       Above Crown    Below Rim
   Node                 Type      Surcharged           Feet         Feet
   ---------------------------------------------------------------------
-  CONV_MH1             JUNCTION        0.39          4.316        0.000
-  CONV_MH2             JUNCTION        0.56          4.461        0.000
-  CONV_MH3             JUNCTION        0.61          4.366        0.000
-  CONV_MH4             JUNCTION        0.62          5.051        0.000
+  CONV_MH1             JUNCTION        0.33          4.314        0.000
+  CONV_MH2             JUNCTION        0.35          4.458        0.000
+  CONV_MH3             JUNCTION        0.40          4.348        0.000
+  CONV_MH4             JUNCTION        0.41          4.795        0.000
   CONV_E2_RD           JUNCTION        0.19          1.500        0.000
   CONV_E3_RD           JUNCTION        0.21          1.500        0.000
   CONV_E4_RD           JUNCTION        0.21          1.500        0.000
-  GREEN_MH1            JUNCTION        0.47          4.331        0.000
-  GREEN_MH2            JUNCTION        0.54          4.466        0.000
-  GREEN_MH3            JUNCTION        0.56          4.329        0.000
-  GREEN_MH4            JUNCTION        0.58          4.816        0.000
+  GREEN_MH1            JUNCTION        0.34          4.330        0.000
+  GREEN_MH2            JUNCTION        0.37          4.465        0.000
+  GREEN_MH3            JUNCTION        0.39          4.329        0.000
+  GREEN_MH4            JUNCTION        0.41          4.765        0.000
   GREEN_E1_RD          JUNCTION        0.13          1.417        0.000
   GREEN_E2_RD          JUNCTION        0.14          1.417        0.000
   GREEN_E3_RD          JUNCTION        0.14          1.417        0.000
   GREEN_W4_RD          JUNCTION        0.12          1.417        0.000
   GREEN_E4_RD          JUNCTION        0.15          1.417        0.000
   BLUE_MH1             JUNCTION        0.18          3.770        0.000
-  BLUE_MH2             JUNCTION        0.19          3.871        0.000
+  BLUE_MH2             JUNCTION        0.19          3.870        0.000
   BLUE_MH3             JUNCTION        0.19          3.774        0.000
-  BLUE_MH4             JUNCTION        0.22          3.835        0.000
+  BLUE_MH4             JUNCTION        0.22          3.836        0.000
   
   
   *********************
@@ -413,26 +413,26 @@
                         Hours       Rate    Occurrence      Volume     Depth
   Node                 Flooded       CFS   days hr:min    10^6 gal      Feet
   --------------------------------------------------------------------------
-  CONV_MH1                0.22      2.30      0  11:57       0.001     0.816
-  CONV_MH2                0.25      8.67      0  11:46       0.001     0.961
-  CONV_MH3                0.27      4.35      0  11:46       0.001     0.866
-  CONV_MH4                0.38      7.87      0  12:17       0.003     1.551
+  CONV_MH1                0.22      2.31      0  11:57       0.001     0.814
+  CONV_MH2                0.25      8.67      0  11:46       0.001     0.958
+  CONV_MH3                0.26      4.35      0  11:46       0.001     0.848
+  CONV_MH4                0.30      6.44      0  12:06       0.002     1.295
   CONV_E2_RD              0.18      0.32      0  11:57       0.002     0.000
   CONV_E3_RD              0.20      0.48      0  11:57       0.003     0.000
   CONV_E4_RD              0.21      0.62      0  11:57       0.003     0.000
-  GREEN_MH1               0.20      3.10      0  11:49       0.001     0.831
-  GREEN_MH2               0.23      3.19      0  11:57       0.001     0.966
-  GREEN_MH3               0.24      3.65      0  11:57       0.001     0.829
-  GREEN_MH4               0.33      7.19      0  12:18       0.002     1.316
+  GREEN_MH1               0.20      3.10      0  11:49       0.001     0.830
+  GREEN_MH2               0.23      3.18      0  11:57       0.001     0.965
+  GREEN_MH3               0.23      3.64      0  11:57       0.001     0.829
+  GREEN_MH4               0.28      6.81      0  12:09       0.002     1.265
   GREEN_E1_RD             0.11      0.74      0  11:54       0.001     0.000
   GREEN_E2_RD             0.12      0.90      0  11:54       0.001     0.000
   GREEN_E3_RD             0.13      1.06      0  11:54       0.002     0.000
   GREEN_W4_RD             0.05      0.43      0  11:54       0.000     0.000
   GREEN_E4_RD             0.13      1.20      0  11:54       0.003     0.000
   BLUE_MH1                0.13      2.62      0  11:51       0.000     0.270
-  BLUE_MH2                0.14      2.12      0  11:51       0.000     0.371
+  BLUE_MH2                0.14      2.12      0  11:51       0.000     0.370
   BLUE_MH3                0.08      0.40      0  11:57       0.000     0.274
-  BLUE_MH4                0.05      0.80      0  11:58       0.000     0.335
+  BLUE_MH4                0.05      0.80      0  11:58       0.000     0.336
   
   
 
@@ -621,13 +621,13 @@
   Storage Unit          1000 ft³   Full   Loss   Loss    1000 ft³   Full    days hr:min        CFS
   ------------------------------------------------------------------------------------------------
   GREEN_W1_LID             0.130    6.2    0.0    0.0       1.672   79.6       0  12:05       4.39
-  GREEN_E1_LID             0.130    6.2    0.0    0.0       1.673   79.7       0  12:05       4.39
+  GREEN_E1_LID             0.130    6.2    0.0    0.0       1.672   79.6       0  12:05       4.39
   GREEN_W2_LID             0.130    6.2    0.0    0.0       1.672   79.6       0  12:05       4.39
-  GREEN_E2_LID             0.130    6.2    0.0    0.0       1.673   79.7       0  12:05       4.39
+  GREEN_E2_LID             0.130    6.2    0.0    0.0       1.672   79.6       0  12:05       4.39
   GREEN_W3_LID             0.130    6.2    0.0    0.0       1.672   79.6       0  12:05       4.39
-  GREEN_E3_LID             0.130    6.2    0.0    0.0       1.673   79.7       0  12:05       4.39
-  GREEN_W4_LID             0.130    6.2    0.0    0.0       1.673   79.7       0  12:05       4.39
-  GREEN_E4_LID             0.130    6.2    0.0    0.0       1.673   79.7       0  12:05       4.39
+  GREEN_E3_LID             0.130    6.2    0.0    0.0       1.672   79.6       0  12:05       4.39
+  GREEN_W4_LID             0.130    6.2    0.0    0.0       1.672   79.6       0  12:05       4.39
+  GREEN_E4_LID             0.130    6.2    0.0    0.0       1.672   79.6       0  12:05       4.39
   BLUE_W1_LID              4.346   60.4    0.0    0.0       6.643   92.3       0  12:39       1.34
   BLUE_E1_LID              4.346   60.4    0.0    0.0       6.643   92.3       0  12:39       1.34
   BLUE_W2_LID              4.346   60.4    0.0    0.0       6.643   92.3       0  12:39       1.34
@@ -647,11 +647,11 @@
                          Freq      Flow      Flow      Volume 
   Outfall Node           Pcnt       CFS       CFS    10^6 gal 
   -----------------------------------------------------------
-  CONV_OF               35.06      1.28     19.24       0.834
-  GREEN_OF              66.01      0.64     18.92       0.782
+  CONV_OF               35.01      1.17     18.89       0.757
+  GREEN_OF              65.14      0.60     18.85       0.729
   BLUE_OF               68.43      0.61     17.50       0.787 
   -----------------------------------------------------------
-  System                56.50      2.54     55.66       2.403
+  System                56.20      2.39     55.25       2.272
   
   
   ********************
@@ -666,9 +666,9 @@
   CONV_P1              CONDUIT      4.36     0  11:46      5.55    1.22    1.00
   CONV_P2              CONDUIT      7.00     0  11:46      5.70    1.08    1.00
   CONV_P3              CONDUIT     11.01     0  11:46      6.23    1.05    1.00
-  CONV_P4              CONDUIT     19.24     0  12:00     10.89    2.65    1.00
-  CONV_W1_LEADER       CONDUIT      3.80     0  11:58     23.96    0.65    0.82
-  CONV_E1_LEADER       CONDUIT      3.80     0  11:57     19.98    0.95    0.94
+  CONV_P4              CONDUIT     18.89     0  12:00     10.69    2.61    1.00
+  CONV_W1_LEADER       CONDUIT      3.80     0  12:00     23.96    0.65    0.82
+  CONV_E1_LEADER       CONDUIT      3.80     0  11:57     19.98    0.95    0.93
   CONV_W2_LEADER       CONDUIT      3.80     0  11:57     24.15    0.73    0.84
   CONV_E2_LEADER       CONDUIT      3.71     0  11:48     19.70    0.98    1.00
   CONV_W3_LEADER       CONDUIT      3.80     0  11:57     23.17    0.80    0.86
@@ -678,7 +678,7 @@
   GREEN_P1             CONDUIT      3.56     0  11:48      4.66    1.00    1.00
   GREEN_P2             CONDUIT      6.93     0  11:51      5.65    1.07    1.00
   GREEN_P3             CONDUIT     11.32     0  11:49      6.41    1.08    1.00
-  GREEN_P4             CONDUIT     18.92     0  12:00     10.71    2.61    1.00
+  GREEN_P4             CONDUIT     18.85     0  12:00     10.67    2.60    1.00
   GREEN_W1_LEADER      CONDUIT      4.38     0  11:54     24.20    0.75    0.87
   GREEN_E1_LEADER      CONDUIT      3.88     0  11:53     20.05    0.97    1.00
   GREEN_W2_LEADER      CONDUIT      4.38     0  11:54     23.58    0.84    0.90
@@ -691,13 +691,13 @@
   BLUE_P2              CONDUIT      7.42     0  11:51      6.04    1.15    1.00
   BLUE_P3              CONDUIT     11.57     0  11:56      6.55    1.10    1.00
   BLUE_P4              CONDUIT     17.50     0  12:00      9.90    2.41    1.00
-  BLUE_W1_LEADER       CONDUIT      1.34     0  12:00     26.43    0.23    0.66
+  BLUE_W1_LEADER       CONDUIT      1.34     0  12:00     26.32    0.23    0.66
   BLUE_E1_LEADER       CONDUIT      1.34     0  12:00     14.27    0.34    0.70
-  BLUE_W2_LEADER       CONDUIT      1.34     0  12:00     23.21    0.26    0.67
+  BLUE_W2_LEADER       CONDUIT      1.34     0  12:00     23.15    0.26    0.67
   BLUE_E2_LEADER       CONDUIT      1.34     0  12:00     15.01    0.36    0.71
-  BLUE_W3_LEADER       CONDUIT      1.34     0  12:00     20.65    0.28    0.68
+  BLUE_W3_LEADER       CONDUIT      1.34     0  12:00     20.59    0.28    0.68
   BLUE_E3_LEADER       CONDUIT      1.34     0  12:00     14.89    0.37    0.71
-  BLUE_W4_LEADER       CONDUIT      1.34     0  12:00     18.48    0.31    0.69
+  BLUE_W4_LEADER       CONDUIT      1.34     0  12:00     18.44    0.31    0.69
   BLUE_E4_LEADER       CONDUIT      1.34     0  12:00     14.48    0.39    0.72
   GREEN_W1_DRAIN       ORIFICE      0.74     0  11:52                          
   GREEN_E1_DRAIN       ORIFICE      0.74     0  11:52                          
@@ -746,26 +746,26 @@
   CONV_P2                 1.00   0.00  0.00  0.00  0.67  0.33  0.00  0.00  0.99  0.00
   CONV_P3                 1.00   0.00  0.64  0.00  0.36  0.00  0.00  0.00  0.99  0.00
   CONV_P4                 1.00   0.00  0.00  0.00  0.99  0.01  0.00  0.00  0.00  0.00
-  CONV_W1_LEADER          1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.01  0.00
-  CONV_E1_LEADER          1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.01  0.00
-  CONV_W2_LEADER          1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.01  0.00
-  CONV_E2_LEADER          1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.01  0.00
-  CONV_W3_LEADER          1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.01  0.00
-  CONV_E3_LEADER          1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.01  0.00
-  CONV_W4_LEADER          1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.00  0.00
-  CONV_E4_LEADER          1.00   0.00  0.00  0.00  0.00  0.00  0.00  0.99  0.00  0.00
+  CONV_W1_LEADER          1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.00  0.00
+  CONV_E1_LEADER          1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.00  0.00
+  CONV_W2_LEADER          1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.00  0.00
+  CONV_E2_LEADER          1.00   0.00  0.00  0.00  0.00  0.00  0.00  0.99  0.00  0.00
+  CONV_W3_LEADER          1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.00  0.00
+  CONV_E3_LEADER          1.00   0.00  0.00  0.00  0.00  0.00  0.00  0.99  0.00  0.00
+  CONV_W4_LEADER          1.00   0.00  0.00  0.00  0.00  0.00  0.00  1.00  0.00  0.00
+  CONV_E4_LEADER          1.00   0.00  0.00  0.00  0.00  0.00  0.00  1.00  0.00  0.00
   GREEN_P1                1.00   0.00  0.00  0.00  0.95  0.05  0.00  0.00  0.95  0.00
   GREEN_P2                1.00   0.00  0.00  0.00  0.65  0.35  0.00  0.00  0.90  0.00
   GREEN_P3                1.00   0.00  0.00  0.00  1.00  0.00  0.00  0.00  0.99  0.00
-  GREEN_P4                1.00   0.00  0.00  0.00  0.80  0.20  0.00  0.00  0.00  0.00
-  GREEN_W1_LEADER         1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.01  0.00
-  GREEN_E1_LEADER         1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.01  0.00
-  GREEN_W2_LEADER         1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.01  0.00
-  GREEN_E2_LEADER         1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.01  0.00
-  GREEN_W3_LEADER         1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.01  0.00
-  GREEN_E3_LEADER         1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.01  0.00
-  GREEN_W4_LEADER         1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.00  0.00
-  GREEN_E4_LEADER         1.00   0.00  0.00  0.00  0.00  0.00  0.00  0.99  0.00  0.00
+  GREEN_P4                1.00   0.00  0.00  0.00  0.81  0.19  0.00  0.00  0.00  0.00
+  GREEN_W1_LEADER         1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.00  0.00
+  GREEN_E1_LEADER         1.00   0.00  0.00  0.00  0.00  0.00  0.00  0.99  0.00  0.00
+  GREEN_W2_LEADER         1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.00  0.00
+  GREEN_E2_LEADER         1.00   0.00  0.00  0.00  0.00  0.00  0.00  0.99  0.00  0.00
+  GREEN_W3_LEADER         1.00   0.00  0.00  0.00  0.00  0.01  0.00  0.99  0.00  0.00
+  GREEN_E3_LEADER         1.00   0.00  0.00  0.00  0.00  0.00  0.00  0.99  0.00  0.00
+  GREEN_W4_LEADER         1.00   0.00  0.00  0.00  0.00  0.00  0.00  1.00  0.00  0.00
+  GREEN_E4_LEADER         1.00   0.00  0.00  0.00  0.00  0.00  0.00  1.00  0.00  0.00
   BLUE_P1                 1.00   0.00  0.00  0.00  0.90  0.10  0.00  0.00  0.96  0.00
   BLUE_P2                 1.00   0.00  0.00  0.00  0.37  0.63  0.00  0.00  0.95  0.00
   BLUE_P3                 1.00   0.00  0.31  0.00  0.65  0.04  0.00  0.00  0.99  0.00
@@ -788,32 +788,32 @@
                          --------- Hours Full --------   Above Full   Capacity
   Conduit                Both Ends  Upstream  Dnstream   Normal Flow   Limited
   ----------------------------------------------------------------------------
-  CONV_P1                     0.57      0.57      0.63      0.01         0.01
-  CONV_P2                     0.63      0.63      0.64      0.24         0.24
-  CONV_P3                     0.63      0.63      0.82      0.03         0.06
-  CONV_P4                     0.52      0.82      0.52      0.86         0.52
-  CONV_W1_LEADER              0.01      0.01      0.62      0.01         0.01
-  CONV_E1_LEADER              0.01      0.01      0.62      0.01         0.01
-  CONV_W2_LEADER              0.01      0.01      0.61      0.01         0.01
-  CONV_E2_LEADER              0.19      0.19      0.61      0.01         0.01
-  CONV_W3_LEADER              0.01      0.01      0.56      0.01         0.01
-  CONV_E3_LEADER              0.21      0.21      0.56      0.01         0.01
-  CONV_W4_LEADER              0.01      0.01      0.39      0.01         0.01
-  CONV_E4_LEADER              0.21      0.21      0.39      0.01         0.01
-  GREEN_P1                    0.57      0.57      0.59      0.01         0.01
-  GREEN_P2                    0.58      0.58      0.60      0.22         0.23
-  GREEN_P3                    0.59      0.59      0.64      0.05         0.07
-  GREEN_P4                    0.48      0.64      0.48      0.66         0.48
-  GREEN_W1_LEADER             0.01      0.01      0.58      0.01         0.01
-  GREEN_E1_LEADER             0.13      0.13      0.58      0.01         0.01
-  GREEN_W2_LEADER             0.01      0.01      0.56      0.01         0.01
-  GREEN_E2_LEADER             0.14      0.14      0.56      0.01         0.01
-  GREEN_W3_LEADER             0.01      0.01      0.53      0.01         0.01
-  GREEN_E3_LEADER             0.15      0.15      0.53      0.01         0.01
-  GREEN_W4_LEADER             0.12      0.12      0.47      0.01         0.01
-  GREEN_E4_LEADER             0.15      0.15      0.47      0.01         0.01
+  CONV_P1                     0.37      0.37      0.42      0.01         0.01
+  CONV_P2                     0.41      0.41      0.42      0.25         0.25
+  CONV_P3                     0.42      0.42      0.61      0.03         0.05
+  CONV_P4                     0.33      0.61      0.33      0.65         0.33
+  CONV_W1_LEADER              0.01      0.01      0.41      0.01         0.01
+  CONV_E1_LEADER              0.01      0.01      0.41      0.01         0.01
+  CONV_W2_LEADER              0.01      0.01      0.40      0.01         0.01
+  CONV_E2_LEADER              0.19      0.19      0.40      0.01         0.01
+  CONV_W3_LEADER              0.01      0.01      0.35      0.01         0.01
+  CONV_E3_LEADER              0.21      0.21      0.35      0.01         0.01
+  CONV_W4_LEADER              0.01      0.01      0.33      0.01         0.01
+  CONV_E4_LEADER              0.21      0.21      0.33      0.01         0.01
+  GREEN_P1                    0.40      0.40      0.43      0.01         0.01
+  GREEN_P2                    0.41      0.41      0.44      0.23         0.24
+  GREEN_P3                    0.43      0.43      0.47      0.05         0.07
+  GREEN_P4                    0.33      0.47      0.33      0.50         0.33
+  GREEN_W1_LEADER             0.01      0.01      0.41      0.01         0.01
+  GREEN_E1_LEADER             0.13      0.13      0.41      0.01         0.01
+  GREEN_W2_LEADER             0.01      0.01      0.39      0.01         0.01
+  GREEN_E2_LEADER             0.14      0.14      0.39      0.01         0.01
+  GREEN_W3_LEADER             0.01      0.01      0.37      0.01         0.01
+  GREEN_E3_LEADER             0.15      0.15      0.37      0.01         0.01
+  GREEN_W4_LEADER             0.12      0.12      0.34      0.01         0.01
+  GREEN_E4_LEADER             0.15      0.15      0.34      0.01         0.01
   BLUE_P1                     0.21      0.21      0.23      0.04         0.04
-  BLUE_P2                     0.22      0.22      0.23      0.17         0.18
+  BLUE_P2                     0.22      0.22      0.23      0.17         0.17
   BLUE_P3                     0.23      0.23      0.26      0.12         0.13
   BLUE_P4                     0.08      0.26      0.08      0.28         0.08
   BLUE_W1_LEADER              0.01      0.01      0.22      0.01         0.01
@@ -827,6 +827,6 @@
   
   
 
-  Analysis begun on:  Wed Dec  9 03:59:20 2026
-  Analysis ended on:  Wed Dec  9 04:01:03 2026
-  Total elapsed time: 00:01:43
+  Analysis begun on:  Wed Dec  9 19:17:27 2026
+  Analysis ended on:  Wed Dec  9 19:18:20 2026
+  Total elapsed time: 00:00:53
