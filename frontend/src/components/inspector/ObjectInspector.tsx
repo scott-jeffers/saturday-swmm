@@ -442,6 +442,10 @@ export function ObjectInspector({
     queryFn: () => api.getObject(selection!.object_type, selection!.id),
     enabled: Boolean(selection),
   })
+  // The model's transects, for an irregular channel's Transect list.
+  const irregular = selection?.object_type === 'link' && String(detail.data?.attributes?.shape ?? '').toUpperCase() === 'IRREGULAR'
+  const transectSec = useQuery({ queryKey: ['section', 'TRANSECTS'], queryFn: () => api.getSection('TRANSECTS'), enabled: irregular })
+  const transectNames = useMemo(() => [...(transectSec.data?.text ?? '').matchAll(/^\s*X1\s+(\S+)/gim)].map((m) => m[1]!), [transectSec.data])
 
   useEffect(() => {
     if (!detail.data) return
@@ -490,6 +494,12 @@ export function ObjectInspector({
     const infil = INFIL_LABELS[String(projectInfo.data?.infiltration ?? '').toUpperCase()]
     return fieldsFor(selection, attrs).flatMap((f): FieldDef[] => {
       const g = /^geom([1-4])$/.exec(f.key)
+      // An irregular channel's Geom1 is the name of its transect.
+      if (g && selection.object_type === 'link' && shape === 'IRREGULAR') {
+        if (g[1] !== '1') return []
+        const cur = String(attrs.transect ?? '')
+        return [{ key: 'transect', label: 'Transect', kind: 'select', options: [...new Set([...transectNames, ...(cur ? [cur] : [])])].map((n) => ({ value: n, label: n })), hint: 'Edit transects in Model setup → Transects' }]
+      }
       if (g && selection.object_type === 'link' && GEOM_LABELS[shape]) {
         const name = GEOM_LABELS[shape][Number(g[1]) - 1]
         if (!name) return []
@@ -504,7 +514,7 @@ export function ObjectInspector({
       }
       return [f]
     })
-  }, [selection, detail.data, form, projectInfo.data?.infiltration, flowLen])
+  }, [selection, detail.data, form, projectInfo.data?.infiltration, flowLen, transectNames])
 
   const save = useMutation({
     mutationFn: async (patch: ModelObjectPatch) => {

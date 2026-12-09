@@ -440,6 +440,8 @@ export interface ModelObjectPatch {
   geom3?: number
   geom4?: number
   barrels?: number
+  /** Irregular channel: the [TRANSECTS] name; sets the shape to IRREGULAR. */
+  transect?: string
   vertices?: number[][]
   pump_curve?: string
   status?: string
@@ -1158,7 +1160,7 @@ export const api = {
       '/api/model/objects/bulk-delete',
       { method: 'POST', body: JSON.stringify({ items, cascade }) },
     ),
-  networkTool: <T = Record<string, unknown>>(tool: 'reverse' | 'lengths' | 'rims-from-dem' | 'interpolate' | 'split' | 'merge' | 'geometry' | 'reconnect', body: Record<string, unknown>) =>
+  networkTool: <T = Record<string, unknown>>(tool: 'reverse' | 'lengths' | 'rims-from-dem' | 'sample-dem' | 'interpolate' | 'split' | 'merge' | 'geometry' | 'reconnect', body: Record<string, unknown>) =>
     request<T>(`/api/model/tools/${tool}`, { method: 'POST', body: JSON.stringify(body) }),
   siteDem: (resolution_m: number) =>
     request<{ file: string; width: number; height: number; vertical_unit: string; note: string | null }>('/api/site-data/dem', { method: 'POST', body: JSON.stringify({ resolution_m }) }),
