@@ -95,6 +95,26 @@
    "Drain to",
    "From pervious %"
   ],
+  "LID_NODES": [
+   "Storage node",
+   "LID control",
+   "Init. sat. %",
+   "Bottom",
+   "Mode"
+  ],
+  "LID_NODE_OUTLETS": [
+   "Link",
+   "Layer",
+   "Top / bottom"
+  ],
+  "LID_LAYER_TREATMENT": [
+   "LID control",
+   "Layer",
+   "Pollutant",
+   "Removal %",
+   "Decay /day",
+   "Expression"
+  ],
   "AQUIFERS": [
    "Name",
    "Porosity",

@@ -2,6 +2,7 @@ import { IS_VIEWER } from '../../lib/mode'
 import { ElementConnections, ElementNotes, ElementResults, ModelOverview } from './InspectorExtras'
 import { ElementRules, NodeInflows, SubcatchmentLid } from './ElementInputs'
 import { InspectorTabs } from './InspectorTabs'
+import { StorageLid } from './StorageLid'
 import { requestGraph } from '../../lib/graphRequest'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -424,10 +425,6 @@ export function ObjectInspector({
   const [generalError, setGeneralError] = useState<Explained | null>(null)
   const [savedAt, setSavedAt] = useState<number | null>(null)
   const [tab, setTab] = useState<'properties' | 'inflows' | 'lid' | 'results' | 'connections' | 'notes'>('properties')
-  // A tab that this element type doesn't have falls back to Properties.
-  useEffect(() => {
-    if ((tab === 'inflows' && selection?.object_type !== 'node') || (tab === 'lid' && selection?.object_type !== 'subcatchment')) setTab('properties')
-  }, [selection?.object_type, tab])
 
   const projectInfo = useQuery({ queryKey: ['project'], queryFn: api.currentProject })
   const us = isUsFlow(projectInfo.data?.flow_units)
@@ -442,6 +439,12 @@ export function ObjectInspector({
     queryFn: () => api.getObject(selection!.object_type, selection!.id),
     enabled: Boolean(selection),
   })
+
+  // A tab that this element type doesn't have falls back to Properties.
+  useEffect(() => {
+    const storageNode = selection?.object_type === 'node' && String(detail.data?.attributes?.node_kind ?? '') === 'storage'
+    if ((tab === 'inflows' && selection?.object_type !== 'node') || (tab === 'lid' && selection?.object_type !== 'subcatchment' && !storageNode && !detail.isLoading)) setTab('properties')
+  }, [selection?.object_type, tab, detail.data, detail.isLoading])
 
   useEffect(() => {
     if (!detail.data) return
@@ -625,7 +628,7 @@ export function ObjectInspector({
         tabs={[
           'properties',
           ...(selection.object_type === 'node' ? (['inflows'] as const) : []),
-          ...(selection.object_type === 'subcatchment' ? (['lid'] as const) : []),
+          ...(selection.object_type === 'subcatchment' || (selection.object_type === 'node' && String(detail.data?.attributes?.node_kind ?? '') === 'storage') ? (['lid'] as const) : []),
           'results',
           'connections',
           'notes',
@@ -636,6 +639,14 @@ export function ObjectInspector({
       />
       {tab === 'inflows' && selection.object_type === 'node' && (
         <NodeInflows id={selection.id} flowUnits={projectInfo.data?.flow_units} onShowInGraphs={(k) => requestGraph(k)} />
+      )}
+      {tab === 'lid' && selection.object_type === 'node' && String(detail.data?.attributes?.node_kind ?? '') === 'storage' && (
+        <StorageLid
+          id={selection.id}
+          us={us}
+          maxDepth={Number(detail.data?.attributes?.max_depth ?? 0)}
+          invert={Number(detail.data?.attributes?.elevation ?? 0)}
+        />
       )}
       {tab === 'lid' && selection.object_type === 'subcatchment' && (
         <SubcatchmentLid id={selection.id} areaUnitUs={['CFS', 'GPM', 'MGD'].includes(String(projectInfo.data?.flow_units ?? 'CFS').toUpperCase())} />
