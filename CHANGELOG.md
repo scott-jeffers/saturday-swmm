@@ -9,6 +9,21 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Radio: the station button in the status bar now opens the station list above it. It used to open below the bottom of the window, so no stations showed. Clicking the button again now closes the list instead of reopening it.
 - Saturday-SWMM Online: the "Drag to pan, scroll to zoom, click an element to see its properties" hint is gone from the bottom of the map.
 
+**Storage-node LIDs (OpenSWMM 6)**
+- OpenSWMM 6 can put a layered LID on a storage node: a ponding surface, any number of media and aggregate layers, and a seeping or sealed bottom. Ordinary pipes, orifices and weirs connect to it at any layer, so control rules can run valves and each outlet drains its own layer. Saturday-SWMM now reads, edits and saves these models (`[LID_NODES]`, `[LID_NODE_OUTLETS]`, `[LID_LAYER_TREATMENT]` and NODE designs in `[LID_CONTROLS]`). Before, the LID page dropped NODE designs when it saved.
+- **LID controls → Designs**: New design → Storage node LID gives a layer-stack editor. Add, reorder and remove media and aggregate layers, with a to-scale section drawing numbered the way OpenSWMM counts layers, and **Treatment by layer** for each pollutant (removal %, decay and an optional R = or C = expression).
+- **LID controls → Storage nodes**: which storage nodes carry which design, how full they start, and whether the bottom seeps, is sealed or exchanges with a 2D mesh aquifer. A node whose max depth doesn't equal the layers' total gets a one-click fix.
+- **Inspector → LID** on a storage node: pick the design (the node's max depth follows the layers), and anchor each connected link to the top or bottom of a layer. The link's offset moves to that height, and the drawing shows every link at its height.
+- **Check model** catches what OpenSWMM would reject: a max depth that doesn't match the layers, routing other than dynamic wave, layers out of order, media with field capacity above porosity, an LID on a node that isn't storage, and anchors on links with no LID end or a layer the design doesn't have.
+- Running: with the engine on Automatic, a model with storage-node LIDs runs with OpenSWMM 6. EPA SWMM 5 has no LIDs on nodes, so for an EPA run they are left out (those nodes run as plain storage) and the run message says so. OpenSWMM-only options such as `QUALITY_SOLVER` are left out of EPA runs too.
+- OpenSWMM 6.0.0a4 stops on comment lines in `[LID_LAYER_TREATMENT]`; the app leaves them out of the copy it runs, and writes the section without them.
+- Deleting a storage node or a link also removes its `[LID_NODES]` or `[LID_NODE_OUTLETS]` row, and scenario comparisons show those rows under the element.
+
+**New example: Storage-node LID (bioretention cell)**
+- A synthetic 2-acre parking lot and roof drain to a 6,000 ft² bioretention cell on a storage node: 12 in of ponding, 18 in of media, 12 in of stone and a seeping bottom. Its underdrain orifice is anchored to the bottom of the stone and a control rule holds it nearly closed for 30 hours. The NOAA Atlas 14 2-year 24-hour storm (3.26 in) is the same as the Drexel example's.
+- Three scenarios: **Smart valve** (base), **Passive underdrain** and **Plain detention pond**. Against the pond, the smart valve cuts the peak outflow from 0.55 to 0.44 cfs, the runoff volume by 32 % and TSS by 61 %. The passive underdrain removes the most TSS but peaks at 1.19 cfs. Illustrative values, not a design.
+- Rebuild and re-run with `python scripts/build_storage_lid_example.py`.
+
 ## [0.63.0] - 2026-12-08
 
 A redesigned Graphs tab, quick graphs and profiles on the map, scenario delete, a simpler Rainfall page with design storms and climate adjustments, a Profile and LID upgrade, the Downtown Exton 2D flood example, and fixes from an end-to-end check of the whole app.

@@ -4,9 +4,13 @@
  * A design is one header line (Name Type) followed by one line per layer
  * (Name LAYER values…). This module turns those rows into designs with named,
  * unit-labelled parameters and back, without losing values it doesn't know.
+ *
+ * OpenSWMM 6 adds a NODE type: an ordered stack of SURFACE, MEDIA, AGGREGATE
+ * and BOTTOM rows (MEDIA and AGGREGATE may repeat) that sits on a storage node
+ * through [LID_NODES]. Its rows keep their order in `nodeLayers`.
  */
 
-export type LidType = 'BC' | 'RG' | 'GR' | 'IT' | 'PP' | 'RB' | 'RD' | 'VS'
+export type LidType = 'BC' | 'RG' | 'GR' | 'IT' | 'PP' | 'RB' | 'RD' | 'VS' | 'NODE'
 export type LidLayer = 'SURFACE' | 'PAVEMENT' | 'SOIL' | 'STORAGE' | 'DRAIN' | 'DRAINMAT' | 'REMOVALS'
 
 type Row = { values: string[]; comment: string }
@@ -84,6 +88,142 @@ export const LID_TYPES: Record<LidType, { label: string; layers: LidLayer[]; opt
   RB: { label: 'Rain barrel', layers: ['STORAGE', 'DRAIN'], color: '#0891b2', blurb: 'Tank that collects roof runoff and releases it later.' },
   RD: { label: 'Rooftop disconnection', layers: ['SURFACE', 'DRAIN'], color: '#0e7490', blurb: 'Downspouts sent to pervious ground instead of the sewer.' },
   VS: { label: 'Vegetative swale', layers: ['SURFACE'], color: '#4d7c0f', blurb: 'Grassed channel that slows and soaks up runoff.' },
+  NODE: { label: 'Storage node LID', layers: [], color: '#7c3aed', blurb: 'Layered cell on a storage node, with pipes, valves and weirs at any layer (OpenSWMM 6).' },
+}
+
+/** The LID types SWMM 5 places in subcatchments ([LID_USAGE]); NODE goes on storage nodes instead. */
+export const SUBCATCHMENT_LID_TYPES = (Object.keys(LID_TYPES) as LidType[]).filter((t) => t !== 'NODE')
+
+/* ------------------------------------------------- storage-node (NODE) stacks */
+
+export type NodeLayerKind = 'SURFACE' | 'MEDIA' | 'AGGREGATE' | 'BOTTOM'
+export type NodeLayer = {
+  kind: NodeLayerKind
+  /** Values as written in the file. */
+  values: string[]
+  /** Comment lines above the row and the row's own comment, kept as they were. */
+  before?: string[]
+  inline?: string
+}
+
+export const NODE_LAYER_KINDS: NodeLayerKind[] = ['SURFACE', 'MEDIA', 'AGGREGATE', 'BOTTOM']
+
+export const NODE_LAYER_PARAMS: Record<NodeLayerKind, ParamDef[]> = {
+  SURFACE: [
+    { label: 'Ponding depth', unit: 'depth', def: '6', help: 'Open water above the media, up to the rim' },
+    { label: 'Vegetation volume', unit: 'frac', def: '0.1', help: 'Fraction of the ponding taken by plants' },
+  ],
+  MEDIA: [
+    { label: 'Thickness', unit: 'depth', def: '18' },
+    { label: 'Porosity', unit: 'frac', def: '0.45' },
+    { label: 'Field capacity', unit: 'frac', def: '0.2' },
+    { label: 'Wilting point', unit: 'frac', def: '0.08' },
+    { label: 'Conductivity', unit: 'rate', def: '2', help: 'Saturated hydraulic conductivity' },
+    { label: 'Conductivity slope', unit: '', def: '10', help: 'Dimensionless; 0 keeps the saturated rate above field capacity' },
+    { label: 'Suction head', unit: 'depth', def: '3', help: 'Green–Ampt suction at the wetting front' },
+  ],
+  AGGREGATE: [
+    { label: 'Thickness', unit: 'depth', def: '12' },
+    { label: 'Porosity', unit: 'frac', def: '0.4' },
+    { label: 'Conductivity', unit: 'rate', def: '100' },
+  ],
+  BOTTOM: [
+    { label: 'Seepage rate', unit: 'rate', def: '0.1', help: 'Into the native soil; 0 is a sealed liner' },
+    { label: 'Clogging factor', unit: '', def: '0', help: '0 = never clogs' },
+  ],
+}
+
+export const NODE_LAYER_LABEL: Record<NodeLayerKind, string> = {
+  SURFACE: 'Ponding surface',
+  MEDIA: 'Media',
+  AGGREGATE: 'Aggregate',
+  BOTTOM: 'Bottom (native soil)',
+}
+
+const isNodeKind = (v: string): v is NodeLayerKind => (NODE_LAYER_KINDS as string[]).includes(v)
+
+/**
+ * Physical layer numbers as OpenSWMM counts them: 1 is the top layer,
+ * SURFACE included; BOTTOM is a boundary and gets no number.
+ */
+export function physicalLayers(d: LidDesign): { n: number; layer: NodeLayer; index: number }[] {
+  const out: { n: number; layer: NodeLayer; index: number }[] = []
+  ;(d.nodeLayers ?? []).forEach((layer, index) => {
+    if (layer.kind !== 'BOTTOM') out.push({ n: out.length + 1, layer, index })
+  })
+  return out
+}
+
+/** Total thickness of a NODE stack, in the design's units (in or mm). */
+export function stackThickness(d: LidDesign): number {
+  return physicalLayers(d).reduce((a, { layer }) => a + (Number(layer.values[0]) || 0), 0)
+}
+
+/**
+ * Heights of each physical layer above the storage invert, in project length
+ * units (ft or m): the storage's maximum depth must equal `total`.
+ */
+export function stackHeights(d: LidDesign, us: boolean): { total: number; layers: { n: number; kind: NodeLayerKind; bottom: number; top: number }[] } {
+  const per = us ? 12 : 1000
+  const phys = physicalLayers(d)
+  const total = stackThickness(d) / per
+  let top = total
+  const layers = phys.map(({ n, layer }) => {
+    const t = (Number(layer.values[0]) || 0) / per
+    const out = { n, kind: layer.kind, bottom: top - t, top }
+    top -= t
+    return out
+  })
+  return { total, layers }
+}
+
+/** A new layer of the given kind with default values. */
+export function newNodeLayer(kind: NodeLayerKind, us: boolean): NodeLayer {
+  return { kind, values: NODE_LAYER_PARAMS[kind].map((p) => (us || (p.unit !== 'depth' && p.unit !== 'rate') ? p.def : toSi(p.def, p.unit))) }
+}
+
+/** Where a new layer of this kind goes: SURFACE first, BOTTOM last, others above BOTTOM. */
+export function insertNodeLayer(layers: NodeLayer[], layer: NodeLayer, at?: number): NodeLayer[] {
+  const out = [...layers]
+  if (layer.kind === 'SURFACE') return out.some((l) => l.kind === 'SURFACE') ? out : [layer, ...out]
+  if (layer.kind === 'BOTTOM') return out.some((l) => l.kind === 'BOTTOM') ? out : [...out, layer]
+  const bottomAt = out.findIndex((l) => l.kind === 'BOTTOM')
+  const end = bottomAt < 0 ? out.length : bottomAt
+  const surfaceEnd = out[0]?.kind === 'SURFACE' ? 1 : 0
+  const i = at == null ? end : Math.min(Math.max(at, surfaceEnd), end)
+  out.splice(i, 0, layer)
+  return out
+}
+
+/** Problems in a NODE stack that OpenSWMM rejects: keyed by layer index, then parameter index (-1 = the layer itself). */
+export function nodeStackIssues(d: LidDesign): { layers: Record<number, Record<number, string>>; design: string[] } {
+  const layers: Record<number, Record<number, string>> = {}
+  const design: string[] = []
+  const add = (i: number, p: number, msg: string) => ((layers[i] ??= {})[p] = msg)
+  const stack = d.nodeLayers ?? []
+  if (!stack.some((l) => l.kind === 'MEDIA' || l.kind === 'AGGREGATE')) design.push('Add at least one media or aggregate layer.')
+  stack.forEach((l, i) => {
+    if (l.kind === 'SURFACE' && i !== 0) add(i, -1, 'The ponding surface must be the top layer.')
+    if (l.kind === 'BOTTOM' && i !== stack.length - 1) add(i, -1, 'The bottom boundary must be the last row.')
+    if (stack.filter((x) => x.kind === l.kind).length > 1 && (l.kind === 'SURFACE' || l.kind === 'BOTTOM') && stack.findIndex((x) => x.kind === l.kind) !== i)
+      add(i, -1, `Only one ${NODE_LAYER_LABEL[l.kind].toLowerCase()} is allowed.`)
+    NODE_LAYER_PARAMS[l.kind].forEach((p, j) => {
+      const x = l.values[j]
+      if (x == null || x === '') return add(i, j, 'Required')
+      const n = Number(x)
+      if (!Number.isFinite(n)) add(i, j, 'Not a number')
+      else if (n < 0) add(i, j, 'Can’t be negative')
+      else if (p.unit === 'frac' && n > 1) add(i, j, 'A fraction, 0 to 1')
+      else if (j === 0 && l.kind !== 'BOTTOM' && n <= 0) add(i, j, 'Must be more than 0')
+    })
+    if (l.kind === 'MEDIA') {
+      const [, por, fc, wp] = l.values.map(Number)
+      if (por != null && fc != null && fc >= por) add(i, 2, 'Must be below the porosity')
+      if (fc != null && wp != null && wp >= fc) add(i, 3, 'Must be below the field capacity')
+    }
+    if ((l.kind === 'MEDIA' || l.kind === 'AGGREGATE') && !(Number(l.values[1]) > 0)) add(i, 1, 'Must be more than 0')
+  })
+  return { layers, design }
 }
 
 export type LidDesign = {
@@ -97,6 +237,8 @@ export type LidDesign = {
   notes?: string[]
   /** Comments on layer lines, kept as they were. */
   layerNotes?: Partial<Record<LidLayer, { before: string[]; inline: string }>>
+  /** NODE designs: the ordered layer stack, top to bottom. */
+  nodeLayers?: NodeLayer[]
 }
 
 export type LidUse = {
@@ -123,13 +265,17 @@ export function parseLidControls(rows: Row[]): LidDesign[] {
     if (!name || !second) continue
     const up = second.toUpperCase()
     if (rest.length === 0 && isType(up)) {
-      const d: LidDesign = { name, type: up as LidType, layers: {}, comment: r.comment }
+      const d: LidDesign = { name, type: up as LidType, layers: {}, comment: r.comment, ...(up === 'NODE' ? { nodeLayers: [] } : {}) }
       byName.set(name, d)
       out.push(d)
       continue
     }
     const d = byName.get(name)
     if (!d) continue
+    if (d.type === 'NODE') {
+      if (isNodeKind(up)) d.nodeLayers!.push({ kind: up, values: rest })
+      continue
+    }
     if (up === 'REMOVALS') d.layers.REMOVALS = [...(d.layers.REMOVALS ?? []), ...rest]
     else d.layers[up as LidLayer] = rest
   }
@@ -140,6 +286,10 @@ export function serializeLidControls(designs: LidDesign[]): Row[] {
   const rows: Row[] = []
   for (const d of designs) {
     rows.push({ values: [d.name, d.type], comment: d.comment })
+    if (d.type === 'NODE') {
+      for (const l of d.nodeLayers ?? []) rows.push({ values: [d.name, l.kind, ...l.values], comment: l.inline ?? '' })
+      continue
+    }
     const order: LidLayer[] = ['SURFACE', 'PAVEMENT', 'SOIL', 'STORAGE', 'DRAIN', 'DRAINMAT', 'REMOVALS']
     for (const layer of order) {
       const v = d.layers[layer]
@@ -192,6 +342,14 @@ export function serializeLidUsage(uses: LidUse[]): Row[] {
 
 /** Layer values for a new design, with every layer its type needs. */
 export function newDesign(name: string, type: LidType, us: boolean): LidDesign {
+  if (type === 'NODE')
+    return {
+      name,
+      type,
+      layers: {},
+      comment: '',
+      nodeLayers: [newNodeLayer('SURFACE', us), newNodeLayer('MEDIA', us), newNodeLayer('AGGREGATE', us), newNodeLayer('BOTTOM', us)],
+    }
   const layers: LidDesign['layers'] = {}
   for (const layer of LID_TYPES[type].layers) {
     if (layer === 'REMOVALS') continue
@@ -301,7 +459,7 @@ export function parseLidControlsText(body: string): LidControlsText {
     if (!name || !second) continue
     const up = second.toUpperCase()
     if (rest.length === 0 && isType(up)) {
-      const d: LidDesign = { name, type: up as LidType, layers: {}, comment, notes: pending }
+      const d: LidDesign = { name, type: up as LidType, layers: {}, comment, notes: pending, ...(up === 'NODE' ? { nodeLayers: [] } : {}) }
       pending = []
       byName.set(name, d)
       designs.push(d)
@@ -309,6 +467,13 @@ export function parseLidControlsText(body: string): LidControlsText {
     }
     const d = byName.get(name)
     if (!d) continue
+    if (d.type === 'NODE') {
+      if (isNodeKind(up)) {
+        d.nodeLayers!.push({ kind: up, values: rest, ...(pending.length ? { before: pending } : {}), ...(comment ? { inline: comment } : {}) })
+        pending = []
+      }
+      continue
+    }
     const layer = up as LidLayer
     if (layer === 'REMOVALS') d.layers.REMOVALS = [...(d.layers.REMOVALS ?? []), ...rest]
     else d.layers[layer] = rest
@@ -330,6 +495,13 @@ export function serializeLidControlsText(src: { header?: string[]; designs: LidD
   src.designs.forEach((d) => {
     for (const t of d.notes ?? []) note(t)
     lines.push({ values: [d.name, d.type], comment: d.comment })
+    if (d.type === 'NODE') {
+      for (const l of d.nodeLayers ?? []) {
+        for (const t of l.before ?? []) note(t)
+        lines.push({ values: [d.name, l.kind, ...l.values], comment: l.inline ?? '' })
+      }
+      return
+    }
     for (const layer of LAYER_ORDER) {
       const v = d.layers[layer]
       if (!v || v.length === 0) continue
