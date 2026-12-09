@@ -227,8 +227,14 @@ export type LayersButtonProps = {
   attributes?: Record<'node' | 'link' | 'subcatchment', AttrOption[]>
   /** The classes of each layer coloured by an attribute, for the tree. */
   graduatedLegend?: Partial<Record<StyleKey, LegendRow[]>>
-  /** Flow lines animated along the pipes. */
-  flow?: { on: boolean; onToggle: (v: boolean) => void }
+  /** Flow lines animated along the pipes and, on a 2D model, over the surface. */
+  flow?: {
+    on: boolean
+    onToggle: (v: boolean) => void
+    /** Where they run; offered only when the model has a 2D surface. */
+    where?: FlowWhere
+    onWhere?: (v: FlowWhere) => void
+  }
   /** Background GIS layers (DEMs and vector files), shown at the bottom. */
   gis?: ReactNode
   /** Drawn as a toolbar button (the map's tab bar) instead of over the map. */
@@ -236,6 +242,14 @@ export type LayersButtonProps = {
   /** Toolbar: show the label only on wide screens. */
   compact?: boolean
 }
+
+/** Where flow lines run: pipes (1D), the 2D surface, or both. */
+export type FlowWhere = 'both' | '1d' | '2d'
+const FLOW_WHERE: [FlowWhere, string][] = [
+  ['both', 'Pipes + 2D'],
+  ['1d', 'Pipes'],
+  ['2d', '2D surface'],
+]
 
 /** A layer's on/off box, as in desktop GIS. */
 function LayerCheck({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
@@ -547,13 +561,30 @@ function LayersBody(p: LayersButtonProps) {
           )}
           {p.flow && (p.counts.conduit ?? 0) > 0 && (
             <li>
-              <label className={rowClass} title="Animate flow along the pipes">
+              <label className={rowClass} title={p.flow.onWhere ? 'Animate flow in the pipes and on the 2D surface' : 'Animate flow along the pipes'}>
                 <LayerCheck checked={p.flow.on} onChange={p.flow.onToggle} label="Show flow lines" />
                 <span className="flex w-4 justify-center">
                   <Waves className="h-3.5 w-3.5 text-ic-water" />
                 </span>
                 <span className="flex-1 truncate text-fg-soft">Flow lines</span>
-                <span className="text-[11px] text-muted">animated</span>
+                {p.flow.on && p.flow.onWhere ? (
+                  <select
+                    className="field h-6 w-[92px] px-1 text-[11px]"
+                    aria-label="Where flow lines run"
+                    title="Animate flow in the pipes, on the 2D surface, or both"
+                    value={p.flow.where ?? 'both'}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => p.flow?.onWhere?.(e.target.value as FlowWhere)}
+                  >
+                    {FLOW_WHERE.map(([v, label]) => (
+                      <option key={v} value={v}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="text-[11px] text-muted">animated</span>
+                )}
               </label>
             </li>
           )}

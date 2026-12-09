@@ -30,7 +30,7 @@ const FLOATS_PER_SLOT = 8
 
 /** Pipes below this flow ratio carry no droplets at this zoom: the citywide view shows the trunk sewers. */
 export function minRatioAt(zoom: number): number {
-  return Math.min(0.3, Math.max(0, (13.5 - zoom) * 0.12))
+  return Math.min(0.3, Math.max(0, (12.5 - zoom) * 0.15))
 }
 
 /** Pipes cut into straight segments, in Mercator units relative to an origin. */
@@ -41,7 +41,8 @@ export type PipeSegments = {
   /** Distance from the pipe's start to the segment's start, and the segment's length. */
   s0: Float32Array
   len: Float32Array
-  ratio: Float32Array
+  /** The feature each segment belongs to. */
+  pipe: Uint32Array
   kind: Uint8Array
   /** lng, lat of each segment's two ends (for ground heights under 3D terrain). */
   lngLat: Float64Array
@@ -58,15 +59,15 @@ export function buildSegments(fc: FeatureCollection, ox: number, oy: number): Pi
   const ends = new Float32Array(n * 4)
   const s0 = new Float32Array(n)
   const len = new Float32Array(n)
-  const ratio = new Float32Array(n)
+  const pipe = new Uint32Array(n)
   const kind = new Uint8Array(n)
   const lngLat = new Float64Array(n * 4)
   let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity
   let i = 0
-  for (const f of fc.features) {
+  for (let fi = 0; fi < fc.features.length; fi++) {
+    const f = fc.features[fi]!
     if (f.geometry?.type !== 'LineString') continue
     const p = f.properties ?? {}
-    const r = typeof p.flow_ratio === 'number' ? p.flow_ratio : 0.4
     const k = String(p.link_kind ?? 'conduit')
     let ki = kindIdx.get(k)
     if (ki == null) {
@@ -85,7 +86,7 @@ export function buildSegments(fc: FeatureCollection, ox: number, oy: number): Pi
       lngLat.set([cs[j - 1]![0]!, cs[j - 1]![1]!, cs[j]![0]!, cs[j]![1]!], i * 4)
       s0[i] = dist
       len[i] = l
-      ratio[i] = r
+      pipe[i] = fi
       kind[i] = ki
       dist += l
       minx = Math.min(minx, ax, bx)
@@ -96,7 +97,20 @@ export function buildSegments(fc: FeatureCollection, ox: number, oy: number): Pi
       i++
     }
   }
-  return { count: i, ends, s0, len, ratio, kind, lngLat, kinds, box: [minx, miny, maxx, maxy] }
+  return { count: i, ends, s0, len, pipe, kind, lngLat, kinds, box: [minx, miny, maxx, maxy] }
+}
+
+/** Cheap fingerprint of a link layer's geometry: changes when links are added, removed or moved. */
+export function geometryKey(fc: FeatureCollection): string {
+  let n = 0
+  let h = 0
+  for (const f of fc.features) {
+    if (f.geometry?.type !== 'LineString') continue
+    const c = f.geometry.coordinates
+    n += c.length
+    for (const p of c) h = (h * 31 + p[0]! * 1e6 + p[1]! * 1e5) % 1e12
+  }
+  return `${fc.features.length}:${n}:${h}`
 }
 
 export type SlotBuild = { data: Float32Array; z: Float32Array; count: number; spacing: number }
@@ -104,12 +118,14 @@ export type SlotBuild = { data: Float32Array; z: Float32Array; count: number; sp
 /**
  * Droplet slots for every segment inside `view` (local box, or null for all):
  * one per spacing step that the segment covers. Each slot is
- * ax, ay, bx, by, s0, len, k, ratio; the shader puts droplet k at
+ * ax, ay, bx, by, s0, len, k, flow; the shader puts droplet k at
  * (k + phase) × spacing along its pipe and drops it unless that lies on the segment.
+ * `flows` is each pipe's signed flow ratio (negative runs backwards, 0 = still).
  * The spacing doubles until the slots fit under `max`.
  */
 export function buildSlots(
   segs: PipeSegments,
+  flows: Float32Array,
   spacing: number,
   minRatio: number,
   view: [number, number, number, number] | null,
@@ -118,7 +134,8 @@ export function buildSlots(
   max = MAX_SLOTS,
 ): SlotBuild {
   const keep = (i: number) => {
-    if (segs.ratio[i]! < minRatio || !kindOn(segs.kind[i]!) || !(segs.len[i]! > 0)) return false
+    const r = Math.abs(flows[segs.pipe[i]!] ?? 0)
+    if (!(r > 0) || r < minRatio || !kindOn(segs.kind[i]!) || !(segs.len[i]! > 0)) return false
     if (!view) return true
     const e = segs.ends
     const x0 = Math.min(e[i * 4]!, e[i * 4 + 2]!), x1 = Math.max(e[i * 4]!, e[i * 4 + 2]!)
@@ -143,7 +160,7 @@ export function buildSlots(
       const a = segs.s0[i]!, l = segs.len[i]!
       const k0 = Math.floor(a / spacing), k1 = Math.floor((a + l) / spacing)
       for (let k = k0; k <= k1; k++) {
-        data.set([segs.ends[i * 4]!, segs.ends[i * 4 + 1]!, segs.ends[i * 4 + 2]!, segs.ends[i * 4 + 3]!, a, l, k, segs.ratio[i]!], o * FLOATS_PER_SLOT)
+        data.set([segs.ends[i * 4]!, segs.ends[i * 4 + 1]!, segs.ends[i * 4 + 2]!, segs.ends[i * 4 + 3]!, a, l, k, flows[segs.pipe[i]!]!], o * FLOATS_PER_SLOT)
         if (segZ) {
           z[o * 2] = segZ[i * 2]!
           z[o * 2 + 1] = segZ[i * 2 + 1]!
@@ -174,8 +191,11 @@ out vec3 v_dim;
 out float v_a;
 ${STREAK_QUAD}
 void main() {
-  float phase = fract(u_clock.x + u_clock.y * a_slot.w);
-  float d = (a_slot.z + phase) * u_spacing;
+  float r = abs(a_slot.w);
+  float back = a_slot.w < 0.0 ? 1.0 : 0.0;
+  float phase = fract(u_clock.x + u_clock.y * r);
+  // Backwards flow: droplets run from the pipe's end toward its start.
+  float d = (a_slot.z + mix(phase, 1.0 - phase, back)) * u_spacing;
   float f = (d - a_slot.x) / a_slot.y;
   vec4 ca = u_matrix * vec4(a_seg.xy, a_z.x, 1.0);
   vec4 cb = u_matrix * vec4(a_seg.zw, a_z.y, 1.0);
@@ -186,8 +206,8 @@ void main() {
   vec2 dir = (cb.xy / cb.w - ca.xy / ca.w) * u_viewport;
   float dl = length(dir);
   dir = dl > 1e-6 ? dir / dl : vec2(1.0, 0.0);
-  float r = a_slot.w;
-  streakQuad(mix(ca, cb, f), dir, a_corner, (8.0 + 8.0 * r) * u_size, (1.1 + 0.7 * r) * u_size, u_rimPx, u_alpha * (0.7 + 0.3 * r));
+  dir *= 1.0 - 2.0 * back;
+  streakQuad(mix(ca, cb, f), dir, a_corner, (10.0 + 9.0 * r) * u_size, (1.6 + 0.9 * r) * u_size, u_rimPx, u_alpha * (0.8 + 0.2 * r));
 }
 `
 
@@ -208,6 +228,8 @@ export class PipeFlowLayer implements CustomLayerInterface {
   private zBuf: WebGLBuffer | null = null
 
   private fc: FeatureCollection = { type: 'FeatureCollection', features: [] }
+  private geomKey = ''
+  private flows: Float32Array = new Float32Array(0)
   private segs: PipeSegments | null = null
   private ox = 0
   private oy = 0
@@ -230,11 +252,23 @@ export class PipeFlowLayer implements CustomLayerInterface {
   /** Failed to set up (no WebGL2): draw nothing. */
   broken = false
 
-  /** Pipes as GeoJSON lines, each with `flow_ratio` (0–1) and `link_kind`. */
-  setData(fc: FeatureCollection) {
-    if (fc === this.fc) return
+  /**
+   * The links as GeoJSON lines with `link_kind`. Laid out again only when the
+   * geometry changes, not when a new period brings new flows.
+   */
+  setPipes(fc: FeatureCollection) {
+    const key = geometryKey(fc)
     this.fc = fc
+    if (key === this.geomKey) return
+    this.geomKey = key
     this.segs = null
+    this.dirty = true
+    this.map?.triggerRepaint()
+  }
+
+  /** Each link's signed flow ratio, in link order (see buildSlots); null = none. */
+  setFlows(flows: Float32Array | null) {
+    this.flows = flows ?? new Float32Array(0)
     this.dirty = true
     this.map?.triggerRepaint()
   }
@@ -363,7 +397,7 @@ export class PipeFlowLayer implements CustomLayerInterface {
     const box: [number, number, number, number] = [v[0] - pw, v[1] - ph, v[2] + pw, v[3] + ph]
     const names = this.segs.kinds
     const kinds = this.kinds
-    this.slots = buildSlots(this.segs, SPACING_PX * mercPerPx(bucket), minRatioAt(zoom), box, (k) => !kinds || kinds.has(names[k]!), this.segZ)
+    this.slots = buildSlots(this.segs, this.flows, SPACING_PX * mercPerPx(bucket), minRatioAt(zoom), box, (k) => !kinds || kinds.has(names[k]!), this.segZ)
     this.builtBucket = bucket
     this.builtBox = box
     this.dirty = false
@@ -380,7 +414,7 @@ export class PipeFlowLayer implements CustomLayerInterface {
 
   render(_gl: WebGLRenderingContext | WebGL2RenderingContext, matrix: ArrayLike<number> | { defaultProjectionData?: unknown }) {
     const map = this.map
-    if (this.broken || !map || !this.gl || !this.prog || !this.fc.features.length) return
+    if (this.broken || !map || !this.gl || !this.prog || !this.fc.features.length || !this.flows.length) return
     const zoom = map.getZoom()
     const alpha = smoothstep(10.5, 12, zoom)
     if (alpha <= 0) return
@@ -416,8 +450,8 @@ export class PipeFlowLayer implements CustomLayerInterface {
     // White heads with sky-blue tails, and a faint navy rim so they read on pale pipes.
     g.uniform3f(this.u.tail, 0.6, 0.82, 0.97)
     g.uniform3f(this.u.rim, 0.06, 0.16, 0.32)
-    g.uniform1f(this.u.rimA, this.light ? 0.4 : 0.3)
-    g.uniform1f(this.u.rimPx, 1.4)
+    g.uniform1f(this.u.rimA, this.light ? 0.6 : 0.5)
+    g.uniform1f(this.u.rimPx, 1.6)
     g.uniform1f(this.u.alpha, alpha * 0.95)
     g.enable(g.BLEND)
     g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA)
