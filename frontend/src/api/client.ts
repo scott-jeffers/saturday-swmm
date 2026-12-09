@@ -938,6 +938,22 @@ export type RunComparison = {
   }[]
 }
 
+/** The worst case over several runs: each element's largest value and the run that gave it. */
+export type RunEnvelope = {
+  runs: string[]
+  missing: string[]
+  summary: { key: string; value: number | null; run: string | null }[]
+  flood_volume_units?: string | null
+  tables: {
+    title: string
+    object: 'node' | 'link' | 'subcatchment'
+    columns: string[]
+    units: string[]
+    total: number
+    rows: { id: string; values: { value: number | null; run: string | null }[] }[]
+  }[]
+}
+
 async function ensureStoredProjectOpen(): Promise<void> {
   if (reopenInFlight) return reopenInFlight
   const path = readStoredProjectPath()
@@ -1126,6 +1142,7 @@ export const api = {
     ),
   getCompareTargets: () => request<CompareTargets>('/api/runs/targets'),
   runMatrix: () => request<RunMatrix>('/api/runs/matrix'),
+  worstCase: (ids: string[]) => request<RunEnvelope>(`/api/runs/envelope?ids=${encodeURIComponent(ids.join(','))}`),
   startBatch: (cells: { scenario: string; storm: string }[]) => request<BatchStatus>('/api/runs/batch', { method: 'POST', body: JSON.stringify({ cells }) }),
   batchStatus: () => request<BatchStatus>('/api/runs/batch'),
   cancelBatch: () => request<BatchStatus>('/api/runs/batch', { method: 'DELETE' }),
