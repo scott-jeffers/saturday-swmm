@@ -5,7 +5,7 @@
  * double-click to show everything; the crosshair reads every pane at once.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { fmtClock, fmtDay, fmtElapsed, fmtNum, niceTicks, timeTicks, type RefLine } from '../../../lib/graphs'
+import { fmtClock, fmtDay, fmtElapsed, fmtNum, logTicks, niceTicks, timeTicks, type AxisFormat, type Marker, type RefLine, type TimeMark } from '../../../lib/graphs'
 
 export type Step = 'line' | 'before' | 'after'
 export type ChartLine = {
@@ -19,8 +19,15 @@ export type ChartLine = {
   xs: number[]
   ys: (number | null)[]
   step: Step
+  /** Line width (default 1.8). */
+  width?: number
+  marker?: Marker
+  /** Drawn as a line (default), a filled area, or bars. Rain panes default to area. */
+  kind?: 'line' | 'area' | 'bar'
 }
-export type ChartPane = { title: string; unit: string; rain: boolean; lines: ChartLine[]; refs: RefLine[] }
+/** `user` reference lines are yours (drawn in their colour); the rest come from the model. */
+export type ChartRef = RefLine & { user?: boolean; color?: string }
+export type ChartPane = { key?: string; title: string; unit: string; rain: boolean; lines: ChartLine[]; refs: ChartRef[]; axis?: AxisFormat }
 /** x is hours; `t0` (ms, UTC) is the clock time at x = 0 when the axis reads as dates. */
 export type TimeMode = { kind: 'clock'; t0: number } | { kind: 'elapsed' }
 export type XRange = [number, number]
@@ -67,7 +74,7 @@ export function marginFor(size: number) {
   return { left: Math.round(MARGIN.left * k), right: MARGIN.right, top: Math.round(MARGIN.top * k), bottom: Math.round(MARGIN.bottom * k), gap: Math.round(PANE_GAP * k) }
 }
 
-type PaneBox = { top: number; height: number; pane: ChartPane; y: (v: number) => number; ticks: number[] }
+type PaneBox = { top: number; height: number; pane: ChartPane; y: (v: number) => number; ticks: number[]; lo: number; hi: number }
 
 /** Where each pane sits, and its y scale, for the x range shown. */
 export function layoutPanes(panes: ChartPane[], view: XRange, height: number, size = SCREEN_THEME.size): PaneBox[] {
@@ -88,19 +95,46 @@ export function layoutPanes(panes: ChartPane[], view: XRange, height: number, si
         if (v > hi) hi = v
       }
     }
-    if (!Number.isFinite(lo)) [lo, hi] = [0, 1]
-    // Flows and depths read from zero; levels far above it (head, elevation) don't.
-    if (lo > 0 && (pane.rain || lo < hi * 0.4)) lo = 0
-    else if (lo > 0) lo -= (hi - lo) * 0.15 || 1
-    // Reference lines widen the scale only when they sit near the data.
-    for (const r of pane.refs) if (r.value <= Math.max(hi, 1e-9) * 2.5 && r.value > hi) hi = r.value
-    if (hi <= lo) hi = lo + 1
-    const ticks = niceTicks(lo, hi * 1.04, h > 130 ? 4 : 2)
-    const a = ticks[0]!, b = ticks[ticks.length - 1]!
+    const ax = pane.axis ?? {}
     const t = top
-    // Rain hangs down from the top: zero at the top edge.
-    const y = pane.rain ? (v: number) => t + ((v - a) / (b - a || 1)) * h : (v: number) => t + h - ((v - a) / (b - a || 1)) * h
-    const box = { top, height: h, pane, y, ticks }
+    let box: PaneBox
+    if (ax.log && !pane.rain) {
+      // Log: from the smallest positive value (or yours) to the largest.
+      let pos = Infinity
+      for (const l of pane.lines) for (let i = 0; i < l.xs.length; i++) {
+        const v = l.ys[i]
+        if (v != null && v > 0 && l.xs[i]! >= view[0] && l.xs[i]! <= view[1] && v < pos) pos = v
+      }
+      let a = ax.min != null && ax.min > 0 ? ax.min : Number.isFinite(pos) ? Math.pow(10, Math.floor(Math.log10(pos))) : 0.01
+      let b = ax.max != null && ax.max > a ? ax.max : Number.isFinite(hi) && hi > a ? Math.pow(10, Math.ceil(Math.log10(hi))) : a * 100
+      if (b <= a) b = a * 10
+      const ticks = logTicks(a, b).filter((v) => v >= a * 0.999 && v <= b * 1.001)
+      if (ax.min == null) a = Math.min(a, ticks[0] ?? a)
+      const la = Math.log10(a), lb = Math.log10(b)
+      const y = (v: number) => t + h - ((Math.log10(Math.max(v, a * 1e-3)) - la) / (lb - la || 1)) * h
+      box = { top, height: h, pane, y, ticks, lo: a, hi: b }
+    } else {
+      if (!Number.isFinite(lo)) [lo, hi] = [0, 1]
+      // Flows and depths read from zero; levels far above it (head, elevation) don't.
+      if (lo > 0 && (pane.rain || lo < hi * 0.4)) lo = 0
+      else if (lo > 0) lo -= (hi - lo) * 0.15 || 1
+      // Reference lines widen the scale only when they sit near the data.
+      for (const r of pane.refs) if (r.value <= Math.max(hi, 1e-9) * 2.5 && r.value > hi) hi = r.value
+      if (hi <= lo) hi = lo + 1
+      const fixedLo = ax.min != null && Number.isFinite(ax.min), fixedHi = ax.max != null && Number.isFinite(ax.max)
+      if (fixedLo) lo = ax.min!
+      if (fixedHi) hi = ax.max!
+      if (hi <= lo) hi = lo + 1
+      let ticks = niceTicks(lo, fixedHi ? hi : hi * 1.04, h > 130 ? 4 : 2)
+      let a = ticks[0]!, b = ticks[ticks.length - 1]!
+      // A range you set is kept exactly; the ticks are those inside it.
+      if (fixedLo) a = lo
+      if (fixedHi) b = hi
+      if (fixedLo || fixedHi) ticks = ticks.filter((v) => v >= a - 1e-9 && v <= b + 1e-9)
+      // Rain hangs down from the top: zero at the top edge.
+      const y = pane.rain ? (v: number) => t + ((v - a) / (b - a || 1)) * h : (v: number) => t + h - ((v - a) / (b - a || 1)) * h
+      box = { top, height: h, pane, y, ticks, lo: a, hi: b }
+    }
     top += h + M.gap
     return box
   })
@@ -208,6 +242,51 @@ function areaPath(d: string, zeroY: number): string {
     .join('')
 }
 
+/** Bars at each point in view, from the base line: each covers the step that ends at
+ *  its time for rain-style ("before") series, else it is centred on its time. */
+function barsPath(l: ChartLine, sx: (x: number) => number, sy: (v: number) => number, base: number, view: XRange): string {
+  const n = l.xs.length
+  const a = Math.max(0, indexAt(l.xs, view[0]))
+  const b = Math.min(n - 1, indexAt(l.xs, view[1]) + 1)
+  if (b - a > 6000) return ''
+  let d = ''
+  for (let i = a; i <= b; i++) {
+    const v = l.ys[i]
+    if (v == null || !Number.isFinite(v)) continue
+    const x = sx(l.xs[i]!)
+    const dx = i > 0 ? x - sx(l.xs[i - 1]!) : n > 1 ? sx(l.xs[1]!) - sx(l.xs[0]!) : 6
+    const w = Math.max(0.6, dx * 0.82)
+    const left = l.step === 'before' ? x - dx + (dx - w) / 2 : x - w / 2
+    const y = sy(v)
+    d += `M${left.toFixed(1)} ${base.toFixed(1)}V${y.toFixed(1)}H${(left + w).toFixed(1)}V${base.toFixed(1)}Z`
+  }
+  return d
+}
+
+/** A marker's outline at (x, y), size r. */
+function markerPath(m: Marker, x: number, y: number, r: number): string {
+  if (m === 'square') return `M${x - r} ${y - r}h${2 * r}v${2 * r}h${-2 * r}Z`
+  if (m === 'triangle') return `M${x} ${y - r * 1.15}L${x + r * 1.1} ${y + r * 0.8}L${x - r * 1.1} ${y + r * 0.8}Z`
+  if (m === 'diamond') return `M${x} ${y - r * 1.3}L${x + r * 1.1} ${y}L${x} ${y + r * 1.3}L${x - r * 1.1} ${y}Z`
+  return `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`
+}
+
+/** Markers on the points in view, thinned to about one every 12 px. */
+function markersPath(l: ChartLine, sx: (x: number) => number, sy: (v: number) => number, view: XRange, r: number): string {
+  if (!l.marker || l.marker === 'none') return ''
+  const a = Math.max(0, indexAt(l.xs, view[0]))
+  const b = Math.min(l.xs.length - 1, indexAt(l.xs, view[1]))
+  const span = Math.max(1, sx(view[1]) - sx(view[0]))
+  const every = Math.max(1, Math.ceil((b - a + 1) / (span / 16)))
+  let d = ''
+  for (let i = a; i <= b; i += every) {
+    const v = l.ys[i]
+    if (v == null || !Number.isFinite(v)) continue
+    d += markerPath(l.marker, sx(l.xs[i]!), sy(v), r)
+  }
+  return d
+}
+
 export type ChartSvgProps = {
   panes: ChartPane[]
   view: XRange
@@ -223,10 +302,16 @@ export type ChartSvgProps = {
   /** Shift the whole chart down (room for an export header). */
   offsetY?: number
   peaks?: boolean
+  /** Gridlines: across at the value ticks ('y', the default), also down at the time ticks, or none. */
+  grid?: 'both' | 'y' | 'none'
+  /** Your vertical lines at times. */
+  marks?: TimeMark[]
+  /** The time axis title, in place of the automatic one. */
+  xLabel?: string
 }
 
 /** The drawing alone: used on screen and, with PRINT_THEME, for export. */
-export function ChartSvg({ panes, view, width, height, time, theme, hoverX, drag, children, offsetY = 0, peaks = true }: ChartSvgProps) {
+export function ChartSvg({ panes, view, width, height, time, theme, hoverX, drag, children, offsetY = 0, peaks = true, grid = 'y', marks = [], xLabel }: ChartSvgProps) {
   const M = marginFor(theme.size)
   const x0 = M.left, x1 = width - M.right
   const sx = (x: number) => x0 + ((x - view[0]) / (view[1] - view[0] || 1)) * (x1 - x0)
@@ -256,7 +341,7 @@ export function ChartSvg({ panes, view, width, height, time, theme, hoverX, drag
             </defs>
             {b.ticks.map((t) => (
               <g key={t}>
-                <line x1={x0} x2={x1} y1={b.y(t)} y2={b.y(t)} stroke={theme.grid} strokeWidth={1} strokeDasharray={t === 0 ? undefined : '2 4'} />
+                {(grid !== 'none' || t === 0) && <line x1={x0} x2={x1} y1={b.y(t)} y2={b.y(t)} stroke={theme.grid} strokeWidth={1} strokeDasharray={t === 0 ? undefined : '2 4'} />}
                 <text x={x0 - 7} y={b.y(t) + fs * 0.35} fontSize={fs} fill={theme.muted} textAnchor="end" style={{ fontVariantNumeric: 'tabular-nums' }}>
                   {fmtNum(t)}
                 </text>
@@ -265,23 +350,36 @@ export function ChartSvg({ panes, view, width, height, time, theme, hoverX, drag
             <line x1={x0} x2={x0} y1={b.top} y2={b.top + b.height} stroke={theme.axis} strokeWidth={1} />
             <line x1={x0} x2={x1} y1={b.pane.rain ? b.top : b.top + b.height} y2={b.pane.rain ? b.top : b.top + b.height} stroke={theme.axis} strokeWidth={1} />
             <text x={x0} y={b.top - 8} fontSize={fs + 0.5} fontWeight={600} fill={theme.text}>
-              {b.pane.title}
+              {b.pane.axis?.label || b.pane.title}
+              {b.pane.axis?.log ? <tspan fontWeight={400} fill={theme.muted}> · log scale</tspan> : null}
             </text>
+            {grid === 'both' &&
+              xt.map((t) => <line key={`vg-${t}`} x1={sx(t)} x2={sx(t)} y1={b.top} y2={b.top + b.height} stroke={theme.grid} strokeWidth={1} strokeDasharray="2 4" />)}
             <g clipPath={`url(#${clip})`}>
               {b.pane.lines.map((l) => {
+                const kind = l.kind ?? (b.pane.rain ? 'area' : 'line')
+                // Areas and bars stand on zero (rain hangs from the top edge).
+                const base = b.pane.rain ? b.top : b.y(Math.min(Math.max(0, b.lo), b.hi))
+                const w = l.width ?? (b.pane.rain ? 1 : 1.8)
+                const fillOp = b.pane.rain ? (b.pane.lines.length > 1 ? theme.rainFill * 0.6 : theme.rainFill) : 0.22
+                if (kind === 'bar')
+                  return <path key={l.id} d={barsPath(l, sx, b.y, base, view)} fill={l.color} fillOpacity={b.pane.rain ? fillOp : 0.75} stroke="none" />
                 const d = linePath(l, sx, b.y, view, x1 - x0)
-                return b.pane.rain ? (
-                  <path key={l.id} d={areaPath(d, b.top)} fill={l.color} fillOpacity={b.pane.lines.length > 1 ? theme.rainFill * 0.6 : theme.rainFill} stroke={l.color} strokeWidth={1} strokeDasharray={l.dash || undefined} />
-                ) : (
-                  <path key={l.id} d={d} fill="none" stroke={l.color} strokeWidth={1.8} strokeDasharray={l.dash || undefined} strokeLinejoin="round" />
+                const mk = markersPath(l, sx, b.y, view, Math.max(2.4, Math.min(4.5, w * 1.15)))
+                return (
+                  <g key={l.id}>
+                    {kind === 'area' && <path d={areaPath(d, base)} fill={l.color} fillOpacity={fillOp} stroke="none" />}
+                    <path d={d} fill="none" stroke={l.color} strokeWidth={w} strokeDasharray={l.dash || undefined} strokeLinejoin="round" />
+                    {mk && <path d={mk} fill={l.color} stroke={theme.bg} strokeWidth={1} />}
+                  </g>
                 )
               })}
-              {b.pane.refs.map((r) =>
-                r.value >= b.ticks[0]! && r.value <= b.ticks[b.ticks.length - 1]! ? (
-                  <g key={r.label}>
-                    <line x1={x0} x2={x1} y1={b.y(r.value)} y2={b.y(r.value)} stroke={theme.ref} strokeWidth={1.2} strokeDasharray="6 4" />
-                    <text x={x1 - 4} y={b.y(r.value) - 4} fontSize={fs} fill={theme.muted} textAnchor="end" stroke={theme.bg} strokeWidth={3} paintOrder="stroke">
-                      {r.label === 'Full' ? r.label : `${r.label} ${fmtNum(r.value)}`}
+              {b.pane.refs.map((r, ri) =>
+                r.value >= b.lo && r.value <= b.hi ? (
+                  <g key={`${r.label}-${ri}`}>
+                    <line x1={x0} x2={x1} y1={b.y(r.value)} y2={b.y(r.value)} stroke={r.color ?? theme.ref} strokeWidth={1.2} strokeDasharray={r.user ? '8 3' : '6 4'} />
+                    <text x={x1 - 4} y={b.y(r.value) - 4} fontSize={fs} fill={r.user && r.color ? r.color : theme.muted} textAnchor="end" stroke={theme.bg} strokeWidth={3} paintOrder="stroke">
+                      {r.label === 'Full' ? r.label : r.label ? `${r.label} ${fmtNum(r.value)}` : fmtNum(r.value)}
                     </text>
                   </g>
                 ) : null,
@@ -328,10 +426,22 @@ export function ChartSvg({ panes, view, width, height, time, theme, hoverX, drag
           </g>
         )
       })}
-      {time.kind === 'elapsed' && (
+      {(xLabel || time.kind === 'elapsed') && (
         <text x={x1} y={bottom + 4 + 2 * fs + 6} fontSize={fs} fill={theme.muted} textAnchor="end">
-          Hours since the run started
+          {xLabel || 'Hours since the run started'}
         </text>
+      )}
+      {marks.map((m) =>
+        m.x >= view[0] && m.x <= view[1] ? (
+          <g key={m.id} pointerEvents="none">
+            <line x1={sx(m.x)} x2={sx(m.x)} y1={M.top - 4} y2={bottom} stroke={theme.text} strokeOpacity={0.7} strokeWidth={1.2} strokeDasharray="4 3" />
+            {m.label && (
+              <text x={sx(m.x) + 4} y={M.top + fs * 0.4} fontSize={fs} fill={theme.text} stroke={theme.bg} strokeWidth={3} paintOrder="stroke">
+                {m.label}
+              </text>
+            )}
+          </g>
+        ) : null,
       )}
       {hoverX != null && hoverX >= view[0] && hoverX <= view[1] && (
         <g pointerEvents="none">
@@ -362,6 +472,10 @@ export function GraphChart({
   height,
   timeTitle,
   textScale = 1,
+  peaks = true,
+  grid = 'y',
+  marks,
+  xLabel,
 }: {
   panes: ChartPane[]
   full: XRange
@@ -373,6 +487,10 @@ export function GraphChart({
   timeTitle: (x: number) => string
   /** Text size, 1 = the usual. */
   textScale?: number
+  peaks?: boolean
+  grid?: 'both' | 'y' | 'none'
+  marks?: TimeMark[]
+  xLabel?: string
 }) {
   const theme = useMemo(() => ({ ...SCREEN_THEME, size: SCREEN_THEME.size * textScale }), [textScale])
   const M = marginFor(theme.size)
@@ -461,7 +579,7 @@ export function GraphChart({
       onDoubleClick={() => onView(null)}
     >
       <svg width={width} height={height} role="img" aria-label={panes.map((p) => p.title).join(', ')} style={{ display: 'block', overflow: 'visible' }}>
-        <ChartSvg panes={panes} view={view} width={width} height={height} time={time} theme={theme} hoverX={drag ? null : (hover?.x ?? null)} drag={drag} />
+        <ChartSvg panes={panes} view={view} width={width} height={height} time={time} theme={theme} peaks={peaks} grid={grid} marks={marks} xLabel={xLabel} hoverX={drag ? null : (hover?.x ?? null)} drag={drag} />
       </svg>
       {hover && !drag && readout && rows > 0 && (
         <div

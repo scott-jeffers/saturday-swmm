@@ -154,6 +154,68 @@ export type GraphDef = {
   colors?: Record<string, string>
   /** Text size on the chart and in exports. */
   textSize?: TextSize
+  /** Line look, by the same key as colours (series key, or "@runId" when colouring by run). */
+  styles?: Record<string, SeriesStyle>
+  /** Titles, axes, gridlines, legend, your own lines and marks, export size. */
+  format?: GraphFormat
+}
+
+export type LineDash = 'solid' | 'dash' | 'dot' | 'dashdot'
+export type Marker = 'none' | 'circle' | 'square' | 'triangle' | 'diamond'
+export type SeriesType = 'line' | 'step' | 'area' | 'bar'
+export type SeriesStyle = {
+  color?: string
+  /** Line width in px (screen) and pt-ish (export). */
+  width?: number
+  dash?: LineDash
+  marker?: Marker
+  type?: SeriesType
+  /** Left off the chart but kept in the table. Keyed by series. */
+  hidden?: boolean
+  /** In a pane of its own, with its own y-axis, instead of sharing its unit's pane. Keyed by series. */
+  ownPane?: boolean
+}
+export const DASH_ARRAYS: Record<LineDash, string> = { solid: '', dash: '7 4', dot: '1.5 3', dashdot: '7 3 1.5 3' }
+export const LINE_DASHES: { id: LineDash; label: string }[] = [
+  { id: 'solid', label: 'Solid' },
+  { id: 'dash', label: 'Dashed' },
+  { id: 'dot', label: 'Dotted' },
+  { id: 'dashdot', label: 'Dash-dot' },
+]
+export const MARKERS: { id: Marker; label: string }[] = [
+  { id: 'none', label: 'None' },
+  { id: 'circle', label: 'Circle' },
+  { id: 'square', label: 'Square' },
+  { id: 'triangle', label: 'Triangle' },
+  { id: 'diamond', label: 'Diamond' },
+]
+export const SERIES_TYPES: { id: SeriesType; label: string }[] = [
+  { id: 'line', label: 'Line' },
+  { id: 'step', label: 'Steps' },
+  { id: 'area', label: 'Area' },
+  { id: 'bar', label: 'Bars' },
+]
+export type AxisFormat = { min?: number | null; max?: number | null; log?: boolean; label?: string }
+/** A horizontal line you draw on a pane (a design flow, a weir crest…). */
+export type UserLine = { id: string; pane: string; value: number; label: string; color?: string }
+/** A vertical line at a time (hours from the start of the run). */
+export type TimeMark = { id: string; x: number; label: string }
+export type LegendPlace = 'top' | 'right' | 'bottom' | 'none'
+export type GraphFormat = {
+  /** Shown above the chart and on exports; empty = the graph's name. */
+  title?: string
+  subtitle?: string
+  grid?: 'both' | 'y' | 'none'
+  legend?: LegendPlace
+  peaks?: boolean
+  /** By pane key (Pane.key). */
+  axes?: Record<string, AxisFormat>
+  /** The time axis title; empty = automatic. */
+  xLabel?: string
+  lines?: UserLine[]
+  marks?: TimeMark[]
+  /** Export size in inches and resolution. */
+  exportSize?: { w: number; h: number; dpi: number }
 }
 
 export type TextSize = 's' | 'm' | 'l' | 'xl'
@@ -212,8 +274,9 @@ export function parseSaved(v: unknown): GraphDef[] {
 
 // ------------------------------------------------------------------ panes
 
-export type PaneSeries = { key: SeriesKey; ref: SeriesRef; label: string; unit: string; /** Rainfall: drawn hanging from the top of its own pane. */ rain?: boolean }
-export type Pane = { unit: string; title: string; rain: boolean; series: PaneSeries[] }
+export type PaneSeries = { key: SeriesKey; ref: SeriesRef; label: string; unit: string; /** Rainfall: drawn hanging from the top of its own pane. */ rain?: boolean; /** In a pane of its own. */ own?: boolean }
+/** `key` names the pane for its settings: "cfs", "rain:in/hr", or "own:node:J1". */
+export type Pane = { key: string; unit: string; title: string; rain: boolean; series: PaneSeries[] }
 
 /**
  * One pane per unit, in the order the units first appear; rainfall first.
@@ -222,15 +285,16 @@ export type Pane = { unit: string; title: string; rain: boolean; series: PaneSer
 export function groupPanes(series: PaneSeries[]): Pane[] {
   const byUnit = new Map<string, PaneSeries[]>()
   for (const s of series) {
-    const k = `${s.rain ? 'rain:' : ''}${s.unit}`
+    const k = s.own ? `own:${s.key}` : `${s.rain ? 'rain:' : ''}${s.unit}`
     byUnit.set(k, [...(byUnit.get(k) ?? []), s])
   }
-  const panes = [...byUnit].map(([, list]) => {
+  const panes = [...byUnit].map(([key, list]) => {
     const unit = list[0]!.unit
     const rain = Boolean(list[0]!.rain)
     const labels = [...new Set(list.map((s) => s.label))]
     const title = labels.length === 1 ? labels[0]! : rain ? 'Rainfall' : unitTitle(unit)
-    return { unit, title: unit && unit !== 'fraction' ? `${title} (${unit})` : title, rain, series: list }
+    const own = list[0]!.own ? `${list[0]!.ref.kind === 'system' ? 'System' : list[0]!.ref.id} ` : ''
+    return { key, unit, title: unit && unit !== 'fraction' ? `${own}${own ? title.toLowerCase() : title} (${unit})` : `${own}${title}`, rain, series: list }
   })
   return [...panes.filter((p) => p.rain), ...panes.filter((p) => !p.rain)]
 }
@@ -342,6 +406,19 @@ export function referenceLines(
 // ------------------------------------------------------------------ axes
 
 /** 1, 2, 2.5, 5 × 10^n ticks from 0 (or below) to past `hi`. */
+/** Log-scale ticks: powers of ten, with 2 and 5 between when there are few decades. */
+export function logTicks(lo: number, hi: number): number[] {
+  const a = Math.floor(Math.log10(Math.max(lo, 1e-12)))
+  const b = Math.ceil(Math.log10(Math.max(hi, lo * 10, 1e-11)))
+  const out: number[] = []
+  for (let e = a; e <= b; e++) {
+    const p = Math.pow(10, e)
+    out.push(Number(p.toPrecision(12)))
+    if (b - a <= 3 && e < b) out.push(Number((2 * p).toPrecision(12)), Number((5 * p).toPrecision(12)))
+  }
+  return out
+}
+
 export function niceTicks(lo: number, hi: number, count = 4): number[] {
   if (!Number.isFinite(lo) || !Number.isFinite(hi)) return [0, 1]
   if (hi - lo < 1e-12) {

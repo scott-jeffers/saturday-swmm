@@ -17,6 +17,7 @@ import {
   Download,
   Droplets,
   Ellipsis,
+  Paintbrush,
   FileImage,
   Gauge,
   Layers,
@@ -45,6 +46,7 @@ import { flowVolumeUnit, rainDepthUnit, seriesStats } from './chartZoom'
 import {
   autoColourBy,
   DEFAULT_VARIABLE,
+  DASH_ARRAYS,
   fmtClock,
   fmtDay,
   fmtElapsed,
@@ -70,6 +72,8 @@ import {
   variableInfo,
   VARIABLES,
   type ColourBy,
+  type GraphFormat,
+  type SeriesStyle,
   type GraphDef,
   type InputKind,
   type MapKind,
@@ -80,6 +84,7 @@ import {
 } from '../../lib/graphs'
 import { GraphChart, type ChartLine, type ChartPane, type Step, type TimeMode, type XRange } from './graphs/GraphChart'
 import { GraphsSidebar } from './graphs/GraphsSidebar'
+import { GraphFormatPanel } from './graphs/GraphFormatPanel'
 import { AddSeriesDialog, NameDialog, RunsDialog, type PickGroup, type RunInfo } from './graphs/GraphDialogs'
 import { copyPng, saveCsv, savePng, saveSvg, type Figure } from './graphs/exportGraph'
 
@@ -281,7 +286,9 @@ export function GraphsView({
       ? { id: `quick-${quickGraph.id}`, name: quickGraph.label, series: quickGraph.keys, ...currentSettings }
       : { id: 'current', name: 'Current graph', series: uniqueKeys(checked), ...currentSettings }
   const scale = textScale(graph.textSize)
-  const colorOf = (id: string, auto: string) => graph.colors?.[id] ?? auto
+  const colorOf = (id: string, auto: string) => graph.styles?.[id]?.color ?? graph.colors?.[id] ?? auto
+  const styleOf = (key: string): SeriesStyle => graph.styles?.[key] ?? {}
+  const fmt: GraphFormat = graph.format ?? {}
 
   /** Change the graph shown. A quick graph becomes the current graph first. */
   const update = (patch: Partial<GraphDef>) => {
@@ -337,7 +344,7 @@ export function GraphsView({
   }
   const paneSeries: PaneSeries[] = refs.map((r) => {
     const d = describe(r)
-    return { key: keyOf(r), ref: r, label: d.variable, unit: d.unit, rain: d.rain }
+    return { key: keyOf(r), ref: r, label: d.variable, unit: d.unit, rain: d.rain, own: styleOf(keyOf(r)).ownPane }
   })
   const basePanes = groupPanes(paneSeries)
 
@@ -447,14 +454,29 @@ export function GraphsView({
     })
   })
 
+  // Your styles: width, line style, markers, and line / steps / area / bars.
+  for (const b of built) {
+    const s = styleOf(keyOf(b.ref))
+    const l = b.line
+    if (s.dash) l.dash = DASH_ARRAYS[s.dash]
+    if (s.width) l.width = s.width
+    if (s.marker && s.marker !== 'none') l.marker = s.marker
+    if (s.type === 'area' || s.type === 'bar' || s.type === 'line') l.kind = s.type
+    if (s.type === 'step' && l.step === 'line') l.step = 'after'
+    if (s.type === 'step') l.kind = 'line'
+  }
+  const hiddenKey = (b: Built) => Boolean(styleOf(keyOf(b.ref)).hidden)
+
   // One rainfall for runs that share a storm: drawn once, in grey.
   const neutralRain = (p: (typeof basePanes)[number]) => p.rain && p.series.length === 1 && nRuns > 1 && sameStorm
   const panes: ChartPane[] = basePanes.map((p) => {
     const lines = built
       .filter((b) => p.series.some((s) => sameSeries(s.key, keyOf(b.ref))) && b.line.xs.length)
       .filter((_, k) => !neutralRain(p) || k === 0)
-      .map((b) => (neutralRain(p) ? { ...b.line, run: undefined, color: colorOf(keyOf(b.ref), '#8592a3'), dash: '' } : b.line))
-    return { title: p.title, unit: p.unit, rain: p.rain, lines, refs: referenceLines(p, features, nodeProps, flowUnits) }
+      .filter((b) => !hiddenKey(b))
+      .map((b) => (neutralRain(p) ? { ...b.line, run: undefined, color: colorOf(keyOf(b.ref), '#8592a3'), dash: b.line.dash && styleOf(keyOf(b.ref)).dash ? b.line.dash : '' } : b.line))
+    const mine = (fmt.lines ?? []).filter((l) => l.pane === p.key).map((l) => ({ value: l.value, label: l.label, user: true, color: l.color }))
+    return { key: p.key, title: p.title, unit: p.unit, rain: p.rain, lines, refs: [...referenceLines(p, features, nodeProps, flowUnits), ...mine], axis: fmt.axes?.[p.key] }
   })
 
   let lo = Infinity, hi = -Infinity
@@ -524,12 +546,59 @@ export function GraphsView({
     update({ series: graph.series.map((k, j) => (j === i ? next : k)) })
   }
   const addKeys = (keys: SeriesKey[]) => update({ series: uniqueKeys([...graph.series, ...keys]) })
+  /** A colour by its key (a series, or "@run"): kept in styles; the old colours map is cleared of it. */
   const setColor = (key: string, color: string | null) => {
-    const next = { ...graph.colors }
-    if (color) next[key] = color
-    else delete next[key]
-    update({ colors: next })
+    const styles = { ...graph.styles }
+    const s = { ...styles[key] }
+    if (color) s.color = color
+    else delete s.color
+    if (Object.keys(s).length) styles[key] = s
+    else delete styles[key]
+    const colors = { ...graph.colors }
+    delete colors[key]
+    update({ styles, colors })
   }
+  /** Change a series' look (null: back to automatic, keeping a picked colour). */
+  const setStyle = (key: string, patch: Partial<SeriesStyle> | null) => {
+    const styles = { ...graph.styles }
+    const cur = styles[key] ?? {}
+    const next: SeriesStyle = patch ? { ...cur, ...patch } : cur.color ? { color: cur.color } : {}
+    for (const k of Object.keys(next) as (keyof SeriesStyle)[]) if (next[k] === undefined || next[k] === false) delete next[k]
+    if (Object.keys(next).length) styles[key] = next
+    else delete styles[key]
+    update({ styles })
+  }
+  const setFormat = (patch: Partial<GraphFormat>) => {
+    const next: GraphFormat = { ...fmt, ...patch }
+    for (const k of Object.keys(next) as (keyof GraphFormat)[]) if (next[k] === undefined) delete next[k]
+    update({ format: next })
+  }
+  const [formatOpen, setFormatOpen] = useState(false)
+  const [formatTab, setFormatTab] = useState<'series' | 'chart'>('series')
+  const [formatSeries, setFormatSeries] = useState<string | null>(null)
+  const openFormat = (seriesKey?: string) => {
+    if (seriesKey) {
+      setFormatSeries(seriesKey)
+      setFormatTab('series')
+    }
+    setFormatOpen(true)
+  }
+  // Mark times typed as "Jun 1 12:30", "12:30" (the first day) or hours since the start.
+  const parseTime = (text: string): number | null => {
+    const t = text.trim()
+    if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t)
+    if (time.kind !== 'clock') return null
+    const d0 = new Date(time.t0)
+    const m = t.match(/^(?:([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+)?(\d{1,2}):(\d{2})$/)
+    if (!m) return null
+    const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+    const mon = m[1] ? months.indexOf(m[1].toLowerCase()) : d0.getUTCMonth()
+    if (mon < 0) return null
+    const day = m[2] ? Number(m[2]) : d0.getUTCDate()
+    const ms = Date.UTC(d0.getUTCFullYear(), mon, day, Number(m[3]), Number(m[4]))
+    return (ms - time.t0) / 3_600_000
+  }
+  const markText = (x: number) => (time.kind === 'clock' ? timeLabel(x) : String(Math.round(x * 100) / 100))
   // The element list: ticked when any of its series is on the graph.
   const onGraph = useMemo(() => new Set(refs.map((r) => `${r.kind}:${r.id}`)), [graph.series]) // eslint-disable-line react-hooks/exhaustive-deps
   const toggleElement = (kind: SeriesKind, id: string, on: boolean) => {
@@ -566,10 +635,16 @@ export function GraphsView({
           panes,
           view,
           time,
-          title: graph.name === 'Current graph' ? suggestName() : graph.name,
-          subtitle: [project.data?.inp_name, runs.length ? runs.map(runName).join(' vs ') : null, sameStorm && runs[0]?.storm ? stormName(runs[0].storm) : null, `${timeLabel(view[0])} – ${timeLabel(view[1])}`].filter(Boolean).join(' · '),
+          title: fmt.title || (graph.name === 'Current graph' ? suggestName() : graph.name),
+          subtitle: fmt.subtitle || [project.data?.inp_name, runs.length ? runs.map(runName).join(' vs ') : null, sameStorm && runs[0]?.storm ? stormName(runs[0].storm) : null, `${timeLabel(view[0])} – ${timeLabel(view[1])}`].filter(Boolean).join(' · '),
           footer: 'Saturday-SWMM · EPA SWMM 5.2 results',
           textScale: scale,
+          grid: fmt.grid,
+          legend: fmt.legend,
+          peaks: fmt.peaks === false ? false : undefined,
+          marks: fmt.marks,
+          xLabel: fmt.xLabel,
+          reportSize: fmt.exportSize,
         }
       : null
   const doExport = async (what: 'png' | 'slide' | 'svg' | 'copy' | 'csv') => {
@@ -595,6 +670,12 @@ export function GraphsView({
     ...quick.map((q) => ({ id: `quick:${q.id}`, label: q.label, group: 'Quick graphs', icon: q.icon, count: q.count })),
   ]
 
+  // Series for the format panel: one per series, with the colour drawn now.
+  const formatList = refs.map((r) => {
+    const b = built.find((x) => sameSeries(keyOf(x.ref), keyOf(r)))
+    const d = describe(r)
+    return { key: keyOf(r), label: r.kind === 'system' ? d.variable : `${d.name} ${d.variable.toLowerCase()}`, color: b?.line.color ?? '#888888', colorKey: b?.colorKey ?? keyOf(r), rain: d.rain }
+  })
   const tableRows = rows.length
   const tableH = Math.min(300, 92 + tableRows * 31)
   const chartH = Math.max(300, Math.min(900, height - 150 - (refs.length ? tableH : 0)))
@@ -721,6 +802,11 @@ export function GraphsView({
                     </DM.Portal>
                   </DM.Root>
                 )}
+                {refs.length > 0 && (
+                  <button type="button" className={cn(trigger, formatOpen && 'bg-fg/[0.08] text-fg')} aria-pressed={formatOpen} onClick={() => (formatOpen ? setFormatOpen(false) : openFormat())} title="Colours, lines, axes, titles and export size">
+                    <Paintbrush className="h-3.5 w-3.5" /> Format
+                  </button>
+                )}
                 {shown.kind === 'current' && refs.length > 0 && (
                   <Button size="md" variant="outline" onClick={() => setNaming('save')}>
                     <Bookmark className="h-3.5 w-3.5" /> Save graph
@@ -755,9 +841,9 @@ export function GraphsView({
                             Open as the current graph
                           </DM.Item>
                         )}
-                        {graph.colors && Object.keys(graph.colors).length > 0 && (
-                          <DM.Item className={menuItem} onSelect={() => update({ colors: {} })}>
-                            Reset the colours
+                        {((graph.colors && Object.keys(graph.colors).length > 0) || (graph.styles && Object.keys(graph.styles).length > 0) || (graph.format && Object.keys(graph.format).length > 0)) && (
+                          <DM.Item className={menuItem} onSelect={() => update({ colors: {}, styles: {}, format: {} })}>
+                            Reset the formatting
                           </DM.Item>
                         )}
                         {shown.kind === 'current' && (
@@ -803,7 +889,8 @@ export function GraphsView({
               )}
             </div>
           ) : (
-            <div className="flex flex-col gap-4">
+            <div className="flex items-start gap-4">
+            <div className="flex min-w-0 flex-1 flex-col gap-4">
               <section aria-label="Graph" className="rounded-[var(--radius-panel)] border border-border bg-elevated px-3 pb-2 pt-1">
                 {!hasResults && resultsNeeded ? (
                   <div className="flex flex-col items-center gap-3 py-12 text-center">
@@ -814,7 +901,7 @@ export function GraphsView({
                   </div>
                 ) : full && view ? (
                   <>
-                    <GraphChart panes={panes.filter((p) => p.lines.length)} full={full} view={view} onView={setZoom} time={time} height={chartH} timeTitle={timeTitle} textScale={scale} />
+                    <GraphChart panes={panes.filter((p) => p.lines.length)} full={full} view={view} onView={setZoom} time={time} height={chartH} timeTitle={timeTitle} textScale={scale} peaks={fmt.peaks ?? true} grid={fmt.grid ?? 'y'} marks={fmt.marks} xLabel={fmt.xLabel} />
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pb-1 pl-[58px] text-[11px] text-muted">
                       <span title="Ctrl + wheel zooms about the pointer">Drag to zoom · double-click for the whole run</span>
                       {zoom && (
@@ -883,7 +970,7 @@ export function GraphsView({
                             <td className="px-3 py-1.5">
                               {first ? (
                                 <span className="inline-flex items-center gap-2">
-                                  <Swatch line={r.line} bar={describe(r.ref).rain} muted={!drawn} onColor={(c) => setColor(r.colorKey, c)} />
+                                  <Swatch line={r.line} bar={describe(r.ref).rain && !r.line.kind} muted={!drawn} onClick={() => openFormat(keyOf(r.ref))} />
                                   <span className={cn('text-fg', r.ref.kind !== 'system' && 'font-mono')}>{d.name}</span>
                                   {vars.length > 1 ? (
                                     <select
@@ -904,7 +991,7 @@ export function GraphsView({
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-2 pl-0">
-                                  <Swatch line={r.line} bar={describe(r.ref).rain} muted={!drawn} onColor={(c) => setColor(r.colorKey, c)} />
+                                  <Swatch line={r.line} bar={describe(r.ref).rain && !r.line.kind} muted={!drawn} onClick={() => openFormat(keyOf(r.ref))} />
                                 </span>
                               )}
                             </td>
@@ -979,6 +1066,32 @@ export function GraphsView({
                 </div>
               </section>
             </div>
+            {formatOpen && (
+              <div className="sticky top-0 flex max-h-[calc(100vh-8rem)] max-lg:hidden">
+                <GraphFormatPanel
+                  tab={formatTab}
+                  onTab={setFormatTab}
+                  series={formatList}
+                  selected={formatSeries}
+                  onSelect={setFormatSeries}
+                  styleOf={styleOf}
+                  onStyle={setStyle}
+                  colorOverridden={(k) => Boolean(graph.styles?.[k]?.color ?? graph.colors?.[k])}
+                  onColor={setColor}
+                  runs={colourBy === 'run' && nRuns > 1 ? runs.map((run, j) => ({ colorKey: `@${run.id}`, label: runName(run), color: colorOf(`@${run.id}`, styleFor(0, j, 'run').color) })) : []}
+                  panes={basePanes.map((p) => ({ key: p.key, title: p.title, rain: p.rain }))}
+                  format={fmt}
+                  onFormat={setFormat}
+                  textSize={graph.textSize ?? 'm'}
+                  onTextSize={(t) => update({ textSize: t })}
+                  formatTime={markText}
+                  parseTime={parseTime}
+                  viewMid={view ? (view[0] + view[1]) / 2 : null}
+                  onClose={() => setFormatOpen(false)}
+                />
+              </div>
+            )}
+            </div>
           )}
         </div>
       </div>
@@ -1037,16 +1150,14 @@ export function GraphsView({
   )
 }
 
-/** The line's colour; click to pick another. */
-function Swatch({ line, bar, muted, onColor }: { line: ChartLine; bar: boolean; muted?: boolean; onColor?: (c: string) => void }) {
+/** The line as drawn; click to format it. */
+function Swatch({ line, bar, muted, onClick }: { line: ChartLine; bar: boolean; muted?: boolean; onClick?: () => void }) {
   const mark = <SwatchMark line={line} bar={bar} muted={muted} />
-  if (!onColor) return mark
-  const hex = /^#[0-9a-f]{6}$/i.test(line.color) ? line.color : '#888888'
+  if (!onClick) return mark
   return (
-    <label className="relative inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-fg/[0.08]" title="Change the colour">
+    <button type="button" onClick={onClick} className="inline-flex h-6 w-7 shrink-0 items-center justify-center rounded hover:bg-fg/[0.08]" title="Colour, width, line style, markers…" aria-label={`Format ${line.label}${line.run ? ` · ${line.run}` : ''}`}>
       {mark}
-      <input type="color" value={hex} onChange={(e) => onColor(e.target.value)} aria-label={`Colour of ${line.label}${line.run ? ` · ${line.run}` : ''}`} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
-    </label>
+    </button>
   )
 }
 
@@ -1056,8 +1167,9 @@ function SwatchMark({ line, bar, muted }: { line: ChartLine; bar: boolean; muted
       <rect width="16" height="9" fill={line.color} fillOpacity={0.6} />
     </svg>
   ) : (
-    <svg width="16" height="4" aria-hidden className={cn('shrink-0', muted && 'opacity-30')}>
-      <line x1="0" y1="2" x2="16" y2="2" stroke={line.color} strokeWidth="2.5" strokeDasharray={line.dash ? (line.dash === '2 3' ? '2 2' : '4 2') : undefined} />
+    <svg width="20" height="10" aria-hidden className={cn('shrink-0', muted && 'opacity-30')}>
+      <line x1="0" y1="5" x2="20" y2="5" stroke={line.color} strokeWidth={Math.min(4, line.width ?? 2.5)} strokeDasharray={line.dash || undefined} />
+      {line.marker && line.marker !== 'none' && <circle cx="10" cy="5" r="3" fill={line.color} />}
     </svg>
   )
 }

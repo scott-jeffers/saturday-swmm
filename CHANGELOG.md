@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Graphs: Format panel**
+- **Format** (beside Export, or click a line's swatch in the table) opens a panel next to the chart. Changes show as you make them and are saved with the graph.
+- **Series**: colour (palette or any colour), draw as line, steps, area or bars, line width, line style (solid, dashed, dotted, dash-dot), markers (circle, square, triangle, diamond), hide a series without removing it, and **own pane** to give a series its own y-axis when it is much smaller than another in the same unit.
+- **Chart**: export title and subtitle, text size, gridlines (across, both, none), legend on exports (top, right, bottom, none), peak labels on or off, and for each pane an axis title, fixed minimum and maximum, and a log scale. You can also set a time axis title.
+- **Your own lines and marks**: draw a horizontal line at a value on any pane (an alarm level, a design flow), with a label and colour, and vertical marks at times ("Jun 1 11:45" or hours since the start).
+- **Export size**: set the report figure's width and height in inches and its DPI (96 to 600) for PNG and SVG.
+
 **Playback speed**
 - The time bar has a speed button next to the step arrows: click it for ½×, 1×, 2× or 4× (Shift+click or right-click goes back). The choice is remembered.
 - At 2× and 4×, a model that can't draw every step in time (a large 2D mesh) skips steps to hold the speed. At 1× and ½× every step is shown. The 2D depth fade shortens to match.
