@@ -73,6 +73,19 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - A second scenario, **Classic infiltration**, switches the aquifer off, so infiltrated water is lost as in a 2D model without the new kernel. Compare the two in Graphs.
 - In the app it's in the examples list as "Valley Creek groundwater (2D aquifer)". Rebuild with `python scripts/build_exton_groundwater_example.py`.
 
+**Richards 1D flow for storage-node LIDs (OpenSWMM 6)**
+- **LID controls → Designs → Flow model** on a storage-node design: switch between **Layered (SWMM style)**, OpenSWMM's default, and **Richards 1D**, which moves water by the Richards equation so suction between layers and the capillary barrier over a stone layer are modelled. Saturday-SWMM reads, edits and saves `[LID_RICHARDS]`.
+- With Richards on, each media and aggregate layer gets van Genuchten retention values (θr, α, n, l, Ss), filled with typical values to start. A **Holds after draining** column shows the moisture each layer keeps once it stops draining, next to the media's field capacity, so a thin layer with too small an α (one that would stay nearly saturated) stands out. Cells per layer, tolerances and the internal step are under **Numerical settings**.
+- Switching back to Layered keeps the retention values. Renaming, duplicating or deleting a design carries its Richards rows along, and inserting or moving a layer keeps each row on its layer.
+- **Check model** catches what OpenSWMM would reject in `[LID_RICHARDS]`: rows for designs that aren't storage-node LIDs or for layers that aren't media or aggregate, θr not below the wilting point or porosity, α, n, l or Ss out of range, bad numerical settings, and porous layers with no retention row.
+- Hardware: OpenSWMM's Richards solver runs on the CPU, in batches of up to 64 LID columns; it has no GPU version.
+
+**New example: Green roof, Richards 1D vs layered**
+- Two identical 10,000 ft² roofs in the 2-year 24-hour storm (3.26 in). One carries an extensive green roof on a storage node: 1 in of ponding, 4 in of media and a 1 in drainage layer, with a roof drain at the bottom and a scupper above the media. The other is a bare roof for reference.
+- Two scenarios: **Layered (SWMM style)** (base) and **Richards 1D**. The layered roof passes 2.86 in of the storm and peaks at 0.90 cfs (the bare roof: 3.08 in and 0.97 cfs). The Richards roof keeps more water in its media and passes 2.21 in, but peaks at 0.93 cfs, because of the engine issue below.
+- Known engine issue in OpenSWMM 6.0.0a4: with Richards flow, a link anchored in a porous layer drains only about one cell of water per routing step. The Richards roof drain is throttled (0.51 in), the media fills, and 1.70 in leaves over the scupper. The scenario says so; re-run the example once the engine is fixed.
+- Rebuild and re-run with `python scripts/build_green_roof_example.py` (the Richards run takes about 2 minutes).
+
 ## [0.63.0] - 2026-12-08
 
 A redesigned Graphs tab, quick graphs and profiles on the map, scenario delete, a simpler Rainfall page with design storms and climate adjustments, a Profile and LID upgrade, the Downtown Exton 2D flood example, and fixes from an end-to-end check of the whole app.

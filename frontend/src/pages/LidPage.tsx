@@ -15,6 +15,8 @@ import { SectionNav } from '../components/layout/SectionNav'
 import { LidSection } from '../components/lid/LidSection'
 import { NodeLidSection } from '../components/lid/NodeLidSection'
 import { AddNodeLid, LayerTreatmentTable, NodeLayerForm, StorageNodesTable } from '../components/lid/NodeLidParts'
+import { RichardsFlow } from '../components/lid/RichardsFlow'
+import { deleteRichards, disableRichards, enableRichards, followStack, parseRichards, renameRichards, serializeRichards, type RichardsDesign } from '../lib/lidRichards'
 import {
   parseLidNodes,
   parseLidTreatments,
@@ -89,6 +91,7 @@ export function LidPage() {
   const usage = useQuery({ queryKey: ['section', 'LID_USAGE'], queryFn: () => api.getSection('LID_USAGE'), retry: false })
   const nodesSec = useQuery({ queryKey: ['section', 'LID_NODES'], queryFn: () => api.getSection('LID_NODES'), retry: false })
   const treatSec = useQuery({ queryKey: ['section', 'LID_LAYER_TREATMENT'], queryFn: () => api.getSection('LID_LAYER_TREATMENT'), retry: false })
+  const richSec = useQuery({ queryKey: ['section', 'LID_RICHARDS'], queryFn: () => api.getSection('LID_RICHARDS'), retry: false })
   const storageSec = useQuery({ queryKey: ['section', 'STORAGE'], queryFn: () => api.getSection('STORAGE'), retry: false })
   const subsSec = useQuery({ queryKey: ['section', 'SUBCATCHMENTS'], queryFn: () => api.getSection('SUBCATCHMENTS'), retry: false })
   const pollSec = useQuery({ queryKey: ['section', 'POLLUTANTS'], queryFn: () => api.getSection('POLLUTANTS'), retry: false })
@@ -106,9 +109,11 @@ export function LidPage() {
   const [treats, setTreats] = useState<LidTreatment[]>([])
   const [dirtyNodes, setDirtyNodes] = useState(false)
   const [dirtyTreat, setDirtyTreat] = useState(false)
+  const [richards, setRichards] = useState<Map<string, RichardsDesign>>(new Map())
+  const [dirtyRich, setDirtyRich] = useState(false)
   const [nodeLayer, setNodeLayer] = useState<number | null>(null)
   const [nodeFilter, setNodeFilter] = useState('')
-  const dirty = dirtyControls || dirtyUsage || dirtyNodes || dirtyTreat
+  const dirty = dirtyControls || dirtyUsage || dirtyNodes || dirtyTreat || dirtyRich
   const [sel, setSel] = useState<string | null>(null)
   const [layer, setLayer] = useState<LidLayer | null>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
@@ -122,13 +127,15 @@ export function LidPage() {
     setUses(parseLidUsage(usage.data?.rows ?? []))
     setNodeLids(parseLidNodes(nodesSec.data?.rows ?? []))
     setTreats(parseLidTreatments(treatSec.data?.rows ?? []))
+    setRichards(parseRichards(richSec.data?.rows ?? []))
+    setDirtyRich(false)
     setDirtyControls(false)
     setDirtyUsage(false)
     setDirtyNodes(false)
     setDirtyTreat(false)
     setSel((s) => (s && doc.designs.some((x) => x.name === s) ? s : doc.designs[0]?.name ?? null))
   }
-  useEffect(reset, [doc, usage.data, nodesSec.data, treatSec.data]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(reset, [doc, usage.data, nodesSec.data, treatSec.data, richSec.data]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const subs = useMemo(
     () =>
@@ -155,12 +162,14 @@ export function LidPage() {
       if (dirtyUsage) await api.putSection('LID_USAGE', { rows: serializeLidUsage(uses) })
       if (dirtyNodes) await api.putSection('LID_NODES', { rows: serializeLidNodes(nodeLids) })
       if (dirtyTreat) await api.putSection('LID_LAYER_TREATMENT', { text: serializeLidTreatmentsText(treats) })
+      if (dirtyRich) await api.putSection('LID_RICHARDS', { rows: serializeRichards(richards, designs.map((d) => d.name)) })
     },
     onSuccess: () => {
       setDirtyControls(false)
       setDirtyUsage(false)
       setDirtyNodes(false)
       setDirtyTreat(false)
+      setDirtyRich(false)
       for (const k of ['section', 'network', 'object', 'inp', 'model-check']) void qc.invalidateQueries({ queryKey: [k] })
       toast({ title: 'Saved LID controls', description: 'Ctrl+Z undoes it.', tone: 'success' })
     },
@@ -169,8 +178,21 @@ export function LidPage() {
 
   const editDesign = (fn: (d: LidDesign) => LidDesign) => {
     if (!design) return
-    setDesigns((all) => all.map((d) => (d.name === design.name ? fn(d) : d)))
+    const after = fn(design)
+    setDesigns((all) => all.map((d) => (d.name === design.name ? after : d)))
     setDirtyControls(true)
+    // [LID_RICHARDS] retention rows are numbered by layer: keep them on their layers when the stack changes.
+    if (design.type === 'NODE') {
+      const next = followStack(richards, design, after)
+      if (next !== richards) {
+        setRichards(next)
+        setDirtyRich(true)
+      }
+    }
+  }
+  const editRichards = (next: Map<string, RichardsDesign>) => {
+    setRichards(next)
+    setDirtyRich(true)
   }
   const editNamed = (name: string, fn: (d: LidDesign) => LidDesign) => {
     setDesigns((all) => all.map((d) => (d.name === name ? fn(d) : d)))
@@ -207,6 +229,8 @@ export function LidPage() {
     if (!src) return
     const copy: LidDesign = { ...structuredClone(src), name: freeName(`${src.name}_`) }
     setDesigns((all) => [...all, copy])
+    const rd = richards.get(name)
+    if (rd) editRichards(new Map(richards).set(copy.name, { ...structuredClone(rd), lid: copy.name }))
     setSel(copy.name)
     setDirtyControls(true)
   }
@@ -224,7 +248,8 @@ export function LidPage() {
       setUses((all) => all.map((u) => (u.lid === from ? { ...u, lid: to } : u)))
       setDirtyUsage(true)
     }
-    // Storage-node LIDs name the design too. ([LID_RICHARDS] rows follow the design in the Richards editor.)
+    // Storage-node LIDs name the design too.
+    if (richards.has(from)) editRichards(renameRichards(richards, from, to))
     if (nodeLids.some((n) => n.lid === from)) {
       setNodeLids((all) => renameLidRefs(all, from, to))
       setDirtyNodes(true)
@@ -251,6 +276,7 @@ export function LidPage() {
       setTreats((all) => all.filter((t) => t.lid !== from))
       setDirtyTreat(true)
     }
+    if (richards.has(from)) editRichards(deleteRichards(richards, from))
     setSel((s) => (s === from ? designs.find((d) => d.name !== from)?.name ?? null : s))
     setDirtyControls(true)
   }
@@ -511,6 +537,17 @@ export function LidPage() {
                     </div>
                   )}
                 </FormSection>
+                {design.type === 'NODE' && (
+                  <FormSection title="Flow model">
+                    <RichardsFlow
+                      design={design}
+                      us={us}
+                      rd={richards.get(design.name)}
+                      onToggle={(on) => editRichards(on ? enableRichards(richards, design) : disableRichards(richards, design.name))}
+                      onChange={(rd) => editRichards(new Map(richards).set(design.name, rd))}
+                    />
+                  </FormSection>
+                )}
                 {design.type === 'NODE' && (
                   <FormSection title="Treatment by layer">
                     <LayerTreatmentTable

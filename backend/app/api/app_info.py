@@ -91,7 +91,7 @@ def _examples_dir() -> Path | None:
     return None
 
 
-_EXAMPLE_LABELS = {"Bellinge_SWMM": "Bellinge", "Bellinge-2D": "Bellinge 2D", "LID_Sample": "LID sample", "Drexel_Campus": "Drexel campus (LID)", "Philadelphia_Sanitary": "Northeast Philadelphia sanitary sewers", "Exton_Stormwater": "Downtown Exton stormwater", "Exton_2D": "Downtown Exton 2D flooding", "Storage_LID": "Storage-node LID (bioretention cell)", "Exton_Groundwater": "Valley Creek groundwater (2D aquifer)"}
+_EXAMPLE_LABELS = {"Bellinge_SWMM": "Bellinge", "Bellinge-2D": "Bellinge 2D", "LID_Sample": "LID sample", "Drexel_Campus": "Drexel campus (LID)", "Philadelphia_Sanitary": "Northeast Philadelphia sanitary sewers", "Exton_Stormwater": "Downtown Exton stormwater", "Exton_2D": "Downtown Exton 2D flooding", "Storage_LID": "Storage-node LID (bioretention cell)", "Exton_Groundwater": "Valley Creek groundwater (2D aquifer)", "Green_Roof_Richards": "Green roof: Richards 1D vs layered"}
 
 
 @router.get("/examples")
