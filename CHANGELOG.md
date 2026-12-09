@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Saturday-SWMM Online: Philadelphia's two rivers example**
+- A new start-page example built for looks: the Delaware and the Schuylkill either side of Center City on the 24 April 2024 spring tide, drawn with the water look and flow particles. Press play to watch the flood run up both rivers, turn at high water and ebb back out. It's one light run with no sewers, about 5 MB to download.
+- Built from public data by `scripts/build_philly_rivers_example.py`: USGS CoNED topobathy (the Delaware's real shipping channel), the NOAA Philadelphia tide gauge, the USGS Penn's Landing tidal discharge and the Schuylkill's flow at the Fairmount Dam. The mesh is made with HydroCouple MeshKit, with the water's edge as a break line. It is also in the desktop app's Model → Examples.
+- The map now fits a 2D mesh that loads after the model: a model with few nodes and a large mesh used to open zoomed in on its nodes.
+
 **2D meshes from HydroCouple MeshKit**
 - Settings → 2D meshing now uses [MeshKit](https://github.com/HydroCouple/Meshkit), Caleb Buahin's mesher from the OpenSWMM GUI instead of a regular triangle grid. The mesh follows the drawn area exactly (no jagged edge), keeps cell edges along creeks, ditches and other open channels, and sizes cells from the DEM: small where the ground bends, growing to the largest size on flat open ground.
 - Set a **largest** and a **smallest** cell. Cells are smallest along the channels and any line layers you pick under **Also follow lines from** (streets, curbs, walls). **Terrain tolerance** sets how closely the mesh follows the DEM.

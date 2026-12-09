@@ -45,6 +45,8 @@ const EXAMPLES = {
     'norfolk-coastal/norfolk-coastal.out',
     'norfolk-coastal/norfolk-coastal.ss2d.gz',
   ],
+  // One run, no sewers: the two tidal rivers' 2D surface only.
+  phr: ['philly-rivers/philly-rivers.inp', 'philly-rivers/philly-rivers.rpt', 'philly-rivers/philly-rivers.out', 'philly-rivers/philly-rivers.ss2d.gz'],
   slid: ['storage-lid/storage-lid.inp', 'storage-lid/storage-lid-pond.rpt', 'storage-lid/storage-lid-pond.out', 'storage-lid/storage-lid-passive.rpt', 'storage-lid/storage-lid-passive.out', 'storage-lid/storage-lid.rpt', 'storage-lid/storage-lid.out'],
   // The 10-year run last, so it opens as the current run (Design checks read it).
   tour: ['tools-tour/tools-tour.inp', 'tools-tour/tools-tour-year.rpt', 'tools-tour/tools-tour-year.out', 'tools-tour/tools-tour-100yr.rpt', 'tools-tour/tools-tour-100yr.out', 'tools-tour/tools-tour-2yr.rpt', 'tools-tour/tools-tour-2yr.out', 'tools-tour/tools-tour.rpt', 'tools-tour/tools-tour.out'],
@@ -66,6 +68,7 @@ const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   bgr: 'EPSG:2272',
   tour: 'EPSG:2272',
   nfk: 'EPSG:2284',
+  phr: 'EPSG:2272',
 }
 
 /** Background GIS layers some examples open with (GeoJSON in lon/lat, under examples/). */
@@ -188,6 +191,11 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     key: 'ext2d', thumb: 'exton-2d', title: 'Downtown Exton 2D flood', place: 'Exton, Pennsylvania, United States', size: 'About 26 MB',
     about: 'The Exton model with a 90,000-cell street and floodplain surface on 2024 USGS lidar. In a 100-year cloudburst Valley Creek leaves its banks through downtown and Lionville Run ponds behind Lincoln Highway. A second run widens the creek channels, and the flooded area halves.',
     tags: ['2D surface mesh', 'Creek floodplain flooding', 'Lidar terrain', 'OpenSWMM 6', '2 runs to compare'],
+  },
+  {
+    key: 'phr', thumb: 'philly-rivers', title: 'Philadelphia’s two rivers', place: 'Philadelphia, United States', size: 'About 5 MB',
+    about: 'The Delaware and the Schuylkill either side of Center City on a spring tide, built for looks: real channel depths from USGS topobathy, the Philadelphia tide gauge and the Penn’s Landing tidal flow. Press play to watch the flood run up both rivers, turn at high water and ebb back out.',
+    tags: ['2D surface mesh', 'Tidal rivers', 'Water look', 'MeshKit mesh', 'OpenSWMM 6'],
   },
   {
     key: 'nfk', thumb: 'norfolk-coastal', title: 'Norfolk coastal flooding', place: 'Norfolk, Virginia, United States', size: 'About 16 MB',

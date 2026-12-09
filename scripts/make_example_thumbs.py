@@ -72,10 +72,12 @@ def draw(inp, name, flood=False):
     print(name, len(links), "links", len(polys), "subs")
 
 FLOOD_BANDS = ((0.05, 0.3, "#93c5fd"), (0.3, 0.6, "#60a5fa"), (0.6, 1.0, "#2563eb"), (1.0, 99, "#1e3a8a"))
+# Peak depths in a tidal river (m): shallows at the banks to the Delaware's shipping channel.
+RIVER_BANDS = ((0.05, 2.0, "#7dd3fc"), (2.0, 5.0, "#38bdf8"), (5.0, 10.0, "#0284c7"), (10.0, 99, "#075985"))
 # Shallowest depth to the water table (ft): dark where it reaches the ground, as on the map.
 GW_DEPTH_BANDS = ((-1, 0.25, "#1e3a8a"), (0.25, 1.5, "#1d4ed8"), (1.5, 4.0, "#38bdf8"), (4.0, 99, "#bae6fd"))
 
-def draw_flood(ss2d, inp, name, extra=None, bands=FLOOD_BANDS):
+def draw_flood(ss2d, inp, name, extra=None, bands=FLOOD_BANDS, triangles=False):
     """Peak flood depths (or an extra variable's envelope) from a viewer 2D package, over the network, cropped to the mesh."""
     if not ss2d.exists():
         print(name, "skipped: no", ss2d.name); return
@@ -118,8 +120,8 @@ def draw_flood(ss2d, inp, name, extra=None, bands=FLOOD_BANDS):
                     d.append(f"M{k*G:g} {r*G:g}h{(e-k)*G:g}v{G:g}h{-(e-k)*G:g}z"); k = e
                 else: k += 1
         if d: o.append(f'<path d="{"".join(d)}" fill="{fill}"/>')
-    if nt < 20000:
-        # A coarse mesh leaves gaps on the pixel grid: draw its triangles, one path per shade.
+    if nt < 20000 or triangles:
+        # A coarse (or graded) mesh leaves gaps on the pixel grid: draw its triangles, one path per shade.
         def tri_path(sel, fill):
             d = "".join("M{:g} {:g}L{:g} {:g}L{:g} {:g}z".format(*T(v[a]), *T(v[b_]), *T(v[c_])) for a, b_, c_ in t[sel])
             if d: o.append(f'<path d="{d}" fill="{fill}" stroke="{fill}" stroke-width="0.4"/>')
@@ -208,5 +210,6 @@ draw(EX / "storage-lid/storage-lid.inp", "storage-lid")
 draw(EX / "green-roof/green-roof.inp", "green-roof")
 draw_flood(EX / "exton-2d/exton-2d.ss2d.gz", EX / "exton-2d/exton-2d.inp", "exton-2d")
 draw_flood(EX / "norfolk-coastal/norfolk-coastal.ss2d.gz", EX / "norfolk-coastal/norfolk-coastal.inp", "norfolk-coastal")
+draw_flood(EX / "philly-rivers/philly-rivers.ss2d.gz", EX / "philly-rivers/philly-rivers.inp", "philly-rivers", bands=RIVER_BANDS, triangles=True)
 draw_flood(EX / "exton-groundwater/exton-groundwater.ss2d.gz", EX / "exton-groundwater/exton-groundwater.inp", "exton-groundwater", extra="gw_depth", bands=GW_DEPTH_BANDS)
 draw_roof_block(EX / "blue-green-roof/blue-green-roof.ss2d.gz", EX / "blue-green-roof/blue-green-roof.inp", "blue-green-roof")

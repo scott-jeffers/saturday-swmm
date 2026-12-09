@@ -1701,6 +1701,25 @@ export function NetworkMap({
   handlersRef.current.onSelectTriangle = onSelectTriangle
   handlersRef.current.allowTrianglePick = allowTrianglePick
 
+  /** The 2D mesh's WGS84 bounds, from whichever form it was loaded in (small: GeoJSON, large: compact). */
+  const compactMeshRef = useRef(compactMeshWgs)
+  compactMeshRef.current = compactMeshWgs
+  const currentMeshBounds = (): [[number, number], [number, number]] | null => {
+    if (meshDataRef.current) return geoJsonWgsBounds(meshDataRef.current)
+    const c = compactMeshRef.current
+    if (!c?.vertices?.length) return null
+    let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity
+    for (const v of c.vertices) {
+      if (!Number.isFinite(v[0]) || !Number.isFinite(v[1])) continue
+      if (v[0] < w) w = v[0]
+      if (v[0] > e) e = v[0]
+      if (v[1] < s) s = v[1]
+      if (v[1] > n) n = v[1]
+    }
+    return e > w && n > s ? [[w, s], [e, n]] : null
+  }
+  /** The last fit's bounds left out the 2D mesh, which hadn't loaded yet (WGS84 [[w, s], [e, n]]). */
+  const fitWithoutMeshRef = useRef<[[number, number], [number, number]] | null>(null)
   const applyPendingFit = () => {
     if (!pendingFitRef.current) return
     const map = mapRef.current
@@ -1729,6 +1748,7 @@ export function NetworkMap({
     // the user saved for it, if there is one.
     const startView = !fitAnimatedRef.current ? getStartView(projectKeyRef.current) : null
     if (startView) {
+      fitWithoutMeshRef.current = null
       pendingFitRef.current = false
       lastFittedProjectRef.current = projectKeyRef.current
       map.resize()
@@ -1740,9 +1760,7 @@ export function NetworkMap({
       return
     }
     const featureBounds = geoJsonWgsBounds(wgsGeojsonRef.current)
-    const meshBounds = meshDataRef.current
-      ? geoJsonWgsBounds(meshDataRef.current)
-      : null
+    const meshBounds = currentMeshBounds()
     let swNe: [[number, number], [number, number]] | null = featureBounds
     if (meshBounds) {
       if (!swNe) {
@@ -1792,6 +1810,7 @@ export function NetworkMap({
       swNe = boundsToWgs84(networkRef.current.bounds, networkRef.current.crs)
     }
     if (!swNe) return
+    fitWithoutMeshRef.current = meshBounds ? null : swNe
 
     const [[minLng, minLat], [maxLng, maxLat]] = swNe
     // Degenerate / empty → skip (keep pending)
@@ -3677,6 +3696,22 @@ export function NetworkMap({
     pendingFitRef.current = true
     requestAnimationFrame(() => applyPendingFitRef.current())
   }, [visible, projectKey, fitExtentNonce, wgsGeojson, network.bounds, network.crs, networkUpdatedAt])
+
+  // A 2D mesh that arrives after the first fit and reaches past it (a model that is mostly
+  // surface, such as two rivers and one node): fit again, once, to take it in.
+  useEffect(() => {
+    const before = fitWithoutMeshRef.current
+    if (!visible || (!wgsMesh && !compactMeshWgs) || !before) return
+    const mb = currentMeshBounds()
+    fitWithoutMeshRef.current = null
+    if (!mb) return
+    const inside = mb[0][0] >= before[0][0] && mb[0][1] >= before[0][1] && mb[1][0] <= before[1][0] && mb[1][1] <= before[1][1]
+    if (inside) return
+    pendingFitRef.current = true
+    lastFittedProjectRef.current = null
+    requestAnimationFrame(() => applyPendingFitRef.current())
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, wgsMesh, compactMeshWgs])
 
   useEffect(() => {
     const map = mapRef.current
