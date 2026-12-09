@@ -62,6 +62,7 @@ import {
 import type { DrawMode } from './MapToolbar'
 import { BLANK_DARK, BLANK_LIGHT, CANVAS_MAXZOOM, CARTO_ATTRIBUTION, CARTO_TILES, effectiveBasemap, emptyStyle, isLightBasemap, type BasemapMode, type MapBackground } from './MapCanvas'
 import { useResolvedTheme } from '../../lib/theme'
+import { getPref } from '../../lib/prefs'
 import {
   pinDemLayersBelowOverlays,
   gisVectorLayerIds,
@@ -1553,7 +1554,7 @@ export function NetworkMap({
   const setHover = (h: { x: number; y: number; id: string; kind: string; value?: string } | null) => {
     const el = hoverElRef.current
     if (!el) return
-    if (!h) {
+    if (!h || getPref('map-hover-info', '1') === '0') {
       el.style.display = 'none'
       return
     }

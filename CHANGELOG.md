@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Turn off map hover info**
+- The menu at the top right now has Hide map hover info, which stops the box with the element's name, type and value from following the cursor on the map. Show map hover info turns it back on. The choice is remembered between sessions, on the desktop and in Saturday-SWMM Online.
+
 **Smoother 2D flood playback**
 - Flood depths on the 2D surface now fade from one report step to the next during playback instead of jumping. Cells that wet or dry fade in and out. Turned off when the system asks for reduced motion.
 - Flow particles on the 2D surface now come on by themselves the first time a model's 2D depths are shown, if the run saved velocities. The Flow lines toggle still turns them off.
