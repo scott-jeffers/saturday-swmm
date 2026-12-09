@@ -810,6 +810,15 @@ export interface GisLayer {
   data?: FeatureCollection
 }
 
+export type ImportFeaturesResult = {
+  kind: string
+  added: number
+  ids: string[]
+  nodes_made: number
+  skipped: { index: number; id: string | null; reason: string }[]
+  skipped_count: number
+}
+
 export interface GisLayerList {
   layers: GisLayer[]
   project_crs: string
@@ -1669,6 +1678,9 @@ export const api = {
       body: JSON.stringify({ name }),
     }),
   listGisLayers: () => request<GisLayerList>('/api/gis/layers'),
+  /** Add GIS features (project coordinates) to the model as elements, as one edit. */
+  importFeatures: (body: { kind: string; items: Record<string, unknown>[]; snap?: number; create_nodes?: boolean; raingage?: string; layer?: string }) =>
+    request<ImportFeaturesResult>('/api/model/import-features', { method: 'POST', body: JSON.stringify(body) }),
   ingestGisDem: (body: { source_path: string; name?: string; source_crs?: string }) =>
     request<GisLayer>('/api/gis/layers/dem', {
       method: 'POST',
