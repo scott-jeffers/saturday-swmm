@@ -17,6 +17,7 @@ PAIRS = {  # desktop example -> viewer folder and stem
     "Drexel_Campus": "drexel",
     "Philadelphia_Sanitary": "philly-sanitary",
     "Exton_Stormwater": "exton",
+    "Storage_LID": "storage-lid",
 }
 
 

@@ -17,6 +17,8 @@ def sections(text):
     return out
 
 def draw(inp, name, flood=False):
+    if not inp.exists():  # some examples (Bellinge) are only built at deploy time
+        print(name, "skipped: no", inp.name); return
     sec = sections(inp.read_text(errors="replace"))
     xy = {r[0]: (float(r[1]), float(r[2])) for r in sec.get("COORDINATES", []) if len(r) >= 3}
     polys = {}
@@ -71,6 +73,8 @@ def draw(inp, name, flood=False):
 
 def draw_flood(ss2d, inp, name):
     """Peak flood depths from a viewer 2D package, over the network, cropped to the mesh."""
+    if not ss2d.exists():
+        print(name, "skipped: no", ss2d.name); return
     import gzip, json, struct
     import numpy as np
     b = gzip.open(ss2d).read()
@@ -129,4 +133,5 @@ draw(EX / "lid-sample/lid-sample.inp", "lid")
 draw(EX / "drexel/drexel.inp", "drexel")
 draw(EX / "philly-sanitary/philly-sanitary.inp", "philly-sanitary")
 draw(EX / "exton/exton.inp", "exton")
+draw(EX / "storage-lid/storage-lid.inp", "storage-lid")
 draw_flood(EX / "exton-2d/exton-2d.ss2d.gz", EX / "exton-2d/exton-2d.inp", "exton-2d")

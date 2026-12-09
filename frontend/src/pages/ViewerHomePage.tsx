@@ -26,6 +26,7 @@ const EXAMPLES = {
   phl: ['philly-sanitary/philly-sanitary.inp', 'philly-sanitary/philly-sanitary-rehab.rpt', 'philly-sanitary/philly-sanitary-rehab.out', 'philly-sanitary/philly-sanitary.rpt', 'philly-sanitary/philly-sanitary.out'],
   ext: ['exton/exton.inp', 'exton/exton-culverts.rpt', 'exton/exton-culverts.out', 'exton/exton.rpt', 'exton/exton.out'],
   ext2d: ['exton-2d/exton-2d.inp', 'exton-2d/exton-2d.rpt', 'exton-2d/exton-2d.out', 'exton-2d/exton-2d.ss2d.gz'],
+  slid: ['storage-lid/storage-lid.inp', 'storage-lid/storage-lid-pond.rpt', 'storage-lid/storage-lid-pond.out', 'storage-lid/storage-lid-passive.rpt', 'storage-lid/storage-lid-passive.out', 'storage-lid/storage-lid.rpt', 'storage-lid/storage-lid.out'],
 } as const
 
 /** Each example's coordinate system: Bellinge is ETRS89 / UTM 32N, the Pennsylvania ones Pennsylvania South (ft). */
@@ -37,6 +38,7 @@ const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   phl: 'EPSG:2272',
   ext: 'EPSG:2272',
   ext2d: 'EPSG:2272',
+  slid: 'EPSG:2272',
 }
 
 /** Background GIS layers some examples open with (GeoJSON in lon/lat, under examples/). */
@@ -77,12 +79,17 @@ const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>> = {
   ],
 }
 
-/** Examples with two runs (a design and the alternative), opened named and ready to compare. */
-const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: string; label: string; other: string; otherLabel: string; lid: boolean }>> = {
+/**
+ * Examples with two or more runs (a design and its alternatives), opened named and ready to compare.
+ * `other` is the run compared against; `more` are further alternatives, in the order of their scenarios.
+ */
+const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: string; label: string; other: string; otherLabel: string; more?: { other: string; otherLabel: string }[]; lid: boolean }>> = {
   lid: { dir: 'lid-sample', stem: 'lid-sample', label: 'With LID', other: '-nolid', otherLabel: 'No LID (fully impervious)', lid: true },
   drexel: { dir: 'drexel', stem: 'drexel', label: 'With LID', other: '-nolid', otherLabel: 'No LID (campus today)', lid: true },
   phl: { dir: 'philly-sanitary', stem: 'philly-sanitary', label: 'Existing system', other: '-rehab', otherLabel: 'Bustleton I/I reduction', lid: false },
   ext: { dir: 'exton', stem: 'exton', label: 'Existing system', other: '-culverts', otherLabel: 'Upsized culverts', lid: false },
+  // Storage-node LIDs have no per-unit LID reports, so lid is false.
+  slid: { dir: 'storage-lid', stem: 'storage-lid', label: 'Smart valve', other: '-passive', otherLabel: 'Passive underdrain', more: [{ other: '-pond', otherLabel: 'Plain detention pond' }], lid: false },
 }
 
 /** The example cards: a picture of each network (examples/thumbs, drawn from its .inp) and what's in it. */
@@ -111,6 +118,11 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     key: 'ext2d', thumb: 'exton-2d', title: 'Downtown Exton 2D flood', place: 'Exton, Pennsylvania, United States', size: 'About 16 MB',
     about: 'The Exton model with a 90,000-cell street and floodplain surface on 2024 USGS lidar. In a 100-year cloudburst Valley Creek leaves its banks through downtown and Lionville Run ponds behind Lincoln Highway. Play it to watch the water spread and drain.',
     tags: ['2D surface mesh', 'Creek floodplain flooding', 'Lidar terrain', 'OpenSWMM 6'],
+  },
+  {
+    key: 'slid', thumb: 'storage-lid', title: 'Bioretention cell on a storage node', place: 'Synthetic site', size: 'Under 1 MB',
+    about: 'A parking lot and roof draining to one bioretention cell, modelled as a storage node with ponding, media, stone and a seeping bottom. A smart underdrain valve holds water for 30 hours; compare it with a passive underdrain and a plain detention pond.',
+    tags: ['Storage-node LID', 'Control rules', '3 runs to compare', 'OpenSWMM 6'],
   },
   {
     key: '1d', thumb: 'bellinge', title: 'Bellinge', place: 'Odense, Denmark', size: 'About 22 MB',
@@ -185,15 +197,20 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
           await updateResult(nolid.id, { label: pair.otherLabel })
           setCompareTarget(nolid.id, 'This browser')
         }
+        const more = (pair.more ?? []).map((m) => ({ ...m, run: p?.results.find((r) => r.rptName === `${pair.stem}${m.other}.rpt`) }))
+        for (const m of more) if (m.run) await updateResult(m.run.id, { label: m.otherLabel })
         // The alternative is a scenario of the model, as in the desktop example, with its run attached.
         try {
           const sc = p ? await loadExampleScenarios(pair.dir, p.inpText) : null
           if (sc) {
             await setProjectFiles(sc.files)
             ;(await import('../viewer/py/backend')).forgetSync()
-            const child = sc.index.scenarios.find((x) => x.parent)
+            const children = sc.index.scenarios.filter((x) => x.parent)
             if (lid) await updateResult(lid.id, { scenarioId: 'base', scenarioName: sc.index.scenarios.find((x) => x.id === 'base')?.name })
-            if (nolid && child) await updateResult(nolid.id, { scenarioId: child.id, scenarioName: child.name, inpPrint: fingerprint(sc.texts.get(child.id)!) })
+            for (const [i, run] of [nolid, ...more.map((m) => m.run)].entries()) {
+              const child = children[i]
+              if (run && child) await updateResult(run.id, { scenarioId: child.id, scenarioName: child.name, inpPrint: fingerprint(sc.texts.get(child.id)!) })
+            }
           }
         } catch {
           /* the example still opens, as two runs */
