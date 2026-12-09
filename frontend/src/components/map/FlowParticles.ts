@@ -1,5 +1,6 @@
 import type { Map as MapLibreMap } from 'maplibre-gl'
 import type { FeatureCollection, Position } from 'geojson'
+import { groundAt, hasTerrain, onGroundChange, projectAt } from './layers/terrain'
 
 /**
  * Flow droplets drawn on a 2D canvas laid over the map.
@@ -17,7 +18,8 @@ export type FlowParticleOptions = {
   still: boolean
 }
 
-type Pipe = { coords: Position[]; ratio: number; kind: string }
+/** `ground`: each vertex's terrain height under 3D terrain, cached (see groundGen). */
+type Pipe = { coords: Position[]; ratio: number; kind: string; ground?: Float32Array; gen?: number }
 
 const SPACING_PX = 22
 const MIN_SPEED = 18 // px/s at the lowest flow
@@ -33,9 +35,13 @@ export class FlowParticles {
   private opts: FlowParticleOptions = { light: true, still: false }
   private ro: ResizeObserver
   private map: MapLibreMap
+  /** Bumped when terrain tiles or zoom change: pipes re-read their ground heights. */
+  private groundGen = 0
+  private detachGround: () => void
 
   constructor(map: MapLibreMap) {
     this.map = map
+    this.detachGround = onGroundChange(map, () => this.groundGen++)
     const container = map.getContainer()
     const c = document.createElement('canvas')
     c.className = 'ss-flow-particles'
@@ -75,6 +81,7 @@ export class FlowParticles {
 
   destroy(): void {
     cancelAnimationFrame(this.raf)
+    this.detachGround()
     this.ro.disconnect()
     this.canvas.remove()
   }
@@ -110,14 +117,23 @@ export class FlowParticles {
     const alpha = Math.min(1, Math.max(0, (zoom - 9.5) / 1.5))
     if (alpha <= 0) return
     const halo = this.opts.light ? '3, 105, 161' : '103, 232, 249'
+    // Under 3D terrain, map.project looks the ground up per call; project from cached heights instead.
+    const terrain = hasTerrain(map)
 
     for (const pipe of this.pipes) {
       if (this.kinds && !this.kinds.has(pipe.kind)) continue
       // project and cull
       const pts: [number, number][] = []
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
-      for (const c of pipe.coords) {
-        const p = map.project([c[0]!, c[1]!])
+      if (terrain && (pipe.gen !== this.groundGen || !pipe.ground)) {
+        const g = new Float32Array(pipe.coords.length)
+        pipe.coords.forEach((c, i) => (g[i] = groundAt(map, c[0]!, c[1]!)))
+        pipe.ground = g
+        pipe.gen = this.groundGen
+      }
+      for (let i = 0; i < pipe.coords.length; i++) {
+        const c = pipe.coords[i]!
+        const p = terrain ? projectAt(map, c[0]!, c[1]!, pipe.ground![i]!) : map.project([c[0]!, c[1]!])
         pts.push([p.x, p.y])
         if (p.x < minX) minX = p.x
         if (p.x > maxX) maxX = p.x

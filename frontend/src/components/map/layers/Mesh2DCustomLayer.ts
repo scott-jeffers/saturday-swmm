@@ -13,19 +13,21 @@ import { MESH_WIREFRAME_MIN_ZOOM } from '../../../lib/meshConstants'
 import { fillTriangleColorsRgba8 } from '../../../lib/meshDepthColors'
 import { buildMeshEdgeLinePositions } from '../../../lib/meshWireframe'
 import { fillWaterBytes, waterShaders } from './waterSurface'
+import { cameraGround } from './terrain'
 
 export const MESH2D_CUSTOM_LAYER_ID = 'mesh-2d-custom'
 
 const VS_WEBGL1 = `
 precision mediump float;
 attribute vec2 a_pos;
+attribute float a_z;
 attribute vec4 a_color;
 attribute vec4 a_color_prev;
 uniform mat4 u_matrix;
 uniform float u_mix;
 varying vec4 v_color;
 void main() {
-  gl_Position = u_matrix * vec4(a_pos, 0.0, 1.0);
+  gl_Position = u_matrix * vec4(a_pos, a_z, 1.0);
   // Mix premultiplied so a cell that wets or dries fades without going dark.
   vec4 a = vec4(a_color_prev.rgb * a_color_prev.a, a_color_prev.a);
   vec4 b = vec4(a_color.rgb * a_color.a, a_color.a);
@@ -47,13 +49,14 @@ void main() {
 const VS_WEBGL2 = `#version 300 es
 precision mediump float;
 in vec2 a_pos;
+in float a_z;
 in vec4 a_color;
 in vec4 a_color_prev;
 uniform mat4 u_matrix;
 uniform float u_mix;
 out vec4 v_color;
 void main() {
-  gl_Position = u_matrix * vec4(a_pos, 0.0, 1.0);
+  gl_Position = u_matrix * vec4(a_pos, a_z, 1.0);
   vec4 a = vec4(a_color_prev.rgb * a_color_prev.a, a_color_prev.a);
   vec4 b = vec4(a_color.rgb * a_color.a, a_color.a);
   vec4 m = mix(a, b, u_mix);
@@ -157,10 +160,23 @@ export class Mesh2DCustomLayer {
   private lastError: string | null = null
   private posSample: number[] | null = null
 
+  // 3D terrain: each corner's ground height (Mercator z), so the mesh lies on the ground.
+  private aZ = -1
+  private zBuffer: WebGLBuffer | null = null
+  private edgeZBuffer: WebGLBuffer | null = null
+  private cornerZ: Float32Array | null = null
+  private edgeZ: Float32Array | null = null
+  private zDirty = false
+  private groundSample: ((lng: number, lat: number) => number) | null = null
+  /** Corner and wireframe-end lng/lat, kept to sample ground heights. */
+  private cornerLngLat: Float64Array | null = null
+  private edgeLngLat: Float64Array | null = null
+  private meshBounds: [number, number, number, number] | null = null
+
   // Water look (waterSurface.ts): its own program and per-corner buffers.
   private waterOn = false
   private waterProgram: WebGLProgram | null = null
-  private wLoc = { pos: -1, local: -1, w: -1, wprev: -1 }
+  private wLoc = { pos: -1, z: -1, local: -1, w: -1, wprev: -1 }
   private wUni: Record<'matrix' | 'mix' | 'time' | 'opacity' | 'scale' | 'light', WebGLUniformLocation | null> = {
     matrix: null, mix: null, time: null, opacity: null, scale: null, light: null,
   }
@@ -288,6 +304,7 @@ export class Mesh2DCustomLayer {
     const verts = geom.vertices
     const n = tris.length
     const positions = new Float32Array(n * 6)
+    const cornerLngLat = new Float64Array(n * 6)
     const triIdx = new Uint32Array(n * 3)
     for (let t = 0; t < n; t++) {
       const trip = tris[t]
@@ -300,6 +317,8 @@ export class Mesh2DCustomLayer {
         const lat = v?.[1] ?? 0
         const mc = MercatorCoordinate.fromLngLat({ lng, lat }, 0)
         const o = t * 6 + k * 2
+        cornerLngLat[o] = lng
+        cornerLngLat[o + 1] = lat
         positions[o] = mc.x
         positions[o + 1] = mc.y
       }
@@ -331,6 +350,26 @@ export class Mesh2DCustomLayer {
     const edgePos = buildMeshEdgeLinePositions(geom)
     this.edgeVertexCount = edgePos.length / 2
     this.pendingEdgePos = edgePos
+    const edgeLngLat = new Float64Array(edgePos.length)
+    for (let i = 0; i < edgePos.length; i += 2) {
+      const ll = new MercatorCoordinate(edgePos[i], edgePos[i + 1], 0).toLngLat()
+      edgeLngLat[i] = ll.lng
+      edgeLngLat[i + 1] = ll.lat
+    }
+    let w = Infinity, s = Infinity, e = -Infinity, nn = -Infinity
+    for (const v of verts) {
+      const lng = v?.[0] ?? 0, lat = v?.[1] ?? 0
+      if (lng < w) w = lng
+      if (lng > e) e = lng
+      if (lat < s) s = lat
+      if (lat > nn) nn = lat
+    }
+    this.cornerLngLat = cornerLngLat
+    this.edgeLngLat = edgeLngLat
+    this.meshBounds = [w, s, e, nn]
+    this.cornerZ = null
+    this.edgeZ = null
+    if (this.groundSample) this.computeGround()
 
     const gl = this.gl
     if (gl && this.posBuffer) {
@@ -355,6 +394,68 @@ export class Mesh2DCustomLayer {
       this.setDepths(this.pendingDepths)
     }
     this.map?.triggerRepaint()
+  }
+
+  /** The mesh's lng/lat box, for sampling ground heights. */
+  get bounds(): [number, number, number, number] | null {
+    return this.meshBounds
+  }
+
+  /**
+   * 3D terrain: lay the mesh on the ground, given ground heights (m, as drawn)
+   * by lng/lat. null puts it back on the flat map.
+   */
+  setGround(sample: ((lng: number, lat: number) => number) | null) {
+    this.groundSample = sample
+    if (sample) this.computeGround()
+    else {
+      this.cornerZ = null
+      this.edgeZ = null
+    }
+    this.map?.triggerRepaint()
+  }
+
+  private computeGround() {
+    const f = this.groundSample
+    if (!f || !this.cornerLngLat) return
+    // Mercator z per metre at the mesh (meterScale is metres per Mercator unit).
+    const k = 1 / this.meterScale
+    const fill = (ll: Float64Array) => {
+      const z = new Float32Array(ll.length / 2)
+      for (let i = 0; i < z.length; i++) z[i] = f(ll[i * 2], ll[i * 2 + 1]) * k
+      return z
+    }
+    this.cornerZ = fill(this.cornerLngLat)
+    this.edgeZ = this.edgeLngLat ? fill(this.edgeLngLat) : null
+    this.zDirty = true
+  }
+
+  private uploadGround(gl: WebGLRenderingContext | WebGL2RenderingContext) {
+    if (!this.zDirty) return
+    this.zDirty = false
+    if (!this.zBuffer) this.zBuffer = gl.createBuffer()
+    if (!this.edgeZBuffer) this.edgeZBuffer = gl.createBuffer()
+    if (this.cornerZ && this.zBuffer) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.zBuffer)
+      gl.bufferData(gl.ARRAY_BUFFER, this.cornerZ, gl.DYNAMIC_DRAW)
+    }
+    if (this.edgeZ && this.edgeZBuffer) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.edgeZBuffer)
+      gl.bufferData(gl.ARRAY_BUFFER, this.edgeZ, gl.DYNAMIC_DRAW)
+    }
+  }
+
+  /** Feed a_z from `buf`, or a flat 0 when the ground is off. */
+  private bindZ(gl: WebGLRenderingContext | WebGL2RenderingContext, loc: number, buf: WebGLBuffer | null) {
+    if (loc < 0) return
+    if (buf) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+      gl.enableVertexAttribArray(loc)
+      gl.vertexAttribPointer(loc, 1, gl.FLOAT, false, 0, 0)
+    } else {
+      gl.disableVertexAttribArray(loc)
+      gl.vertexAttrib1f(loc, 0)
+    }
   }
 
   /** Flat fill for mesh-on / depth-off (large meshes have no GeoJSON outline). */
@@ -442,6 +543,7 @@ export class Mesh2DCustomLayer {
       this.waterProgram = prog
       this.wLoc = {
         pos: gl.getAttribLocation(prog, 'a_pos'),
+        z: gl.getAttribLocation(prog, 'a_z'),
         local: gl.getAttribLocation(prog, 'a_local'),
         w: gl.getAttribLocation(prog, 'a_w'),
         wprev: gl.getAttribLocation(prog, 'a_wprev'),
@@ -482,13 +584,14 @@ export class Mesh2DCustomLayer {
       gl.vertexAttribPointer(loc, size, type, norm, 0, 0)
     }
     bind(L.pos, this.posBuffer, 2, gl.FLOAT, false)
+    this.bindZ(gl, L.z, this.cornerZ ? this.zBuffer : null)
     bind(L.local, this.localBuffer, 2, gl.FLOAT, false)
     bind(L.w, this.wBuffer, 2, gl.UNSIGNED_BYTE, true)
     bind(L.wprev, mixT < 1 ? this.wPrevBuffer : this.wBuffer, 2, gl.UNSIGNED_BYTE, true)
     gl.enable(gl.BLEND)
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     gl.drawArrays(gl.TRIANGLES, 0, this.vertexCount)
-    for (const loc of [L.local, L.w, L.wprev]) if (loc >= 0) gl.disableVertexAttribArray(loc)
+    for (const loc of [L.z, L.local, L.w, L.wprev]) if (loc >= 0) gl.disableVertexAttribArray(loc)
     // Ripples move: keep drawing while the water is on screen.
     if (!still) map?.triggerRepaint()
   }
@@ -555,6 +658,7 @@ export class Mesh2DCustomLayer {
     }
     this.program = prog
     this.aPos = gl.getAttribLocation(prog, 'a_pos')
+    this.aZ = gl.getAttribLocation(prog, 'a_z')
     this.aColor = gl.getAttribLocation(prog, 'a_color')
     this.aColorPrev = gl.getAttribLocation(prog, 'a_color_prev')
     this.uMix = gl.getUniformLocation(prog, 'u_mix')
@@ -603,6 +707,9 @@ export class Mesh2DCustomLayer {
       this.localBuffer = null
       this.wBuffer = null
       this.wPrevBuffer = null
+      this.zBuffer = null
+      this.edgeZBuffer = null
+      this.zDirty = true
     }
     map.getCanvas().addEventListener('webglcontextrestored', this.restoreHandler)
   }
@@ -618,7 +725,10 @@ export class Mesh2DCustomLayer {
     if (this.edgePosBuffer) gl.deleteBuffer(this.edgePosBuffer)
     if (this.edgeColorBuffer) gl.deleteBuffer(this.edgeColorBuffer)
     if (this.program) gl.deleteProgram(this.program)
-    for (const b of [this.localBuffer, this.wBuffer, this.wPrevBuffer]) if (b) gl.deleteBuffer(b)
+    for (const b of [this.localBuffer, this.wBuffer, this.wPrevBuffer, this.zBuffer, this.edgeZBuffer]) if (b) gl.deleteBuffer(b)
+    this.zBuffer = null
+    this.edgeZBuffer = null
+    this.zDirty = this.cornerZ != null
     if (this.waterProgram) gl.deleteProgram(this.waterProgram)
     this.waterProgram = null
     this.localBuffer = null
@@ -655,6 +765,7 @@ export class Mesh2DCustomLayer {
       posSample: this.posSample,
       waterOn: this.waterOn,
       waterActive: this.waterActive(),
+      onGround: Boolean(this.cornerZ),
     }
   }
 
@@ -663,10 +774,22 @@ export class Mesh2DCustomLayer {
     this.renderCount++
     gl.useProgram(this.program)
     // MapLibre may hand back a Float64Array mat4; WebGL only accepts Float32Array/number[].
-    const m =
+    let m =
       matrix instanceof Float32Array
         ? matrix
         : new Float32Array(matrix as unknown as ArrayLike<number>)
+    const ground = Boolean(this.cornerZ && this.map)
+    if (ground) {
+      this.uploadGround(gl)
+      // Custom-layer matrices leave out the camera's own ground height; take it off
+      // so corner heights (absolute, in Mercator z) land on the drawn terrain.
+      const k = (-cameraGround(this.map!) / this.meterScale)
+      m = new Float32Array(m)
+      m[12] += k * m[8]
+      m[13] += k * m[9]
+      m[14] += k * m[10]
+      m[15] += k * m[11]
+    }
     gl.uniformMatrix4fv(this.uMatrix, false, m)
     gl.uniform1f(this.uOpacity, this.opacity)
     let mixT = 1
@@ -686,6 +809,7 @@ export class Mesh2DCustomLayer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuffer)
     gl.enableVertexAttribArray(this.aPos)
     gl.vertexAttribPointer(this.aPos, 2, gl.FLOAT, false, 0, 0)
+    this.bindZ(gl, this.aZ, ground ? this.zBuffer : null)
 
     gl.bindBuffer(gl.ARRAY_BUFFER, this.colorBuffer)
     gl.enableVertexAttribArray(this.aColor)
@@ -713,6 +837,7 @@ export class Mesh2DCustomLayer {
     ) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.edgePosBuffer)
       gl.vertexAttribPointer(this.aPos, 2, gl.FLOAT, false, 0, 0)
+      this.bindZ(gl, this.aZ, ground && this.edgeZ ? this.edgeZBuffer : null)
       gl.bindBuffer(gl.ARRAY_BUFFER, this.edgeColorBuffer)
       gl.vertexAttribPointer(this.aColor, 4, gl.UNSIGNED_BYTE, true, 0, 0)
       if (hasPrev) gl.vertexAttribPointer(this.aColorPrev, 4, gl.UNSIGNED_BYTE, true, 0, 0)
@@ -721,6 +846,7 @@ export class Mesh2DCustomLayer {
     }
     // Leave MapLibre's attribute state as we found it.
     if (hasPrev) gl.disableVertexAttribArray(this.aColorPrev)
+    if (this.aZ >= 0) gl.disableVertexAttribArray(this.aZ)
   }
 }
 

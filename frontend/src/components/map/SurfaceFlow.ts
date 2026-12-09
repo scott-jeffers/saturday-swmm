@@ -1,5 +1,6 @@
 import type { Map as MapLibreMap } from 'maplibre-gl'
 import type { CompactMeshWgs } from '../../lib/meshGeoJson'
+import { hasTerrain } from './layers/terrain'
 
 /**
  * Surface-flow particles for 2D results: tracers released on wet cells drift
@@ -60,6 +61,8 @@ export class SurfaceFlow {
     this.resize()
     this.setMesh(mesh)
     map.on('move', this.onMove)
+    // 3D terrain on, off or higher: every trail is now in the wrong place.
+    map.on('terrain', this.onMove)
     map.on('moveend', this.onMoveEnd)
     this.loop = this.loop.bind(this)
     this.raf = requestAnimationFrame(this.loop)
@@ -68,6 +71,7 @@ export class SurfaceFlow {
   destroy() {
     cancelAnimationFrame(this.raf)
     this.map.off('move', this.onMove)
+    this.map.off('terrain', this.onMove)
     this.map.off('moveend', this.onMoveEnd)
     this.ro.disconnect()
     this.canvas.remove()
@@ -228,6 +232,9 @@ export class SurfaceFlow {
     }
     if (this.still) return
     ctx.lineCap = 'round'
+    const terrain = hasTerrain(this.map)
+    const z = this.map.getZoom()
+    const mpp = (40075016.686 * Math.cos((this.map.getCenter().lat * Math.PI) / 180)) / (512 * 2 ** z)
     const keep: P[] = []
     for (const p of this.particles) {
       p.age += dt
@@ -238,9 +245,17 @@ export class SurfaceFlow {
       if (speed < MIN_SPEED * 0.5) continue
       const a = this.map.project([p.lng, p.lat])
       const px = screenSpeed(speed) * dt
-      const bx = a.x + (u / speed) * px
-      const by = a.y - (v / speed) * px
-      const ll = this.map.unproject([bx, by])
+      let bx = a.x + (u / speed) * px
+      let by = a.y - (v / speed) * px
+      let ll: { lng: number; lat: number }
+      if (terrain) {
+        // map.unproject under 3D terrain reads the GPU back per call; step on the ground instead.
+        const m = px * mpp
+        ll = { lng: p.lng + ((u / speed) * m) / (111320 * Math.cos((p.lat * Math.PI) / 180)), lat: p.lat + ((v / speed) * m) / 110540 }
+        const b = this.map.project([ll.lng, ll.lat])
+        bx = b.x
+        by = b.y
+      } else ll = this.map.unproject([bx, by])
       const nt = this.locate(ll.lng, ll.lat, t)
       if (nt < 0) continue
       // brighter for faster water; fade in and out over the tracer's life

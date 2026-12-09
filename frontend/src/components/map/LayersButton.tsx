@@ -1,5 +1,5 @@
 import { ToolbarFit } from '../ui/fit'
-import { ChevronRight, Crosshair, Eye, EyeOff, Layers, MousePointerClick, Paintbrush, Waves, PanelLeftClose, RotateCcw, Table2, X } from 'lucide-react'
+import { ChevronRight, Crosshair, Eye, EyeOff, Layers, Mountain, MountainSnow, MousePointerClick, Paintbrush, Waves, PanelLeftClose, RotateCcw, Table2, X } from 'lucide-react'
 import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { cn } from '../../lib/cn'
 import {
@@ -17,6 +17,7 @@ import { setPref } from '../../lib/prefs'
 import { LABEL_OPTIONS, labelPrefKey, type LabelKind } from '../../lib/labelText'
 import { useLabelChoices } from '../../lib/labelPrefs'
 import type { BasemapMode } from './MapCanvas'
+import { TERRAIN_EXAGGERATIONS } from './layers/terrain'
 import { MapContextMenu, type MenuItem } from './MapContextMenu'
 import { ColourModeSwitch, defaultGraduated, GradLegend, GraduatedEditor, LIVE_ATTR, type AttrOption } from './GraduatedEditor'
 
@@ -113,6 +114,17 @@ export type LayersButtonProps = {
   onShowLabels: (v: boolean) => void
   show3DBuildings: boolean
   onShow3DBuildings: (v: boolean) => void
+  /** Ground elevation from streamed tiles: shading and 3D terrain, both off until turned on. */
+  terrain?: {
+    hillshade: boolean
+    onHillshade: (v: boolean) => void
+    relief: boolean
+    onRelief: (v: boolean) => void
+    exaggeration: number
+    onExaggeration: (v: number) => void
+    /** Why 3D terrain can't be on right now (3D pipes), if so. */
+    reliefBlocked?: string
+  }
   /** In results mode the colours are the results, so colour picking is off. */
   resultsMode: boolean
   /** The 2D surface, when the model has a mesh. */
@@ -491,6 +503,47 @@ function LayersBody(p: LayersButtonProps) {
               <span className="flex-1 truncate text-fg-soft">3D buildings</span>
             </label>
           </li>
+          {p.terrain && (
+            <>
+              <li>
+                <label className={cn(rowClass, !p.hasCrs && 'opacity-50')} title={p.hasCrs ? 'Shaded relief of the ground, like a terrain map' : 'Set the coordinate system first'}>
+                  <LayerCheck checked={p.terrain.hillshade} disabled={!p.hasCrs} onChange={p.terrain.onHillshade} label="Show terrain shading" />
+                  <span className="flex w-4 justify-center">
+                    <Mountain className="h-3.5 w-3.5 text-muted" aria-hidden />
+                  </span>
+                  <span className="flex-1 truncate text-fg-soft">Terrain shading</span>
+                </label>
+              </li>
+              <li>
+                <label
+                  className={cn(rowClass, (!p.hasCrs || p.terrain.reliefBlocked) && 'opacity-50')}
+                  title={!p.hasCrs ? 'Set the coordinate system first' : p.terrain.reliefBlocked ?? 'Tilt the map to see the ground rise'}
+                >
+                  <LayerCheck checked={p.terrain.relief} disabled={!p.hasCrs} onChange={p.terrain.onRelief} label="Show 3D terrain" />
+                  <span className="flex w-4 justify-center">
+                    <MountainSnow className="h-3.5 w-3.5 text-muted" aria-hidden />
+                  </span>
+                  <span className="flex-1 truncate text-fg-soft">3D terrain</span>
+                  {p.terrain.relief && !p.terrain.reliefBlocked && (
+                    <select
+                      className="field h-6 w-[58px] px-1 text-[11px]"
+                      aria-label="Terrain height"
+                      title="Height: flat towns read better a little raised"
+                      value={p.terrain.exaggeration}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => p.terrain?.onExaggeration(Number(e.target.value))}
+                    >
+                      {TERRAIN_EXAGGERATIONS.map((x) => (
+                        <option key={x} value={x}>
+                          {x}×
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </label>
+              </li>
+            </>
+          )}
           {p.floodplain?.available && (
             <li>
               <label className={rowClass} title="HAND floodplain polygons from the DEM flow-accumulation run">

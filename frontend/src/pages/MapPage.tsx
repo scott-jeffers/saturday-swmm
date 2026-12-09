@@ -73,6 +73,7 @@ import { PrintMapDialog } from '../components/map/PrintMapDialog'
 import { ElementChart } from '../components/results/PinnedChart'
 import { FloatingWindow } from '../components/FloatingWindow'
 import { getPref, setPref, usePref } from '../lib/prefs'
+import { DEFAULT_TERRAIN_EXAGGERATION } from '../components/map/layers/terrain'
 import { showCurrentGraph } from '../lib/graphs'
 import { useT } from '../lib/i18n'
 import { recordMap, recordSvg, type MapRecording } from '../lib/mapRecorder'
@@ -501,6 +502,10 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [showProfile, setShowProfile] = useState(false)
   const [showFlowAnim, setShowFlowAnim] = useState(false)
   const [showNetwork3D, setShowNetwork3D] = useState(false)
+  // Terrain shading and 3D terrain start off every time; only the height setting is remembered.
+  const [showHillshade, setShowHillshade] = useState(false)
+  const [show3DTerrain, setShow3DTerrain] = useState(false)
+  const terrainExaggeration = Number(usePref('terrain-exaggeration', String(DEFAULT_TERRAIN_EXAGGERATION))) || DEFAULT_TERRAIN_EXAGGERATION
   // The map toolbar drops tool names (kept as tooltips) when it runs out of room.
   const [toolFit, toolsRef] = useFitLevel(3, mapMode)
   const [ve3d, setVe3d] = useState<number | null>(null)
@@ -2242,6 +2247,15 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     onShowLabels: (v) => setPref('map-labels2', v ? '1' : '0'),
     show3DBuildings,
     onShow3DBuildings: (v) => setPref(`map-buildings:${viewKey}`, v ? '1' : '0'),
+    terrain: {
+      hillshade: showHillshade,
+      onHillshade: setShowHillshade,
+      relief: show3DTerrain,
+      onRelief: setShow3DTerrain,
+      exaggeration: terrainExaggeration,
+      onExaggeration: (v) => setPref('terrain-exaggeration', String(v)),
+      reliefBlocked: showNetwork3D ? 'Off while 3D pipes are shown' : undefined,
+    },
     resultsMode: resultsSymbology && canShowResults,
     surface: twodInfo.data?.has_mesh
       ? {
@@ -2635,6 +2649,9 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 twodVelocity={waterVelWanted && velocity.data && displayTwodBinary?.values && velocity.data.vx.length === displayTwodBinary.values.length ? velocity.data : null}
                 showLabels={showLabels}
                 show3DBuildings={show3DBuildings && !crsUnconfirmed}
+                showHillshade={showHillshade && !crsUnconfirmed}
+                show3DTerrain={show3DTerrain && !crsUnconfirmed}
+                terrainExaggeration={terrainExaggeration}
                 measureMode={measureMode}
                 onMeasureChange={setMeasure}
                 thematic={mapThematic}
