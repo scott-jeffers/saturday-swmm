@@ -234,6 +234,11 @@ function overLayers(feet: boolean): LayerSpecification[] {
   ]
 }
 
+/** The Topo layers in draw order (base, then contours and names). Exported for tests. */
+export function topoLayers(feet: boolean): LayerSpecification[] {
+  return [...baseLayers(), ...overLayers(feet)]
+}
+
 /** Every layer this module adds, for hiding and for keeping the shading in between. */
 export const TOPO_BASE_LAYER = /^topo-base-/
 const ALL_IDS = [...baseLayers(), ...overLayers(false)].map((l) => l.id)
