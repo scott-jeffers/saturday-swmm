@@ -280,4 +280,5 @@ const EXAMPLE_BLURB: Record<string, string> = {
   Bellinge: 'Real network from Odense, Denmark: about 1,000 manholes. 1D only.',
   'Bellinge 2D': 'The same network with a 2D surface mesh for street flooding (OpenSWMM 6).',
   'Downtown Exton 2D flooding': 'Valley Creek through downtown Exton on a 90,000-cell lidar surface: a 100-year cloudburst floods the creek banks and streets. Run it with OpenSWMM 6 (about 2 minutes).',
+  'Valley Creek groundwater (2D aquifer)': "OpenSWMM 6's groundwater under the 2D surface: rain soaks in, the water table rises and feeds the creeks for a day after a 2-year storm. Run it (about 5 minutes) and colour the surface by depth to water table.",
 }

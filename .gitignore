@@ -64,6 +64,9 @@ examples/**/*.csv
 !examples/Exton_Stormwater/*.out
 !examples/Exton_Stormwater/scenarios/culverts/*.rpt
 !examples/Exton_Stormwater/scenarios/culverts/*.out
+# The groundwater example ships its "Classic infiltration" scenario (results are not kept: run it)
+!examples/Exton_Groundwater/scenarios.json
+!examples/Exton_Groundwater/scenarios/
 # Exton source rasters and big layers are re-downloaded by the build script
 examples/Exton_Stormwater/source/*.tif
 examples/Exton_Stormwater/source/buildings.geojson
@@ -78,6 +81,7 @@ examples/Exton_Stormwater/source/roads.geojson
 !frontend/public/examples/philly-sanitary/gis/
 !examples/Exton_Stormwater/gis/
 !examples/Exton_2D/gis/
+!examples/Exton_Groundwater/gis/
 !frontend/public/examples/exton/gis/
 !frontend/public/examples/drexel/gis/
 

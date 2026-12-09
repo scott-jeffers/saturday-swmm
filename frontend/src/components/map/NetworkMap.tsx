@@ -132,6 +132,8 @@ interface NetworkMapProps {
   compactMeshWgs?: CompactMeshWgs | null
   show2dMesh?: boolean
   show2dDepth?: boolean
+  /** Colour stops of the surface variable shown (surfaceVariables.ts); flood depth when absent. */
+  twodPalette?: readonly { t: number; c: string }[]
   /** Open mesh edges with BC types (project CRS reprojected by parent). */
   boundaryGeoJson?: FeatureCollection | null
   show2dBoundaries?: boolean
@@ -1425,6 +1427,7 @@ export function NetworkMap({
   compactMeshWgs = null,
   show2dMesh = false,
   show2dDepth = false,
+  twodPalette,
   boundaryGeoJson = null,
   show2dBoundaries = false,
   selectedBoundaryId = null,
@@ -2887,7 +2890,7 @@ export function NetworkMap({
       // Visibility is set after setData when depth changes — see applyDepthToMap.
       // Keep paint scale in sync whenever fill should be shown.
       if (map.getLayer('mesh-2d-fill') && showFill) {
-        map.setPaintProperty('mesh-2d-fill', 'fill-color', meshDepthColorExpr(twodDepthMax))
+        map.setPaintProperty('mesh-2d-fill', 'fill-color', meshDepthColorExpr(twodDepthMax, twodPalette))
       }
 
       if (!meshSrc) {
@@ -2991,6 +2994,7 @@ export function NetworkMap({
     show2dDepth,
     twodSnapshot,
     twodDepthMax,
+    twodPalette,
     basemap,
     resultsSymbology,
     visibleLinkKinds,
@@ -3049,6 +3053,7 @@ export function NetworkMap({
 
       layer.setGeometry(compactMeshWgs)
       layer.setOpacity(meshOpacity)
+      layer.setPalette(twodPalette)
       layer.setDepthMax(twodDepthMax)
       const hasDepth = Boolean(show2dDepth && twodBinarySnapshot?.values)
       const showLayer = Boolean(show2dMesh || hasDepth)
@@ -3074,6 +3079,7 @@ export function NetworkMap({
     show2dDepth,
     twodBinarySnapshot,
     twodDepthMax,
+    twodPalette,
     basemap,
     resultsSymbology,
     visibleLinkKinds,

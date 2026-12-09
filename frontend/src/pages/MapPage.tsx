@@ -151,6 +151,7 @@ import {
 } from '../lib/editUndo'
 import type { FeatureCollection, Position } from 'geojson'
 import { cn } from '../lib/cn'
+import { SURFACE_VARIABLES, surfaceCssGradient, surfaceVariableInfo, type SurfaceVariable } from '../lib/surfaceVariables'
 import { profileWindowGeo } from '../lib/profileWindow'
 import {
   defaultVisibleLinkKinds,
@@ -284,6 +285,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [showStorage, setShowStorage] = useState(true)
   const [show2dMesh, setShow2dMesh] = useState(true)
   const [show2dDepth, setShow2dDepth] = useState(true)
+  // What the 2D colours show: flood depth, or groundwater when the run has an aquifer under the mesh.
+  const [twodVariablePick, setTwodVariablePick] = useState<SurfaceVariable>('depth')
   const [show2dBoundaries, setShow2dBoundaries] = useState(false)
   const [showFlowAccum, setShowFlowAccum] = useState(true)
   const [selectedBoundaryId, setSelectedBoundaryId] = useState<string | null>(null)
@@ -859,6 +862,22 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
 
   const triangleCount = activeMesh?.counts?.triangles ?? twodInfo.data?.triangle_count ?? 0
 
+  // The surface variables this run wrote: groundwater ones only under a [2D_AQUIFER].
+  const twodVariables = useQuery({
+    queryKey: ['2d-variables', runStatus?.status],
+    queryFn: async () => (await api.getTwoDMetadata()).variables ?? [],
+    enabled: hasTwoDResults,
+    retry: false,
+    staleTime: 60_000,
+  })
+  const surfaceChoices = useMemo(() => {
+    const have = new Map((twodVariables.data ?? []).map((v) => [v.id, v.unit]))
+    return SURFACE_VARIABLES.filter((v) => v.id === 'depth' || have.has(v.id)).map((v) => ({ ...v, unit: have.get(v.id) ?? '' }))
+  }, [twodVariables.data])
+  const twodVariable: SurfaceVariable = surfaceChoices.some((v) => v.id === twodVariablePick) ? twodVariablePick : 'depth'
+  const twodVariableInfo = surfaceVariableInfo(twodVariable)
+  const twodVariableUnit = surfaceChoices.find((v) => v.id === twodVariable)?.unit ?? ''
+
   const {
     period,
     setPeriod,
@@ -890,6 +909,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     hasTwoDResults,
     triangleCount,
     meshSource: 'openswmm',
+    twodVariable,
   })
 
   // Comparing with another scenario / result set (shared with Graphs and Profile).
@@ -1012,7 +1032,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
 
   // 2D velocities for the surface-flow animation (current period only).
   const velPeriod = displayTwodBinary && displayTwodBinary.period >= 0 && !showAllPeaks ? displayTwodBinary.period : null
-  const surfaceFlowWanted = Boolean(showFlowAnim && show2dDepthActive && velPeriod != null && compactMeshWgs)
+  const surfaceFlowWanted = Boolean(showFlowAnim && show2dDepthActive && twodVariable === 'depth' && velPeriod != null && compactMeshWgs)
   const velocity = useQuery({
     queryKey: ['2d-velocity', projectPath, project.data?.inp_path, runStatus?.status, velPeriod],
     queryFn: async () => {
@@ -2144,6 +2164,18 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
           onMesh: setShow2dMesh,
           depth: show2dDepth,
           onDepth: setShow2dDepth,
+          variable: twodVariable,
+          variables: surfaceChoices,
+          onVariable: (v: SurfaceVariable) => {
+            setTwodVariablePick(v)
+            setShow2dDepth(true)
+            // Each variable has its own scale.
+            setLegendOverrides((prev) => {
+              const next = { ...prev }
+              delete next.twodDepthMax
+              return next
+            })
+          },
           hasResults: Boolean(hasTwoDResults),
           opacity: meshOpacity,
           boundaries: show2dBoundaries,
@@ -2568,6 +2600,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                     show2dMesh,
                 )}
                 show2dDepth={show2dDepthActive}
+                twodPalette={twodVariable === 'depth' ? undefined : twodVariableInfo.stops}
                 allowTrianglePick={Boolean(
                   twodInfo.data?.has_mesh &&
                     show2dMesh,
@@ -2828,6 +2861,11 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
               resultsSymbology={resultsSymbology && canShowResults}
               twodDepthMax={symbology.twodDepthMax}
               show2dDepth={show2dDepthActive}
+              twodLegend={
+                twodVariable === 'depth'
+                  ? undefined
+                  : { label: twodVariableInfo.label, unit: twodVariableUnit, gradient: surfaceCssGradient(twodVariable), zeroLabel: twodVariableInfo.zeroLabel }
+              }
               autoDepthMax={autoSymbology.depthMax}
               autoFlowMax={autoSymbology.flowMax}
               autoRunoffMax={autoSymbology.runoffMax}
@@ -3072,6 +3110,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                   cd={faceInfoQ.data?.cd}
                   couplingArea={faceInfoQ.data?.coupling_area}
                   currentDepth={triangleCurrentDepth}
+                  valueLabel={twodVariable === 'depth' ? 'Depth' : twodVariableInfo.label}
                   depthUnit={
                     displayTwodBinary?.unit ?? displayTwodSnapshot?.unit ?? 'm'
                   }

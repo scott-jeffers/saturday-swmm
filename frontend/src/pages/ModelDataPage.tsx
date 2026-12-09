@@ -22,7 +22,7 @@ import { MapContextMenu, type MenuItem } from '../components/map/MapContextMenu'
 import { ViewHeader } from '../components/storm/RainParts'
 import { cn } from '../lib/cn'
 import type { InpAnalysis } from '../lib/inpLint'
-import { GROUPS, prettySection, SECTION_INFO, sectionIcon } from '../lib/inpSections'
+import { GROUPS, isTwoDSection, prettySection, SECTION_INFO, sectionIcon, twoDOrder } from '../lib/inpSections'
 
 type Row = { values: string[]; comment: string }
 
@@ -341,8 +341,15 @@ export function ModelDataPage() {
   }, [textView, live])
 
   const known = new Set(GROUPS.flatMap(([, n]) => n))
-  const other = [...present.keys()].filter((n) => !known.has(n))
-  const groups: [string, string[]][] = [...GROUPS, ...(other.length ? ([['Other', other]] as [string, string[]][]) : [])]
+  const unlisted = [...present.keys()].filter((n) => !known.has(n))
+  // OpenSWMM 6's surface and groundwater sections, listed together when the model has them.
+  const twod = unlisted.filter(isTwoDSection).sort((a, b) => twoDOrder(a) - twoDOrder(b))
+  const other = unlisted.filter((n) => !isTwoDSection(n))
+  const groups: [string, string[]][] = [
+    ...GROUPS,
+    ...(twod.length ? ([['2D surface & groundwater', twod]] as [string, string[]][]) : []),
+    ...(other.length ? ([['Other', other]] as [string, string[]][]) : []),
+  ]
   const shown = (n: string) => (textView ? present.has(n) : showEmpty || present.has(n) || n === current)
   const emptyCount = GROUPS.flatMap(([, n]) => n).filter((n) => !saved.has(n)).length
 
