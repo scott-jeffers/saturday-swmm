@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Runs → Problems: the elements behind them**
+- Under the problem runs, a table of every node and link that any run's status report names: highest continuity errors, flow instability indexes, time-step critical elements and nodes that don't converge. Elements named by the most runs come first, each with its worst value, the run it was in (hover) and how many runs name it. Click one to see it on the map, or right-click for Show in Graphs. Works online and on the desktop.
+
 **Design checks: resize pipes that are over capacity**
 - In Design checks and cost, a failing **Pipe capacity** check has a **Fix** link. It lists each pipe over the limit with its size, max/full flow and the next standard size (inches or millimetres) that should bring it under, keeping its inverts. A size that would cut cover below the minimum-cover rule is flagged. Untick any you want to leave, then **Resize**: one edit, one Undo. Run again to check.
 

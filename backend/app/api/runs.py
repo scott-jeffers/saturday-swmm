@@ -146,6 +146,12 @@ def envelope_runs(ids: str = Query(..., description="Run ids, comma-separated"))
     return run_archive_service.envelope([i.strip() for i in ids.split(",")])
 
 
+@router.get("/health")
+def health_runs(ids: str = Query(..., description="Run ids, comma-separated")) -> dict[str, Any]:
+    """Elements the runs' status reports name as trouble, worst first."""
+    return run_archive_service.health([i.strip() for i in ids.split(",")])
+
+
 @router.get("/targets")
 def compare_targets() -> dict[str, Any]:
     """Runs (scenario × storm) the current results can be compared with."""

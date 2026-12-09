@@ -1187,6 +1187,12 @@
    false
   ]
  },
+ "health_titles": {
+  "Highest Continuity Errors": "continuity",
+  "Highest Flow Instability Indexes": "instability",
+  "Time-Step Critical Elements": "timestep",
+  "Most Frequent Nonconverging Nodes": "nonconverging"
+ },
  "summary_keys": [
   "flooded_nodes",
   "flood_volume",
