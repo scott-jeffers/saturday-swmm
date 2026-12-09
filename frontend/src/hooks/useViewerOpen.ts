@@ -5,6 +5,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { useToast } from '../components/ui'
+import { noteModelOpened } from '../lib/modelOpen'
 import { invalidateProjectQueries } from '../lib/projectQueries'
 import { unzip } from '../lib/unzip'
 import { lookupCrs } from '../viewer/router'
@@ -101,11 +102,12 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
         const row = await lookupCrs(crs).catch(() => null)
         if (row) await setCrs(`EPSG:${row[0]}`, row[3])
       }
+      const newModel = files.some((f) => /\.inp$/i.test(f.name))
+      if (newModel) noteModelOpened()
       onOpen('browser')
       invalidateProjectQueries(qc)
       void qc.invalidateQueries()
       const p = getProject()!
-      const newModel = files.some((f) => /\.inp$/i.test(f.name))
       toast({
         title: newModel ? `Opened ${p.inpName}` : `Added ${added.join(', ')}`,
         description: !newModel && added.every((n) => RAIN_FILE.test(n)) ? 'Rain gages that read it now show its rainfall.' : p.results[0]?.outName ? 'Results loaded: colours on the map show peak depth and flow.' : 'Add the .rpt and .out from a run to see results.',
