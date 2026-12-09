@@ -71,6 +71,8 @@ def prepare_epa_inp(inp_path: Path) -> tuple[Path, list[str]]:
     twod = [s for s in report.removed_sections if s.startswith("2D_")]
     if twod:
         notes.append("2D overland sections ignored (EPA SWMM 5 is 1D only)")
+    if report.removed_node_lids or any(s.startswith("LID_NODE") for s in report.removed_sections):
+        notes.append("storage-node LIDs ignored (EPA SWMM 5 has none; those nodes run as plain storage)")
     if report.surface_subcatchments:
         notes.append(
             f"{len(report.surface_subcatchments)} subcatchment(s) with outlet '*' "

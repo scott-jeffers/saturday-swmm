@@ -20,8 +20,8 @@ from app.services.scenario_service import parse_inp, render_inp
 LINK_SECTIONS = ("CONDUITS", "PUMPS", "ORIFICES", "WEIRS", "OUTLETS")
 NODE_SECTIONS = ("JUNCTIONS", "OUTFALLS", "STORAGE", "DIVIDERS")
 # Sections whose rows are keyed by a node ID (removed with the node on merge).
-NODE_KEYED = NODE_SECTIONS + ("COORDINATES", "INFLOWS", "DWF", "RDII", "TREATMENT")
-LINK_KEYED = LINK_SECTIONS + ("XSECTIONS", "LOSSES", "VERTICES")
+NODE_KEYED = NODE_SECTIONS + ("COORDINATES", "INFLOWS", "DWF", "RDII", "TREATMENT", "LID_NODES")
+LINK_KEYED = LINK_SECTIONS + ("XSECTIONS", "LOSSES", "VERTICES", "LID_NODE_OUTLETS")
 
 
 def _num(s: str) -> Optional[float]:

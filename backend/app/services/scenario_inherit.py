@@ -46,8 +46,8 @@ SECTION_FIELDS: dict[str, list[tuple[str, str]]] = {
 
 # Section → the map object type its IDs are.
 OBJECT_OF_SECTION = {
-    **{k: "node" for k in ("JUNCTIONS", "OUTFALLS", "STORAGE", "DIVIDERS", "COORDINATES", "INFLOWS", "DWF", "RDII", "TREATMENT")},
-    **{k: "link" for k in ("CONDUITS", "PUMPS", "ORIFICES", "WEIRS", "OUTLETS", "XSECTIONS", "LOSSES", "VERTICES")},
+    **{k: "node" for k in ("JUNCTIONS", "OUTFALLS", "STORAGE", "DIVIDERS", "COORDINATES", "INFLOWS", "DWF", "RDII", "TREATMENT", "LID_NODES")},
+    **{k: "link" for k in ("CONDUITS", "PUMPS", "ORIFICES", "WEIRS", "OUTLETS", "XSECTIONS", "LOSSES", "VERTICES", "LID_NODE_OUTLETS")},
     **{k: "subcatchment" for k in ("SUBCATCHMENTS", "SUBAREAS", "INFILTRATION", "POLYGONS", "LID_USAGE", "COVERAGES", "LOADINGS", "GROUNDWATER")},
 }
 
