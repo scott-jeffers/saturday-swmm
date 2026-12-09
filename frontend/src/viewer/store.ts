@@ -268,13 +268,17 @@ export async function setResultTwoD(id: string, file: File) {
   notify()
 }
 
-export async function updateResult(id: string, patch: { label?: string; scenarioId?: string; scenarioName?: string; inpPrint?: string }) {
+export async function updateResult(id: string, patch: { label?: string; scenarioId?: string; scenarioName?: string; stormId?: string; stormName?: string; inpPrint?: string }) {
   const r = project?.results.find((x) => x.id === id)
   if (r && patch.label !== undefined) r.label = patch.label.slice(0, 120)
   if (r && patch.scenarioId !== undefined) {
     r.scenarioId = patch.scenarioId
     r.scenarioName = patch.scenarioName
     r.imported = false
+  }
+  if (r && patch.stormId !== undefined) {
+    r.stormId = patch.stormId
+    r.stormName = patch.stormName
   }
   if (r && patch.inpPrint !== undefined) r.inpPrint = patch.inpPrint
   await save()

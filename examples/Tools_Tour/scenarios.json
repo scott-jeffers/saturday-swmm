@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "id": "base",
+      "name": "Existing pipes",
+      "parent": null,
+      "inp": "Tools_Tour.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "Drexel campus sewers with four undersized pipes and a 10-ft pipe routed with a fixed 30-second step. Rain: 10-year 24-hour storm."
+    },
+    {
+      "id": "s-year",
+      "name": "Rain year",
+      "parent": "base",
+      "inp": "scenarios/rain-year/Tools_Tour.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "The same sewers under a synthetic year of hourly rain (about 44 in, Philadelphia-like), with monthly evaporation and 1-hour reporting, for statistics."
+    }
+  ]
+}

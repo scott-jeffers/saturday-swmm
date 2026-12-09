@@ -82,6 +82,7 @@ function ProjectItems({ project }: { project: ProjectInfo }) {
       {[
         ['lid', 'LID example'],
         ['drexel', 'Drexel campus (with and without LID)'],
+        ['tour', 'Tools tour'],
         ['slid', 'Bioretention cell on a storage node'],
         ['gr', 'Green roof: Richards 1D vs layered'],
         ['bgr', 'Blue-green roofs vs green roofs (2D)'],
