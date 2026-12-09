@@ -17,6 +17,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - **Subcatchments** is a table of every subcatchment's groundwater: aquifer, receiving node, surface elevation and the lateral and deep flow coefficients, with optional aquifer overrides. **Add groundwater** gives many subcatchments groundwater at once, draining to their outlet nodes, with starting levels taken from the node's invert and rim. A panel shows the lateral flow equation and what each row will send to its node at the start of a run.
 - A banner shows when the simulation options ignore groundwater, with a button to turn it back on.
 
+**Statistics**
+- New **Statistics** tab in Results, as EPA SWMM 5's Statistics report: pick any node, link, subcatchment or system series, set an event threshold and inter-event time, and the run is split into events. Rank them by peak, total (volume or rain depth), mean, duration or time since the last event, with exceedance frequency and, for runs of a year or more, return period. A frequency chart and a duration curve (share of time each value is exceeded) sit above the table; save the events as CSV.
+- **Scatter plot**: any series against any other over the run, with a least-squares line and R² (for example a pipe's flow against its upstream depth).
+
 **Worst case across storms**
 - New section in Runs: **Worst case**. Pick a scenario and the storms it has run under, and every node, link, storage unit and subcatchment shows its worst result over those storms (max depth and HGL, flooding, surcharge, max/full flow, velocity, storage % full, peak runoff) with the storm that gave it.
 - Each storm says how many links and nodes it governs, and the four headline numbers (flood volume, flooded and surcharged nodes, surcharged conduits) name their storm too. Tick storms off to leave them out.
