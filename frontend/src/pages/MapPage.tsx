@@ -1084,18 +1084,11 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   // 2D velocities for the surface-flow animation (current period only).
   const velPeriod = displayTwodBinary && displayTwodBinary.period >= 0 && !showAllPeaks ? displayTwodBinary.period : null
   const surfaceFlowWanted = Boolean(showFlowAnim && show2dDepthActive && twodVariable === 'depth' && velPeriod != null && compactMeshWgs)
-  // Flow particles start on the first time a model's 2D depths are shown and the
-  // run wrote velocities; after that the toolbar toggle is the person's to keep.
+  // Flow lines start off for every model (they are heavy on large meshes); the
+  // toolbar toggle turns them on.
   const hasVelocity = Boolean(twodVariables.data?.some((v) => v.id === 'vx'))
   // The water look foams where the water runs fast, so it reads the velocities too.
   const waterVelWanted = Boolean(waterLook && hasVelocity && show2dDepthActive && twodVariable === 'depth' && velPeriod != null && compactMeshWgs)
-  const flowAutoOnRef = useRef<string | null>(null)
-  useEffect(() => {
-    const key = project.data?.inp_path ?? ''
-    if (!key || flowAutoOnRef.current === key || !hasVelocity || !show2dDepthActive || !compactMeshWgs) return
-    flowAutoOnRef.current = key
-    setShowFlowAnim(true)
-  }, [project.data?.inp_path, hasVelocity, show2dDepthActive, compactMeshWgs])
   const velocity = useQuery({
     queryKey: ['2d-velocity', projectPath, project.data?.inp_path, runStatus?.status, velPeriod],
     queryFn: async () => {
