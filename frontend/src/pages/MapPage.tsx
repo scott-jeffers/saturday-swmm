@@ -505,6 +505,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   // Terrain shading and 3D terrain start off every time; only the height setting is remembered.
   const [showHillshade, setShowHillshade] = useState(false)
   const [show3DTerrain, setShow3DTerrain] = useState(false)
+  const [showHaze, setShowHaze] = useState(false)
   const terrainExaggeration = Number(usePref('terrain-exaggeration', String(DEFAULT_TERRAIN_EXAGGERATION))) || DEFAULT_TERRAIN_EXAGGERATION
   // The map toolbar drops tool names (kept as tooltips) when it runs out of room.
   const [toolFit, toolsRef] = useFitLevel(3, mapMode)
@@ -2245,6 +2246,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       onHillshade: setShowHillshade,
       relief: show3DTerrain,
       onRelief: setShow3DTerrain,
+      haze: showHaze,
+      onHaze: setShowHaze,
       exaggeration: terrainExaggeration,
       onExaggeration: (v) => setPref('terrain-exaggeration', String(v)),
       reliefBlocked: showNetwork3D ? 'Off while 3D pipes are shown' : undefined,
@@ -2644,6 +2647,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 show3DBuildings={show3DBuildings && !crsUnconfirmed}
                 showHillshade={showHillshade && !crsUnconfirmed}
                 show3DTerrain={show3DTerrain && !crsUnconfirmed}
+                showHaze={showHaze}
                 terrainExaggeration={terrainExaggeration}
                 measureMode={measureMode}
                 onMeasureChange={setMeasure}

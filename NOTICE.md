@@ -42,6 +42,7 @@ These are pulled in via `pip` / `npm` and are not re-licensed by this project. A
 | rasterio, pyogrio, shapely, pyproj, geopandas, Pillow, h5py | MIT / BSD / Apache-2.0 (as published by each project) | GIS / 2D I/O |
 | React, React DOM, Vite, TypeScript | MIT / Apache-2.0 | Frontend toolchain |
 | MapLibre GL JS | BSD-3-Clause | Map rendering |
+| maplibre-contour | BSD-3-Clause | Topo basemap contour lines |
 | react-map-gl, Turf.js, proj4, Recharts | MIT / ISC / BSD | Map / geo / charts |
 | Radix UI, Tailwind CSS, Lucide, Monaco Editor, TanStack Query | MIT | UI |
 | Inter (`@fontsource/inter`) | OFL-1.1 | UI font |

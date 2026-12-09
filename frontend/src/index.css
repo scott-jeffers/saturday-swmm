@@ -186,6 +186,31 @@ input[type='range'] {
 
 @layer components {
 /* Shared floating overlay on the map (toolbar, legend, find, cards). */
+/* Haze and depth blur: soft focus at the far and near edges of a tilted map. */
+.map-tiltshift { transition: opacity 0.2s ease; }
+.map-tiltshift-far,
+.map-tiltshift-near {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+.map-tiltshift-far {
+  top: 0;
+  height: 34%;
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 25%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 25%, transparent 100%);
+}
+.map-tiltshift-near {
+  bottom: 0;
+  height: 20%;
+  backdrop-filter: blur(1.6px);
+  -webkit-backdrop-filter: blur(1.6px);
+  mask-image: linear-gradient(to top, #000 0%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to top, #000 0%, transparent 100%);
+}
+
 .map-overlay {
   background: color-mix(in srgb, var(--color-elevated) 94%, transparent);
   border: 1px solid var(--color-border);
