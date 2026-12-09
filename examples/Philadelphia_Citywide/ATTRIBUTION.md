@@ -5,8 +5,9 @@ A demonstration model of the whole City of Philadelphia, built by
 working together (combined and separate sewers, regulators, interceptors, pumps, force mains,
 treatment plants, control rules, storage-node and subcatchment LIDs, creeks with irregular
 sections, dry weather flow, RDII, pollutants) coupled to a 2D surface of the city and its two tidal
-rivers. It is not the Philadelphia Water Department's model: the pipe network is synthesised from
-the sewershed boundaries and the terrain, and pipe sizes are designed, not surveyed.
+rivers. It is not the Philadelphia Water Department's model: PWD's pipes are not public, so the
+sewers are laid under the city's streets within each PWD sewershed, draining to PWD's real
+outfalls, and their sizes are designed, not surveyed.
 
 ## Sources
 
@@ -14,12 +15,15 @@ the sewershed boundaries and the terrain, and pipe sizes are designed, not surve
   green stormwater infrastructure**: City of Philadelphia / Philadelphia Water Department open data
   (ArcGIS REST services at services.arcgis.com/fLeGjb7u4uXqeF9q), via OpenDataPhilly.
   https://opendataphilly.org/
+- **Streets and buildings**: City of Philadelphia Street Centerline (every segment, the sewers'
+  routes and the city blocks) and L&I building footprints (546,000 roofs), via OpenDataPhilly.
 - **Treatment plant capacities**: PWD Long Term Control Plan Update, Section 8 (Northeast 435 MGD,
   Southeast 240 MGD, Southwest 400 MGD peak).
 - **Land terrain**: USGS 3D Elevation Program 1/3 arc-second DEM, averaged to 50 ft. Public domain.
   https://www.usgs.gov/3d-elevation-program
 - **Terrain and river bed for the 2D surface**: USGS Coastal National Elevation Database (CoNED)
-  topobathymetric model of New Jersey and Delaware (2015). NAVD88, 50 ft. Public domain.
+  topobathymetric model of New Jersey and Delaware (2015). NAVD88, 50 ft citywide and 25 ft lidar
+  along the five creek valleys. Public domain.
   https://www.usgs.gov/special-topics/coastal-national-elevation-database-%28coned%29-applications-project
 - **Imperviousness**: NLCD 2021 Fractional Impervious Surface, MRLC. Public domain.
   https://www.mrlc.gov/
@@ -33,8 +37,13 @@ the sewershed boundaries and the terrain, and pipe sizes are designed, not surve
 
 - The storm is synthetic: 2.4 in over 2 hours (roughly a 10-year, 2-hour storm), moving from the
   south-west at 30 ft/s across the city, on the 24 April 2024 tide.
-- Sewer trees, interceptor routes, regulator and pump sizes, and the Central Schuylkill pumping
-  station's location are assumed. Pipes are sized for 1.5 in/hr.
+- Which streets carry sewers, how they branch, interceptor routes, regulator and pump sizes, and
+  the Central Schuylkill pumping station's location are assumed. Sewers draining less than 12
+  acres are left out (their blocks drain to the first modelled manhole). Pipes are sized by the
+  rational method for the NOAA Atlas 14 5-year storm. Each block's impervious share is its roofs
+  and half of its streets' cartway, or NLCD 2021 where that sees more.
+- Each creek's bankfull channel (Piedmont regional curves) is cut into the lidar, so road
+  embankments over culverts don't dam it on the 2D surface.
 - Built green stormwater sites are grouped by sewershed; the 30 largest groups are storage-node
   LIDs, the rest are subcatchment LIDs.
 - CoNED has no soundings in the Schuylkill below the Fairmount Dam, so its bed is assumed: 1 ft

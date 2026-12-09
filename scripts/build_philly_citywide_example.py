@@ -2286,9 +2286,16 @@ def main() -> int:
     inp = OUT / f"{NAME}.inp"
     twod = "--no-2d" not in sys.argv
     if twod:
-        verts, tris, n, wet, start, _ = build_surface(M, ctx)
+        if FETCH or not (SRC / "coned_creeks_25ft.tif").exists():
+            fetch_creek_lidar()
+        domain = build_surface(M, ctx, {}, domain_only=True)
+        prof = creeks_onto_surface(M, ctx, domain)
+        print("  creek inlets on the 2D surface:", {k: len(v) for k, v in prof.items()})
+        verts, tris, n, wet, start, _ = build_surface(M, ctx, prof)
+        if "--mesh-only" in sys.argv:
+            return 0
         bcs = surface_boundaries(verts, tris, wet, ctx)
-        coupling = couple(M, verts)
+        coupling = couple(M, verts, tris)
         for _, nm in coupling:
             M.nodes[nm]["coupled"] = True
         write_2dm(OUT / f"{NAME}.2dm", verts, tris, n, start, bcs, coupling)
@@ -2350,29 +2357,198 @@ def surface_terrain(ctx):
     return z_s, T, dela, sch, water_level
 
 
-def build_surface(M: Model, ctx):
-    """A MeshKit mesh of the city and the full width of its two rivers."""
-    import meshkit
+#: The surface terrain grid (ft): the citywide one at half its cell size.
+RES = 25.0
+#: Lidar is read within this distance of each creek (ft).
+CORRIDOR_FT = 1500.0
+#: Mesh cell sizes (ft): down the channel, across the valley floor, and how wide that floor is.
+CH_CELL_FT = 70.0
+FP_CELL_FT = 150.0
+FP_HALF_WIDTH_FT = 450.0
+N_CHANNEL = 0.040
+N_FLOODPLAIN = 0.080  # the creek parks: wooded valley floors
+#: Baseflow depth in the channels at the start (ft).
+START_DEPTH_FT = 0.6
+#: Each creek node's rim sits this far above its invert, on the 2D channel bed.
+RIM_FT = 0.5
+#: Drainage areas (sq mi) at the creek mouths, for the bankfull channel (Piedmont regional curves).
+DA_SQMI = {"Wissahickon": 64, "Pennypack": 56, "Poquessing": 21, "Tacony": 33, "Cobbs": 22}
+
+
+
+
+def bankfull(key: str) -> tuple[float, float]:
+    da = DA_SQMI[key]
+    return 14.7 * da ** 0.38, 1.18 * da ** 0.32
+
+
+def fetch_creek_lidar() -> None:
+    """USGS CoNED NJ/DE topobathy (lidar), averaged to RES ft within CORRIDOR_FT of each creek
+    inside the city. Stored as decimetres (int16) to keep the file small."""
+    import rasterio
     import rasterio.features
-    from shapely.geometry import LineString, shape
+    from rasterio.transform import from_origin
+    from rasterio.warp import Resampling, reproject, transform_bounds
+    from shapely.geometry import shape
     from shapely.ops import unary_union
 
-    z, T, dela, sch, wl = surface_terrain(ctx)
+    x0, y0, x1, y1 = DEM_BOX
+    w, h = math.ceil((x1 - x0) / RES), math.ceil((y1 - y0) / RES)
+    T = from_origin(x0, y1, RES, RES)
+    city = unary_union([shape(f["geometry"]) for f in read_fc("city_limits.geojson")]).buffer(0)
+    dst = np.full((h, w), np.nan, dtype="float32")
+    t0 = time.time()
+    with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_NUM_THREADS="4"), rasterio.open(CONED) as s:
+        for key in CREEKS:
+            g = unary_union([shape(f["geometry"]) for f in read_fc("creeks.geojson") if f["properties"]["creek"] == key])
+            corridor = g.intersection(city.buffer(2000)).buffer(CORRIDOR_FT)
+            bx0, by0, bx1, by1 = corridor.bounds
+            b = transform_bounds(CRS, s.crs, bx0, by0, bx1, by1)
+            win = s.window(*b).round_offsets().round_lengths()
+            k = RES * 0.3048 / s.res[0] / 1.5  # a little finer than the target, then averaged
+            a = s.read(1, window=win, masked=True, out_shape=(int(win.height / k), int(win.width / k)),
+                       resampling=Resampling.average).filled(np.nan).astype("float32")
+            st = s.window_transform(win) * rasterio.Affine.scale(win.width / a.shape[1], win.height / a.shape[0])
+            part = np.full((h, w), np.nan, dtype="float32")
+            reproject(a, part, src_transform=st, src_crs=s.crs, src_nodata=np.nan, dst_transform=T, dst_crs=CRS,
+                      dst_nodata=np.nan, resampling=Resampling.average)
+            m = rasterio.features.rasterize([(corridor, 1)], out_shape=(h, w), transform=T).astype(bool) & np.isfinite(part)
+            dst[m] = part[m]
+            print(f"  lidar {key}: {int(m.sum()):,} cells, {time.time() - t0:.0f} s")
+    SRC.mkdir(parents=True, exist_ok=True)
+    dm = np.where(np.isfinite(dst), np.round(dst / 0.3048 * 10), -32768).astype("int16")
+    with rasterio.open(SRC / "coned_creeks_25ft.tif", "w", driver="GTiff", width=w, height=h, count=1, dtype="int16",
+                       crs=CRS, transform=T, nodata=-32768, compress="deflate", predictor=2, tiled=True) as d:
+        d.write(dm, 1)
+
+
+def creeks_onto_surface(M, ctx, domain) -> dict[str, list[tuple[float, float, float]]]:
+    """Take the creek channels out of the 1D model inside the mesh. Each creek node inside it
+    stays as an inlet on the 2D channel, so what drains to it spills onto the surface. The reach
+    upstream of the city line stays 1D and delivers into the first node inside.
+    Returns each creek's bed profile [(x, y, bed)] for cutting the channel into the terrain."""
+    from shapely.geometry import Point
+
+    inside = domain.buffer(-300)
+    prof: dict[str, list[tuple[float, float, float]]] = {}
+    for key in CREEKS:
+        names = sorted(n for n in M.nodes if n.startswith(f"CK_{key}_"))
+        prof[key] = []
+        for nm in names:
+            n = M.nodes[nm]
+            if inside.contains(Point(n["x"], n["y"])):
+                n["coupled_creek"] = True
+                n["maxdepth"] = RIM_FT
+                n["tidal"] = False
+                prof[key].append((n["x"], n["y"], n["invert"] + RIM_FT))
+        for lk in [k for k in M.links if k.startswith(f"CH_{key}_")]:
+            L = M.links[lk]
+            if M.nodes[L["a"]].get("coupled_creek"):
+                del M.links[lk]
+                M.tags.pop(lk, None)
+                if L.get("geom") and L["geom"][0] in M.transects:
+                    del M.transects[L["geom"][0]]
+        mouth = f"OF_{key}_mouth"
+        if mouth in M.nodes and not any(l["b"] == mouth or l["a"] == mouth for l in M.links.values()):
+            del M.nodes[mouth]
+    return prof
+
+
+def surface_terrain_fine(ctx, prof):
+    """The citywide surface terrain at RES ft, the creek lidar laid over it, and each creek's
+    bankfull channel cut in. Returns z, its transform, the river masks, the river start levels,
+    and per-cell distance to the nearest creek centre line (ft, inf away from creeks)."""
+    import rasterio
+    import rasterio.features
+    from rasterio.transform import from_origin
+    from scipy.ndimage import zoom
+    from shapely import distance, line_locate_point, points
+
+    z50, T50, dela50, sch50, wl50 = surface_terrain(ctx)
+    f = round(T50.a / RES)
+    z = zoom(np.where(np.isfinite(z50), z50, np.nanmean(z50)), f, order=1)
+    dela = np.kron(dela50, np.ones((f, f), bool))
+    sch = np.kron(sch50, np.ones((f, f), bool))
+    wl = np.kron(wl50, np.ones((f, f)))
+    T = from_origin(T50.c, T50.f, RES, RES)
+    with rasterio.open(SRC / "coned_creeks_25ft.tif") as s:
+        lid = s.read(1).astype("float64")
+        assert s.transform == T and lid.shape == z.shape, "creek lidar grid does not match"
+    ok = lid != -32768
+    # The lidar where we have it, except on the rivers (their beds come from the citywide terrain).
+    use = ok & ~dela & ~sch
+    z[use] = lid[use] / 10.0
+    dist = np.full(z.shape, np.inf)
+    rows, cols = np.indices(z.shape)
+    for key, pts in prof.items():
+        if len(pts) < 2:
+            continue
+        line = ctx["creek_lines"][key]
+        bf_w, bf_d = bankfull(key)
+        band = line.buffer(bf_w / 2 + 2 * bf_d + RES)
+        m = rasterio.features.rasterize([(band, 1)], out_shape=z.shape, transform=T).astype(bool) & ~dela & ~sch
+        r, c = rows[m], cols[m]
+        x = T.c + (c + 0.5) * RES
+        y = T.f - (r + 0.5) * RES
+        P = points(x, y)
+        d = distance(line, P)
+        s_ = line_locate_point(line, P)
+        # The bed profile along the line from the creek nodes, never rising downstream.
+        ps = line_locate_point(line, points([(px, py) for px, py, _ in pts]))
+        bz = np.array([b for _, _, b in pts])
+        o = np.argsort(ps)
+        ps, bz = ps[o], np.minimum.accumulate(bz[o])
+        bed = np.interp(s_, ps, bz, left=bz[0], right=bz[-1])
+        # Trapezoid: flat bed across 60% of the bankfull width, then 2:1 up to the banks.
+        flat = 0.3 * bf_w
+        cut = bed + np.maximum(0.0, d - flat) * (bf_d / (0.5 * bf_w - flat + 1e-6)) * 0.5
+        cut = np.where(d <= bf_w / 2 + 2 * bf_d, cut, np.inf)
+        z[r, c] = np.minimum(z[r, c], cut)
+        dist[r, c] = np.minimum(dist[r, c], d)
+    return z, T, dela, sch, wl, dist
+
+
+def build_surface(M, ctx, prof, domain_only=False):
+    """MeshKit: the citywide surface, with fine cells down each creek and across its valley."""
+    import meshkit
+    import rasterio.features
+    from shapely.geometry import LineString, box, shape
+    from shapely.ops import unary_union
+
+    _, T50, dela50, *_ = surface_terrain(ctx)
     city = ctx["city"]
 
-    def polys(mask, min_area):
+    def polys(mask, T, min_area):
         return [shape(g) for g, v in rasterio.features.shapes(mask.astype("uint8"), mask=mask, transform=T) if v == 1 and shape(g).area >= min_area]
 
-    river = unary_union(polys(dela, 1e6)).buffer(0)
+    river = unary_union(polys(dela50, T50, 1e6)).buffer(0)
     river_near = river.intersection(city.buffer(4000))
-    domain = unary_union([city, river_near]).buffer(50).buffer(-50).simplify(80, preserve_topology=True)
+    # The city, its rivers, and both banks of the creeks that form its edge (Cobbs, Poquessing, Pennypack's mouth).
+    valleys = unary_union([cl.buffer(FP_HALF_WIDTH_FT + 300) for cl in ctx["creek_lines"].values()]).intersection(city.buffer(1200))
+    domain = unary_union([city, river_near, valleys]).buffer(50).buffer(-50).simplify(80, preserve_topology=True)
     domain = max(getattr(domain, "geoms", [domain]), key=lambda g: g.area)
-    # Break lines: the Delaware's banks, the creeks, the Schuylkill's centre line.
+    # No spikes or necks narrower than 100 ft, and no outline vertices closer than 50 ft: they
+    # leave sliver cells that crush the time step.
+    domain = domain.buffer(-50).buffer(50)
+    domain = max(getattr(domain, "geoms", [domain]), key=lambda g: g.area).simplify(80, preserve_topology=True)
+
+    def spaced(ring):
+        out = [ring[0]]
+        for c in ring[1:]:
+            if math.dist(c, out[-1]) >= 50:
+                out.append(c)
+        return out
+
+    from shapely.geometry import Polygon
+    domain = Polygon(spaced(list(domain.exterior.coords)), [spaced(list(h.coords)) for h in domain.interiors if h.envelope.area > 1e6]).buffer(0)
+    if domain_only:
+        return domain
+    z, T, dela, sch, wl, dist = surface_terrain_fine(ctx, prof)
+
     lines: list[LineString] = []
     taken = None
 
-    def take(geom, min_len: float) -> None:
-        # Break lines may not cross each other or the outline: keep each one clear of the rest.
+    def take(geom, min_len: float, clear: float = 150) -> None:
         nonlocal taken
         geom = geom.intersection(domain.buffer(-250))
         if taken is not None:
@@ -2380,15 +2556,16 @@ def build_surface(M: Model, ctx):
         for g in getattr(geom, "geoms", [geom]):
             if isinstance(g, LineString) and g.length > min_len:
                 lines.append(g)
-                taken = g.buffer(150) if taken is None else taken.union(g.buffer(150))
+                taken = g.buffer(clear) if taken is None else taken.union(g.buffer(clear))
 
     bank = river_near.simplify(60, preserve_topology=True).boundary
     take(bank, 2000)
-    # The Schuylkill's two banks, so its narrow channel gets cells of its own.
     for side_ in (1, -1):
         take(ctx["schuylkill"].offset_curve(side_ * SCH_HALF_WIDTH_FT * 0.8).simplify(40), 1000)
     for key, cl in ctx["creek_lines"].items():
-        take(cl.simplify(40), 1000)
+        # Vertices at least ~60 ft apart: closer ones leave sliver cells that crush the time step.
+        cs = cl.simplify(15)
+        take(LineString([cs.interpolate(d) for d in np.arange(0, cs.length, 60.0)] + [cs.interpolate(cs.length)]), 500, clear=200)
     points: list[tuple[float, float]] = []
     paths: list[dict] = []
 
@@ -2410,6 +2587,23 @@ def build_surface(M: Model, ctx):
     for g in getattr(river_near, "geoms", [river_near]):
         if g.geom_type == "Polygon" and g.area > 1e6:
             regions.append({"ring": [list(c) for c in g.simplify(100).exterior.coords[:-1]], "size": MESH_RIVER_FT})
+    inner = domain.buffer(-100)
+    for key, cl in ctx["creek_lines"].items():
+        bf_w, _ = bankfull(key)
+        for band, size in ((cl.buffer(FP_HALF_WIDTH_FT), FP_CELL_FT), (cl.buffer(bf_w / 2 + 20), CH_CELL_FT)):
+            # Not near the rivers: the tidal creek mouths are deep, and small cells there would
+            # set the time step.
+            band = band.intersection(inner).difference(river_near.buffer(1500 if size == CH_CELL_FT else 300))
+            # MeshKit sizes a region over its whole bounding box, so a long winding band is cut
+            # into small tiles, each its own region.
+            step = 150.0 if size == CH_CELL_FT else 500.0
+            x0, y0, x1, y1 = band.bounds
+            for gx in np.arange(x0, x1, step):
+                for gy in np.arange(y0, y1, step):
+                    tile = band.intersection(box(gx, gy, gx + step, gy + step))
+                    for g in getattr(tile, "geoms", [tile]):
+                        if g.geom_type == "Polygon" and g.area > 200:
+                            regions.append({"ring": [list(c) for c in g.exterior.coords[:-1]], "size": size})
     raster = {"heights": np.ascontiguousarray(z[::-1].astype("float64")),
               "origin": [T.c + T.a / 2, T.f + T.e * (z.shape[0] - 0.5)], "spacing": [T.a, -T.e]}
     request = {
@@ -2419,11 +2613,14 @@ def build_surface(M: Model, ctx):
                     "terrain_policy": {"mode": "target_size", "reference_size": MESH_NEAR_FT, "maximum_tolerance": 4 * MESH_TERRAIN_TOL_FT},
                     "coarsen_passes": 3},
         "metadata": {"horizontal_metres_per_unit": 0.3048, "vertical_metres_per_unit": 0.3048, "crs": CRS,
-                     "description": "Philadelphia citywide (Saturday-SWMM example)"},
+                     "description": "Philadelphia creeks (Saturday-SWMM example)"},
         "size_field": {"near_size": MESH_NEAR_FT, "gradation": MESH_GRADATION, "max_size": MESH_MAX_FT, "regions": regions},
     }
+    if "--dump-mesh-request" in sys.argv:  # for tuning the mesh offline
+        import pickle
+        pickle.dump((request, raster), open("mesh_request.pkl", "wb"))
     t0 = time.time()
-    res = meshkit.run(request, raster=raster, provider_identity="USGS CoNED NJ/DE topobathy 2015, 50 ft")
+    res = meshkit.run(request, raster=raster, provider_identity="USGS CoNED NJ/DE topobathy 2015, 25 ft, creek channels cut in")
     rep = res.report
     if rep.get("status") not in ("ok", "complete", "success") and not rep.get("complete"):
         raise SystemExit(f"MeshKit: {rep.get('status')} {rep.get('code')} {rep.get('message')}")
@@ -2431,7 +2628,7 @@ def build_surface(M: Model, ctx):
     cells = np.array(res.cells, copy=True)
     tris = cells[np.array(res.cell_types) == 3][:, :3].astype(np.int64)
     print(f"  MeshKit {meshkit.__version__}: {len(tris):,} triangles, {len(verts):,} vertices in {time.time() - t0:.0f} s")
-    # Cell centres: open water or land.
+    verts, tris = collapse_short_edges(verts, tris, MIN_EDGE_FT)
     cx = verts[tris, 0].mean(axis=1)
     cy = verts[tris, 1].mean(axis=1)
     col = np.clip(((cx - T.c) / T.a).astype(int), 0, z.shape[1] - 1)
@@ -2439,8 +2636,100 @@ def build_surface(M: Model, ctx):
     wet = dela[row, col] | sch[row, col]
     lvl = wl[row, col]
     zc = verts[tris, 2].mean(axis=1)
-    n = np.where(wet, N_WATER, N_LAND)
-    return verts, tris, n, wet, np.where(wet & np.isfinite(lvl) & (zc < lvl), lvl, np.nan), domain
+    dc = dist[row, col]
+    chan = np.zeros(len(tris), bool)
+    for key in ctx["creek_lines"]:
+        chan |= dc <= bankfull(key)[0] / 2
+    n = np.where(wet, N_WATER, np.where(chan, N_CHANNEL, np.where(dc <= FP_HALF_WIDTH_FT, N_FLOODPLAIN, N_LAND)))
+    start = np.where(wet & np.isfinite(lvl) & (zc < lvl), lvl, np.nan)
+    start = np.where(chan & ~wet, zc + START_DEPTH_FT, start)
+    print(f"  creek channel cells: {int(chan.sum()):,}; valley-floor cells: {int(((dc <= FP_HALF_WIDTH_FT) & ~chan).sum()):,}")
+    return verts, tris, n, wet, start, domain
+
+
+#: Edges shorter than this (ft) are collapsed after meshing: a handful of sliver cells where
+#: break lines end near each other would otherwise set the 2D time step for the whole city.
+MIN_EDGE_FT = 30.0
+
+
+def collapse_short_edges(verts, tris, min_len: float):
+    """Merge the two ends of every edge shorter than min_len (at their midpoint) where that
+    leaves every neighbouring triangle the right way round; drop the triangles that vanish."""
+    verts = verts.copy()
+    tris = tris.copy()
+
+    def area2(t):
+        p = verts[t]
+        return (p[:, 1, 0] - p[:, 0, 0]) * (p[:, 2, 1] - p[:, 0, 1]) - (p[:, 2, 0] - p[:, 0, 0]) * (p[:, 1, 1] - p[:, 0, 1])
+
+    sign = np.sign(np.median(area2(tris)))
+    n_done = 0
+    for _ in range(5):
+        p = verts[tris]
+        el = np.stack([np.hypot(*(p[:, k, :2] - p[:, (k + 1) % 3, :2]).T) for k in range(3)], 1)
+        bad = np.argwhere(el < min_len)
+        if not len(bad):
+            break
+        vt = defaultdict(list)
+        for ti, t in enumerate(tris):
+            for v in t:
+                vt[int(v)].append(ti)
+        dead = np.zeros(len(tris), bool)
+        touched: set[int] = set()
+        for ti, k in bad:
+            if dead[ti]:
+                continue
+            a, b = int(tris[ti, k]), int(tris[ti, (k + 1) % 3])
+            if a in touched or b in touched:
+                continue
+            around = sorted(set(vt[a]) | set(vt[b]))
+            around = [t for t in around if not dead[t]]
+            keep_xy = (verts[a] + verts[b]) / 2
+            old_a, old_b = verts[a].copy(), verts[b].copy()
+            verts[a] = keep_xy
+            trial = tris[around].copy()
+            trial[trial == b] = a
+            gone = np.array([len(set(t)) < 3 for t in trial])
+            ok = np.all(np.sign(area2(trial[~gone])) == sign) if (~gone).any() else True
+            if not ok:
+                verts[a], verts[b] = old_a, old_b
+                continue
+            tris[around] = trial
+            dead[np.array(around)[gone]] = True
+            touched |= {a, b}
+            n_done += 1
+        tris = tris[~dead]
+    used = np.unique(tris)
+    remap = -np.ones(len(verts), dtype=np.int64)
+    remap[used] = np.arange(len(used))
+    if n_done:
+        print(f"  collapsed {n_done} edges under {min_len:.0f} ft")
+    return verts[used], remap[tris]
+
+
+def couple(M, verts, tris) -> list[tuple[int, str]]:
+    """Sewer manholes and regulators to their nearest free vertex; creek inlets to the lowest
+    vertex near them, so they sit in the channel."""
+    from scipy.spatial import cKDTree
+
+    tree = cKDTree(verts[:, :2])
+    used: set[int] = set()
+    out = []
+    for nm, n in M.nodes.items():
+        if n["kind"] != "J":
+            continue
+        if n.get("coupled_creek"):
+            idx = tree.query_ball_point((n["x"], n["y"]), 60.0) or [int(tree.query((n["x"], n["y"]))[1])]
+            idx = sorted((int(v) for v in idx if int(v) not in used), key=lambda v: verts[v, 2])
+        elif n.get("group") in ("combined", "storm"):
+            _, idx = tree.query((n["x"], n["y"]), k=6)
+            idx = [int(v) for v in idx if int(v) not in used]
+        else:
+            continue
+        if idx:
+            used.add(idx[0])
+            out.append((idx[0], nm))
+    return out
 
 
 def surface_boundaries(verts, tris, wet, ctx):
@@ -2465,25 +2754,6 @@ def surface_boundaries(verts, tris, wet, ctx):
         else:
             bcs[(ti, k)] = "NORMAL_FLOW 0.003"
     return bcs
-
-
-def couple(M: Model, verts) -> list[tuple[int, str]]:
-    """Every sewer manhole, regulator and creek node exchanges water with the surface."""
-    from scipy.spatial import cKDTree
-
-    tree = cKDTree(verts[:, :2])
-    used: set[int] = set()
-    out = []
-    for nm, n in M.nodes.items():
-        if n["kind"] != "J" or n.get("group") not in ("combined", "storm", "creek"):
-            continue
-        _, idx = tree.query((n["x"], n["y"]), k=6)
-        vid = next((int(v) for v in idx if int(v) not in used), None)
-        if vid is None:
-            continue
-        used.add(vid)
-        out.append((vid, nm))
-    return out
 
 
 def write_2dm(path: Path, verts, tris, n, start, bcs, coupling) -> None:

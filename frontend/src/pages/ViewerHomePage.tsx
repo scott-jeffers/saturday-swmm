@@ -201,9 +201,9 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     tags: ['2D surface mesh', 'Tidal rivers', 'Water look', 'MeshKit mesh', 'OpenSWMM 6'],
   },
   {
-    key: 'phc', thumb: 'philly-citywide', title: 'All of Philadelphia', place: 'Philadelphia, United States', size: 'About 15 MB',
-    about: 'The whole 135-square-mile city in one model: its combined and separate sewersheds, the interceptors to the three treatment plants with their pumps and control rules, 7,700 built green stormwater sites as LIDs, five creeks, and a 2D surface of every street and both tidal rivers. Watch a spring storm cross the city on a rising tide.',
-    tags: ['Whole city', 'Pumps and control rules', 'Storage-node LIDs', '2D surface mesh', 'OpenSWMM 6'],
+    key: 'phc', thumb: 'philly-citywide', title: 'All of Philadelphia', place: 'Philadelphia, United States', size: 'About 30 MB',
+    about: 'The whole 135-square-mile city in one model. Sewers run under its streets in every PWD sewershed to the real outfalls, and the subcatchments are its city blocks, with roofs from 546,000 building footprints. Interceptors carry flow to the three plants, with pumps, control rules and 7,700 green stormwater sites. The five creeks run as channels on a 2D surface of every street and both tidal rivers.',
+    tags: ['Whole city', 'Sewers under every street', 'Creeks in 2D', 'Pumps and control rules', 'Storage-node LIDs', 'OpenSWMM 6'],
   },
   {
     key: 'nfk', thumb: 'norfolk-coastal', title: 'Norfolk coastal flooding', place: 'Norfolk, Virginia, United States', size: 'About 16 MB',
