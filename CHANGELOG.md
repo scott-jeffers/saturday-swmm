@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Smoother 2D flood playback**
+- Flood depths on the 2D surface now fade from one report step to the next during playback instead of jumping. Cells that wet or dry fade in and out. Turned off when the system asks for reduced motion.
+- Flow particles on the 2D surface now come on by themselves the first time a model's 2D depths are shown, if the run saved velocities. The Flow lines toggle still turns them off.
+
 **Saturday-SWMM Online: three new examples on the start page**
 - **Bioretention cell on a storage node**: the storage-node LID example's three OpenSWMM 6 runs (smart valve, passive underdrain, plain pond), opened as scenarios and ready to compare.
 - **Green roof: Richards 1D vs layered**: both runs of the green roof example, ready to compare.
