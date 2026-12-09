@@ -1,0 +1,108 @@
+
+  OPENSWMM ENGINE - VERSION 6.0.0-alpha.4
+  ------------------------------------------------------------
+
+  Philadelphia rivers: the Delaware and the Schuylkill around Center City on the 24 April 2024 spring tide. 
+  USGS CoNED topobathy, NOAA Philadelphia tide, USGS river flows. A 2D showcase built from public data. 
+  THREADS = 4 reduced to 1 for dynamic wave: the model has only 0 conduits (2000 per thread minimum).
+  2D solver: cpu (explicit marcher); MOMENTUM_EQUATION FULL_SWE; LTS_TIERS 4; 23971 cells (0 quads)
+  
+  ****************
+  Analysis Options
+  ****************
+  Flow Units ............... CFS
+  Process Models:
+    Rainfall/Runoff ........ NO
+    RDII ................... NO
+    Snowmelt ............... NO
+    Groundwater ............ NO
+    Flow Routing ........... NO
+    Water Quality .......... NO
+  Surcharge Method ......... EXTRAN
+  Starting Date ............ 04/24/2024 09:30:00
+  Ending Date .............. 04/24/2024 21:00:00
+  Antecedent Dry Days ...... 0.0
+  Report Time Step ......... 00:10:00
+  
+  
+  **************************        Volume        Volume
+  Flow Routing Continuity        acre-feet      10^6 gal
+  **************************     ---------     ---------
+  Dry Weather Inflow .......         0.000         0.000
+  Wet Weather Inflow .......         0.000         0.000
+  Groundwater Inflow .......         0.000         0.000
+  RDII Inflow ..............         0.000         0.000
+  External Inflow ..........         0.000         0.000
+  External Outflow .........         0.000         0.000
+  Flooding Loss ............         0.000         0.000
+  Evaporation Loss .........         0.000         0.000
+  Exfiltration Loss ........         0.000         0.000
+  Initial Stored Volume ....         0.000         0.000
+  Final Stored Volume ......         0.000         0.000
+  Continuity Error (%) .....         0.000
+  
+  
+  **************************        Volume        Volume
+  2D Surface Routing Continuity  cubic meters      10^6 ltr
+  **************************     ---------     ---------
+  Initial Stored Volume ....  29146966.309     29146.966
+  Rainfall Inflow ..........         0.000         0.000
+  1D -> 2D Spill Inflow ....         0.000         0.000
+  Outfall Inflow ...........         0.000         0.000
+  Boundary Inflow .......... 180244856.921    180244.857
+  2D -> 1D Drain Outflow ...         0.000         0.000
+  Outfall Withdrawal .......         0.000         0.000
+  Boundary Outflow ......... 181440180.593    181440.181
+  Evaporation Loss .........         0.000         0.000
+  Infiltration Loss ........         0.000         0.000
+  Final Stored Volume ......  27951642.638     27951.643
+  Continuity Error (%) .....        -0.000
+  
+  
+  *************************
+  2D Solver Statistics
+  *************************
+  Internal Steps ...........        352162
+  Face-Kernel Evals ........    5849927367
+  Avg Internal Step (s) ....        0.1176
+  Last Internal Step (s) ...        0.0613
+  Active Cells min/mean/max     86.9 / 97.5 / 99.7  (%)
+  LTS Tier 0 Occupancy (%) .          14.7
+  LTS Tier 1 Occupancy (%) .          32.2
+  LTS Tier 2 Occupancy (%) .          29.1
+  LTS Tier 3 Occupancy (%) .          24.0
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+
+  Analysis begun on:  Wed Dec  9 07:18:00 2026
+  Analysis ended on:  Wed Dec  9 07:24:43 2026
+  Total elapsed time: 00:06:43
