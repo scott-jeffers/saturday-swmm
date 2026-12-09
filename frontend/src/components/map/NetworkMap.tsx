@@ -1,4 +1,3 @@
-import { IS_VIEWER } from '../../lib/mode'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FlowParticles } from './FlowParticles'
 import { SurfaceFlow, type SurfaceField } from './SurfaceFlow'

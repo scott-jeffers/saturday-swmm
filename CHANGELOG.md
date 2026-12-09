@@ -7,6 +7,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 **Fixes**
 - Radio: the station button in the status bar now opens the station list above it. It used to open below the bottom of the window, so no stations showed. Clicking the button again now closes the list instead of reopening it.
+- Saturday-SWMM Online: the "Drag to pan, scroll to zoom, click an element to see its properties" hint is gone from the bottom of the map.
 
 ## [0.63.0] - 2026-12-08
 
