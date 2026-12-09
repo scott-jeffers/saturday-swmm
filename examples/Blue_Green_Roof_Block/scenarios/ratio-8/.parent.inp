@@ -1,0 +1,948 @@
+[TITLE]
+;;Project Title/Notes
+Blue-green roofs vs green roofs vs conventional roofs: three identical streets in the 100-year 24-hour storm (7.46 in).
+Each street has eight 18,000 ft2 roofs over an undersized storm sewer whose manholes spill onto a 2D street.
+Contributing roof area to LID area 1:1. Smart blue-green outlets (control rules).
+Synthetic and illustrative, not a design. Needs OpenSWMM 6.
+
+[OPTIONS]
+FLOW_UNITS           CFS
+INFILTRATION         HORTON
+FLOW_ROUTING         DYNWAVE
+LINK_OFFSETS         ELEVATION
+MIN_SLOPE            0
+ALLOW_PONDING        NO
+SKIP_STEADY_STATE    NO
+START_DATE           06/01/2025
+START_TIME           00:00:00
+REPORT_START_DATE    06/01/2025
+REPORT_START_TIME    00:00:00
+END_DATE             06/04/2025
+END_TIME             00:00:00
+SWEEP_START          01/01
+SWEEP_END            12/31
+DRY_DAYS             3
+REPORT_STEP          00:05:00
+WET_STEP             00:01:00
+DRY_STEP             00:05:00
+ROUTING_STEP         0:00:02
+RULE_STEP            00:01:00
+INERTIAL_DAMPING     PARTIAL
+NORMAL_FLOW_LIMITED  BOTH
+FORCE_MAIN_EQUATION  H-W
+VARIABLE_STEP        0.75
+LENGTHENING_STEP     0
+MIN_SURFAREA         12.566
+MAX_TRIALS           8
+HEAD_TOLERANCE       0.005
+SYS_FLOW_TOL         5
+LAT_FLOW_TOL         5
+MINIMUM_STEP         0.5
+THREADS              4
+
+[EVAPORATION]
+;;Data Source    Parameters
+CONSTANT         0.15
+DRY_ONLY         NO
+
+[RAINGAGES]
+;;Name  Format  Interval  SCF  Source
+RG  VOLUME  0:05  1.0  FILE  "../../storms/100-year-24-hour.dat"  STORM  IN
+
+[SUBCATCHMENTS]
+;;Name           Rain Gage        Outlet           Area             %Imperv          Width            %Slope           CurbLen
+CONV_STREET1     RG               CONV_MH1         0.2686           100              60               1                0
+CONV_STREET2     RG               CONV_MH2         0.2066           100              60               1                0
+CONV_STREET3     RG               CONV_MH3         0.2066           100              60               1                0
+CONV_STREET4     RG               CONV_MH4         0.3099           100              60               1                0
+CONV_W1          RG               CONV_W1_RD       0.4132           100              150.0            2                0
+CONV_E1          RG               CONV_E1_RD       0.4132           100              150.0            2                0
+CONV_W2          RG               CONV_W2_RD       0.4132           100              150.0            2                0
+CONV_E2          RG               CONV_E2_RD       0.4132           100              150.0            2                0
+CONV_W3          RG               CONV_W3_RD       0.4132           100              150.0            2                0
+CONV_E3          RG               CONV_E3_RD       0.4132           100              150.0            2                0
+CONV_W4          RG               CONV_W4_RD       0.4132           100              150.0            2                0
+CONV_E4          RG               CONV_E4_RD       0.4132           100              150.0            2                0
+GREEN_STREET1    RG               GREEN_MH1        0.2686           100              60               1                0
+GREEN_STREET2    RG               GREEN_MH2        0.2066           100              60               1                0
+GREEN_STREET3    RG               GREEN_MH3        0.2066           100              60               1                0
+GREEN_STREET4    RG               GREEN_MH4        0.3099           100              60               1                0
+GREEN_W1         RG               GREEN_W1_LID     0.4132           100              150.0            2                0
+GREEN_E1         RG               GREEN_E1_LID     0.4132           100              150.0            2                0
+GREEN_W2         RG               GREEN_W2_LID     0.4132           100              150.0            2                0
+GREEN_E2         RG               GREEN_E2_LID     0.4132           100              150.0            2                0
+GREEN_W3         RG               GREEN_W3_LID     0.4132           100              150.0            2                0
+GREEN_E3         RG               GREEN_E3_LID     0.4132           100              150.0            2                0
+GREEN_W4         RG               GREEN_W4_LID     0.4132           100              150.0            2                0
+GREEN_E4         RG               GREEN_E4_LID     0.4132           100              150.0            2                0
+BLUE_STREET1     RG               BLUE_MH1         0.2686           100              60               1                0
+BLUE_STREET2     RG               BLUE_MH2         0.2066           100              60               1                0
+BLUE_STREET3     RG               BLUE_MH3         0.2066           100              60               1                0
+BLUE_STREET4     RG               BLUE_MH4         0.3099           100              60               1                0
+BLUE_W1          RG               BLUE_W1_LID      0.4132           100              150.0            2                0
+BLUE_E1          RG               BLUE_E1_LID      0.4132           100              150.0            2                0
+BLUE_W2          RG               BLUE_W2_LID      0.4132           100              150.0            2                0
+BLUE_E2          RG               BLUE_E2_LID      0.4132           100              150.0            2                0
+BLUE_W3          RG               BLUE_W3_LID      0.4132           100              150.0            2                0
+BLUE_E3          RG               BLUE_E3_LID      0.4132           100              150.0            2                0
+BLUE_W4          RG               BLUE_W4_LID      0.4132           100              150.0            2                0
+BLUE_E4          RG               BLUE_E4_LID      0.4132           100              150.0            2                0
+
+[SUBAREAS]
+;;Subcatchment   N-Imperv         N-Perv           S-Imperv         S-Perv           PctZero          RouteTo
+CONV_STREET1     0.015            0.1              0.05             0.1              25               OUTLET
+CONV_STREET2     0.015            0.1              0.05             0.1              25               OUTLET
+CONV_STREET3     0.015            0.1              0.05             0.1              25               OUTLET
+CONV_STREET4     0.015            0.1              0.05             0.1              25               OUTLET
+CONV_W1          0.012            0.1              0.05             0.1              25               OUTLET
+CONV_E1          0.012            0.1              0.05             0.1              25               OUTLET
+CONV_W2          0.012            0.1              0.05             0.1              25               OUTLET
+CONV_E2          0.012            0.1              0.05             0.1              25               OUTLET
+CONV_W3          0.012            0.1              0.05             0.1              25               OUTLET
+CONV_E3          0.012            0.1              0.05             0.1              25               OUTLET
+CONV_W4          0.012            0.1              0.05             0.1              25               OUTLET
+CONV_E4          0.012            0.1              0.05             0.1              25               OUTLET
+GREEN_STREET1    0.015            0.1              0.05             0.1              25               OUTLET
+GREEN_STREET2    0.015            0.1              0.05             0.1              25               OUTLET
+GREEN_STREET3    0.015            0.1              0.05             0.1              25               OUTLET
+GREEN_STREET4    0.015            0.1              0.05             0.1              25               OUTLET
+GREEN_W1         0.012            0.1              0                0.1              100              OUTLET
+GREEN_E1         0.012            0.1              0                0.1              100              OUTLET
+GREEN_W2         0.012            0.1              0                0.1              100              OUTLET
+GREEN_E2         0.012            0.1              0                0.1              100              OUTLET
+GREEN_W3         0.012            0.1              0                0.1              100              OUTLET
+GREEN_E3         0.012            0.1              0                0.1              100              OUTLET
+GREEN_W4         0.012            0.1              0                0.1              100              OUTLET
+GREEN_E4         0.012            0.1              0                0.1              100              OUTLET
+BLUE_STREET1     0.015            0.1              0.05             0.1              25               OUTLET
+BLUE_STREET2     0.015            0.1              0.05             0.1              25               OUTLET
+BLUE_STREET3     0.015            0.1              0.05             0.1              25               OUTLET
+BLUE_STREET4     0.015            0.1              0.05             0.1              25               OUTLET
+BLUE_W1          0.012            0.1              0                0.1              100              OUTLET
+BLUE_E1          0.012            0.1              0                0.1              100              OUTLET
+BLUE_W2          0.012            0.1              0                0.1              100              OUTLET
+BLUE_E2          0.012            0.1              0                0.1              100              OUTLET
+BLUE_W3          0.012            0.1              0                0.1              100              OUTLET
+BLUE_E3          0.012            0.1              0                0.1              100              OUTLET
+BLUE_W4          0.012            0.1              0                0.1              100              OUTLET
+BLUE_E4          0.012            0.1              0                0.1              100              OUTLET
+
+[INFILTRATION]
+;;Subcatchment   MaxRate          MinRate          Decay            DryTime          MaxInfil
+CONV_STREET1     3                0.5              4                7                0
+CONV_STREET2     3                0.5              4                7                0
+CONV_STREET3     3                0.5              4                7                0
+CONV_STREET4     3                0.5              4                7                0
+CONV_W1          3                0.5              4                7                0
+CONV_E1          3                0.5              4                7                0
+CONV_W2          3                0.5              4                7                0
+CONV_E2          3                0.5              4                7                0
+CONV_W3          3                0.5              4                7                0
+CONV_E3          3                0.5              4                7                0
+CONV_W4          3                0.5              4                7                0
+CONV_E4          3                0.5              4                7                0
+GREEN_STREET1    3                0.5              4                7                0
+GREEN_STREET2    3                0.5              4                7                0
+GREEN_STREET3    3                0.5              4                7                0
+GREEN_STREET4    3                0.5              4                7                0
+GREEN_W1         3                0.5              4                7                0
+GREEN_E1         3                0.5              4                7                0
+GREEN_W2         3                0.5              4                7                0
+GREEN_E2         3                0.5              4                7                0
+GREEN_W3         3                0.5              4                7                0
+GREEN_E3         3                0.5              4                7                0
+GREEN_W4         3                0.5              4                7                0
+GREEN_E4         3                0.5              4                7                0
+BLUE_STREET1     3                0.5              4                7                0
+BLUE_STREET2     3                0.5              4                7                0
+BLUE_STREET3     3                0.5              4                7                0
+BLUE_STREET4     3                0.5              4                7                0
+BLUE_W1          3                0.5              4                7                0
+BLUE_E1          3                0.5              4                7                0
+BLUE_W2          3                0.5              4                7                0
+BLUE_E2          3                0.5              4                7                0
+BLUE_W3          3                0.5              4                7                0
+BLUE_E3          3                0.5              4                7                0
+BLUE_W4          3                0.5              4                7                0
+BLUE_E4          3                0.5              4                7                0
+
+[LID_CONTROLS]
+;;Name           Type/Layer   Parameters
+;;Extensive green roof: 2 in ponding, 4 in engineered media, 1 in drainage mat, sealed deck
+GreenRoof        NODE
+GreenRoof        SURFACE      2      0.8
+GreenRoof        MEDIA        4      0.45   0.30   0.10   6      10     2.4
+GreenRoof        AGGREGATE    1      0.40   80
+GreenRoof        BOTTOM       0      0
+
+;;Blue-green roof: 2 in ponding, 4 in engineered media, 4 in crate (blue) layer at 95 % voids, sealed deck
+BlueGreenRoof    NODE
+BlueGreenRoof    SURFACE      2      0.8
+BlueGreenRoof    MEDIA        4      0.45   0.30   0.10   6      10     2.4
+BlueGreenRoof    AGGREGATE    4      0.95   500
+BlueGreenRoof    BOTTOM       0      0
+
+[LID_NODES]
+;;Node           Control          InitSat%
+GREEN_W1_LID     GreenRoof        10
+GREEN_E1_LID     GreenRoof        10
+GREEN_W2_LID     GreenRoof        10
+GREEN_E2_LID     GreenRoof        10
+GREEN_W3_LID     GreenRoof        10
+GREEN_E3_LID     GreenRoof        10
+GREEN_W4_LID     GreenRoof        10
+GREEN_E4_LID     GreenRoof        10
+BLUE_W1_LID      BlueGreenRoof    10
+BLUE_E1_LID      BlueGreenRoof    10
+BLUE_W2_LID      BlueGreenRoof    10
+BLUE_E2_LID      BlueGreenRoof    10
+BLUE_W3_LID      BlueGreenRoof    10
+BLUE_E3_LID      BlueGreenRoof    10
+BLUE_W4_LID      BlueGreenRoof    10
+BLUE_E4_LID      BlueGreenRoof    10
+
+[LID_NODE_OUTLETS]
+;;Link           Layer   Position
+GREEN_W1_DRAIN   3                BOTTOM
+GREEN_W1_SCUPPER 1                BOTTOM
+GREEN_E1_DRAIN   3                BOTTOM
+GREEN_E1_SCUPPER 1                BOTTOM
+GREEN_W2_DRAIN   3                BOTTOM
+GREEN_W2_SCUPPER 1                BOTTOM
+GREEN_E2_DRAIN   3                BOTTOM
+GREEN_E2_SCUPPER 1                BOTTOM
+GREEN_W3_DRAIN   3                BOTTOM
+GREEN_W3_SCUPPER 1                BOTTOM
+GREEN_E3_DRAIN   3                BOTTOM
+GREEN_E3_SCUPPER 1                BOTTOM
+GREEN_W4_DRAIN   3                BOTTOM
+GREEN_W4_SCUPPER 1                BOTTOM
+GREEN_E4_DRAIN   3                BOTTOM
+GREEN_E4_SCUPPER 1                BOTTOM
+BLUE_W1_DRAIN    3                BOTTOM
+BLUE_W1_SCUPPER  1                BOTTOM
+BLUE_E1_DRAIN    3                BOTTOM
+BLUE_E1_SCUPPER  1                BOTTOM
+BLUE_W2_DRAIN    3                BOTTOM
+BLUE_W2_SCUPPER  1                BOTTOM
+BLUE_E2_DRAIN    3                BOTTOM
+BLUE_E2_SCUPPER  1                BOTTOM
+BLUE_W3_DRAIN    3                BOTTOM
+BLUE_W3_SCUPPER  1                BOTTOM
+BLUE_E3_DRAIN    3                BOTTOM
+BLUE_E3_SCUPPER  1                BOTTOM
+BLUE_W4_DRAIN    3                BOTTOM
+BLUE_W4_SCUPPER  1                BOTTOM
+BLUE_E4_DRAIN    3                BOTTOM
+BLUE_E4_SCUPPER  1                BOTTOM
+
+[JUNCTIONS]
+;;Name           Elevation        MaxDepth         InitDepth        SurDepth         Aponded
+CONV_MH1         98.50            6.0              0                0                0
+CONV_MH2         97.00            6.0              0                0                0
+CONV_MH3         95.50            6.0              0                0                0
+CONV_MH4         94.00            6.0              0                0                0
+CONV_W1_RD       138.0            2                0                0                0
+CONV_E1_RD       138.0            2                0                0                0
+CONV_W2_RD       138.0            2                0                0                0
+CONV_E2_RD       138.0            2                0                0                0
+CONV_W3_RD       138.0            2                0                0                0
+CONV_E3_RD       138.0            2                0                0                0
+CONV_W4_RD       138.0            2                0                0                0
+CONV_E4_RD       138.0            2                0                0                0
+GREEN_MH1        98.50            6.0              0                0                0
+GREEN_MH2        97.00            6.0              0                0                0
+GREEN_MH3        95.50            6.0              0                0                0
+GREEN_MH4        94.00            6.0              0                0                0
+GREEN_W1_RD      138.0            2                0                0                0
+GREEN_E1_RD      138.0            2                0                0                0
+GREEN_W2_RD      138.0            2                0                0                0
+GREEN_E2_RD      138.0            2                0                0                0
+GREEN_W3_RD      138.0            2                0                0                0
+GREEN_E3_RD      138.0            2                0                0                0
+GREEN_W4_RD      138.0            2                0                0                0
+GREEN_E4_RD      138.0            2                0                0                0
+BLUE_MH1         98.50            6.0              0                0                0
+BLUE_MH2         97.00            6.0              0                0                0
+BLUE_MH3         95.50            6.0              0                0                0
+BLUE_MH4         94.00            6.0              0                0                0
+BLUE_W1_RD       138.0            2                0                0                0
+BLUE_E1_RD       138.0            2                0                0                0
+BLUE_W2_RD       138.0            2                0                0                0
+BLUE_E2_RD       138.0            2                0                0                0
+BLUE_W3_RD       138.0            2                0                0                0
+BLUE_E3_RD       138.0            2                0                0                0
+BLUE_W4_RD       138.0            2                0                0                0
+BLUE_E4_RD       138.0            2                0                0                0
+
+[OUTFALLS]
+;;Name           Elevation        Type             Stage Data       Gated
+CONV_OF          93.00            FREE                              NO
+GREEN_OF         93.00            FREE                              NO
+BLUE_OF          93.00            FREE                              NO
+
+[STORAGE]
+;;Name           Elev.            MaxDepth         InitDepth        Shape            Curve/Params
+GREEN_W1_LID     140.0            0.58333333       0                FUNCTIONAL       0                0                18000.0          0                0
+GREEN_E1_LID     140.0            0.58333333       0                FUNCTIONAL       0                0                18000.0          0                0
+GREEN_W2_LID     140.0            0.58333333       0                FUNCTIONAL       0                0                18000.0          0                0
+GREEN_E2_LID     140.0            0.58333333       0                FUNCTIONAL       0                0                18000.0          0                0
+GREEN_W3_LID     140.0            0.58333333       0                FUNCTIONAL       0                0                18000.0          0                0
+GREEN_E3_LID     140.0            0.58333333       0                FUNCTIONAL       0                0                18000.0          0                0
+GREEN_W4_LID     140.0            0.58333333       0                FUNCTIONAL       0                0                18000.0          0                0
+GREEN_E4_LID     140.0            0.58333333       0                FUNCTIONAL       0                0                18000.0          0                0
+BLUE_W1_LID      140.0            0.83333333       0                FUNCTIONAL       0                0                18000.0          0                0
+BLUE_E1_LID      140.0            0.83333333       0                FUNCTIONAL       0                0                18000.0          0                0
+BLUE_W2_LID      140.0            0.83333333       0                FUNCTIONAL       0                0                18000.0          0                0
+BLUE_E2_LID      140.0            0.83333333       0                FUNCTIONAL       0                0                18000.0          0                0
+BLUE_W3_LID      140.0            0.83333333       0                FUNCTIONAL       0                0                18000.0          0                0
+BLUE_E3_LID      140.0            0.83333333       0                FUNCTIONAL       0                0                18000.0          0                0
+BLUE_W4_LID      140.0            0.83333333       0                FUNCTIONAL       0                0                18000.0          0                0
+BLUE_E4_LID      140.0            0.83333333       0                FUNCTIONAL       0                0                18000.0          0                0
+
+[CONDUITS]
+;;Name           From Node        To Node          Length           Roughness        InOffset         OutOffset        InitFlow         MaxFlow
+CONV_P1          CONV_MH1         CONV_MH2         150              0.013            98.50            97.00            0                0
+CONV_P2          CONV_MH2         CONV_MH3         150              0.013            97.00            95.50            0                0
+CONV_P3          CONV_MH3         CONV_MH4         150              0.013            95.50            94.00            0                0
+CONV_P4          CONV_MH4         CONV_OF          210              0.013            94.00            93.00            0                0
+CONV_W1_LEADER   CONV_W1_RD       CONV_MH4         57               0.013            138.0            96.00            0                0
+CONV_E1_LEADER   CONV_E1_RD       CONV_MH4         93               0.013            138.0            96.00            0                0
+CONV_W2_LEADER   CONV_W2_RD       CONV_MH3         62               0.013            138.0            97.50            0                0
+CONV_E2_LEADER   CONV_E2_RD       CONV_MH3         98               0.013            138.0            97.50            0                0
+CONV_W3_LEADER   CONV_W3_RD       CONV_MH2         67               0.013            138.0            99.00            0                0
+CONV_E3_LEADER   CONV_E3_RD       CONV_MH2         103              0.013            138.0            99.00            0                0
+CONV_W4_LEADER   CONV_W4_RD       CONV_MH1         72               0.013            138.0            100.50           0                0
+CONV_E4_LEADER   CONV_E4_RD       CONV_MH1         108              0.013            138.0            100.50           0                0
+GREEN_P1         GREEN_MH1        GREEN_MH2        150              0.013            98.50            97.00            0                0
+GREEN_P2         GREEN_MH2        GREEN_MH3        150              0.013            97.00            95.50            0                0
+GREEN_P3         GREEN_MH3        GREEN_MH4        150              0.013            95.50            94.00            0                0
+GREEN_P4         GREEN_MH4        GREEN_OF         210              0.013            94.00            93.00            0                0
+GREEN_W1_LEADER  GREEN_W1_RD      GREEN_MH4        57               0.013            138.0            96.00            0                0
+GREEN_E1_LEADER  GREEN_E1_RD      GREEN_MH4        93               0.013            138.0            96.00            0                0
+GREEN_W2_LEADER  GREEN_W2_RD      GREEN_MH3        62               0.013            138.0            97.50            0                0
+GREEN_E2_LEADER  GREEN_E2_RD      GREEN_MH3        98               0.013            138.0            97.50            0                0
+GREEN_W3_LEADER  GREEN_W3_RD      GREEN_MH2        67               0.013            138.0            99.00            0                0
+GREEN_E3_LEADER  GREEN_E3_RD      GREEN_MH2        103              0.013            138.0            99.00            0                0
+GREEN_W4_LEADER  GREEN_W4_RD      GREEN_MH1        72               0.013            138.0            100.50           0                0
+GREEN_E4_LEADER  GREEN_E4_RD      GREEN_MH1        108              0.013            138.0            100.50           0                0
+BLUE_P1          BLUE_MH1         BLUE_MH2         150              0.013            98.50            97.00            0                0
+BLUE_P2          BLUE_MH2         BLUE_MH3         150              0.013            97.00            95.50            0                0
+BLUE_P3          BLUE_MH3         BLUE_MH4         150              0.013            95.50            94.00            0                0
+BLUE_P4          BLUE_MH4         BLUE_OF          210              0.013            94.00            93.00            0                0
+BLUE_W1_LEADER   BLUE_W1_RD       BLUE_MH4         57               0.013            138.0            96.00            0                0
+BLUE_E1_LEADER   BLUE_E1_RD       BLUE_MH4         93               0.013            138.0            96.00            0                0
+BLUE_W2_LEADER   BLUE_W2_RD       BLUE_MH3         62               0.013            138.0            97.50            0                0
+BLUE_E2_LEADER   BLUE_E2_RD       BLUE_MH3         98               0.013            138.0            97.50            0                0
+BLUE_W3_LEADER   BLUE_W3_RD       BLUE_MH2         67               0.013            138.0            99.00            0                0
+BLUE_E3_LEADER   BLUE_E3_RD       BLUE_MH2         103              0.013            138.0            99.00            0                0
+BLUE_W4_LEADER   BLUE_W4_RD       BLUE_MH1         72               0.013            138.0            100.50           0                0
+BLUE_E4_LEADER   BLUE_E4_RD       BLUE_MH1         108              0.013            138.0            100.50           0                0
+
+[ORIFICES]
+;;Name           From Node        To Node          Type             Offset           Qcoeff           Gated            CloseTime
+GREEN_W1_DRAIN   GREEN_W1_LID     GREEN_W1_RD      BOTTOM           140.0            0.65             NO               0
+GREEN_E1_DRAIN   GREEN_E1_LID     GREEN_E1_RD      BOTTOM           140.0            0.65             NO               0
+GREEN_W2_DRAIN   GREEN_W2_LID     GREEN_W2_RD      BOTTOM           140.0            0.65             NO               0
+GREEN_E2_DRAIN   GREEN_E2_LID     GREEN_E2_RD      BOTTOM           140.0            0.65             NO               0
+GREEN_W3_DRAIN   GREEN_W3_LID     GREEN_W3_RD      BOTTOM           140.0            0.65             NO               0
+GREEN_E3_DRAIN   GREEN_E3_LID     GREEN_E3_RD      BOTTOM           140.0            0.65             NO               0
+GREEN_W4_DRAIN   GREEN_W4_LID     GREEN_W4_RD      BOTTOM           140.0            0.65             NO               0
+GREEN_E4_DRAIN   GREEN_E4_LID     GREEN_E4_RD      BOTTOM           140.0            0.65             NO               0
+BLUE_W1_DRAIN    BLUE_W1_LID      BLUE_W1_RD       BOTTOM           140.0            0.65             NO               0
+BLUE_E1_DRAIN    BLUE_E1_LID      BLUE_E1_RD       BOTTOM           140.0            0.65             NO               0
+BLUE_W2_DRAIN    BLUE_W2_LID      BLUE_W2_RD       BOTTOM           140.0            0.65             NO               0
+BLUE_E2_DRAIN    BLUE_E2_LID      BLUE_E2_RD       BOTTOM           140.0            0.65             NO               0
+BLUE_W3_DRAIN    BLUE_W3_LID      BLUE_W3_RD       BOTTOM           140.0            0.65             NO               0
+BLUE_E3_DRAIN    BLUE_E3_LID      BLUE_E3_RD       BOTTOM           140.0            0.65             NO               0
+BLUE_W4_DRAIN    BLUE_W4_LID      BLUE_W4_RD       BOTTOM           140.0            0.65             NO               0
+BLUE_E4_DRAIN    BLUE_E4_LID      BLUE_E4_RD       BOTTOM           140.0            0.65             NO               0
+
+[WEIRS]
+;;Name           From Node        To Node          Type             CrestHt          Qcoeff           Gated            EndCon           EndCoeff
+GREEN_W1_SCUPPER GREEN_W1_LID     GREEN_W1_RD      TRANSVERSE       140.4167         3.33             NO               0                0
+GREEN_E1_SCUPPER GREEN_E1_LID     GREEN_E1_RD      TRANSVERSE       140.4167         3.33             NO               0                0
+GREEN_W2_SCUPPER GREEN_W2_LID     GREEN_W2_RD      TRANSVERSE       140.4167         3.33             NO               0                0
+GREEN_E2_SCUPPER GREEN_E2_LID     GREEN_E2_RD      TRANSVERSE       140.4167         3.33             NO               0                0
+GREEN_W3_SCUPPER GREEN_W3_LID     GREEN_W3_RD      TRANSVERSE       140.4167         3.33             NO               0                0
+GREEN_E3_SCUPPER GREEN_E3_LID     GREEN_E3_RD      TRANSVERSE       140.4167         3.33             NO               0                0
+GREEN_W4_SCUPPER GREEN_W4_LID     GREEN_W4_RD      TRANSVERSE       140.4167         3.33             NO               0                0
+GREEN_E4_SCUPPER GREEN_E4_LID     GREEN_E4_RD      TRANSVERSE       140.4167         3.33             NO               0                0
+BLUE_W1_SCUPPER  BLUE_W1_LID      BLUE_W1_RD       TRANSVERSE       140.6667         3.33             NO               0                0
+BLUE_E1_SCUPPER  BLUE_E1_LID      BLUE_E1_RD       TRANSVERSE       140.6667         3.33             NO               0                0
+BLUE_W2_SCUPPER  BLUE_W2_LID      BLUE_W2_RD       TRANSVERSE       140.6667         3.33             NO               0                0
+BLUE_E2_SCUPPER  BLUE_E2_LID      BLUE_E2_RD       TRANSVERSE       140.6667         3.33             NO               0                0
+BLUE_W3_SCUPPER  BLUE_W3_LID      BLUE_W3_RD       TRANSVERSE       140.6667         3.33             NO               0                0
+BLUE_E3_SCUPPER  BLUE_E3_LID      BLUE_E3_RD       TRANSVERSE       140.6667         3.33             NO               0                0
+BLUE_W4_SCUPPER  BLUE_W4_LID      BLUE_W4_RD       TRANSVERSE       140.6667         3.33             NO               0                0
+BLUE_E4_SCUPPER  BLUE_E4_LID      BLUE_E4_RD       TRANSVERSE       140.6667         3.33             NO               0                0
+
+[XSECTIONS]
+;;Link           Shape            Geom1            Geom2            Geom3            Geom4            Barrels
+CONV_P1          CIRCULAR         1.0000           0                0                0                1
+CONV_P2          CIRCULAR         1.2500           0                0                0                1
+CONV_P3          CIRCULAR         1.5000           0                0                0                1
+CONV_P4          CIRCULAR         1.5000           0                0                0                1
+CONV_W1_LEADER   CIRCULAR         0.5              0                0                0                1
+CONV_E1_LEADER   CIRCULAR         0.5              0                0                0                1
+CONV_W2_LEADER   CIRCULAR         0.5              0                0                0                1
+CONV_E2_LEADER   CIRCULAR         0.5              0                0                0                1
+CONV_W3_LEADER   CIRCULAR         0.5              0                0                0                1
+CONV_E3_LEADER   CIRCULAR         0.5              0                0                0                1
+CONV_W4_LEADER   CIRCULAR         0.5              0                0                0                1
+CONV_E4_LEADER   CIRCULAR         0.5              0                0                0                1
+GREEN_P1         CIRCULAR         1.0000           0                0                0                1
+GREEN_P2         CIRCULAR         1.2500           0                0                0                1
+GREEN_P3         CIRCULAR         1.5000           0                0                0                1
+GREEN_P4         CIRCULAR         1.5000           0                0                0                1
+GREEN_W1_LEADER  CIRCULAR         0.5              0                0                0                1
+GREEN_W1_DRAIN   CIRCULAR         0.5000           0                0                0
+GREEN_W1_SCUPPER RECT_OPEN        0.1667           20               0                0
+GREEN_E1_LEADER  CIRCULAR         0.5              0                0                0                1
+GREEN_E1_DRAIN   CIRCULAR         0.5000           0                0                0
+GREEN_E1_SCUPPER RECT_OPEN        0.1667           20               0                0
+GREEN_W2_LEADER  CIRCULAR         0.5              0                0                0                1
+GREEN_W2_DRAIN   CIRCULAR         0.5000           0                0                0
+GREEN_W2_SCUPPER RECT_OPEN        0.1667           20               0                0
+GREEN_E2_LEADER  CIRCULAR         0.5              0                0                0                1
+GREEN_E2_DRAIN   CIRCULAR         0.5000           0                0                0
+GREEN_E2_SCUPPER RECT_OPEN        0.1667           20               0                0
+GREEN_W3_LEADER  CIRCULAR         0.5              0                0                0                1
+GREEN_W3_DRAIN   CIRCULAR         0.5000           0                0                0
+GREEN_W3_SCUPPER RECT_OPEN        0.1667           20               0                0
+GREEN_E3_LEADER  CIRCULAR         0.5              0                0                0                1
+GREEN_E3_DRAIN   CIRCULAR         0.5000           0                0                0
+GREEN_E3_SCUPPER RECT_OPEN        0.1667           20               0                0
+GREEN_W4_LEADER  CIRCULAR         0.5              0                0                0                1
+GREEN_W4_DRAIN   CIRCULAR         0.5000           0                0                0
+GREEN_W4_SCUPPER RECT_OPEN        0.1667           20               0                0
+GREEN_E4_LEADER  CIRCULAR         0.5              0                0                0                1
+GREEN_E4_DRAIN   CIRCULAR         0.5000           0                0                0
+GREEN_E4_SCUPPER RECT_OPEN        0.1667           20               0                0
+BLUE_P1          CIRCULAR         1.0000           0                0                0                1
+BLUE_P2          CIRCULAR         1.2500           0                0                0                1
+BLUE_P3          CIRCULAR         1.5000           0                0                0                1
+BLUE_P4          CIRCULAR         1.5000           0                0                0                1
+BLUE_W1_LEADER   CIRCULAR         0.5              0                0                0                1
+BLUE_W1_DRAIN    CIRCULAR         0.2083           0                0                0
+BLUE_W1_SCUPPER  RECT_OPEN        0.1667           20               0                0
+BLUE_E1_LEADER   CIRCULAR         0.5              0                0                0                1
+BLUE_E1_DRAIN    CIRCULAR         0.2083           0                0                0
+BLUE_E1_SCUPPER  RECT_OPEN        0.1667           20               0                0
+BLUE_W2_LEADER   CIRCULAR         0.5              0                0                0                1
+BLUE_W2_DRAIN    CIRCULAR         0.2083           0                0                0
+BLUE_W2_SCUPPER  RECT_OPEN        0.1667           20               0                0
+BLUE_E2_LEADER   CIRCULAR         0.5              0                0                0                1
+BLUE_E2_DRAIN    CIRCULAR         0.2083           0                0                0
+BLUE_E2_SCUPPER  RECT_OPEN        0.1667           20               0                0
+BLUE_W3_LEADER   CIRCULAR         0.5              0                0                0                1
+BLUE_W3_DRAIN    CIRCULAR         0.2083           0                0                0
+BLUE_W3_SCUPPER  RECT_OPEN        0.1667           20               0                0
+BLUE_E3_LEADER   CIRCULAR         0.5              0                0                0                1
+BLUE_E3_DRAIN    CIRCULAR         0.2083           0                0                0
+BLUE_E3_SCUPPER  RECT_OPEN        0.1667           20               0                0
+BLUE_W4_LEADER   CIRCULAR         0.5              0                0                0                1
+BLUE_W4_DRAIN    CIRCULAR         0.2083           0                0                0
+BLUE_W4_SCUPPER  RECT_OPEN        0.1667           20               0                0
+BLUE_E4_LEADER   CIRCULAR         0.5              0                0                0                1
+BLUE_E4_DRAIN    CIRCULAR         0.2083           0                0                0
+BLUE_E4_SCUPPER  RECT_OPEN        0.1667           20               0                0
+
+[CONTROLS]
+;Hold the storm on the blue-green roofs: the restrictors stay shut while it has rained in the last 24 hours.
+RULE BLUE_HOLD
+IF GAGE RG 24-HR_DEPTH > 0.01
+THEN ORIFICE BLUE_W1_DRAIN SETTING = 0
+ AND ORIFICE BLUE_E1_DRAIN SETTING = 0
+ AND ORIFICE BLUE_W2_DRAIN SETTING = 0
+ AND ORIFICE BLUE_E2_DRAIN SETTING = 0
+ AND ORIFICE BLUE_W3_DRAIN SETTING = 0
+ AND ORIFICE BLUE_E3_DRAIN SETTING = 0
+ AND ORIFICE BLUE_W4_DRAIN SETTING = 0
+ AND ORIFICE BLUE_E4_DRAIN SETTING = 0
+ELSE ORIFICE BLUE_W1_DRAIN SETTING = 1
+ AND ORIFICE BLUE_E1_DRAIN SETTING = 1
+ AND ORIFICE BLUE_W2_DRAIN SETTING = 1
+ AND ORIFICE BLUE_E2_DRAIN SETTING = 1
+ AND ORIFICE BLUE_W3_DRAIN SETTING = 1
+ AND ORIFICE BLUE_E3_DRAIN SETTING = 1
+ AND ORIFICE BLUE_W4_DRAIN SETTING = 1
+ AND ORIFICE BLUE_E4_DRAIN SETTING = 1
+PRIORITY 1
+
+;…but a roof whose crates and media are nearly full lets water go early.
+RULE BLUE_W1_FULL
+IF NODE BLUE_W1_LID DEPTH > 0.6250
+THEN ORIFICE BLUE_W1_DRAIN SETTING = 1
+PRIORITY 2
+
+RULE BLUE_E1_FULL
+IF NODE BLUE_E1_LID DEPTH > 0.6250
+THEN ORIFICE BLUE_E1_DRAIN SETTING = 1
+PRIORITY 2
+
+RULE BLUE_W2_FULL
+IF NODE BLUE_W2_LID DEPTH > 0.6250
+THEN ORIFICE BLUE_W2_DRAIN SETTING = 1
+PRIORITY 2
+
+RULE BLUE_E2_FULL
+IF NODE BLUE_E2_LID DEPTH > 0.6250
+THEN ORIFICE BLUE_E2_DRAIN SETTING = 1
+PRIORITY 2
+
+RULE BLUE_W3_FULL
+IF NODE BLUE_W3_LID DEPTH > 0.6250
+THEN ORIFICE BLUE_W3_DRAIN SETTING = 1
+PRIORITY 2
+
+RULE BLUE_E3_FULL
+IF NODE BLUE_E3_LID DEPTH > 0.6250
+THEN ORIFICE BLUE_E3_DRAIN SETTING = 1
+PRIORITY 2
+
+RULE BLUE_W4_FULL
+IF NODE BLUE_W4_LID DEPTH > 0.6250
+THEN ORIFICE BLUE_W4_DRAIN SETTING = 1
+PRIORITY 2
+
+RULE BLUE_E4_FULL
+IF NODE BLUE_E4_LID DEPTH > 0.6250
+THEN ORIFICE BLUE_E4_DRAIN SETTING = 1
+PRIORITY 2
+
+
+[REPORT]
+;;Reporting Options
+SUBCATCHMENTS ALL
+NODES ALL
+LINKS ALL
+
+[TAGS]
+Node       CONV_MH1         CONV
+Node       CONV_MH2         CONV
+Node       CONV_MH3         CONV
+Node       CONV_MH4         CONV
+Link       CONV_P1          CONV
+Link       CONV_P2          CONV
+Link       CONV_P3          CONV
+Link       CONV_P4          CONV
+Subcatch   CONV_STREET1     CONV
+Subcatch   CONV_STREET2     CONV
+Subcatch   CONV_STREET3     CONV
+Subcatch   CONV_STREET4     CONV
+Link       CONV_W1_LEADER   CONV
+Node       CONV_W1_RD       CONV
+Subcatch   CONV_W1          CONV
+Link       CONV_E1_LEADER   CONV
+Node       CONV_E1_RD       CONV
+Subcatch   CONV_E1          CONV
+Link       CONV_W2_LEADER   CONV
+Node       CONV_W2_RD       CONV
+Subcatch   CONV_W2          CONV
+Link       CONV_E2_LEADER   CONV
+Node       CONV_E2_RD       CONV
+Subcatch   CONV_E2          CONV
+Link       CONV_W3_LEADER   CONV
+Node       CONV_W3_RD       CONV
+Subcatch   CONV_W3          CONV
+Link       CONV_E3_LEADER   CONV
+Node       CONV_E3_RD       CONV
+Subcatch   CONV_E3          CONV
+Link       CONV_W4_LEADER   CONV
+Node       CONV_W4_RD       CONV
+Subcatch   CONV_W4          CONV
+Link       CONV_E4_LEADER   CONV
+Node       CONV_E4_RD       CONV
+Subcatch   CONV_E4          CONV
+Node       GREEN_MH1        GREEN
+Node       GREEN_MH2        GREEN
+Node       GREEN_MH3        GREEN
+Node       GREEN_MH4        GREEN
+Link       GREEN_P1         GREEN
+Link       GREEN_P2         GREEN
+Link       GREEN_P3         GREEN
+Link       GREEN_P4         GREEN
+Subcatch   GREEN_STREET1    GREEN
+Subcatch   GREEN_STREET2    GREEN
+Subcatch   GREEN_STREET3    GREEN
+Subcatch   GREEN_STREET4    GREEN
+Link       GREEN_W1_LEADER  GREEN
+Node       GREEN_W1_RD      GREEN
+Subcatch   GREEN_W1         GREEN
+Node       GREEN_W1_LID     GREEN
+Link       GREEN_W1_DRAIN   GREEN
+Link       GREEN_W1_SCUPPER GREEN
+Link       GREEN_E1_LEADER  GREEN
+Node       GREEN_E1_RD      GREEN
+Subcatch   GREEN_E1         GREEN
+Node       GREEN_E1_LID     GREEN
+Link       GREEN_E1_DRAIN   GREEN
+Link       GREEN_E1_SCUPPER GREEN
+Link       GREEN_W2_LEADER  GREEN
+Node       GREEN_W2_RD      GREEN
+Subcatch   GREEN_W2         GREEN
+Node       GREEN_W2_LID     GREEN
+Link       GREEN_W2_DRAIN   GREEN
+Link       GREEN_W2_SCUPPER GREEN
+Link       GREEN_E2_LEADER  GREEN
+Node       GREEN_E2_RD      GREEN
+Subcatch   GREEN_E2         GREEN
+Node       GREEN_E2_LID     GREEN
+Link       GREEN_E2_DRAIN   GREEN
+Link       GREEN_E2_SCUPPER GREEN
+Link       GREEN_W3_LEADER  GREEN
+Node       GREEN_W3_RD      GREEN
+Subcatch   GREEN_W3         GREEN
+Node       GREEN_W3_LID     GREEN
+Link       GREEN_W3_DRAIN   GREEN
+Link       GREEN_W3_SCUPPER GREEN
+Link       GREEN_E3_LEADER  GREEN
+Node       GREEN_E3_RD      GREEN
+Subcatch   GREEN_E3         GREEN
+Node       GREEN_E3_LID     GREEN
+Link       GREEN_E3_DRAIN   GREEN
+Link       GREEN_E3_SCUPPER GREEN
+Link       GREEN_W4_LEADER  GREEN
+Node       GREEN_W4_RD      GREEN
+Subcatch   GREEN_W4         GREEN
+Node       GREEN_W4_LID     GREEN
+Link       GREEN_W4_DRAIN   GREEN
+Link       GREEN_W4_SCUPPER GREEN
+Link       GREEN_E4_LEADER  GREEN
+Node       GREEN_E4_RD      GREEN
+Subcatch   GREEN_E4         GREEN
+Node       GREEN_E4_LID     GREEN
+Link       GREEN_E4_DRAIN   GREEN
+Link       GREEN_E4_SCUPPER GREEN
+Node       BLUE_MH1         BLUE
+Node       BLUE_MH2         BLUE
+Node       BLUE_MH3         BLUE
+Node       BLUE_MH4         BLUE
+Link       BLUE_P1          BLUE
+Link       BLUE_P2          BLUE
+Link       BLUE_P3          BLUE
+Link       BLUE_P4          BLUE
+Subcatch   BLUE_STREET1     BLUE
+Subcatch   BLUE_STREET2     BLUE
+Subcatch   BLUE_STREET3     BLUE
+Subcatch   BLUE_STREET4     BLUE
+Link       BLUE_W1_LEADER   BLUE
+Node       BLUE_W1_RD       BLUE
+Subcatch   BLUE_W1          BLUE
+Node       BLUE_W1_LID      BLUE
+Link       BLUE_W1_DRAIN    BLUE
+Link       BLUE_W1_SCUPPER  BLUE
+Link       BLUE_E1_LEADER   BLUE
+Node       BLUE_E1_RD       BLUE
+Subcatch   BLUE_E1          BLUE
+Node       BLUE_E1_LID      BLUE
+Link       BLUE_E1_DRAIN    BLUE
+Link       BLUE_E1_SCUPPER  BLUE
+Link       BLUE_W2_LEADER   BLUE
+Node       BLUE_W2_RD       BLUE
+Subcatch   BLUE_W2          BLUE
+Node       BLUE_W2_LID      BLUE
+Link       BLUE_W2_DRAIN    BLUE
+Link       BLUE_W2_SCUPPER  BLUE
+Link       BLUE_E2_LEADER   BLUE
+Node       BLUE_E2_RD       BLUE
+Subcatch   BLUE_E2          BLUE
+Node       BLUE_E2_LID      BLUE
+Link       BLUE_E2_DRAIN    BLUE
+Link       BLUE_E2_SCUPPER  BLUE
+Link       BLUE_W3_LEADER   BLUE
+Node       BLUE_W3_RD       BLUE
+Subcatch   BLUE_W3          BLUE
+Node       BLUE_W3_LID      BLUE
+Link       BLUE_W3_DRAIN    BLUE
+Link       BLUE_W3_SCUPPER  BLUE
+Link       BLUE_E3_LEADER   BLUE
+Node       BLUE_E3_RD       BLUE
+Subcatch   BLUE_E3          BLUE
+Node       BLUE_E3_LID      BLUE
+Link       BLUE_E3_DRAIN    BLUE
+Link       BLUE_E3_SCUPPER  BLUE
+Link       BLUE_W4_LEADER   BLUE
+Node       BLUE_W4_RD       BLUE
+Subcatch   BLUE_W4          BLUE
+Node       BLUE_W4_LID      BLUE
+Link       BLUE_W4_DRAIN    BLUE
+Link       BLUE_W4_SCUPPER  BLUE
+Link       BLUE_E4_LEADER   BLUE
+Node       BLUE_E4_RD       BLUE
+Subcatch   BLUE_E4          BLUE
+Node       BLUE_E4_LID      BLUE
+Link       BLUE_E4_DRAIN    BLUE
+Link       BLUE_E4_SCUPPER  BLUE
+
+[MAP]
+DIMENSIONS 2688360.0 216600.0 2689340.0 217460.0
+Units      Feet
+
+[COORDINATES]
+;;Node           X-Coord          Y-Coord
+CONV_MH1         2688532.0        217300.0
+CONV_MH2         2688532.0        217150.0
+CONV_MH3         2688532.0        217000.0
+CONV_MH4         2688532.0        216850.0
+CONV_OF          2688532.0        216640.0
+CONV_W1_RD       2688520.0        216855.0
+CONV_E1_RD       2688580.0        216855.0
+CONV_W2_RD       2688520.0        217010.0
+CONV_E2_RD       2688580.0        217010.0
+CONV_W3_RD       2688520.0        217165.0
+CONV_E3_RD       2688580.0        217165.0
+CONV_W4_RD       2688520.0        217320.0
+CONV_E4_RD       2688580.0        217320.0
+GREEN_MH1        2688832.0        217300.0
+GREEN_MH2        2688832.0        217150.0
+GREEN_MH3        2688832.0        217000.0
+GREEN_MH4        2688832.0        216850.0
+GREEN_OF         2688832.0        216640.0
+GREEN_W1_RD      2688820.0        216855.0
+GREEN_W1_LID     2688760.0        216855.0
+GREEN_E1_RD      2688880.0        216855.0
+GREEN_E1_LID     2688940.0        216855.0
+GREEN_W2_RD      2688820.0        217010.0
+GREEN_W2_LID     2688760.0        217010.0
+GREEN_E2_RD      2688880.0        217010.0
+GREEN_E2_LID     2688940.0        217010.0
+GREEN_W3_RD      2688820.0        217165.0
+GREEN_W3_LID     2688760.0        217165.0
+GREEN_E3_RD      2688880.0        217165.0
+GREEN_E3_LID     2688940.0        217165.0
+GREEN_W4_RD      2688820.0        217320.0
+GREEN_W4_LID     2688760.0        217320.0
+GREEN_E4_RD      2688880.0        217320.0
+GREEN_E4_LID     2688940.0        217320.0
+BLUE_MH1         2689132.0        217300.0
+BLUE_MH2         2689132.0        217150.0
+BLUE_MH3         2689132.0        217000.0
+BLUE_MH4         2689132.0        216850.0
+BLUE_OF          2689132.0        216640.0
+BLUE_W1_RD       2689120.0        216855.0
+BLUE_W1_LID      2689060.0        216855.0
+BLUE_E1_RD       2689180.0        216855.0
+BLUE_E1_LID      2689240.0        216855.0
+BLUE_W2_RD       2689120.0        217010.0
+BLUE_W2_LID      2689060.0        217010.0
+BLUE_E2_RD       2689180.0        217010.0
+BLUE_E2_LID      2689240.0        217010.0
+BLUE_W3_RD       2689120.0        217165.0
+BLUE_W3_LID      2689060.0        217165.0
+BLUE_E3_RD       2689180.0        217165.0
+BLUE_E3_LID      2689240.0        217165.0
+BLUE_W4_RD       2689120.0        217320.0
+BLUE_W4_LID      2689060.0        217320.0
+BLUE_E4_RD       2689180.0        217320.0
+BLUE_E4_LID      2689240.0        217320.0
+
+[VERTICES]
+;;Link           X-Coord          Y-Coord
+CONV_W1_LEADER   2688520.0        216850.0
+CONV_E1_LEADER   2688580.0        216850.0
+CONV_W2_LEADER   2688520.0        217000.0
+CONV_E2_LEADER   2688580.0        217000.0
+CONV_W3_LEADER   2688520.0        217150.0
+CONV_E3_LEADER   2688580.0        217150.0
+CONV_W4_LEADER   2688520.0        217300.0
+CONV_E4_LEADER   2688580.0        217300.0
+GREEN_W1_LEADER  2688820.0        216850.0
+GREEN_W1_DRAIN   2688820.0        216855.0
+GREEN_E1_LEADER  2688880.0        216850.0
+GREEN_E1_DRAIN   2688880.0        216855.0
+GREEN_W2_LEADER  2688820.0        217000.0
+GREEN_W2_DRAIN   2688820.0        217010.0
+GREEN_E2_LEADER  2688880.0        217000.0
+GREEN_E2_DRAIN   2688880.0        217010.0
+GREEN_W3_LEADER  2688820.0        217150.0
+GREEN_W3_DRAIN   2688820.0        217165.0
+GREEN_E3_LEADER  2688880.0        217150.0
+GREEN_E3_DRAIN   2688880.0        217165.0
+GREEN_W4_LEADER  2688820.0        217300.0
+GREEN_W4_DRAIN   2688820.0        217320.0
+GREEN_E4_LEADER  2688880.0        217300.0
+GREEN_E4_DRAIN   2688880.0        217320.0
+BLUE_W1_LEADER   2689120.0        216850.0
+BLUE_W1_DRAIN    2689120.0        216855.0
+BLUE_E1_LEADER   2689180.0        216850.0
+BLUE_E1_DRAIN    2689180.0        216855.0
+BLUE_W2_LEADER   2689120.0        217000.0
+BLUE_W2_DRAIN    2689120.0        217010.0
+BLUE_E2_LEADER   2689180.0        217000.0
+BLUE_E2_DRAIN    2689180.0        217010.0
+BLUE_W3_LEADER   2689120.0        217150.0
+BLUE_W3_DRAIN    2689120.0        217165.0
+BLUE_E3_LEADER   2689180.0        217150.0
+BLUE_E3_DRAIN    2689180.0        217165.0
+BLUE_W4_LEADER   2689120.0        217300.0
+BLUE_W4_DRAIN    2689120.0        217320.0
+BLUE_E4_LEADER   2689180.0        217300.0
+BLUE_E4_DRAIN    2689180.0        217320.0
+
+[POLYGONS]
+;;Subcatchment   X-Coord          Y-Coord
+CONV_STREET1     2688520.0        217225.0
+CONV_STREET1     2688580.0        217225.0
+CONV_STREET1     2688580.0        217420.0
+CONV_STREET1     2688520.0        217420.0
+CONV_STREET2     2688520.0        217075.0
+CONV_STREET2     2688580.0        217075.0
+CONV_STREET2     2688580.0        217225.0
+CONV_STREET2     2688520.0        217225.0
+CONV_STREET3     2688520.0        216925.0
+CONV_STREET3     2688580.0        216925.0
+CONV_STREET3     2688580.0        217075.0
+CONV_STREET3     2688520.0        217075.0
+CONV_STREET4     2688520.0        216700.0
+CONV_STREET4     2688580.0        216700.0
+CONV_STREET4     2688580.0        216925.0
+CONV_STREET4     2688520.0        216925.0
+CONV_W1          2688400.0        216780.0
+CONV_W1          2688520.0        216780.0
+CONV_W1          2688520.0        216930.0
+CONV_W1          2688400.0        216930.0
+CONV_E1          2688580.0        216780.0
+CONV_E1          2688700.0        216780.0
+CONV_E1          2688700.0        216930.0
+CONV_E1          2688580.0        216930.0
+CONV_W2          2688400.0        216935.0
+CONV_W2          2688520.0        216935.0
+CONV_W2          2688520.0        217085.0
+CONV_W2          2688400.0        217085.0
+CONV_E2          2688580.0        216935.0
+CONV_E2          2688700.0        216935.0
+CONV_E2          2688700.0        217085.0
+CONV_E2          2688580.0        217085.0
+CONV_W3          2688400.0        217090.0
+CONV_W3          2688520.0        217090.0
+CONV_W3          2688520.0        217240.0
+CONV_W3          2688400.0        217240.0
+CONV_E3          2688580.0        217090.0
+CONV_E3          2688700.0        217090.0
+CONV_E3          2688700.0        217240.0
+CONV_E3          2688580.0        217240.0
+CONV_W4          2688400.0        217245.0
+CONV_W4          2688520.0        217245.0
+CONV_W4          2688520.0        217395.0
+CONV_W4          2688400.0        217395.0
+CONV_E4          2688580.0        217245.0
+CONV_E4          2688700.0        217245.0
+CONV_E4          2688700.0        217395.0
+CONV_E4          2688580.0        217395.0
+GREEN_STREET1    2688820.0        217225.0
+GREEN_STREET1    2688880.0        217225.0
+GREEN_STREET1    2688880.0        217420.0
+GREEN_STREET1    2688820.0        217420.0
+GREEN_STREET2    2688820.0        217075.0
+GREEN_STREET2    2688880.0        217075.0
+GREEN_STREET2    2688880.0        217225.0
+GREEN_STREET2    2688820.0        217225.0
+GREEN_STREET3    2688820.0        216925.0
+GREEN_STREET3    2688880.0        216925.0
+GREEN_STREET3    2688880.0        217075.0
+GREEN_STREET3    2688820.0        217075.0
+GREEN_STREET4    2688820.0        216700.0
+GREEN_STREET4    2688880.0        216700.0
+GREEN_STREET4    2688880.0        216925.0
+GREEN_STREET4    2688820.0        216925.0
+GREEN_W1         2688700.0        216780.0
+GREEN_W1         2688820.0        216780.0
+GREEN_W1         2688820.0        216930.0
+GREEN_W1         2688700.0        216930.0
+GREEN_E1         2688880.0        216780.0
+GREEN_E1         2689000.0        216780.0
+GREEN_E1         2689000.0        216930.0
+GREEN_E1         2688880.0        216930.0
+GREEN_W2         2688700.0        216935.0
+GREEN_W2         2688820.0        216935.0
+GREEN_W2         2688820.0        217085.0
+GREEN_W2         2688700.0        217085.0
+GREEN_E2         2688880.0        216935.0
+GREEN_E2         2689000.0        216935.0
+GREEN_E2         2689000.0        217085.0
+GREEN_E2         2688880.0        217085.0
+GREEN_W3         2688700.0        217090.0
+GREEN_W3         2688820.0        217090.0
+GREEN_W3         2688820.0        217240.0
+GREEN_W3         2688700.0        217240.0
+GREEN_E3         2688880.0        217090.0
+GREEN_E3         2689000.0        217090.0
+GREEN_E3         2689000.0        217240.0
+GREEN_E3         2688880.0        217240.0
+GREEN_W4         2688700.0        217245.0
+GREEN_W4         2688820.0        217245.0
+GREEN_W4         2688820.0        217395.0
+GREEN_W4         2688700.0        217395.0
+GREEN_E4         2688880.0        217245.0
+GREEN_E4         2689000.0        217245.0
+GREEN_E4         2689000.0        217395.0
+GREEN_E4         2688880.0        217395.0
+BLUE_STREET1     2689120.0        217225.0
+BLUE_STREET1     2689180.0        217225.0
+BLUE_STREET1     2689180.0        217420.0
+BLUE_STREET1     2689120.0        217420.0
+BLUE_STREET2     2689120.0        217075.0
+BLUE_STREET2     2689180.0        217075.0
+BLUE_STREET2     2689180.0        217225.0
+BLUE_STREET2     2689120.0        217225.0
+BLUE_STREET3     2689120.0        216925.0
+BLUE_STREET3     2689180.0        216925.0
+BLUE_STREET3     2689180.0        217075.0
+BLUE_STREET3     2689120.0        217075.0
+BLUE_STREET4     2689120.0        216700.0
+BLUE_STREET4     2689180.0        216700.0
+BLUE_STREET4     2689180.0        216925.0
+BLUE_STREET4     2689120.0        216925.0
+BLUE_W1          2689000.0        216780.0
+BLUE_W1          2689120.0        216780.0
+BLUE_W1          2689120.0        216930.0
+BLUE_W1          2689000.0        216930.0
+BLUE_E1          2689180.0        216780.0
+BLUE_E1          2689300.0        216780.0
+BLUE_E1          2689300.0        216930.0
+BLUE_E1          2689180.0        216930.0
+BLUE_W2          2689000.0        216935.0
+BLUE_W2          2689120.0        216935.0
+BLUE_W2          2689120.0        217085.0
+BLUE_W2          2689000.0        217085.0
+BLUE_E2          2689180.0        216935.0
+BLUE_E2          2689300.0        216935.0
+BLUE_E2          2689300.0        217085.0
+BLUE_E2          2689180.0        217085.0
+BLUE_W3          2689000.0        217090.0
+BLUE_W3          2689120.0        217090.0
+BLUE_W3          2689120.0        217240.0
+BLUE_W3          2689000.0        217240.0
+BLUE_E3          2689180.0        217090.0
+BLUE_E3          2689300.0        217090.0
+BLUE_E3          2689300.0        217240.0
+BLUE_E3          2689180.0        217240.0
+BLUE_W4          2689000.0        217245.0
+BLUE_W4          2689120.0        217245.0
+BLUE_W4          2689120.0        217395.0
+BLUE_W4          2689000.0        217395.0
+BLUE_E4          2689180.0        217245.0
+BLUE_E4          2689300.0        217245.0
+BLUE_E4          2689300.0        217395.0
+BLUE_E4          2689180.0        217395.0
+
+[SYMBOLS]
+;;Gage           X-Coord          Y-Coord
+RG               2688380.0          217440.0
+
+[2D_OPTIONS]
+;;Parameter            Value
+REPORT_2D              YES
+OUTPUT_FILE            Blue_Green_Roof_Block.2d.h5
+RAINFALL_MODE          NONE
+COUPLING_AREA          AUTO
+DRY_DEPTH              0.003
+MAX_TIMESTEP           5
+CELL_CLOSURE           VFR
+FACE_RECONSTRUCTION    VFR_FACE
+
+[2D_MESH_FILE]
+;; FILE  <path relative to this .inp, or absolute>
+FILE  "../../Blue_Green_Roof_Block.2dm"

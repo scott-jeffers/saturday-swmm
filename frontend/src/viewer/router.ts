@@ -17,6 +17,7 @@ import T from './tables.json'
 import { BACKEND_PREFIXES, backendStarted, callBackend } from './py/backend'
 import { noaaPfdsCsv, openMeteoArchive, openMeteoForecast, WebDataError } from './web'
 import { checkModel, getOptions, getSection, listSections } from './tools'
+import { readLidLayers } from '../lib/lidLayers'
 
 declare const __APP_VERSION__: string
 const VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'
@@ -620,9 +621,11 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         case '/api/snapshots/git':
           // Git runs on the desktop; the panel is shown greyed out (as a project not yet tracked).
           return ok({ available: true, repo: false, branch: null, commits: [] })
-        case '/api/2d/info':
-          if (p.twod?.pkg) return ok(p.twod.pkg.info(p.twod.name))
+        case '/api/2d/info': {
+          const held = current()?.twod?.pkg ? current()!.twod! : p.twod
+          if (held?.pkg) return ok(held.pkg.info(held.name))
           return ok({ has_mesh: false, vertex_count: 0, triangle_count: 0, output_file: null, report_2d: false, dry_depth: null, twod_path: null, has_results: false, mesh_file: null, boundary_edge_count: 0 })
+        }
         case '/api/gis/layers':
           return ok({ layers: p.gisLayers ?? [], project_crs: p.crs ?? DEFAULT_CRS })
         case '/api/gis/flow/info':
@@ -650,12 +653,14 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
       }
       // 2D mesh and results (from a .ss2d package)
       if (seg[0] === '2d') {
-        const t = p.twod?.pkg
+        // The current run's own 2D results, else the project's.
+        const held = current()?.twod?.pkg ? current()!.twod! : p.twod
+        const t = held?.pkg
         if (!t) return err(404, 'No 2D mesh or results in this browser.')
         if (path === '/api/2d/mesh') return ok(t.mesh())
         if (path === '/api/2d/boundaries') return ok({ crs: t.header.crs, geojson: { type: 'FeatureCollection', features: [] }, count: 0, bc_types: [] })
         if (path === '/api/2d/periods') return ok(t.periods())
-        if (path === '/api/2d/metadata') return ok(t.metadata(p.twod!.name))
+        if (path === '/api/2d/metadata') return ok(t.metadata(held!.name))
         if (path === '/api/2d/snapshot' || path === '/api/2d/envelope') {
           const per = Number(q.get('period') ?? 0)
           const env = path === '/api/2d/envelope'
@@ -725,6 +730,10 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
       if (seg[0] === 'runs' && seg[1] === 'archive' && seg.length === 4 && seg[3] === 'lid-reports') {
         const r = resultSet(seg[2])
         return ok({ reports: (r.lidReports ?? []).map((x) => ({ file: x.name, text: x.text, subcatchment: null, lid: null, note: null })) })
+      }
+      // /api/runs/archive/{id}/lid-node-layers: storage-node LIDs cell by cell
+      if (seg[0] === 'runs' && seg[1] === 'archive' && seg.length === 4 && seg[3] === 'lid-node-layers') {
+        return ok(readLidLayers(resultSet(seg[2]).lidLayers, q.get('node')))
       }
       // /api/runs/archive/{id}/series/{kind}/{oid}
       if (seg[0] === 'runs' && seg[1] === 'archive' && seg[3] === 'series' && seg.length === 6)

@@ -96,10 +96,16 @@ export function useResultsPlayback({
 
   const largeMesh = triangleCount >= MESH_LARGE_THRESHOLD
 
+  // Scrubbing waits for the slider to settle; playback steps (up to 4× speed,
+  // about 110 ms apart) load at once or the debounce would never fire.
   useEffect(() => {
+    if (playing) {
+      setQueryPeriod(period)
+      return
+    }
     const t = window.setTimeout(() => setQueryPeriod(period), 130)
     return () => window.clearTimeout(t)
-  }, [period])
+  }, [period, playing])
 
   useEffect(() => {
     if (liveActive) {
@@ -205,6 +211,8 @@ export function useResultsPlayback({
     envelope: showAllPeaks,
     variable: twodVariable,
     source: meshSource,
+    // Refetched periods (after a run, or switching scenario or run) mean other results.
+    resultsKey: `${inpPath ?? ''}|${String(runStatus ?? '')}|${twodPeriods.dataUpdatedAt}`,
   })
 
   // Colour scale of a groundwater variable: its largest value over the whole run.

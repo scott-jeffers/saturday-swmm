@@ -23,6 +23,8 @@ export type ResultSet = {
   out?: SwmmOut | null
   /** SWMM LID report files from this run: each LID unit's own time series. */
   lidReports?: { name: string; text: string }[]
+  /** Storage-node LIDs cell by cell over the run (the desktop's <stem>.lidnodes.json). */
+  lidLayers?: string
   /** The model text these results came from, to tell when an edit has made them out of date. */
   inpPrint?: string
   /** The scenario that was open when this run was made (runs made here). */
@@ -33,6 +35,8 @@ export type ResultSet = {
   stormName?: string
   /** Loaded from .rpt/.out files rather than run here: kept apart from the scenario × storm runs. */
   imported?: boolean
+  /** This run's own 2D results (.ss2d package); without one the project's package is shown. */
+  twod?: { name: string; buf: ArrayBuffer; pkg?: TwoDPackage } | null
 }
 
 export type ViewerProject = {
@@ -103,7 +107,8 @@ export async function addFiles(files: File[]): Promise<{ added: string[]; ignore
   const inp = files.find((f) => /\.inp$/i.test(f.name))
   const twodFile = files.find((f) => /\.ss2d(\.gz)?$/i.test(f.name))
   const rain = files.filter((f) => RAIN_FILE.test(f.name))
-  const rest = files.filter((f) => f !== inp && f !== twodFile && !rain.includes(f))
+  const layerFiles = files.filter((f) => /\.lidnodes\.json$/i.test(f.name))
+  const rest = files.filter((f) => f !== inp && f !== twodFile && !rain.includes(f) && !layerFiles.includes(f))
   if (inp) {
     const text = await inp.text()
     project = { inpName: inp.name, inpText: text, model: parseInp(text), crs: null, proj4: null, results: [] }
@@ -175,6 +180,17 @@ export async function addFiles(files: File[]): Promise<{ added: string[]; ignore
     set.inpPrint = fingerprint(project.inpText)
     if (!project.results.includes(set)) project.results.unshift(set)
   }
+  // Storage-node LID layers go with the results of the same name, else the current ones.
+  for (const f of layerFiles) {
+    const s = f.name.replace(/\.lidnodes\.json$/i, '')
+    const set = project.results.find((r) => stem(r.outName ?? '') === s) ?? project.results[0]
+    if (!set) {
+      ignored.push(f.name)
+      continue
+    }
+    set.lidLayers = await f.text()
+    added.push(f.name)
+  }
   await save()
   notify()
   return { added, ignored }
@@ -233,6 +249,21 @@ export async function makeCurrent(id: string) {
   if (i <= 0) return
   const [r] = project.results.splice(i, 1)
   project.results.unshift(r)
+  await save()
+  notify()
+}
+
+/** Give a run its own 2D results (a .ss2d / .ss2d.gz package on the same mesh). */
+export async function setResultTwoD(id: string, file: File) {
+  const r = project?.results.find((x) => x.id === id)
+  if (!r) return
+  const buf = await file.arrayBuffer()
+  try {
+    r.twod = { name: file.name, buf, pkg: (await readTwoDPackage(buf)).pkg }
+  } catch (e) {
+    if (e instanceof TwoDPackageError) throw new ViewerFileError(`${file.name}: ${e.message}`)
+    throw e
+  }
   await save()
   notify()
 }
@@ -505,7 +536,8 @@ async function save() {
   const { model: _m, ...rest } = project
   void _m
   const twod = rest.twod ? { name: rest.twod.name, buf: rest.twod.buf } : null
-  await idb('put', { ...rest, twod, results: rest.results.map(({ out: _o, ...r }) => (void _o, r)) })
+  const results = rest.results.map(({ out: _o, twod: t, ...r }) => (void _o, t ? { ...r, twod: { name: t.name, buf: t.buf } } : r))
+  await idb('put', { ...rest, twod, results })
 }
 
 /** Restore the last session's files (call once at startup). */
@@ -519,6 +551,14 @@ export async function restore(): Promise<boolean> {
       project.twod = { ...v.twod, pkg: (await readTwoDPackage(v.twod.buf)).pkg }
     } catch {
       project.twod = null
+    }
+  }
+  for (const r of project.results) {
+    if (!r.twod?.buf) continue
+    try {
+      r.twod = { ...r.twod, pkg: (await readTwoDPackage(r.twod.buf)).pkg }
+    } catch {
+      r.twod = null
     }
   }
   notify()
