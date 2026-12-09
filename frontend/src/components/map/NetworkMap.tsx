@@ -643,45 +643,40 @@ function buildFlowAnimLinks(
   return { type: 'FeatureCollection', features }
 }
 
+/**
+ * Node icon scale (of the 64px bitmap) by zoom. Zoomed out, nodes shrink to small
+ * dots so a citywide network reads as lines and the flood, not a carpet of circles;
+ * zoomed in they grow to a comfortable size to click.
+ */
+const NODE_ICON_ZOOM_SCALE: [number, number][] = [
+  [9, 0.05],
+  [10, 0.07],
+  [12, 0.12],
+  [14, 0.2],
+  [16, 0.32],
+  [18, 0.46],
+]
+
 /** 64px SDF glyphs — scale with zoom so overview stays readable */
 function nodeIconSizeExpr(): maplibregl.ExpressionSpecification {
-  return [
-    'interpolate',
-    ['linear'],
-    ['zoom'],
-    10,
-    0.11,
-    12,
-    0.15,
-    14,
-    0.22,
-    16,
-    0.34,
-    18,
-    0.46,
-  ]
+  return scaleNodeIconMetric(1)
 }
 
 /** Scale a pixel metric from the 64px node icon bitmap by zoom-dependent icon-size. */
 function scaleNodeIconMetric(metric: number): maplibregl.ExpressionSpecification {
-  return [
-    'interpolate',
-    ['linear'],
-    ['zoom'],
-    10,
-    0.11 * metric,
-    12,
-    0.15 * metric,
-    14,
-    0.22 * metric,
-    16,
-    0.34 * metric,
-    18,
-    0.46 * metric,
-  ]
+  return ['interpolate', ['linear'], ['zoom'], ...NODE_ICON_ZOOM_SCALE.flatMap(([z, f]) => [z, f * metric])] as maplibregl.ExpressionSpecification
 }
 
-/** Match Types-mode junction icon fill + stroke (same geometry as nodeIcons bitmap). */
+/** Zoomed out, junctions fade back by this much so pipes, outfalls and water lead. */
+const JUNCTION_FADE_ZOOMED_OUT = 0.55
+/** Zoomed out, lines draw at this fraction of their width. */
+const LINK_WIDTH_ZOOMED_OUT = 0.55
+
+/** A value at full strength from zoom `to` in, and `out` times it at zoom `from` and below. */
+function zoomedOut(value: unknown, out: number, from = 10, to = 13): maplibregl.ExpressionSpecification {
+  return ['interpolate', ['linear'], ['zoom'], from, ['*', out, value], to, value] as maplibregl.ExpressionSpecification
+}
+
 function nodeDepthRadiusExpr(): maplibregl.ExpressionSpecification {
   return scaleNodeIconMetric(NODE_ICON_SHAPE_RADIUS)
 }
@@ -1323,16 +1318,20 @@ function applyMapStyle(map: MapLibreMap, style: MapStyle | undefined, results: b
   }
   if (map.getLayer('nodes')) {
     map.setLayoutProperty('nodes', 'icon-size', scaleExpr(nodeIconSizeExpr(), nodeKindMatch((k) => styleSize(st, k))))
-    map.setPaintProperty('nodes', 'icon-opacity', nodeKindMatch((k) => styleOpacity(st, k)))
+    map.setPaintProperty('nodes', 'icon-opacity', [
+      'interpolate', ['linear'], ['zoom'],
+      11, nodeKindMatch((k) => styleOpacity(st, k) * (k === 'junction' ? JUNCTION_FADE_ZOOMED_OUT : 1)),
+      14.5, nodeKindMatch((k) => styleOpacity(st, k)),
+    ] as maplibregl.ExpressionSpecification)
   }
   if (map.getLayer('nodes-junction-depth')) {
     map.setPaintProperty('nodes-junction-depth', 'circle-radius', scaleExpr(nodeDepthRadiusExpr(), styleSize(st, 'junction') as unknown as maplibregl.ExpressionSpecification))
-    map.setPaintProperty('nodes-junction-depth', 'circle-opacity', styleOpacity(st, 'junction'))
-    map.setPaintProperty('nodes-junction-depth', 'circle-stroke-opacity', styleOpacity(st, 'junction'))
+    map.setPaintProperty('nodes-junction-depth', 'circle-opacity', zoomedOut(styleOpacity(st, 'junction'), JUNCTION_FADE_ZOOMED_OUT, 11, 14.5))
+    map.setPaintProperty('nodes-junction-depth', 'circle-stroke-opacity', zoomedOut(styleOpacity(st, 'junction'), JUNCTION_FADE_ZOOMED_OUT, 11, 14.5))
   }
   if (map.getLayer('links')) {
     const base = results ? linkFlowWidthExpr(flowMax) : 2.5
-    map.setPaintProperty('links', 'line-width', ['*', base, linkKindMatch((k) => styleSize(st, k))] as maplibregl.ExpressionSpecification)
+    map.setPaintProperty('links', 'line-width', zoomedOut(['*', base, linkKindMatch((k) => styleSize(st, k))], LINK_WIDTH_ZOOMED_OUT))
     map.setPaintProperty('links', 'line-opacity', ['*', 0.95, linkKindMatch((k) => styleOpacity(st, k))] as maplibregl.ExpressionSpecification)
     if (!results) map.setPaintProperty('links', 'line-color', linkKindMatch((k) => styleColor(st, k)))
   }
@@ -1343,7 +1342,7 @@ function applyMapStyle(map: MapLibreMap, style: MapStyle | undefined, results: b
   }
   if (map.getLayer('subs-outline')) {
     map.setPaintProperty('subs-outline', 'line-width', styleSize(st, 'subcatchment'))
-    map.setPaintProperty('subs-outline', 'line-opacity', 0.7 * styleOpacity(st, 'subcatchment'))
+    map.setPaintProperty('subs-outline', 'line-opacity', zoomedOut(0.7 * styleOpacity(st, 'subcatchment'), 0.5, 11, 14.5))
     map.setPaintProperty('subs-outline', 'line-color', st.subcatchment?.color ?? '#166534')
   }
 }

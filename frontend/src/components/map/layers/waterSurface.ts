@@ -1,14 +1,13 @@
 /**
  * "Water look" for 2D flood depths: instead of a heat map, the wet mesh is drawn as
- * water. Colour shifts from shallow turquoise to deep blue, small animated ripples
- * light it with soft shading and specular glints, white foam gathers where the
- * water runs fast and along the wet/dry edge, and light caustics shimmer in the
- * shallows. Depth and speed are smoothed onto the mesh vertices, so the waterline
- * is a soft contour instead of a ragged row of triangles.
+ * calm, map-like water. A muted slate that is lighter and greener in the shallows
+ * and darker in deep water, with a fine, low-contrast ripple and a soft waterline,
+ * so the flood sits in the map instead of on top of it. Fast water gets a faint
+ * streaky sheen rather than white foam.
  *
- * Everything is procedural (no textures) and runs in one draw call. Ripples and
- * caustics are sized in screen pixels (u_scale), so they neither alias when zoomed
- * out nor turn into blobs when zoomed in.
+ * Everything is procedural (no textures) and runs in one draw call. The ripple is
+ * sized in screen pixels (u_scale), so it neither aliases when zoomed out nor turns
+ * into blobs when zoomed in.
  */
 
 /** Depth (m) is stored per vertex as sqrt(depth / DEPTH_RANGE) in a byte: fine steps near the waterline. */
@@ -58,22 +57,9 @@ float noise(vec2 p) {
   vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
 }
-// Ripple height: three octaves drifting in different directions.
-float waves(vec2 p, float t) {
-  return noise(p * 0.55 + vec2(t * 0.21, t * 0.13)) * 0.55
-       + noise(p * 1.25 - vec2(t * 0.33, -t * 0.27)) * 0.3
-       + noise(p * 2.9 + vec2(-t * 0.5, t * 0.41)) * 0.15;
-}
-// Caustic network: a few folds of a warped sine field, bright where the folds meet.
-float caustic(vec2 p, float t) {
-  vec2 q = p;
-  float c = 0.0;
-  for (int i = 0; i < 3; i++) {
-    float fi = float(i);
-    q += vec2(sin(q.y * 1.3 + t * 0.9 + fi * 1.7), cos(q.x * 1.1 - t * 0.7 + fi * 2.3)) * 0.6;
-    c += 0.02 / (abs(sin(q.x + fi) * cos(q.y - fi)) + 0.035);
-  }
-  return clamp(c * 0.33 - 0.18, 0.0, 1.0);
+// Slow, broad swell: two octaves drifting apart.
+float swell(vec2 p, float t) {
+  return noise(p * 0.35 + vec2(t * 0.05, t * 0.03)) * 0.6 + noise(p * 0.8 - vec2(t * 0.07, -t * 0.05)) * 0.4;
 }
 
 void main() {
@@ -82,50 +68,37 @@ void main() {
   vec2 p = v_local / u_scale;
   float t = u_time;
 
-  // Surface normal from the ripple height field; open, deeper water is choppier.
-  float k = mix(0.35, 1.0, smoothstep(0.05, 1.2, d));
-  float e = 0.35;
-  float hx = waves(p + vec2(e, 0.0), t) - waves(p - vec2(e, 0.0), t);
-  float hy = waves(p + vec2(0.0, e), t) - waves(p - vec2(0.0, e), t);
-  vec3 n = normalize(vec3(-hx * k * 1.6, -hy * k * 1.6, 1.0));
-
-  // Shallow turquoise to deep blue.
-  vec3 shallow = vec3(0.36, 0.85, 0.82);
-  vec3 mid = vec3(0.08, 0.58, 0.76);
-  vec3 deep = vec3(0.02, 0.22, 0.48);
-  vec3 col = mix(shallow, mid, smoothstep(0.02, 0.5, d));
-  col = mix(col, deep, smoothstep(0.5, 3.0, d));
-  // On a dark basemap the water reads better a touch brighter.
+  // Muted slate water: pale sage-teal in the shallows, slate blue in deep water.
+  vec3 shallow = vec3(0.55, 0.68, 0.68);
+  vec3 mid = vec3(0.38, 0.53, 0.60);
+  vec3 deep = vec3(0.24, 0.36, 0.49);
+  vec3 col = mix(shallow, mid, smoothstep(0.03, 0.6, d));
+  col = mix(col, deep, smoothstep(0.6, 3.5, d));
+  // On a dark basemap the same water would look muddy: lift it a touch.
   col *= mix(1.12, 1.0, u_light);
 
-  // Soft shading and sky reflection from the ripples.
-  vec3 sun = normalize(vec3(-0.45, 0.55, 0.7));
-  col *= 0.82 + 0.28 * max(dot(n, sun), 0.0);
-  col = mix(col, vec3(0.78, 0.9, 0.98), clamp(length(n.xy) * 1.4, 0.0, 0.25));
+  // Broad, gentle light and dark patches so large water isn't a flat fill.
+  float s = swell(p, t);
+  col *= 0.95 + 0.08 * s;
 
-  // Caustics in the shallows.
-  float shallowness = 1.0 - smoothstep(0.08, 0.8, d);
-  col += vec3(0.85, 1.0, 0.95) * caustic(p * 0.8, t) * 0.32 * shallowness;
+  // Fine ripple: thin, wandering lines where a warped noise field crosses a level,
+  // a shade lighter than the water. Strongest in open, deeper water.
+  vec2 q = p * 0.55 + vec2(noise(p * 0.3 + t * 0.05), noise(p * 0.3 - t * 0.04)) * 1.2;
+  float r = noise(q + vec2(t * 0.12, -t * 0.08));
+  float band = abs(fract(r * 2.0) - 0.5);
+  float line = 1.0 - smoothstep(0.02, 0.07, band);
+  float open = smoothstep(0.08, 0.8, d);
+  col = mix(col, col * 1.2 + 0.05, line * mix(0.2, 0.5, open));
 
-  // Specular glints.
-  vec3 h = normalize(sun + vec3(0.0, 0.0, 1.0));
-  float spec = pow(max(dot(n, h), 0.0), 90.0) * 0.9;
-  spec += smoothstep(0.93, 1.0, noise(p * 3.7 + vec2(t * 1.3, -t))) * pow(max(dot(n, h), 0.0), 12.0) * 0.6;
+  // Fast water: a faint lighter sheen, not white foam.
+  float fast = smoothstep(1.0, 3.0, v_speed);
+  col = mix(col, col * 1.15 + 0.04, fast * 0.5 * smoothstep(0.4, 0.75, noise(p * 2.2 + t * 0.4)));
 
-  // Foam: where the water runs fast, and in a thin band at the waterline.
-  // Streaky, broken foam: two noise octaves thresholded, denser the faster or thinner the water.
-  float edge = 1.0 - smoothstep(${WATER_DRY.toFixed(3)}, ${(WATER_DRY + 0.05).toFixed(3)}, d);
-  float fast = smoothstep(1.2, 3.0, v_speed);
-  float fn = noise(p * 1.9 + vec2(t * 0.7, t * 0.4)) * 0.6 + noise(p * 5.1 - t * 1.1) * 0.4;
-  float amount = max(edge * 0.8, fast);
-  float foam = smoothstep(0.78 - 0.3 * amount, 0.9 - 0.3 * amount, fn) * amount;
-  col = mix(col, vec3(0.95, 0.98, 1.0), foam * 0.75);
-
-  float alpha = mix(0.5, 0.9, smoothstep(0.0, 1.5, d));
-  alpha = max(alpha, foam * 0.92);
-  // Feather the waterline itself.
-  alpha *= smoothstep(${WATER_DRY.toFixed(3)}, ${(WATER_DRY + 0.012).toFixed(3)}, d);
-  FRAG = vec4(min(col + spec, vec3(1.0)), alpha * u_opacity);
+  // Shallow water is see-through, deep water nearly opaque, and the waterline
+  // fades out over a few centimetres instead of a hard edge.
+  float alpha = mix(0.55, 0.9, smoothstep(0.0, 1.5, d));
+  alpha *= smoothstep(${WATER_DRY.toFixed(3)}, ${(WATER_DRY + 0.08).toFixed(3)}, d);
+  FRAG = vec4(min(col, vec3(1.0)), alpha * u_opacity);
 }
 `
 
