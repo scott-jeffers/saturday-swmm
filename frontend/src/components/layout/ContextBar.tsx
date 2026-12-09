@@ -89,6 +89,7 @@ function ProjectItems({ project }: { project: ProjectInfo }) {
         ['phl', 'Northeast Philadelphia sewers'],
         ['ext', 'Downtown Exton stormwater'],
         ['ext2d', 'Downtown Exton 2D flood'],
+        ['nfk', 'Norfolk coastal flooding'],
         ['gw', 'Valley Creek groundwater'],
         ['1d', 'Bellinge'],
         ['2d', 'Bellinge 2D flood'],

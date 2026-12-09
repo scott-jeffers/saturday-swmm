@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "id": "base",
+      "name": "King tide, no rain",
+      "parent": null,
+      "inp": "Norfolk_Coastal.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "The 15 November 2024 king tide as Sewells Point recorded it (3.8 ft NAVD88 at 8 am), on a dry day. Seawater backs up through the outfalls and bubbles out of the inlets."
+    },
+    {
+      "id": "s-valves",
+      "name": "King tide with check valves",
+      "parent": "base",
+      "inp": "scenarios/valves/Norfolk_Coastal.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "The same tide with a check valve (flap gate) on every storm-sewer outfall: the tide no longer comes up through the drains, but where the shore is low it still comes over the top, so most of the flooding stays."
+    },
+    {
+      "id": "s-2050",
+      "name": "King tide in 2050",
+      "parent": "base",
+      "inp": "scenarios/2050/Norfolk_Coastal.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "The same tide on 2050 sea levels: 1.5 ft higher (rounded from NOAA's 2022 Intermediate scenario for Sewells Point)."
+    },
+    {
+      "id": "s-2100",
+      "name": "King tide in 2100",
+      "parent": "base",
+      "inp": "scenarios/2100/Norfolk_Coastal.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "The same tide on 2100 sea levels: 4 ft higher (rounded from NOAA's 2022 Intermediate scenario for Sewells Point)."
+    },
+    {
+      "id": "s-ophelia",
+      "name": "Ophelia: surge plus rain",
+      "parent": "base",
+      "inp": "scenarios/ophelia/Norfolk_Coastal.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "Tropical Storm Ophelia's surge on 23 September 2023 (4.1 ft NAVD88 at 2 am) with about 4 inches of rain in 6 hours peaking at high tide: rain and seawater meet in the streets."
+    },
+    {
+      "id": "s-gate",
+      "name": "Ophelia with a tide gate and check valves",
+      "parent": "s-ophelia",
+      "inp": "scenarios/gate/Norfolk_Coastal.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "A tide gate across the mouth of The Hague, closed at low water before the storm, and check valves on every outfall. Rain still falls inside the gate, so the basin fills from the land side only."
+    }
+  ]
+}

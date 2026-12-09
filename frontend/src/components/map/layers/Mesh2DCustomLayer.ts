@@ -12,6 +12,7 @@ import { MercatorCoordinate } from 'maplibre-gl'
 import { MESH_WIREFRAME_MIN_ZOOM } from '../../../lib/meshConstants'
 import { fillTriangleColorsRgba8 } from '../../../lib/meshDepthColors'
 import { buildMeshEdgeLinePositions } from '../../../lib/meshWireframe'
+import { fillWaterBytes, waterShaders } from './waterSurface'
 
 export const MESH2D_CUSTOM_LAYER_ID = 'mesh-2d-custom'
 
@@ -156,6 +157,85 @@ export class Mesh2DCustomLayer {
   private lastError: string | null = null
   private posSample: number[] | null = null
 
+  // Water look (waterSurface.ts): its own program and per-corner buffers.
+  private waterOn = false
+  private waterProgram: WebGLProgram | null = null
+  private wLoc = { pos: -1, local: -1, w: -1, wprev: -1 }
+  private wUni: Record<'matrix' | 'mix' | 'time' | 'opacity' | 'scale' | 'light', WebGLUniformLocation | null> = {
+    matrix: null, mix: null, time: null, opacity: null, scale: null, light: null,
+  }
+  private localBuffer: WebGLBuffer | null = null
+  private wBuffer: WebGLBuffer | null = null
+  private wPrevBuffer: WebGLBuffer | null = null
+  private triIdx: Uint32Array | null = null
+  private meshVertCount = 0
+  private localPos: Float32Array | null = null
+  /** Metres per Mercator unit at the mesh (ripples are sized in metres per pixel). */
+  private meterScale = 1
+  private wBytes: Uint8Array | null = null
+  private wPrevBytes: Uint8Array | null = null
+  private wScratch: { sumD: Float32Array; sumS: Float32Array; cnt: Uint16Array } | null = null
+  private speeds: Float32Array | null = null
+  private lightBasemap = true
+  private t0 = typeof performance !== 'undefined' ? performance.now() : 0
+
+  /**
+   * Draw flood depths as water (ripples, glints, foam, caustics) instead of a colour
+   * ramp. Only for depth: another variable's palette always uses the ramp.
+   */
+  setWaterLook(on: boolean, lightBasemap = true) {
+    this.lightBasemap = lightBasemap
+    if (on === this.waterOn) {
+      this.map?.triggerRepaint()
+      return
+    }
+    this.waterOn = on
+    if (on && this.shownDepths) this.refreshWater(false)
+    this.map?.triggerRepaint()
+  }
+
+  /** Cell velocities (m/s) for the period shown: fast water foams. */
+  setVelocity(vx: Float32Array | null, vy: Float32Array | null) {
+    if (!vx || !vy || vx.length !== vy.length) {
+      if (this.speeds === null) return
+      this.speeds = null
+    } else {
+      const s = new Float32Array(vx.length)
+      for (let i = 0; i < s.length; i++) s[i] = Math.hypot(vx[i], vy[i])
+      this.speeds = s
+    }
+    if (this.waterOn && this.shownDepths) this.refreshWater(false)
+  }
+
+  private waterActive() {
+    return this.waterOn && !this.meshOnly && !this.palette && Boolean(this.shownDepths && this.wBytes && this.waterProgram)
+  }
+
+  /** Recompute the per-corner water values; `fade` keeps what is on screen as the start of a fade. */
+  private refreshWater(fade: boolean, mixNow = 1) {
+    const d = this.shownDepths
+    if (!this.waterOn || !d || !this.triIdx || !this.wBytes || !this.wPrevBytes || !this.wScratch) return
+    if (d.length * 3 !== this.vertexCount) return
+    if (fade) {
+      if (mixNow < 1) {
+        const a = this.wPrevBytes
+        const b = this.wBytes
+        for (let i = 0; i < a.length; i++) a[i] = Math.round(a[i] + (b[i] - a[i]) * mixNow)
+      } else this.wPrevBytes.set(this.wBytes)
+    }
+    const sp = this.speeds && this.speeds.length === d.length ? this.speeds : null
+    fillWaterBytes(this.triIdx, this.meshVertCount, d, sp, this.wBytes, this.wScratch)
+    if (!fade) this.wPrevBytes.set(this.wBytes)
+    const gl = this.gl
+    if (gl && this.wBuffer && this.wPrevBuffer) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.wBuffer)
+      gl.bufferData(gl.ARRAY_BUFFER, this.wBytes, gl.DYNAMIC_DRAW)
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.wPrevBuffer)
+      gl.bufferData(gl.ARRAY_BUFFER, this.wPrevBytes, gl.DYNAMIC_DRAW)
+    }
+    this.map?.triggerRepaint()
+  }
+
   /** Multiplies the layer's alpha (Layers panel). */
   setOpacity(o: number) {
     this.opacity = Math.max(0, Math.min(1, o))
@@ -208,11 +288,13 @@ export class Mesh2DCustomLayer {
     const verts = geom.vertices
     const n = tris.length
     const positions = new Float32Array(n * 6)
+    const triIdx = new Uint32Array(n * 3)
     for (let t = 0; t < n; t++) {
       const trip = tris[t]
       if (!trip || trip.length < 3) continue
       for (let k = 0; k < 3; k++) {
         const vi = trip[k]
+        triIdx[t * 3 + k] = vi
         const v = verts[vi]
         const lng = v?.[0] ?? 0
         const lat = v?.[1] ?? 0
@@ -222,6 +304,22 @@ export class Mesh2DCustomLayer {
         positions[o + 1] = mc.y
       }
     }
+    // Water look: corner positions in metres from the mesh's first corner (float32-safe),
+    // so ripples and caustics stay fixed to the ground.
+    const c0 = MercatorCoordinate.fromLngLat({ lng: verts[tris[0]?.[0] ?? 0]?.[0] ?? 0, lat: verts[tris[0]?.[0] ?? 0]?.[1] ?? 0 }, 0)
+    this.meterScale = 1 / c0.meterInMercatorCoordinateUnits()
+    const local = new Float32Array(n * 6)
+    for (let i = 0; i < local.length; i += 2) {
+      local[i] = (positions[i] - c0.x) * this.meterScale
+      local[i + 1] = -(positions[i + 1] - c0.y) * this.meterScale
+    }
+    this.triIdx = triIdx
+    this.meshVertCount = verts.length
+    this.localPos = local
+    this.wBytes = new Uint8Array(n * 3 * 2)
+    this.wPrevBytes = new Uint8Array(n * 3 * 2)
+    this.wScratch = { sumD: new Float32Array(verts.length), sumS: new Float32Array(verts.length), cnt: new Uint16Array(verts.length) }
+    this.speeds = null
     this.vertexCount = n * 3
     this.colorBytes = new Uint8Array(this.vertexCount * 4)
     this.prevBytes = new Uint8Array(this.vertexCount * 4)
@@ -248,6 +346,7 @@ export class Mesh2DCustomLayer {
       }
       this.pendingPos = null
       this.uploadEdgePositions(gl)
+      this.uploadLocal(gl)
     }
 
     if (this.meshOnly) {
@@ -289,11 +388,13 @@ export class Mesh2DCustomLayer {
     // A new period fades in from what is on screen; a new colour scale or
     // palette for the same period redraws at once.
     const fade = Boolean(this.shownDepths && values !== this.shownDepths && this.prevBytes) && !prefersReducedMotion()
+    let mixNow = 1
     if (fade && this.prevBytes) {
       const now = performance.now()
       if (this.blendStart > 0) {
         // Mid-fade: start the next fade from the mix now on screen.
         const t = Math.min(1, (now - this.blendStart) / this.blendMs)
+        mixNow = t
         mixRgba8(this.prevBytes, this.colorBytes, t)
       } else {
         this.prevBytes.set(this.colorBytes)
@@ -305,10 +406,91 @@ export class Mesh2DCustomLayer {
     } else {
       this.blendStart = 0
     }
+    const newPeriod = values !== this.shownDepths
     this.shownDepths = values
+    if (this.waterOn && (newPeriod || !fade)) this.refreshWater(fade, mixNow)
     fillTriangleColorsRgba8(values, this.depthMax, this.colorBytes, this.palette)
     this.uploadColors()
     this.map?.triggerRepaint()
+  }
+
+  private uploadLocal(gl: WebGLRenderingContext | WebGL2RenderingContext) {
+    if (!this.localBuffer || !this.localPos) return
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.localBuffer)
+    gl.bufferData(gl.ARRAY_BUFFER, this.localPos, gl.STATIC_DRAW)
+    if (this.wBuffer && this.wBytes && this.wPrevBuffer && this.wPrevBytes) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.wBuffer)
+      gl.bufferData(gl.ARRAY_BUFFER, this.wBytes, gl.DYNAMIC_DRAW)
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.wPrevBuffer)
+      gl.bufferData(gl.ARRAY_BUFFER, this.wPrevBytes, gl.DYNAMIC_DRAW)
+    }
+  }
+
+  private buildWaterProgram(gl: WebGLRenderingContext | WebGL2RenderingContext) {
+    // The water look is an extra: if this GPU can't compile it, depths keep the colour ramp.
+    try {
+      const src = waterShaders(isWebGL2(gl))
+      const vs = compile(gl, gl.VERTEX_SHADER, src.vs)
+      const fs = compile(gl, gl.FRAGMENT_SHADER, src.fs)
+      const prog = gl.createProgram()!
+      gl.attachShader(prog, vs)
+      gl.attachShader(prog, fs)
+      gl.linkProgram(prog)
+      gl.deleteShader(vs)
+      gl.deleteShader(fs)
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(`Water program link failed: ${gl.getProgramInfoLog(prog)}`)
+      this.waterProgram = prog
+      this.wLoc = {
+        pos: gl.getAttribLocation(prog, 'a_pos'),
+        local: gl.getAttribLocation(prog, 'a_local'),
+        w: gl.getAttribLocation(prog, 'a_w'),
+        wprev: gl.getAttribLocation(prog, 'a_wprev'),
+      }
+      for (const k of Object.keys(this.wUni) as (keyof typeof this.wUni)[]) this.wUni[k] = gl.getUniformLocation(prog, `u_${k}`)
+      this.localBuffer = gl.createBuffer()
+      this.wBuffer = gl.createBuffer()
+      this.wPrevBuffer = gl.createBuffer()
+      this.uploadLocal(gl)
+    } catch (err) {
+      this.lastError = `water: ${String(err)}`
+      console.warn('Water look unavailable', err)
+      this.waterProgram = null
+    }
+  }
+
+  private renderWater(gl: WebGLRenderingContext | WebGL2RenderingContext, m: Float32Array, mixT: number) {
+    const L = this.wLoc
+    gl.useProgram(this.waterProgram)
+    gl.uniformMatrix4fv(this.wUni.matrix, false, m)
+    gl.uniform1f(this.wUni.mix, mixT)
+    gl.uniform1f(this.wUni.opacity, Math.min(1, this.opacity * 1.05))
+    gl.uniform1f(this.wUni.light, this.lightBasemap ? 1 : 0)
+    const still = prefersReducedMotion()
+    gl.uniform1f(this.wUni.time, still ? 0 : ((performance.now() - this.t0) / 1000) % 3600)
+    // Ripples about 14 px across at any zoom, never smaller than about 1.5 m.
+    const map = this.map
+    let mpp = 1
+    if (map) {
+      const c = map.getCenter()
+      mpp = (40075016.686 * Math.cos((c.lat * Math.PI) / 180)) / (512 * Math.pow(2, map.getZoom()))
+    }
+    gl.uniform1f(this.wUni.scale, Math.max(1.5, mpp * 7))
+    const bind = (loc: number, buf: WebGLBuffer | null, size: number, type: number, norm: boolean) => {
+      if (loc < 0 || !buf) return
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+      gl.enableVertexAttribArray(loc)
+      gl.vertexAttribPointer(loc, size, type, norm, 0, 0)
+    }
+    bind(L.pos, this.posBuffer, 2, gl.FLOAT, false)
+    bind(L.local, this.localBuffer, 2, gl.FLOAT, false)
+    bind(L.w, this.wBuffer, 2, gl.UNSIGNED_BYTE, true)
+    bind(L.wprev, mixT < 1 ? this.wPrevBuffer : this.wBuffer, 2, gl.UNSIGNED_BYTE, true)
+    gl.enable(gl.BLEND)
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    gl.drawArrays(gl.TRIANGLES, 0, this.vertexCount)
+    for (const loc of [L.local, L.w, L.wprev]) if (loc >= 0) gl.disableVertexAttribArray(loc)
+    // Ripples move: keep drawing while the water is on screen.
+    if (!still) map?.triggerRepaint()
   }
 
   private uploadPrevColors() {
@@ -400,6 +582,7 @@ export class Mesh2DCustomLayer {
     if (this.pendingEdgePos && this.edgePosBuffer) {
       this.uploadEdgePositions(gl)
     }
+    this.buildWaterProgram(gl)
     if (this.meshOnly) {
       this.setSolidColor(MESH_ONLY_RGBA)
     } else if (this.pendingDepths) {
@@ -416,6 +599,10 @@ export class Mesh2DCustomLayer {
       this.prevColorBuffer = null
       this.edgePosBuffer = null
       this.edgeColorBuffer = null
+      this.waterProgram = null
+      this.localBuffer = null
+      this.wBuffer = null
+      this.wPrevBuffer = null
     }
     map.getCanvas().addEventListener('webglcontextrestored', this.restoreHandler)
   }
@@ -431,6 +618,12 @@ export class Mesh2DCustomLayer {
     if (this.edgePosBuffer) gl.deleteBuffer(this.edgePosBuffer)
     if (this.edgeColorBuffer) gl.deleteBuffer(this.edgeColorBuffer)
     if (this.program) gl.deleteProgram(this.program)
+    for (const b of [this.localBuffer, this.wBuffer, this.wPrevBuffer]) if (b) gl.deleteBuffer(b)
+    if (this.waterProgram) gl.deleteProgram(this.waterProgram)
+    this.waterProgram = null
+    this.localBuffer = null
+    this.wBuffer = null
+    this.wPrevBuffer = null
     this.posBuffer = null
     this.colorBuffer = null
     this.prevColorBuffer = null
@@ -460,6 +653,8 @@ export class Mesh2DCustomLayer {
       wireframeMinZoom: MESH_WIREFRAME_MIN_ZOOM,
       colorSample: this.colorBytes ? Array.from(this.colorBytes.slice(0, 8)) : null,
       posSample: this.posSample,
+      waterOn: this.waterOn,
+      waterActive: this.waterActive(),
     }
   }
 
@@ -482,6 +677,12 @@ export class Mesh2DCustomLayer {
     }
     gl.uniform1f(this.uMix, mixT)
 
+    const water = this.waterActive()
+    if (water) {
+      this.renderWater(gl, m, mixT)
+      gl.useProgram(this.program)
+    }
+
     gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuffer)
     gl.enableVertexAttribArray(this.aPos)
     gl.vertexAttribPointer(this.aPos, 2, gl.FLOAT, false, 0, 0)
@@ -500,7 +701,7 @@ export class Mesh2DCustomLayer {
     // MapLibre default expects premultiplied; use separate blend for straight alpha.
     gl.enable(gl.BLEND)
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-    gl.drawArrays(gl.TRIANGLES, 0, this.vertexCount)
+    if (!water) gl.drawArrays(gl.TRIANGLES, 0, this.vertexCount)
 
     const zoom = this.map?.getZoom() ?? 0
     if (

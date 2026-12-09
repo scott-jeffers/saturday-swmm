@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Saturday-SWMM Online: Norfolk coastal flooding example**
+- A new start-page example of The Hague in Norfolk, Virginia, built from USGS lidar, the City of Norfolk's storm sewers and the NOAA Sewells Point tide gauge. Six runs, ready to compare: a king tide with no rain, where the sea backs up through the drains; the same tide with check valves on the outfalls; the king tide on 2050 and 2100 sea levels; Hurricane Ophelia's surge with rain; and Ophelia with a tide gate and check valves.
+
+**Water look for 2D flood depths**
+- 2D depths can now be drawn as water: colour by depth from shallow turquoise to deep blue, small moving ripples with sun glints, light caustics in the shallows and foam where the water runs fast or meets the shore. Turn it on or off with **Water look** under the 2D surface layer when it is coloured by depth. Falls back to the colour ramp on older graphics, and stops moving when the system asks for reduced motion.
+
 **Design checks are easier to find**
 - The map toolbar has a **Design checks** button next to Edit. Before, it was only in the ⋯ menu as Design checks and cost, which is still there.
 - Runs → Problems says how many pipes are over capacity in the run you're viewing and links to **Resize them in Design checks**, which opens the panel with the pipe capacity Fix ready. With none over capacity it links to Open Design checks.

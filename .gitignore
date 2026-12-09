@@ -80,6 +80,8 @@ examples/**/*.csv
 !examples/Blue_Green_Roof_Block/scenarios/
 examples/Blue_Green_Roof_Block/scenarios/**/*.lidnodes.json
 examples/Blue_Green_Roof_Block/*.lidnodes.json
+!examples/Norfolk_Coastal/scenarios.json
+!examples/Norfolk_Coastal/scenarios/
 # Exton source rasters and big layers are re-downloaded by the build script
 examples/Exton_Stormwater/source/*.tif
 examples/Exton_Stormwater/source/buildings.geojson
@@ -99,6 +101,7 @@ examples/Exton_Stormwater/source/roads.geojson
 !examples/Exton_Groundwater/gis/
 !examples/Blue_Green_Roof_Block/gis/
 !frontend/public/examples/blue-green-roof/gis/
+!frontend/public/examples/norfolk-coastal/gis/
 !frontend/public/examples/exton/gis/
 !frontend/public/examples/drexel/gis/
 
@@ -167,6 +170,9 @@ dist-viewer/
 !frontend/public/examples/tools-tour/
 !frontend/public/examples/tools-tour/*.out
 !frontend/public/examples/tools-tour/*.rpt
+!frontend/public/examples/norfolk-coastal/
+!frontend/public/examples/norfolk-coastal/*.out
+!frontend/public/examples/norfolk-coastal/*.rpt
 
 
 # Runs of a scenario under a library storm (made by the app)

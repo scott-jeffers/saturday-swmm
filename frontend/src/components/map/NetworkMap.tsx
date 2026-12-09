@@ -177,6 +177,10 @@ interface NetworkMapProps {
   meshOpacity?: number
   /** 2D velocity + depth for the current period: animates surface flow. */
   surfaceFlow?: SurfaceField | null
+  /** Draw 2D flood depths as water (ripples, foam, caustics) rather than a colour ramp. */
+  twodWaterLook?: boolean
+  /** Cell velocities for the water look's foam (the period shown). */
+  twodVelocity?: { vx: Float32Array; vy: Float32Array } | null
   /** Extruded OpenStreetMap buildings (OpenFreeMap vector tiles). */
   show3DBuildings?: boolean
   /** Measure tool; map selection and editing pause while it is on. */
@@ -1456,6 +1460,8 @@ export function NetworkMap({
   showLabels = false,
   meshOpacity = 1,
   surfaceFlow = null,
+  twodWaterLook = false,
+  twodVelocity = null,
   show3DBuildings = false,
   measureMode = null,
   onMeasureChange,
@@ -3084,6 +3090,8 @@ export function NetworkMap({
       layer.setPalette(twodPalette)
       layer.setDepthMax(twodDepthMax)
       const hasDepth = Boolean(show2dDepth && twodBinarySnapshot?.values)
+      layer.setWaterLook(Boolean(twodWaterLook && hasDepth && !twodPalette), isLightBasemap(basemap))
+      layer.setVelocity(twodVelocity?.vx ?? null, twodVelocity?.vy ?? null)
       const showLayer = Boolean(show2dMesh || hasDepth)
       layer.setVisible(showLayer)
       layer.setWireframe(show2dMesh && showLayer, isLightBasemap(basemap))
@@ -3112,6 +3120,9 @@ export function NetworkMap({
     resultsSymbology,
     visibleLinkKinds,
     meshOpacity,
+    twodWaterLook,
+    twodVelocity,
+    changeMode,
   ])
 
   // Small meshes are plain fill/line layers: same opacity setting.
