@@ -1,4 +1,3 @@
-import { IS_VIEWER } from '../../lib/mode'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FlowParticles } from './FlowParticles'
 import { SurfaceFlow, type SurfaceField } from './SurfaceFlow'
@@ -43,7 +42,6 @@ import {
   wgs84ToProject,
 } from '../../lib/projection'
 import { clearCamera, getSavedCamera, getStartView, saveCamera, setStartView } from '../../lib/mapViewStore'
-import { useCoarsePointer } from '../../lib/useMedia'
 import { ensureNodeIcons, NODE_ICON_IDS, NODE_ICON_SHAPE_RADIUS, NODE_ICON_STROKE_PX } from '../../lib/nodeIcons'
 import {
   defaultVisibleLinkKinds,
@@ -132,6 +130,8 @@ interface NetworkMapProps {
   compactMeshWgs?: CompactMeshWgs | null
   show2dMesh?: boolean
   show2dDepth?: boolean
+  /** Colour stops of the surface variable shown (surfaceVariables.ts); flood depth when absent. */
+  twodPalette?: readonly { t: number; c: string }[]
   /** Open mesh edges with BC types (project CRS reprojected by parent). */
   boundaryGeoJson?: FeatureCollection | null
   show2dBoundaries?: boolean
@@ -778,6 +778,11 @@ function applyScenarioOverlay(map: MapLibreMap, o: { added: string[]; modified: 
   set('scen-node-add', ids(o.added, 'node'))
 }
 
+/** Maps inside ensureLayers now: adding the node icons fires 'styledata', whose listeners
+ *  call ensureLayers again, and that inner call added the node layers the outer one was
+ *  about to add (logging "Layer … already exists" five times on every page). */
+const ensuring = new WeakSet<MapLibreMap>()
+
 function ensureLayers(
   map: MapLibreMap,
   basemap: MapBackground,
@@ -787,6 +792,25 @@ function ensureLayers(
   resultsSymbology: boolean,
   twodDepthMax = 0.01,
   visibleLinkKinds: Record<LinkKind, boolean> = defaultVisibleLinkKinds(),
+) {
+  if (ensuring.has(map)) return
+  ensuring.add(map)
+  try {
+    addLayers(map, basemap, depthMax, flowMax, runoffMax, resultsSymbology, twodDepthMax, visibleLinkKinds)
+  } finally {
+    ensuring.delete(map)
+  }
+}
+
+function addLayers(
+  map: MapLibreMap,
+  basemap: MapBackground,
+  depthMax: number,
+  flowMax: number,
+  runoffMax: number,
+  resultsSymbology: boolean,
+  twodDepthMax: number,
+  visibleLinkKinds: Record<LinkKind, boolean>,
 ) {
   if (!map.getSource('mesh-2d')) {
     map.addSource('mesh-2d', {
@@ -1401,6 +1425,7 @@ export function NetworkMap({
   compactMeshWgs = null,
   show2dMesh = false,
   show2dDepth = false,
+  twodPalette,
   boundaryGeoJson = null,
   show2dBoundaries = false,
   selectedBoundaryId = null,
@@ -1454,7 +1479,6 @@ export function NetworkMap({
   autoFitNonce = 0,
   fitWgsBoundsRequest = null,
 }: NetworkMapProps) {
-  const coarse = useCoarsePointer()
   // "None" follows the theme: dark in dark mode, light in light mode.
   const theme = useResolvedTheme()
   const basemap = effectiveBasemap(basemapPref, theme)
@@ -2863,7 +2887,7 @@ export function NetworkMap({
       // Visibility is set after setData when depth changes — see applyDepthToMap.
       // Keep paint scale in sync whenever fill should be shown.
       if (map.getLayer('mesh-2d-fill') && showFill) {
-        map.setPaintProperty('mesh-2d-fill', 'fill-color', meshDepthColorExpr(twodDepthMax))
+        map.setPaintProperty('mesh-2d-fill', 'fill-color', meshDepthColorExpr(twodDepthMax, twodPalette))
       }
 
       if (!meshSrc) {
@@ -2967,6 +2991,7 @@ export function NetworkMap({
     show2dDepth,
     twodSnapshot,
     twodDepthMax,
+    twodPalette,
     basemap,
     resultsSymbology,
     visibleLinkKinds,
@@ -3025,6 +3050,7 @@ export function NetworkMap({
 
       layer.setGeometry(compactMeshWgs)
       layer.setOpacity(meshOpacity)
+      layer.setPalette(twodPalette)
       layer.setDepthMax(twodDepthMax)
       const hasDepth = Boolean(show2dDepth && twodBinarySnapshot?.values)
       const showLayer = Boolean(show2dMesh || hasDepth)
@@ -3050,6 +3076,7 @@ export function NetworkMap({
     show2dDepth,
     twodBinarySnapshot,
     twodDepthMax,
+    twodPalette,
     basemap,
     resultsSymbology,
     visibleLinkKinds,
@@ -3657,11 +3684,6 @@ export function NetworkMap({
               <span className="block text-[11.5px] text-muted">{hasStartView ? 'Click to replace it with the current view' : 'Where the map is now, at this zoom'}</span>
             </span>
           </button>
-        </div>
-      )}
-      {IS_VIEWER && !editing && (
-        <div className="pointer-events-none absolute bottom-3 left-3 z-10 map-overlay px-2.5 py-1 text-[11px] text-muted max-md:hidden">
-          {coarse ? 'Drag to pan, pinch to zoom, tap an element for its properties' : 'Drag to pan, scroll to zoom, click an element to see its properties'}
         </div>
       )}
     </div>

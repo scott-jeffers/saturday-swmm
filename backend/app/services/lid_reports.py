@@ -83,13 +83,36 @@ def with_lid_reports(text: str, inp_path: Path) -> tuple[str, bool]:
     return "".join(lines), changed
 
 
+# OpenSWMM 6.0.0a4 rejects comment lines in these sections ("Invalid ... row: ;...").
+_NO_COMMENT_SECTIONS = frozenset({"LID_LAYER_TREATMENT"})
+
+
+def without_engine_rejected_comments(text: str) -> tuple[str, bool]:
+    """Drop full-line comments from sections whose OpenSWMM parser rejects them."""
+    out: list[str] = []
+    section = ""
+    changed = False
+    for ln in text.splitlines(keepends=True):
+        s = ln.strip()
+        if s.startswith("[") and "]" in s:
+            section = s[1 : s.index("]")].upper()
+        elif section in _NO_COMMENT_SECTIONS and s.startswith(";"):
+            changed = True
+            continue
+        out.append(ln)
+    return "".join(out), changed
+
+
 def prepare_run_inp(inp_path: Path) -> Path:
     """The input the engine should run: a hidden copy with LID report files
-    added when the model has LID units, otherwise the model itself."""
+    added when the model has LID units (and comments OpenSWMM can't read
+    removed), otherwise the model itself."""
     from app.services.fs_utils import atomic_write_text
 
     text = inp_path.read_text(encoding="utf-8", errors="replace")
     body, changed = with_lid_reports(text, inp_path)
+    body, stripped = without_engine_rejected_comments(body)
+    changed = changed or stripped
     if not changed:
         return inp_path
     target = inp_path.with_name(f".{inp_path.stem}.run.inp")

@@ -98,6 +98,9 @@ CONTINUITY_TITLES = (
     "Groundwater Continuity",
     "Flow Routing Continuity",
     "Quality Routing Continuity",
+    # OpenSWMM 6 with a 2D surface, and with an aquifer under it ([2D_AQUIFER]).
+    "2D Surface Routing Continuity",
+    "2D Aquifer Continuity",
 )
 # The status report's routing notes, shown as they are written.
 DIAGNOSTIC_TITLES = (
@@ -216,7 +219,7 @@ def _continuity(body: list[str]) -> Optional[float]:
     return None
 
 
-_DOTS = re.compile(r"^\s*(.+?)\s*\.{3,}\s*(.*)$")
+_DOTS = re.compile(r"^\s*(.+?)\s*\.+\s+(\S.*)$")  # "Saturation Excess Return ." has one dot
 
 
 def _continuity_tables(lines: list[str]) -> list[dict[str, Any]]:

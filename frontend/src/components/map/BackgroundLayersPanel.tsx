@@ -9,7 +9,7 @@
 
 import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronUp, Compass, Eye, EyeOff, Globe, Maximize2, Mountain, Paintbrush, Plus, Trash2, Upload } from 'lucide-react'
+import { ChevronDown, ChevronUp, Compass, Eye, EyeOff, Globe, Maximize2, Mountain, Paintbrush, Plus, PlusSquare, Trash2, Upload } from 'lucide-react'
 import { MapContextMenu, type MenuItem } from './MapContextMenu'
 import { ApiError, api, type GisLayer, type GisLayerStyle, type GisWebSource } from '../../api/client'
 import type { FeatureCollection } from 'geojson'
@@ -31,6 +31,7 @@ import {
   readVectorFile,
 } from '../../lib/gisSources'
 import { layerColor } from './layers/GisBackgroundLayer'
+import { AddLayerToModelDialog } from './AddLayerToModelDialog'
 
 function needsCrs(err: unknown): boolean {
   if (!(err instanceof ApiError) || err.status !== 409) return false
@@ -90,6 +91,7 @@ export function BackgroundLayersPanel({
   const [editing, setEditing] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [toModel, setToModel] = useState<GisLayer | null>(null)
 
   const layers = useQuery({ queryKey: ['gis-layers', projectPath], queryFn: api.listGisLayers, enabled: Boolean(projectPath) })
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['gis-layers', projectPath] })
@@ -286,6 +288,7 @@ export function BackgroundLayersPanel({
                     { label: layer.visible ? 'Hide' : 'Show', icon: layer.visible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />, onSelect: () => patch.mutate({ id: layer.id, visible: !layer.visible }) },
                     { label: 'Style and options…', icon: <Paintbrush className="h-3.5 w-3.5" />, onSelect: () => setEditing(layer.id) },
                     ...(layer.bounds && onZoomToLayer ? [{ label: 'Zoom to layer', icon: <Maximize2 className="h-3.5 w-3.5" />, onSelect: () => onZoomToLayer(layer) }] : []),
+                    ...(layer.type === 'vector' ? [{ label: 'Add to the model…', icon: <PlusSquare className="h-3.5 w-3.5" />, onSelect: () => setToModel(layer) }] : []),
                     { kind: 'separator' },
                     { label: 'Move up', icon: <ChevronUp className="h-3.5 w-3.5" />, disabled: i === 0, onSelect: () => move(layer, 1) },
                     { label: 'Move down', icon: <ChevronDown className="h-3.5 w-3.5" />, disabled: i === list.length - 1, onSelect: () => move(layer, -1) },
@@ -379,6 +382,11 @@ export function BackgroundLayersPanel({
                         <Maximize2 className="h-3.5 w-3.5" /> Zoom to
                       </Button>
                     ) : null}
+                    {layer.type === 'vector' ? (
+                      <Button size="sm" variant="ghost" title="Make its features junctions, conduits or subcatchments" onClick={() => setToModel(layer)}>
+                        <PlusSquare className="h-3.5 w-3.5" /> Add to the model
+                      </Button>
+                    ) : null}
                     {src && layer.type !== 'tiles' && src !== projectCrs && src !== 'EPSG:4326' ? (
                       <Button size="sm" variant="ghost" disabled={setFromLayer.isPending} title={`Set the model’s coordinate system to ${src}`} onClick={() => setFromLayer.mutate(src)}>
                         <Compass className="h-3.5 w-3.5" /> Use its CRS
@@ -395,6 +403,7 @@ export function BackgroundLayersPanel({
         })}
       </ul>
       {menu && <MapContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+      {toModel ? <AddLayerToModelDialog layer={toModel} open onOpenChange={(v) => !v && setToModel(null)} /> : null}
 
       <WebLayerDialog
         open={webOpen}

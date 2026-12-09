@@ -25,6 +25,7 @@ type Pyodide = {
     stat: (path: string) => { mode: number; mtime: Date | number; size: number }
     isDir: (mode: number) => boolean
     unlink: (path: string) => void
+    analyzePath: (path: string) => { exists: boolean }
     rmdir: (path: string) => void
   }
 }
@@ -81,7 +82,12 @@ function rmTree(p: Pyodide, dir: string) {
     if (p.FS.isDir(p.FS.stat(full).mode)) {
       rmTree(p, full)
       p.FS.rmdir(full)
-    } else p.FS.unlink(full)
+    } else {
+      p.FS.unlink(full)
+      // A file renamed over another can leave the older one behind under the same name
+      // (an Emscripten file-system quirk): remove that too, or it comes back.
+      for (let i = 0; i < 8 && p.FS.analyzePath(full).exists; i++) p.FS.unlink(full)
+    }
   }
 }
 

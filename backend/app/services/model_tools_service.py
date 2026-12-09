@@ -35,6 +35,10 @@ COLUMNS: dict[str, list[str]] = {
     "INFILTRATION": ["Subcatchment", "Param 1", "Param 2", "Param 3", "Param 4", "Param 5", "Method"],
     "LID_CONTROLS": ["Name", "Type / layer", "Parameters"],
     "LID_USAGE": ["Subcatchment", "LID process", "Number", "Area", "Width", "Init. sat. %", "From imperv %", "To pervious", "Report file", "Drain to", "From pervious %"],
+    "LID_NODES": ["Storage node", "LID control", "Init. sat. %", "Bottom", "Mode"],
+    "LID_NODE_OUTLETS": ["Link", "Layer", "Top / bottom"],
+    "LID_LAYER_TREATMENT": ["LID control", "Layer", "Pollutant", "Removal %", "Decay /day", "Expression"],
+    "LID_RICHARDS": ["LID control", "Layer / OPTIONS", "θr / Cells", "α 1/m / Abs. tol.", "n / Rel. tol.", "l / Max step s", "Ss 1/m"],
     "AQUIFERS": ["Name", "Porosity", "Wilting pt", "Field cap", "Ksat", "K slope", "Tension slope", "ET fraction", "Seepage", "Bottom elev", "Water table", "Unsat. moisture", "Upper evap pattern"],
     "GROUNDWATER": ["Subcatchment", "Aquifer", "Node", "Surface elev", "A1", "B1", "A2", "B2", "A3", "Surface depth", "Threshold elev", "Bottom elev", "Water table", "Unsat. moisture"],
     "GWF": ["Subcatchment", "Flow type", "Expression"],
@@ -445,6 +449,19 @@ def check_model() -> dict[str, Any]:
             add("warning", f"{len(cut)} node(s) have no path to an outfall: {shown}", "node", cut[0])
     elif nodes:
         add("error", "The model has no outfall.", None, None)
+
+    # OpenSWMM 6 storage-node LIDs
+    from app.services import lid_nodes
+
+    if model.sections.get("LID_NODES") or model.sections.get("LID_CONTROLS"):
+        try:
+            from app.services.project_service import project_service
+
+            sim_engine = project_service.get_simulation_engine()
+        except Exception:
+            sim_engine = "openswmm"
+        flow = next((_tokenize(r)[1].upper() for _, r in model.sections.get("OPTIONS", []) if not _is_comment(r) and len(_tokenize(r)) > 1 and _tokenize(r)[0].upper() == "FLOW_UNITS"), "CFS")
+        lid_nodes.check(model, add, us=flow in ("CFS", "GPM", "MGD"), engine=sim_engine)
 
     order = {"error": 0, "warning": 1, "info": 2}
     issues.sort(key=lambda i: order[i["severity"]])

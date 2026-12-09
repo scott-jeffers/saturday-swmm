@@ -7,6 +7,7 @@ import {
   ChartLine,
   Map as MapIcon,
   Mountain,
+  Activity,
   Play,
   Pencil,
   ListChecks,
@@ -94,6 +95,7 @@ import { useFitLevel } from '../hooks/useFitLevel'
 import { subscribeGraphRequests } from '../lib/graphRequest'
 import { FillFromMapMenu } from '../components/map/FillFromMapMenu'
 import type { MeasureMode, MeasureResult } from '../components/map/MeasureTool'
+import { DemTransectCard, type ConduitLine } from '../components/transects/DemTransectCard'
 import { STYLE_KEYS, styleColor, useMapStyle, type StyleKey } from '../lib/mapStyle'
 import { buildAttributes } from '../lib/elementAttributes'
 import { gradColor, gradLegend, gradPosition, gradScale, type LegendRow } from '../lib/graduated'
@@ -151,6 +153,7 @@ import {
 } from '../lib/editUndo'
 import type { FeatureCollection, Position } from 'geojson'
 import { cn } from '../lib/cn'
+import { SURFACE_VARIABLES, surfaceCssGradient, surfaceVariableInfo, type SurfaceVariable } from '../lib/surfaceVariables'
 import { profileWindowGeo } from '../lib/profileWindow'
 import {
   defaultVisibleLinkKinds,
@@ -275,6 +278,13 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const meshOpacity = Number(usePref('mesh-opacity', '1')) || 1
   const [measureMode, setMeasureMode] = useState<MeasureMode | null>(null)
   const [measure, setMeasure] = useState<MeasureResult | null>(null)
+  /** Drawing a transect across a channel (the measure tool's line), for a conduit and to replace a transect. */
+  const [transectDraw, setTransectDraw] = useState<{ link: string | null; replace: string | null } | null>(null)
+  const startTransect = (link: string | null, replace: string | null) => {
+    setTransectDraw({ link, replace })
+    setMeasure(null)
+    setMeasureMode('transect')
+  }
   const customTilesUrl = usePref('custom-tiles-url')
   const [showSubcatchments, setShowSubcatchments] = useState(true)
   const [showLinks, setShowLinks] = useState(true)
@@ -284,6 +294,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [showStorage, setShowStorage] = useState(true)
   const [show2dMesh, setShow2dMesh] = useState(true)
   const [show2dDepth, setShow2dDepth] = useState(true)
+  // What the 2D colours show: flood depth, or groundwater when the run has an aquifer under the mesh.
+  const [twodVariablePick, setTwodVariablePick] = useState<SurfaceVariable>('depth')
   const [show2dBoundaries, setShow2dBoundaries] = useState(false)
   const [showFlowAccum, setShowFlowAccum] = useState(true)
   const [selectedBoundaryId, setSelectedBoundaryId] = useState<string | null>(null)
@@ -324,6 +336,17 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const viewPref = (searchParams.get('panel') ?? 'map') as WorkspaceView
+  // /map?tool=transect&link=C1&transect=XS1: draw a transect across a channel (from the Transects page).
+  useEffect(() => {
+    if (searchParams.get('tool') !== 'transect') return
+    const link = searchParams.get('link')
+    startTransect(link, searchParams.get('transect'))
+    transectZoom.current = link
+    navigate('/map', { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams])
+  // Zoom to that conduit once the network is there.
+  const transectZoom = useRef<string | null>(null)
   // 'series' was its own tab until 0.16; it now lives inside Graphs.
   const view: WorkspaceView = (viewPref as string) === 'series' ? 'charts' : WORKSPACE_VIEWS.includes(viewPref) ? viewPref : 'map'
   const [graphChecked, setGraphChecked] = useState<string[]>([])
@@ -719,6 +742,25 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   })
   const mapStyle = useMapStyle(projectPath)
   const usUnits = ['CFS', 'GPM', 'MGD'].includes(String(project.data?.flow_units ?? 'CFS').toUpperCase())
+  useEffect(() => {
+    const link = transectZoom.current
+    if (!link || !network.data) return
+    transectZoom.current = null
+    setSelection({ object_type: 'link', id: link })
+    // After the map's own first fit to the model's extent.
+    const t = window.setTimeout(() => setZoomNonce((n) => n + 1), 900)
+    return () => window.clearTimeout(t)
+  }, [network.data, transectDraw]) // eslint-disable-line react-hooks/exhaustive-deps
+  /** Conduits as lines in the project CRS, for finding the one a drawn transect crosses. */
+  const conduitLines = useMemo<ConduitLine[]>(
+    () =>
+      transectDraw
+        ? (network.data?.geojson?.features ?? [])
+            .filter((f) => f.properties?.object_type === 'link' && (f.properties?.link_kind ?? 'conduit') === 'conduit' && f.geometry?.type === 'LineString')
+            .map((f) => ({ id: String(f.properties!.id), coords: (f.geometry as GeoJSON.LineString).coordinates.map((c) => [c[0]!, c[1]!] as [number, number]) }))
+        : [],
+    [network.data, transectDraw],
+  )
   const layerCounts = useMemo(() => {
     const c: Partial<Record<StyleKey, number>> = {}
     for (const f of network.data?.geojson?.features ?? []) {
@@ -859,6 +901,22 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
 
   const triangleCount = activeMesh?.counts?.triangles ?? twodInfo.data?.triangle_count ?? 0
 
+  // The surface variables this run wrote: groundwater ones only under a [2D_AQUIFER].
+  const twodVariables = useQuery({
+    queryKey: ['2d-variables', runStatus?.status],
+    queryFn: async () => (await api.getTwoDMetadata()).variables ?? [],
+    enabled: hasTwoDResults,
+    retry: false,
+    staleTime: 60_000,
+  })
+  const surfaceChoices = useMemo(() => {
+    const have = new Map((twodVariables.data ?? []).map((v) => [v.id, v.unit]))
+    return SURFACE_VARIABLES.filter((v) => v.id === 'depth' || have.has(v.id)).map((v) => ({ ...v, unit: have.get(v.id) ?? '' }))
+  }, [twodVariables.data])
+  const twodVariable: SurfaceVariable = surfaceChoices.some((v) => v.id === twodVariablePick) ? twodVariablePick : 'depth'
+  const twodVariableInfo = surfaceVariableInfo(twodVariable)
+  const twodVariableUnit = surfaceChoices.find((v) => v.id === twodVariable)?.unit ?? ''
+
   const {
     period,
     setPeriod,
@@ -890,6 +948,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     hasTwoDResults,
     triangleCount,
     meshSource: 'openswmm',
+    twodVariable,
   })
 
   // Comparing with another scenario / result set (shared with Graphs and Profile).
@@ -1012,7 +1071,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
 
   // 2D velocities for the surface-flow animation (current period only).
   const velPeriod = displayTwodBinary && displayTwodBinary.period >= 0 && !showAllPeaks ? displayTwodBinary.period : null
-  const surfaceFlowWanted = Boolean(showFlowAnim && show2dDepthActive && velPeriod != null && compactMeshWgs)
+  const surfaceFlowWanted = Boolean(showFlowAnim && show2dDepthActive && twodVariable === 'depth' && velPeriod != null && compactMeshWgs)
   const velocity = useQuery({
     queryKey: ['2d-velocity', projectPath, project.data?.inp_path, runStatus?.status, velPeriod],
     queryFn: async () => {
@@ -1900,6 +1959,29 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
               onSelect: () => void runTool('split', { link: t.id, fraction: 0.5 }, (r) => `Split ${t.id}: new junction ${r.node}`).then((r) => r && setSelection({ object_type: 'node', id: String(r.node) })),
             })
             items.push({ label: 'Set length from the map', icon: <Ruler className="h-3.5 w-3.5" />, onSelect: () => void runTool('lengths', { links: [t.id] }, (r) => `Length of ${t.id} is now ${(r.changed as { new: number }[])[0]?.new ?? '?'}`) })
+            items.push({ kind: 'separator' })
+            if (!IS_VIEWER)
+              items.push({
+                label: String(props.shape ?? '').toUpperCase() === 'IRREGULAR' ? 'Redraw its transect from the DEM' : 'Draw a transect from the DEM',
+                hint: 'click both banks',
+                icon: <Activity className="h-3.5 w-3.5" />,
+                onSelect: () =>
+                  void (async () => {
+                    const irregular = String(props.shape ?? '').toUpperCase() === 'IRREGULAR'
+                    const row = irregular ? (await api.getSection('XSECTIONS')).rows?.find((r) => r.values[0] === t.id) : undefined
+                    startTransect(t.id, row?.values[2] ?? null)
+                  })(),
+              })
+            if (String(props.shape ?? '').toUpperCase() === 'IRREGULAR')
+              items.push({
+                label: 'Edit its transect',
+                icon: <Activity className="h-3.5 w-3.5" />,
+                onSelect: () =>
+                  void api.getSection('XSECTIONS').then((x) => {
+                    const name = x.rows?.find((r) => r.values[0] === t.id)?.values[2]
+                    navigate(name ? `/transects?item=${encodeURIComponent(name)}` : '/transects?section=conduits')
+                  }),
+              })
           }
         }
       }
@@ -2144,6 +2226,18 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
           onMesh: setShow2dMesh,
           depth: show2dDepth,
           onDepth: setShow2dDepth,
+          variable: twodVariable,
+          variables: surfaceChoices,
+          onVariable: (v: SurfaceVariable) => {
+            setTwodVariablePick(v)
+            setShow2dDepth(true)
+            // Each variable has its own scale.
+            setLegendOverrides((prev) => {
+              const next = { ...prev }
+              delete next.twodDepthMax
+              return next
+            })
+          },
           hasResults: Boolean(hasTwoDResults),
           opacity: meshOpacity,
           boundaries: show2dBoundaries,
@@ -2568,6 +2662,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                     show2dMesh,
                 )}
                 show2dDepth={show2dDepthActive}
+                twodPalette={twodVariable === 'depth' ? undefined : twodVariableInfo.stops}
                 allowTrianglePick={Boolean(
                   twodInfo.data?.has_mesh &&
                     show2dMesh,
@@ -2741,7 +2836,43 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 ) : null}
               </FloatingWindow>
             ))}
-            {measureMode && (
+            {measureMode === 'transect' && !measure?.done && (
+              <div className="map-overlay pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 px-3 py-1.5 text-[12px]">
+                <span className="text-fg">
+                  {measure?.points ? 'Now click the other bank' : `Click one bank of the channel${transectDraw?.link ? ` at ${transectDraw.link}` : ''}, then the other`}
+                </span>
+                <span className="hidden text-[11px] text-muted md:inline">The ground comes from the DEM · Esc to clear</span>
+                <button type="button" onClick={() => (setMeasureMode(null), setTransectDraw(null))} className="rounded px-1.5 text-muted hover:bg-fg/[0.06] hover:text-fg">
+                  Cancel
+                </button>
+              </div>
+            )}
+            {measureMode === 'transect' && measure?.done && measure.coords.length >= 2 && (
+              <DemTransectCard
+                key={measure.coords.map((c) => c.join(',')).join(';')}
+                coords={measure.coords}
+                crs={projectCrs}
+                us={usUnits}
+                conduits={conduitLines}
+                link={transectDraw?.link}
+                replace={transectDraw?.replace}
+                onClose={() => (setMeasureMode(null), setTransectDraw(null))}
+                onRedraw={() => {
+                  setMeasureMode(null)
+                  requestAnimationFrame(() => (setMeasure(null), setMeasureMode('transect')))
+                }}
+                onSaved={(msg) => {
+                  refreshAfterEdit(queryClient)
+                  toast({ title: msg, description: 'Ctrl+Z undoes it.', tone: 'success' })
+                }}
+                onOpen={(name) => {
+                  setMeasureMode(null)
+                  setTransectDraw(null)
+                  navigate(`/transects?item=${encodeURIComponent(name)}`)
+                }}
+              />
+            )}
+            {measureMode && measureMode !== 'transect' && (
               <div className="map-overlay pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 px-2 py-1.5 text-[12px]">
                 <div className="flex rounded-md bg-fg/[0.06] p-0.5" role="tablist" aria-label="Measure">
                   {(['distance', 'area'] as const).map((m) => (
@@ -2828,6 +2959,11 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
               resultsSymbology={resultsSymbology && canShowResults}
               twodDepthMax={symbology.twodDepthMax}
               show2dDepth={show2dDepthActive}
+              twodLegend={
+                twodVariable === 'depth'
+                  ? undefined
+                  : { label: twodVariableInfo.label, unit: twodVariableUnit, gradient: surfaceCssGradient(twodVariable), zeroLabel: twodVariableInfo.zeroLabel }
+              }
               autoDepthMax={autoSymbology.depthMax}
               autoFlowMax={autoSymbology.flowMax}
               autoRunoffMax={autoSymbology.runoffMax}
@@ -3072,6 +3208,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                   cd={faceInfoQ.data?.cd}
                   couplingArea={faceInfoQ.data?.coupling_area}
                   currentDepth={triangleCurrentDepth}
+                  valueLabel={twodVariable === 'depth' ? 'Depth' : twodVariableInfo.label}
                   depthUnit={
                     displayTwodBinary?.unit ?? displayTwodSnapshot?.unit ?? 'm'
                   }

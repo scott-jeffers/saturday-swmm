@@ -2,8 +2,8 @@
  * Design checks and construction cost, opened from the map's ⋯ menu.
  */
 import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { CheckCircle2, Plus, Trash2, X } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CheckCircle2, Plus, Trash2, Wrench, X } from 'lucide-react'
 import type { Feature } from 'geojson'
 import { api, type ModelNetwork } from '../../api/client'
 import {
@@ -22,7 +22,9 @@ import {
 } from '../../lib/elementAttributes'
 import { getPref, setPref } from '../../lib/prefs'
 import { cn } from '../../lib/cn'
-import { Button } from '../ui'
+import { Button, useToast } from '../ui'
+import { invalidateProjectQueries } from '../../lib/projectQueries'
+import { sizeLabel, suggestDiameter } from '../../lib/pipeSizing'
 import type { Selection, ThematicStyle } from './NetworkMap'
 
 const TARGETS: [Target, string][] = [
@@ -117,7 +119,7 @@ export function ReviewPanel({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {tab === 'cost' && <CostTab features={features} us={us} onThematic={onThematic} />}
-        {tab === 'checks' && <ChecksTab attrs={attrs} us={us} hasResults={Boolean(rpt.data?.available)} onSelectMany={onSelectMany} onThematic={onThematic} />}
+        {tab === 'checks' && <ChecksTab attrs={attrs} features={features} us={us} hasResults={Boolean(rpt.data?.available)} onSelectMany={onSelectMany} onThematic={onThematic} />}
       </div>
     </aside>
   )
@@ -251,12 +253,14 @@ export function loadRules(us: boolean): Rule[] {
 
 function ChecksTab({
   attrs,
+  features,
   us,
   hasResults,
   onSelectMany,
   onThematic,
 }: {
   attrs: Attribute[]
+  features: Feature[]
   us: boolean
   hasResults: boolean
   onSelectMany: (i: NonNullable<Selection>[]) => void
@@ -264,6 +268,7 @@ function ChecksTab({
 }) {
   const [rules, setRules] = useState<Rule[]>(() => loadRules(us))
   const [editing, setEditing] = useState(false)
+  const [resizing, setResizing] = useState(false)
   const { failures, missing } = useMemo(() => runChecks(attrs, rules), [attrs, rules])
   const byRule = new Map<string, typeof failures>()
   for (const f of failures) byRule.set(f.rule.id, [...(byRule.get(f.rule.id) ?? []), f])
@@ -327,11 +332,19 @@ function ChecksTab({
                         .join(', ')}
                       {list.length > 6 ? ` +${list.length - 6}` : ''}
                     </span>
+                    {r.id === 'cap' ? (
+                      <button type="button" className="inline-flex shrink-0 items-center gap-1 text-accent-soft hover:underline" onClick={() => setResizing((v) => !v)} aria-expanded={resizing}>
+                        <Wrench className="h-3 w-3" /> Fix
+                      </button>
+                    ) : null}
                     <button type="button" className="shrink-0 text-accent-soft hover:underline" onClick={() => showOnMap(list)}>
                       Show
                     </button>
                   </div>
                 )}
+                {!editing && r.id === 'cap' && resizing && list.length > 0 ? (
+                  <ResizePipes failures={list} target={r.limit} features={features} attrs={attrs} us={us} onDone={() => setResizing(false)} />
+                ) : null}
                 {!editing && unavailable && <div className="mt-0.5 pl-6 text-muted">Needs results</div>}
               </li>
             )
@@ -350,6 +363,111 @@ function ChecksTab({
             Show all {failures.length}
           </Button>
         )}
+      </div>
+    </div>
+  )
+}
+
+/** Pipes over capacity, each with the next standard size that should bring it under the limit. */
+function ResizePipes({
+  failures,
+  target,
+  features,
+  attrs,
+  us,
+  onDone,
+}: {
+  failures: { id: string; value: number }[]
+  target: number
+  features: Feature[]
+  attrs: Attribute[]
+  us: boolean
+  onDone: () => void
+}) {
+  const qc = useQueryClient()
+  const { toast } = useToast()
+  const cover = attrs.find((a) => a.key === 'd:cover')?.values
+  const minCover = loadRules(us).find((r) => r.id === 'cover')
+  const rows = useMemo(() => {
+    const byId = new Map(features.filter((f) => f.properties?.object_type === 'link').map((f) => [String(f.properties?.id), f.properties as Record<string, unknown>]))
+    return failures
+      .map((f) => {
+        const p = byId.get(f.id)
+        const shape = String(p?.shape ?? '').toUpperCase()
+        const d = Number(p?.diameter)
+        if (!p || shape !== 'CIRCULAR' || !(d > 0)) return { id: f.id, ratio: f.value, d: null, s: null, why: shape && shape !== 'CIRCULAR' ? `${shape.toLowerCase()} section` : 'no diameter' }
+        const s = suggestDiameter(d, f.value, target, us)
+        const c = cover?.get(f.id)
+        // With the inverts kept, a bigger pipe's crown rises by the difference.
+        const newCover = s && c != null ? c - (s.size - d) : null
+        return { id: f.id, ratio: f.value, d, s, newCover, why: s ? null : 'bigger than the largest standard size' }
+      })
+      .sort((a, b) => b.ratio - a.ratio)
+  }, [failures, features, target, us, cover])
+  const fixable = rows.filter((r) => r.s)
+  const [off, setOff] = useState<Set<string>>(new Set())
+  const picked = fixable.filter((r) => !off.has(r.id))
+  const apply = useMutation({
+    mutationFn: () => api.bulkPatch(picked.map((r) => ({ object_type: 'link' as const, id: r.id, patch: { diameter: Number(r.s!.size.toFixed(4)) } }))),
+    onSuccess: (res) => {
+      invalidateProjectQueries(qc)
+      toast({ title: `Resized ${res.changed.length} pipe${res.changed.length === 1 ? '' : 's'}`, description: 'Run the model again to check them. Undo takes it back.', tone: 'success' })
+      onDone()
+    },
+    onError: (e: Error) => toast({ title: 'Couldn’t resize the pipes', description: e.message, tone: 'danger' }),
+  })
+  return (
+    <div className="mt-2 space-y-2 border-t border-border pt-2">
+      <p className="m-0 text-muted">The next standard size that brings each pipe to max/full flow {target} or less, keeping its inverts.</p>
+      <div className="max-h-64 overflow-auto rounded-md border border-border">
+        <table className="w-full text-[11.5px]">
+          <thead className="sticky top-0 bg-elevated text-left text-muted">
+            <tr>
+              <th className="w-6 px-1.5 py-1" />
+              <th className="px-1.5 py-1 font-medium">Pipe</th>
+              <th className="px-1.5 py-1 text-right font-medium">Now</th>
+              <th className="px-1.5 py-1 text-right font-medium">Max/full</th>
+              <th className="px-1.5 py-1 text-right font-medium">To</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-t border-border/60">
+                <td className="px-1.5 py-1">
+                  {r.s ? (
+                    <input
+                      type="checkbox"
+                      checked={!off.has(r.id)}
+                      onChange={() => setOff((o) => { const n = new Set(o); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n })}
+                      aria-label={`Resize ${r.id}`}
+                    />
+                  ) : null}
+                </td>
+                <td className="px-1.5 py-1 text-fg">{r.id}</td>
+                <td className="px-1.5 py-1 text-right tabular-nums text-fg-soft">{r.d ? sizeLabel(r.d, us) : '—'}</td>
+                <td className="px-1.5 py-1 text-right tabular-nums text-danger">{fmt(r.ratio)}</td>
+                <td className="px-1.5 py-1 text-right tabular-nums">
+                  {r.s ? (
+                    <span title={`Expected max/full flow about ${fmt(r.s.expected)}`}>
+                      <span className="font-medium text-fg">{sizeLabel(r.s.size, us)}</span>
+                      {r.newCover != null && minCover?.enabled && r.newCover < minCover.limit ? (
+                        <span className="block text-[10.5px] text-warning">cover {fmt(r.newCover)} {us ? 'ft' : 'm'}</span>
+                      ) : null}
+                    </span>
+                  ) : (
+                    <span className="text-muted">{r.why}</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex items-center justify-between">
+        <button type="button" className="text-muted hover:text-fg" onClick={onDone}>Cancel</button>
+        <Button size="sm" variant="primary" disabled={!picked.length || apply.isPending} onClick={() => apply.mutate()}>
+          {apply.isPending ? 'Resizing…' : `Resize ${picked.length} pipe${picked.length === 1 ? '' : 's'}`}
+        </Button>
       </div>
     </div>
   )

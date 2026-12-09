@@ -181,6 +181,7 @@ export function MapLegend({
   resultsSymbology,
   twodDepthMax,
   show2dDepth,
+  twodLegend,
   autoDepthMax,
   autoFlowMax,
   autoRunoffMax,
@@ -198,6 +199,8 @@ export function MapLegend({
   resultsSymbology: boolean
   twodDepthMax?: number
   show2dDepth?: boolean
+  /** The 2D surface shows a groundwater variable instead of flood depth. */
+  twodLegend?: { label: string; unit: string; gradient: string; zeroLabel?: string }
   autoDepthMax?: number
   autoFlowMax?: number
   autoRunoffMax?: number
@@ -250,13 +253,15 @@ export function MapLegend({
       <p className="mb-2 text-[9px] text-muted">Click a max to set the color scale</p>
       {show2dDepth && twodDepthMax != null && (
         <>
-          <div className="mb-1 text-muted">2D depth{units ? ` (${units.len})` : ''}</div>
+          <div className="mb-1 text-muted">
+            {twodLegend ? `${twodLegend.label}${twodLegend.unit ? ` (${twodLegend.unit})` : ''}` : `2D depth${units ? ` (${units.len})` : ''}`}
+          </div>
           <div
             className="mb-2 h-2 rounded-full"
-            style={{ background: meshDepthCssGradient() }}
+            style={{ background: twodLegend?.gradient ?? meshDepthCssGradient() }}
           />
           <div className="mb-3 flex justify-between text-[10px] text-muted">
-            <span>0</span>
+            <span>{twodLegend?.zeroLabel ?? '0'}</span>
             <LegendMaxControl
               value={twodDepthMax}
               autoValue={autoTwodDepthMax ?? twodDepthMax}

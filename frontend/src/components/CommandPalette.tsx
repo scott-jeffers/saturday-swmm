@@ -56,6 +56,8 @@ export function CommandPalette({ enabled }: { enabled: boolean }) {
             { id: 'p-series', label: 'Series & curves: time series, curves, patterns, dry-weather flow, unit hydrographs', group: 'Go to', run: go('/series') },
             { id: 'p-dwf', label: 'Dry-weather flow', group: 'Go to', run: go('/series?tab=dwf') },
             { id: 'p-quality', label: 'Water quality: pollutants, land uses, buildup, washoff', group: 'Go to', run: go('/quality') },
+            { id: 'p-transects', label: 'Transects: natural channel cross-sections and the conduits that use them', group: 'Go to', run: go('/transects') },
+            { id: 'p-groundwater', label: 'Groundwater: aquifers and subcatchment groundwater flow', group: 'Go to', run: go('/groundwater') },
             ...(IS_VIEWER ? [{ id: 'p-library', label: 'Model library', group: 'Go to', run: go('/library') }] : []),
             { id: 'p-manual', label: 'SWMM manual (opens a new tab)', group: 'Go to', run: () => window.open(MANUAL.home, '_blank', 'noopener') },
             { id: 'p-storm', label: 'Rainfall: NOAA Atlas 14 design storms, rain records', group: 'Go to', run: go('/storm') },

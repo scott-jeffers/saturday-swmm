@@ -20,8 +20,8 @@ from app.services.scenario_service import parse_inp, render_inp
 LINK_SECTIONS = ("CONDUITS", "PUMPS", "ORIFICES", "WEIRS", "OUTLETS")
 NODE_SECTIONS = ("JUNCTIONS", "OUTFALLS", "STORAGE", "DIVIDERS")
 # Sections whose rows are keyed by a node ID (removed with the node on merge).
-NODE_KEYED = NODE_SECTIONS + ("COORDINATES", "INFLOWS", "DWF", "RDII", "TREATMENT")
-LINK_KEYED = LINK_SECTIONS + ("XSECTIONS", "LOSSES", "VERTICES")
+NODE_KEYED = NODE_SECTIONS + ("COORDINATES", "INFLOWS", "DWF", "RDII", "TREATMENT", "LID_NODES")
+LINK_KEYED = LINK_SECTIONS + ("XSECTIONS", "LOSSES", "VERTICES", "LID_NODE_OUTLETS")
 
 
 def _num(s: str) -> Optional[float]:
@@ -274,6 +274,39 @@ class NetworkToolsService:
         if changed:
             self._save(m, f"Set {len(changed)} rim{'s' if len(changed) != 1 else ''} from the DEM")
         return {"changed": changed, "skipped": skipped, "dem_unit": unit, "model_unit": model_unit}
+
+    # ------------------------------------------------- sample the DEM
+    def sample_dem(
+        self,
+        points: list[list[float]],
+        dem_unit: Optional[str] = None,
+        layer_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Ground elevations at points in the project CRS, in the model's length unit.
+
+        For drawing a transect across a channel. ``dem_unit`` is the DEM's height
+        unit, "m" or "ft"; by default the model's own. Points off the DEM give None.
+        """
+        from app.services.gis_service import gis_service
+
+        if not points:
+            raise HTTPException(status_code=400, detail="Give at least one point")
+        if len(points) > 5000:
+            raise HTTPException(status_code=400, detail="At most 5000 points")
+        if any(len(p) < 2 or _num(p[0]) is None or _num(p[1]) is None for p in points):
+            raise HTTPException(status_code=400, detail="Each point is [x, y]")
+        m = self._load()
+        model_unit = "ft" if _us(m) else "m"
+        unit = (dem_unit or model_unit).lower()
+        if unit not in ("m", "ft"):
+            raise HTTPException(status_code=400, detail="dem_unit must be m or ft")
+        conv = 1.0 if unit == model_unit else (1 / 0.3048 if unit == "m" else 0.3048)
+        zs = gis_service.sample_dem_grid([float(p[0]) for p in points], [float(p[1]) for p in points], layer_id=layer_id)
+        return {
+            "z": [None if z is None else round(z * conv, 4) for z in zs],
+            "dem_unit": unit,
+            "model_unit": model_unit,
+        }
 
     # ------------------------------------------------- interpolate inverts
     def interpolate(self, nodes: list[str], links: list[str], keep_rims: bool = True) -> dict[str, Any]:

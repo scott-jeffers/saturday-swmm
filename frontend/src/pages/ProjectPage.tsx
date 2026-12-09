@@ -279,5 +279,10 @@ const EXAMPLE_BLURB: Record<string, string> = {
   'LID sample': 'The sample sewer with seven kinds of green infrastructure: rain gardens, permeable paving, a green roof and more.',
   Bellinge: 'Real network from Odense, Denmark: about 1,000 manholes. 1D only.',
   'Bellinge 2D': 'The same network with a 2D surface mesh for street flooding (OpenSWMM 6).',
+  'Storage-node LID (bioretention cell)':
+    'A parking lot drains to a layered bioretention cell on a storage node, with a valve run by control rules. Compare it with a passive underdrain and a plain pond (OpenSWMM 6).',
+  'Green roof: Richards 1D vs layered':
+    'An extensive green roof on a storage node, run with OpenSWMM 6’s new Richards 1D soil physics and with the layered (SWMM 5 style) model, next to a bare roof.',
   'Downtown Exton 2D flooding': 'Valley Creek through downtown Exton on a 90,000-cell lidar surface: a 100-year cloudburst floods the creek banks and streets. Run it with OpenSWMM 6 (about 2 minutes).',
+  'Valley Creek groundwater (2D aquifer)': "OpenSWMM 6's groundwater under the 2D surface: rain soaks in, the water table rises and feeds the creeks for a day after a 2-year storm. Run it (about 5 minutes) and colour the surface by depth to water table.",
 }

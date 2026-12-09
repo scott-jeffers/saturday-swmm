@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "id": "base",
+      "name": "Smart valve",
+      "parent": null,
+      "inp": "storage-lid.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "Bioretention cell on a storage node; the underdrain valve holds water for 30 hours, then opens."
+    },
+    {
+      "id": "s-passive",
+      "name": "Passive underdrain",
+      "parent": "base",
+      "inp": "scenarios/passive/storage-lid.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "The same cell with the underdrain valve always open (no control rules)."
+    },
+    {
+      "id": "s-pond",
+      "name": "Plain detention pond",
+      "parent": "base",
+      "inp": "scenarios/pond/storage-lid.inp",
+      "created": "2026-12-09T00:00:00+00:00",
+      "description": "The same footprint and outlets as an ordinary storage pond: no media, aggregate or seepage."
+    }
+  ]
+}

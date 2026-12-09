@@ -7,7 +7,9 @@ values line up exactly as on the desktop map) and writes, into <outdir>:
 
     <name>.inp, <name>.rpt, <name>.out   the model and its 1D results
     <name>.ss2d.gz                       mesh + depth per report period (see
-                                         frontend/src/viewer/twod.ts)
+                                         frontend/src/viewer/twod.ts), and any
+                                         groundwater surface variables the run
+                                         wrote (OpenSWMM 6 [2D_AQUIFER])
 
 With ``--scenario ID`` it packages that scenario's run instead and writes only
 ``<name>.rpt``, ``<name>.out`` and ``<name>.ss2d.gz`` (the viewer rebuilds the
@@ -95,6 +97,26 @@ def main() -> int:
             u[v < 0.005] = 0.0
             vel[p, k] = np.rint(np.clip(u, -327.0, 327.0) / VEL_SCALE).astype(np.int16)
 
+    # Other surface variables (groundwater under the mesh), kept as float32 in the API's units.
+    meta = c.get("/api/2d/metadata").json()
+    extra = [v for v in meta.get("variables") or [] if str(v.get("id", "")).startswith("gw_")]
+    extra_blocks: list[bytes] = []
+
+    def values(path: str) -> np.ndarray:
+        # The JSON routes: some groundwater units (ft³/s) aren't ASCII, which the test client can't put in a header.
+        resp = c.get(path)
+        resp.raise_for_status()
+        arr = np.asarray(resp.json()["values"], dtype=np.float64)
+        if arr.size != n_t:
+            raise SystemExit(f"{path}: {arr.size} values for {n_t} triangles")
+        return np.nan_to_num(arr)
+
+    for v in extra:
+        vid = v["id"]
+        e = values(f"/api/2d/envelope?variable={vid}").astype("<f4")
+        rows = np.stack([values(f"/api/2d/snapshot?period={p}&variable={vid}") for p in range(n_p)]).astype("<f4")
+        extra_blocks += [e.tobytes(), rows.tobytes()]
+
     times_sec = periods.get("times_sec") or [float(i) for i in range(n_p)]
     step = float(times_sec[1] - times_sec[0]) if len(times_sec) > 1 else 0.0
     header = {
@@ -113,8 +135,10 @@ def main() -> int:
         "peak_depth_max": float(np.nan_to_num(env).max()),
         "source": Path(tinfo["mesh_file"]).name if tinfo.get("mesh_file") else None,
     }
+    if extra:
+        header["extra"] = [{"id": v["id"], "label": v.get("label") or v["id"], "unit": v.get("unit") or ""} for v in extra]
     hb = json.dumps(header, separators=(",", ":")).encode()
-    head = b"SS2D" + struct.pack("<II", 2, len(hb)) + hb
+    head = b"SS2D" + struct.pack("<II", 3 if extra else 2, len(hb)) + hb
     head += b"\0" * ((-len(head)) % 8)
     payload = b"".join(
         [
@@ -126,6 +150,8 @@ def main() -> int:
             vel.astype("<i2").tobytes(),
         ]
     )
+    if extra:
+        payload += b"\0" * ((-len(payload)) % 4) + b"".join(extra_blocks)
     pkg = out_dir / f"{name}.ss2d.gz"
     with gzip.open(pkg, "wb", compresslevel=9) as f:
         f.write(payload)
@@ -140,7 +166,8 @@ def main() -> int:
             shutil.copy(src, out_dir / f"{name}{ext}")
     print(
         f"{pkg.name}: {pkg.stat().st_size / 1e6:.1f} MB "
-        f"({len(verts):,} vertices, {n_t:,} triangles, {n_p} periods, peak {header['peak_depth_max']:.2f} m)"
+        f"({len(verts):,} vertices, {n_t:,} triangles, {n_p} periods, peak {header['peak_depth_max']:.2f} m"
+        + (f", plus {', '.join(v['id'] for v in extra)})" if extra else ")")
     )
     return 0
 

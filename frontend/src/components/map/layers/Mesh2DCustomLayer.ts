@@ -116,6 +116,7 @@ export class Mesh2DCustomLayer {
   private colorBytes: Uint8Array | null = null
   private pendingPos: Float32Array | null = null
   private depthMax = 0.01
+  private palette: readonly { t: number; c: string }[] | undefined = undefined
   private visible = true
   private geometryKey = ''
   private pendingDepths: Float32Array | null = null
@@ -139,6 +140,13 @@ export class Mesh2DCustomLayer {
 
   setDepthMax(max: number) {
     this.depthMax = Math.max(max, 0.001)
+    if (this.pendingDepths && !this.meshOnly) this.setDepths(this.pendingDepths)
+  }
+
+  /** Colour stops of the variable shown (surfaceVariables.ts); undefined = flood depth. */
+  setPalette(palette: readonly { t: number; c: string }[] | undefined) {
+    if (palette === this.palette) return
+    this.palette = palette
     if (this.pendingDepths && !this.meshOnly) this.setDepths(this.pendingDepths)
   }
 
@@ -240,7 +248,7 @@ export class Mesh2DCustomLayer {
       this.map?.triggerRepaint()
       return
     }
-    fillTriangleColorsRgba8(values, this.depthMax, this.colorBytes)
+    fillTriangleColorsRgba8(values, this.depthMax, this.colorBytes, this.palette)
     this.uploadColors()
     this.map?.triggerRepaint()
   }

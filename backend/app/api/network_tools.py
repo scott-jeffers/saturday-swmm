@@ -34,6 +34,12 @@ class Rims(BaseModel):
     layer_id: Optional[str] = None
 
 
+class SampleDem(BaseModel):
+    points: list[list[float]]
+    dem_unit: Optional[str] = None
+    layer_id: Optional[str] = None
+
+
 class Merge(BaseModel):
     keep: str
     remove: str
@@ -75,6 +81,11 @@ def lengths(body: Links) -> dict[str, Any]:
 @router.post("/rims-from-dem")
 def rims_from_dem(body: Rims) -> dict[str, Any]:
     return network_tools_service.rims_from_dem(body.nodes or None, body.dem_unit, body.layer_id)
+
+
+@router.post("/sample-dem")
+def sample_dem(body: SampleDem) -> dict[str, Any]:
+    return network_tools_service.sample_dem(body.points, body.dem_unit, body.layer_id)
 
 
 @router.post("/interpolate")
