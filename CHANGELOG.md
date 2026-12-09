@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Smoother 2D flood playback**
+- Flood depths on the 2D surface now fade from one report step to the next during playback instead of jumping. Cells that wet or dry fade in and out. Turned off when the system asks for reduced motion.
+- Flow particles on the 2D surface now come on by themselves the first time a model's 2D depths are shown, if the run saved velocities. The Flow lines toggle still turns them off.
+
 **Map flies to a model when you open it**
 - Opening another model while one is open now moves the map to the new model with the same fly-over animation as Zoom to model extent, so there's no need to press it yourself. Before, Saturday-SWMM Online stayed on the old model's view and the desktop jumped with no transition. A model with a saved start view flies to that view instead. Reloading still opens in place, and the flight is skipped when the system asks for reduced motion.
 
