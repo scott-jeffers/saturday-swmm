@@ -7,8 +7,9 @@
 import type { Map as MapLibreMap } from 'maplibre-gl'
 import { MESH2D_CUSTOM_LAYER_ID } from './Mesh2DCustomLayer'
 import { NETWORK3D_CUSTOM_LAYER_ID } from './Network3DCustomLayer'
+import { SURFACE_FLOW_LAYER_ID } from './SurfaceFlowLayer'
 
-/** Keep 2D flood fill above subcatchments so depth colors stay visible. */
+/** Keep 2D flood fill above subcatchments so depth colors stay visible, and its flow lines on top of it. */
 export function pinMeshLayersAboveSubs(map: MapLibreMap): void {
   const anchor = map.getLayer('links')
     ? 'links'
@@ -16,7 +17,7 @@ export function pinMeshLayersAboveSubs(map: MapLibreMap): void {
       ? 'subs-fill'
       : undefined
   if (!anchor) return
-  for (const id of [MESH2D_CUSTOM_LAYER_ID, 'mesh-2d-fill', 'mesh-2d-outline']) {
+  for (const id of [MESH2D_CUSTOM_LAYER_ID, 'mesh-2d-fill', 'mesh-2d-outline', SURFACE_FLOW_LAYER_ID]) {
     if (map.getLayer(id)) map.moveLayer(id, anchor)
   }
 }
