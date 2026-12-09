@@ -17,6 +17,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - **Subcatchments** is a table of every subcatchment's groundwater: aquifer, receiving node, surface elevation and the lateral and deep flow coefficients, with optional aquifer overrides. **Add groundwater** gives many subcatchments groundwater at once, draining to their outlet nodes, with starting levels taken from the node's invert and rim. A panel shows the lateral flow equation and what each row will send to its node at the start of a run.
 - A banner shows when the simulation options ignore groundwater, with a button to turn it back on.
 
+**Worst case across storms**
+- New section in Runs: **Worst case**. Pick a scenario and the storms it has run under, and every node, link, storage unit and subcatchment shows its worst result over those storms (max depth and HGL, flooding, surcharge, max/full flow, velocity, storage % full, peak runoff) with the storm that gave it.
+- Each storm says how many links and nodes it governs, and the four headline numbers (flood volume, flooded and surcharged nodes, surcharged conduits) name their storm too. Tick storms off to leave them out.
+- Click an element to see it on the map, right-click for Show in Graphs, find one by name, or save the table as CSV. Works online and on the desktop.
+
 **Fixes**
 - Radio: the station button in the status bar now opens the station list above it. It used to open below the bottom of the window, so no stations showed. Clicking the button again now closes the list instead of reopening it.
 - Saturday-SWMM Online: the "Drag to pan, scroll to zoom, click an element to see its properties" hint is gone from the bottom of the map.

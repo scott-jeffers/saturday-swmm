@@ -37,6 +37,7 @@ def tables() -> dict:
         "rpt_diagnostic_titles": list(rs.DIAGNOSTIC_TITLES),
         "out_vars": {"node": osv._NODE_VARS, "link": osv._LINK_VARS, "subcatchment": osv._SUB_VARS},
         "compare_tables": {t: [kind, cols] for t, (kind, cols) in ra.COMPARE_TABLES.items()},
+        "envelope_tables": {t: [kind, cols, zero] for t, (kind, cols, zero) in ra.ENVELOPE_TABLES.items()},
         "summary_keys": list(ra.SUMMARY_KEYS),
     }
 
