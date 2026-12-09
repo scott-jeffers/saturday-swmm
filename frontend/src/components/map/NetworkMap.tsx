@@ -182,6 +182,8 @@ interface NetworkMapProps {
   surfaceFlow?: SurfaceField | null
   /** Draw 2D flood depths as water (ripples, foam, caustics) rather than a colour ramp. */
   twodWaterLook?: boolean
+  /** Water look strength: 0 is the default see-through water, 1 nearly opaque. */
+  twodWaterStrength?: number
   /** Cell velocities for the water look's foam (the period shown). */
   twodVelocity?: { vx: Float32Array; vy: Float32Array } | null
   /** Extruded OpenStreetMap buildings (OpenFreeMap vector tiles). */
@@ -1407,6 +1409,7 @@ export function NetworkMap({
   meshOpacity = 1,
   surfaceFlow = null,
   twodWaterLook = false,
+  twodWaterStrength = 0,
   twodVelocity = null,
   show3DBuildings = false,
   buildingStyle = DEFAULT_BUILDING_STYLE,
@@ -3099,6 +3102,7 @@ export function NetworkMap({
       layer.setDepthMax(twodDepthMax)
       const hasDepth = Boolean(show2dDepth && twodBinarySnapshot?.values)
       layer.setWaterLook(Boolean(twodWaterLook && hasDepth && !twodPalette), isLightBasemap(basemap))
+      layer.setWaterStrength(twodWaterStrength)
       layer.setVelocity(twodVelocity?.vx ?? null, twodVelocity?.vy ?? null)
       const showLayer = Boolean(show2dMesh || hasDepth)
       layer.setVisible(showLayer)
@@ -3129,6 +3133,7 @@ export function NetworkMap({
     visibleLinkKinds,
     meshOpacity,
     twodWaterLook,
+    twodWaterStrength,
     twodVelocity,
     changeMode,
   ])

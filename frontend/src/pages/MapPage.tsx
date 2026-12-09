@@ -280,6 +280,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const meshOpacity = Number(usePref('mesh-opacity', '1')) || 1
   /** Flood depths drawn as water (ripples, foam, caustics); off = the colour ramp. */
   const waterLook = usePref('mesh-water-look', '1') === '1'
+  const waterStrength = Math.min(1, Math.max(0, Number(usePref('mesh-water-strength', '0')) || 0))
   const buildingStyleRaw = usePref('map-building-style', '')
   const buildingStyle = useMemo(() => parseBuildingStyle(buildingStyleRaw), [buildingStyleRaw])
   const [measureMode, setMeasureMode] = useState<MeasureMode | null>(null)
@@ -2283,6 +2284,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
           opacity: meshOpacity,
           waterLook,
           onWaterLook: (v: boolean) => setPref('mesh-water-look', v ? '1' : '0'),
+          waterStrength,
+          onWaterStrength: (v: number) => setPref('mesh-water-strength', String(v)),
           boundaries: show2dBoundaries,
           onBoundaries: (v: boolean) => {
             setShow2dBoundaries(v)
@@ -2649,6 +2652,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 meshOpacity={meshOpacity}
                 surfaceFlow={surfaceFlow}
                 twodWaterLook={waterLook && !showAllPeaks}
+                twodWaterStrength={waterStrength}
                 twodVelocity={waterVelWanted && velocity.data && displayTwodBinary?.values && velocity.data.vx.length === displayTwodBinary.values.length ? velocity.data : null}
                 showLabels={showLabels}
                 show3DBuildings={show3DBuildings && !crsUnconfirmed}
