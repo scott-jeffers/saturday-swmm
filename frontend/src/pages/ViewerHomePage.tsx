@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } fro
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, useToast } from '../components/ui'
 import { DOWNLOAD_URL } from '../lib/mode'
-import { addGisVectorLayer, addGisWebLayer, closeProject, getProject, setLidReports, setProjectFiles, subscribe, updateResult } from '../viewer/store'
+import { addGisVectorLayer, addGisWebLayer, closeProject, getProject, setLidReports, setProjectFiles, setResultTwoD, subscribe, updateResult } from '../viewer/store'
 import { fingerprint } from '../lib/fingerprint'
 import { loadExampleScenarios } from '../viewer/exampleScenarios'
 import { setCompareTarget } from '../lib/compare'
@@ -25,7 +25,7 @@ const EXAMPLES = {
   drexel: ['drexel/drexel.inp', 'drexel/drexel-nolid.rpt', 'drexel/drexel-nolid.out', 'drexel/drexel.rpt', 'drexel/drexel.out'],
   phl: ['philly-sanitary/philly-sanitary.inp', 'philly-sanitary/philly-sanitary-rehab.rpt', 'philly-sanitary/philly-sanitary-rehab.out', 'philly-sanitary/philly-sanitary.rpt', 'philly-sanitary/philly-sanitary.out'],
   ext: ['exton/exton.inp', 'exton/exton-culverts.rpt', 'exton/exton-culverts.out', 'exton/exton.rpt', 'exton/exton.out'],
-  ext2d: ['exton-2d/exton-2d.inp', 'exton-2d/exton-2d.rpt', 'exton-2d/exton-2d.out', 'exton-2d/exton-2d.ss2d.gz'],
+  ext2d: ['exton-2d/exton-2d.inp', 'exton-2d/exton-2d-wider.rpt', 'exton-2d/exton-2d-wider.out', 'exton-2d/exton-2d.rpt', 'exton-2d/exton-2d.out', 'exton-2d/exton-2d.ss2d.gz'],
   gr: ['green-roof/green-roof.inp', 'green-roof/green-roof-richards.rpt', 'green-roof/green-roof-richards.out', 'green-roof/green-roof.rpt', 'green-roof/green-roof.out'],
   gw: ['exton-groundwater/exton-groundwater.inp', 'exton-groundwater/exton-groundwater.rpt', 'exton-groundwater/exton-groundwater.out', 'exton-groundwater/exton-groundwater.ss2d.gz'],
   slid: ['storage-lid/storage-lid.inp', 'storage-lid/storage-lid-pond.rpt', 'storage-lid/storage-lid-pond.out', 'storage-lid/storage-lid-passive.rpt', 'storage-lid/storage-lid-passive.out', 'storage-lid/storage-lid.rpt', 'storage-lid/storage-lid.out'],
@@ -99,12 +99,15 @@ const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>> = {
 /**
  * Examples with two or more runs (a design and its alternatives), opened named and ready to compare.
  * `other` is the run compared against; `more` are further alternatives, in the order of their scenarios.
+ * `twod`: the alternative has its own 2D results, <stem><other>.ss2d.gz.
  */
-const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: string; label: string; other: string; otherLabel: string; more?: { other: string; otherLabel: string }[]; lid: boolean }>> = {
+const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: string; label: string; other: string; otherLabel: string; more?: { other: string; otherLabel: string }[]; lid: boolean; twod?: boolean }>> = {
   lid: { dir: 'lid-sample', stem: 'lid-sample', label: 'With LID', other: '-nolid', otherLabel: 'No LID (fully impervious)', lid: true },
   drexel: { dir: 'drexel', stem: 'drexel', label: 'With LID', other: '-nolid', otherLabel: 'No LID (campus today)', lid: true },
   phl: { dir: 'philly-sanitary', stem: 'philly-sanitary', label: 'Existing system', other: '-rehab', otherLabel: 'Bustleton I/I reduction', lid: false },
   ext: { dir: 'exton', stem: 'exton', label: 'Existing system', other: '-culverts', otherLabel: 'Upsized culverts', lid: false },
+  // The alternative has its own 2D results: <stem><other>.ss2d.gz.
+  ext2d: { dir: 'exton-2d', stem: 'exton-2d', label: 'Existing creek', other: '-wider', otherLabel: 'Wider creek', lid: false, twod: true },
   // Storage-node LIDs have no per-unit LID reports, so lid is false.
   gr: { dir: 'green-roof', stem: 'green-roof', label: 'Layered (SWMM style)', other: '-richards', otherLabel: 'Richards 1D', lid: false },
   slid: { dir: 'storage-lid', stem: 'storage-lid', label: 'Smart valve', other: '-passive', otherLabel: 'Passive underdrain', more: [{ other: '-pond', otherLabel: 'Plain detention pond' }], lid: false },
@@ -148,9 +151,9 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     tags: ['1,800+ links', 'Built from public GIS', 'Checked against USGS', 'Live GIS layers', '2 runs to compare'],
   },
   {
-    key: 'ext2d', thumb: 'exton-2d', title: 'Downtown Exton 2D flood', place: 'Exton, Pennsylvania, United States', size: 'About 16 MB',
-    about: 'The Exton model with a 90,000-cell street and floodplain surface on 2024 USGS lidar. In a 100-year cloudburst Valley Creek leaves its banks through downtown and Lionville Run ponds behind Lincoln Highway. Play it to watch the water spread and drain.',
-    tags: ['2D surface mesh', 'Creek floodplain flooding', 'Lidar terrain', 'OpenSWMM 6'],
+    key: 'ext2d', thumb: 'exton-2d', title: 'Downtown Exton 2D flood', place: 'Exton, Pennsylvania, United States', size: 'About 26 MB',
+    about: 'The Exton model with a 90,000-cell street and floodplain surface on 2024 USGS lidar. In a 100-year cloudburst Valley Creek leaves its banks through downtown and Lionville Run ponds behind Lincoln Highway. A second run widens the creek channels, and the flooded area halves.',
+    tags: ['2D surface mesh', 'Creek floodplain flooding', 'Lidar terrain', 'OpenSWMM 6', '2 runs to compare'],
   },
   {
     key: 'gw', thumb: 'exton-groundwater', title: 'Valley Creek groundwater', place: 'Exton, Pennsylvania, United States', size: 'About 21 MB',
@@ -224,6 +227,15 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
             await setLidReports(lid.id, reports)
           } catch {
             /* the example still opens without them */
+          }
+        }
+        if (nolid && pair.twod) {
+          try {
+            const name = `${pair.stem}${pair.other}.ss2d.gz`
+            const r = await fetch(`${import.meta.env.BASE_URL}examples/${pair.dir}/${name}`)
+            if (r.ok) await setResultTwoD(nolid.id, new File([await r.blob()], name))
+          } catch {
+            /* the example still opens, with the base run's 2D results only */
           }
         }
         if (nolid) {

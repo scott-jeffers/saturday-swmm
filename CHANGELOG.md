@@ -9,6 +9,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - The time bar has a speed button next to the step arrows: click it for ½×, 1×, 2× or 4× (Shift+click or right-click goes back). The choice is remembered.
 - At 2× and 4×, a model that can't draw every step in time (a large 2D mesh) skips steps to hold the speed. At 1× and ½× every step is shown. The 2D depth fade shortens to match.
 
+**Exton 2D: a before and after**
+- The Downtown Exton 2D example has a second scenario, **Wider creek**: the creek channels on the mesh widened 2.5 times at bank-full (benched, same depth and slope). In the 100-year cloudburst the flooded area drops from about 47 to 23 acres and the deepest water from 2.2 to 1.5 m.
+- In the browser viewer the example opens with both runs, ready to compare. Each run shows its own 2D flood depths, so switching between them on the map shows the flooding shrink.
+- The browser viewer can now hold 2D results for each run, not just one set per model.
+- Fixed: the map kept showing the previous run's 2D depths for a large mesh after switching to another scenario or run.
+
 **New example: blue-green roofs vs green roofs**
 - A synthetic city block with three identical streets: conventional roofs, green roofs and blue-green roofs (storage-node LIDs with a smart, rule-run restrictor), each over an undersized sewer coupled to a 2D street surface. Play the 100-year storm and watch the conventional and green streets flood while the blue-green street stays almost dry.
 - Scenarios for contributing area (1:1, 2:1, 4:1, 8:1), a passive outlet, Richards 1D and SWMM 5 style subcatchment LIDs; three storms each. On the start page as **Blue-green roofs vs green roofs**.

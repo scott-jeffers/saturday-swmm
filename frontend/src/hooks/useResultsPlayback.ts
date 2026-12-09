@@ -211,6 +211,8 @@ export function useResultsPlayback({
     envelope: showAllPeaks,
     variable: twodVariable,
     source: meshSource,
+    // Refetched periods (after a run, or switching scenario or run) mean other results.
+    resultsKey: `${inpPath ?? ''}|${String(runStatus ?? '')}|${twodPeriods.dataUpdatedAt}`,
   })
 
   // Colour scale of a groundwater variable: its largest value over the whole run.
