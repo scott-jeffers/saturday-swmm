@@ -165,7 +165,7 @@ export function downloadReviewPackage() {
  *  to the computer means the project .zip, not just the open .inp. */
 export function isFolderProject(): boolean {
   const files = Object.keys(getProject()?.projectFiles ?? {})
-  return files.includes('scenarios.json') || files.some((f) => f.startsWith('storms/'))
+  return files.includes('scenarios.json') || files.includes('graphs.json') || files.some((f) => f.startsWith('storms/'))
 }
 
 /** A fingerprint of the whole project folder, to tell whether the last .zip saved is still current. */
