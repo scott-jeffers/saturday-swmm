@@ -4,9 +4,11 @@
  * Like InfoDrainage's simulation health report, but over every scenario × storm at once.
  */
 import { useQuery } from '@tanstack/react-query'
+import { ListChecks } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { api, type HealthIssue, type RunMatrix } from '../../api/client'
 import { useElementMenu } from '../ElementMenu'
+import { loadRules } from '../map/ReviewPanel'
 import { Panel } from '../ui'
 import { focusOnMap } from '../../lib/mapFocus'
 import { cn } from '../../lib/cn'
@@ -103,5 +105,40 @@ export function ProblemElements({ matrix }: { matrix: RunMatrix }) {
       )}
       {menu.element}
     </Panel>
+  )
+}
+
+/**
+ * The current run's design check failures that a fix can resolve, with a link to Design checks on the map:
+ * pipes over capacity open the panel with Fix (resize) ready.
+ */
+export function DesignChecksLink() {
+  const navigate = useNavigate()
+  const project = useQuery({ queryKey: ['project'], queryFn: api.currentProject })
+  const rpt = useQuery({ queryKey: ['rpt-summary', 'review', project.data?.has_out], queryFn: api.getRptSummary, retry: false, enabled: Boolean(project.data?.has_out) })
+  if (!rpt.data?.available) return null
+  const us = ['CFS', 'GPM', 'MGD'].includes(String(project.data?.flow_units ?? 'CFS').toUpperCase())
+  const cap = loadRules(us).find((r) => r.id === 'cap')
+  const t = rpt.data.tables?.find((x) => x.title === 'Link Flow Summary')
+  const col = t?.columns.indexOf('Max/Full Flow') ?? -1
+  const over = cap?.enabled && t && col >= 0 ? t.rows.filter((r) => typeof r[col] === 'number' && (r[col] as number) > cap.limit).map((r) => String(r[0])) : []
+  return (
+    <div className={cn('mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-4 py-2.5 text-[12.5px]', over.length ? 'border-warning/40 bg-warning/[0.06]' : 'border-border')}>
+      <ListChecks className={cn('h-4 w-4 shrink-0', over.length ? 'text-warning' : 'text-muted')} />
+      <span className="min-w-0 flex-1 text-fg-soft">
+        {over.length ? (
+          <>
+            <span className="font-medium text-fg">{over.length === 1 ? '1 pipe is' : `${over.length.toLocaleString()} pipes are`} over capacity</span> in the run you’re viewing
+            {' '}({over.slice(0, 5).join(', ')}
+            {over.length > 5 ? ` +${over.length - 5}` : ''}).
+          </>
+        ) : (
+          'Check pipe capacity, velocity, slope, cover and flooding against your rules.'
+        )}
+      </span>
+      <button type="button" className="shrink-0 font-medium text-accent-soft hover:underline" onClick={() => navigate(over.length ? '/map?tool=checks&fix=cap' : '/map?tool=checks')}>
+        {over.length ? 'Resize them in Design checks' : 'Open Design checks'}
+      </button>
+    </div>
   )
 }
