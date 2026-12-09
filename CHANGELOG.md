@@ -20,6 +20,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Three scenarios: **Smart valve** (base), **Passive underdrain** and **Plain detention pond**. Against the pond, the smart valve cuts the peak outflow from 0.55 to 0.44 cfs, the runoff volume by 32 % and TSS by 61 %. The passive underdrain removes the most TSS but peaks at 1.19 cfs. Illustrative values, not a design.
 - Rebuild and re-run with `python scripts/build_storage_lid_example.py`.
 
+**Model library**
+- The 78 models in Bob Dickinson's library whose stored results (.out) come from a failed SWMM run are greyed out with a "Can't open" button, and hovering one says which SWMM error the run hit. The catalog builder now reads the last 8 bytes of each .out to find them. The "Only models with results" filter leaves them out.
+
 ## [0.63.0] - 2026-12-08
 
 A redesigned Graphs tab, quick graphs and profiles on the map, scenario delete, a simpler Rainfall page with design storms and climate adjustments, a Profile and LID upgrade, the Downtown Exton 2D flood example, and fixes from an end-to-end check of the whole app.
