@@ -8,7 +8,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 **2D boundary conditions on the right edges**
 - Boundary conditions set under Settings → 2D boundaries were saved against the wrong side of each triangle: OpenSWMM numbers a triangle's edges by the vertex opposite them, and the app numbered them corner to corner. Most rows landed on interior sides, which OpenSWMM ignores, so water couldn't leave the mesh there and the edge stayed a wall.
 - Models saved before the fix are recognised and show their boundaries where they were drawn. **Check model** warns about them, and **Settings → 2D boundaries → Fix edge numbering** rewrites the file (one step to undo).
-- The Bellinge 2D and blue-green roof examples are fixed and re-run.
+- The Bellinge 2D, Exton groundwater and blue-green roof examples are fixed, and the groundwater and blue-green runs are redone.
 
 **Downtown Exton 2D example remeshed with MeshKit**
 - The Downtown Exton 2D flood example now uses a HydroCouple MeshKit mesh in place of the regular 20 ft grid. It has 11,000 cells instead of 90,000: fine along the creeks and at every storm-sewer structure, and coarse on open ground. The run window is now 11:00 to 14:30, ending after the 13:45 peak. A run takes under a minute (47 s, or 29 s for Wider creek), where it used to take 2.5 minutes. The flooded area (38 vs 36 acres over 0.5 ft) and peak water levels (median difference 0.02 ft) match the old grid. The online example is now about 18 MB to download instead of 26 MB.
