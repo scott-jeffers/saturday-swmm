@@ -72,6 +72,11 @@ export type UseResultsPlaybackArgs = {
   meshSource?: Mesh2DSource
   /** What the 2D colours show: flood depth, or a groundwater variable (surfaceVariables.ts). */
   twodVariable?: string
+  /**
+   * Draw any mesh, not only large ones, with the compact WebGL layer: the water
+   * look lives there, so a small mesh would otherwise fall back to the heat map.
+   */
+  preferCompactMesh?: boolean
 }
 
 export function useResultsPlayback({
@@ -86,6 +91,7 @@ export function useResultsPlayback({
   triangleCount,
   meshSource = 'openswmm',
   twodVariable: twodVariableArg = 'depth',
+  preferCompactMesh = false,
 }: UseResultsPlaybackArgs) {
   // A live run streams flood depth only.
   const twodVariable = liveActive ? 'depth' : twodVariableArg
@@ -94,7 +100,7 @@ export function useResultsPlayback({
   const [playing, setPlaying] = useState(false)
   const [showAllPeaks, setShowAllPeaks] = useState(false)
 
-  const largeMesh = triangleCount >= MESH_LARGE_THRESHOLD
+  const largeMesh = triangleCount >= MESH_LARGE_THRESHOLD || (preferCompactMesh && triangleCount > 0)
 
   // Scrubbing waits for the slider to settle; playback steps (up to 4× speed,
   // about 110 ms apart) load at once or the debounce would never fire.

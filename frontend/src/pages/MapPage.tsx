@@ -73,6 +73,7 @@ import { PrintMapDialog } from '../components/map/PrintMapDialog'
 import { ElementChart } from '../components/results/PinnedChart'
 import { FloatingWindow } from '../components/FloatingWindow'
 import { getPref, setPref, usePref } from '../lib/prefs'
+import { parseBuildingStyle, type BuildingStyle } from '../components/map/layers/buildings'
 import { DEFAULT_TERRAIN_EXAGGERATION } from '../components/map/layers/terrain'
 import { showCurrentGraph } from '../lib/graphs'
 import { useT } from '../lib/i18n'
@@ -279,6 +280,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const meshOpacity = Number(usePref('mesh-opacity', '1')) || 1
   /** Flood depths drawn as water (ripples, foam, caustics); off = the colour ramp. */
   const waterLook = usePref('mesh-water-look', '1') === '1'
+  const buildingStyleRaw = usePref('map-building-style', '')
+  const buildingStyle = useMemo(() => parseBuildingStyle(buildingStyleRaw), [buildingStyleRaw])
   const [measureMode, setMeasureMode] = useState<MeasureMode | null>(null)
   const [measure, setMeasure] = useState<MeasureResult | null>(null)
   /** Drawing a transect across a channel (the measure tool's line), for a conduit and to replace a transect. */
@@ -967,6 +970,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     triangleCount,
     meshSource: 'openswmm',
     twodVariable,
+    // The water look is drawn by the compact mesh layer, at any mesh size.
+    preferCompactMesh: waterLook,
   })
 
   // Comparing with another scenario / result set (shared with Graphs and Profile).
@@ -2240,6 +2245,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     showLabels,
     onShowLabels: (v) => setPref('map-labels2', v ? '1' : '0'),
     show3DBuildings,
+    buildingStyle,
+    onBuildingStyle: (patch: Partial<BuildingStyle>) => setPref('map-building-style', JSON.stringify({ ...buildingStyle, ...patch })),
     onShow3DBuildings: (v) => setPref(`map-buildings:${viewKey}`, v ? '1' : '0'),
     terrain: {
       hillshade: showHillshade,
@@ -2645,6 +2652,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 twodVelocity={waterVelWanted && velocity.data && displayTwodBinary?.values && velocity.data.vx.length === displayTwodBinary.values.length ? velocity.data : null}
                 showLabels={showLabels}
                 show3DBuildings={show3DBuildings && !crsUnconfirmed}
+                buildingStyle={buildingStyle}
                 showHillshade={showHillshade && !crsUnconfirmed}
                 show3DTerrain={show3DTerrain && !crsUnconfirmed}
                 showHaze={showHaze}

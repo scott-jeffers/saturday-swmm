@@ -21,7 +21,6 @@ import type {
   TwoDSnapshotResponse,
   TwoDBinarySnapshot,
 } from '../../api/client'
-import { MESH_LARGE_THRESHOLD } from '../../lib/meshConstants'
 import type { CompactMeshWgs } from '../../lib/meshGeoJson'
 import { findTriangleAt, triangleRingWgs } from '../../lib/pickTriangle'
 import {
@@ -64,6 +63,7 @@ import type { DrawMode } from './MapToolbar'
 import { BLANK_DARK, BLANK_LIGHT, CANVAS_MAXZOOM, CARTO_ATTRIBUTION, CARTO_TILES, effectiveBasemap, emptyStyle, ESRI_IMAGERY, ESRI_LABELS, ESRI_ROADS, isLightBasemap, TOPO_PAPER, type BasemapMode, type MapBackground } from './MapCanvas'
 import { syncTopo, TOPO_HILLSHADE_PAINT } from './layers/topo'
 import { followTilt, syncHaze } from './layers/haze'
+import { applyBuildingStyle, buildingMinZoom, buildingPaint, DEFAULT_BUILDING_STYLE, type BuildingStyle } from './layers/buildings'
 import { useResolvedTheme } from '../../lib/theme'
 import { getPref } from '../../lib/prefs'
 import {
@@ -129,7 +129,7 @@ interface NetworkMapProps {
   /** 2D triangle mesh GeoJSON already in WGS84 (unique verts reprojected once). */
   meshGeoJson?: FeatureCollection | null
   /**
-   * Compact WGS84 mesh for large meshes (≥ MESH_LARGE_THRESHOLD).
+   * Compact WGS84 mesh for large meshes (≥ MESH_LARGE_THRESHOLD), or any mesh while the water look is on.
    * When set with enough triangles, depth uses Mesh2DCustomLayer (not GeoJSON fill).
    */
   compactMeshWgs?: CompactMeshWgs | null
@@ -186,6 +186,8 @@ interface NetworkMapProps {
   twodVelocity?: { vx: Float32Array; vy: Float32Array } | null
   /** Extruded OpenStreetMap buildings (OpenFreeMap vector tiles). */
   show3DBuildings?: boolean
+  /** Look of the 3D buildings (opacity, draw distance, colour, height). */
+  buildingStyle?: BuildingStyle
   /** Shaded relief from streamed elevation tiles, under the model (Google-style Terrain). */
   showHillshade?: boolean
   /** 3D terrain: the ground rises when the map is tilted; the model sits on it. */
@@ -1475,6 +1477,7 @@ export function NetworkMap({
   twodWaterLook = false,
   twodVelocity = null,
   show3DBuildings = false,
+  buildingStyle = DEFAULT_BUILDING_STYLE,
   showHillshade = false,
   show3DTerrain = false,
   showHaze = false,
@@ -1711,9 +1714,8 @@ export function NetworkMap({
   const network3dLayerRef = useRef<Network3DCustomLayer | null>(null)
   const network3dPitchedRef = useRef(false)
 
-  const useCustomMesh =
-    Boolean(compactMeshWgs) &&
-    (compactMeshWgs?.triangles.length ?? 0) >= MESH_LARGE_THRESHOLD
+  // The page passes a compact mesh for large meshes, and for any mesh while the water look is on.
+  const useCustomMesh = Boolean(compactMeshWgs) && (compactMeshWgs?.triangles.length ?? 0) > 0
 
   handlersRef.current.useCustomMesh = useCustomMesh
   handlersRef.current.compactMeshWgs = compactMeshWgs
@@ -2740,7 +2742,6 @@ export function NetworkMap({
         // painted over it regardless of depth, which wrapped subcatchment fills
         // around the buildings. Above them, buildings stand on the ground.
         // Very faint over 3D pipes, so the network underneath stays readable.
-        const opacity = showNetwork3D ? 0.16 : 0.65
         if (!map.getLayer('buildings-3d')) {
           const before = ['measure-fill', 'draw-temp-fill'].find((id) => map.getLayer(id))
           map.addLayer(
@@ -2749,21 +2750,15 @@ export function NetworkMap({
               type: 'fill-extrusion',
               source: 'ofm',
               'source-layer': 'building',
-              minzoom: 13,
-              paint: {
-                'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6],
-                'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-                'fill-extrusion-color': light ? '#d6d3d1' : '#334155',
-                'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0, 14.5, opacity],
-              },
+              minzoom: buildingMinZoom(buildingStyle),
+              paint: buildingPaint(buildingStyle, light, showNetwork3D),
             },
             before,
           )
         } else {
           placeBuildings(map)
           map.setLayoutProperty('buildings-3d', 'visibility', 'visible')
-          map.setPaintProperty('buildings-3d', 'fill-extrusion-color', light ? '#d6d3d1' : '#334155')
-          map.setPaintProperty('buildings-3d', 'fill-extrusion-opacity', ['interpolate', ['linear'], ['zoom'], 13, 0, 14.5, opacity])
+          applyBuildingStyle(map, 'buildings-3d', buildingStyle, light, showNetwork3D)
         }
         // Buildings only read in 3D: tilt once when they're first turned on.
         if (!buildingsTiltedRef.current && map.getPitch() < 20) {
@@ -2775,7 +2770,7 @@ export function NetworkMap({
       }
     }
     return whenMapStyleReady(map, apply)
-  }, [show3DBuildings, basemap, showNetwork3D])
+  }, [show3DBuildings, basemap, showNetwork3D, buildingStyle])
 
   // Terrain shading: streamed elevation tiles, drawn right above the basemap.
   useEffect(() => {
@@ -2925,7 +2920,7 @@ export function NetworkMap({
   // (c+d) 2D mesh geometry + flood depth coloring
   // Deps intentionally exclude 1D depthMax/flowMax/runoffMax — those change on every
   // out-snapshot fetch and would re-run this effect (and used to cancel pending depth applies).
-  // Large meshes (≥ MESH_LARGE_THRESHOLD) use Mesh2DCustomLayer instead — see effect below.
+  // Meshes passed as compactMeshWgs use Mesh2DCustomLayer instead — see effect below.
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
