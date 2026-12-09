@@ -5,6 +5,14 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**2D meshes from HydroCouple MeshKit**
+- Settings → 2D meshing now uses [MeshKit](https://github.com/HydroCouple/Meshkit), Caleb Buahin's mesher from the OpenSWMM GUI instead of a regular triangle grid. The mesh follows the drawn area exactly (no jagged edge), keeps cell edges along creeks, ditches and other open channels, and sizes cells from the DEM: small where the ground bends, growing to the largest size on flat open ground.
+- Set a **largest** and a **smallest** cell. Cells are smallest along the channels and any line layers you pick under **Also follow lines from** (streets, curbs, walls). **Terrain tolerance** sets how closely the mesh follows the DEM.
+- **Manholes on the mesh**: every junction inside the area gets its own vertex and is coupled to the surface ([2D_VERTEX_NODE_MAP]), so water can surcharge out of the sewers onto the streets and drain back in. Turn it off to mesh the surface alone, as before.
+- The preview reports the cell sizes, how many nodes sit on the mesh and the MeshKit version. The old 100,000-triangle limit is now 250,000 cells.
+- Example builders can call the same generator: `mesh_generate_service.build(polygon=…, max_size=…, breaklines=…, fixed_points=…, dem_path=…)`. The examples already shipped keep their meshes.
+- MeshKit is pinned to 0.3.0. `backend/app/services/meshkit_adapter.py` is the only code that talks to it and says how to take a new release.
+
 **Saturday-SWMM Online: Norfolk coastal flooding example**
 - A new start-page example of The Hague in Norfolk, Virginia, built from USGS lidar, the City of Norfolk's storm sewers and the NOAA Sewells Point tide gauge. Six runs, ready to compare: a king tide with no rain, where the sea backs up through the drains; the same tide with check valves on the outfalls; the king tide on 2050 and 2100 sea levels; Hurricane Ophelia's surge with rain; and Ophelia with a tide gate and check valves.
 

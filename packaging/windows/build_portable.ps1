@@ -97,7 +97,7 @@ if (-not (Test-Path (Join-Path $Ex "sample.inp"))) { throw "examples missing" }
 & $PyExe -m compileall -q (Join-Path $Stage "app") | Out-Null
 
 # --- 5. Smoke test: imports, then start the app and run both engines --------------
-& $PyExe -c "import app.main, openswmm.engine, pyswmm, rasterio, h5py; print('imports ok')"
+& $PyExe -c "import app.main, openswmm.engine, meshkit, pyswmm, rasterio, h5py; print('imports ok')"
 if ($LASTEXITCODE -ne 0) { throw "import check failed" }
 & $PyExe (Join-Path $PSScriptRoot "smoke_test.py") $Stage
 if ($LASTEXITCODE -ne 0) { throw "smoke test failed" }

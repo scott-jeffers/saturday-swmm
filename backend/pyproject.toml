@@ -5,6 +5,7 @@ description = "Local FastAPI backend for Saturday-SWMM"
 requires-python = ">=3.10"
 dependencies = [
     "openswmm>=6.0.0a2",
+    "hydrocouple.meshkit==0.3.0",
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.32.0",
     "pydantic>=2.0",

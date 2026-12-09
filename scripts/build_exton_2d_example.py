@@ -11,9 +11,9 @@ around the crossroads of Lincoln Highway (Business US 30) and Pottstown Pike (PA
 * Terrain: USGS 3DEP 1 m lidar (2024, ``PA_17County_D24``), read straight from the
   USGS staged-products bucket and averaged to 5 ft. Each mesh vertex takes the
   ground height under it.
-* Mesh: a regular 20 ft triangle grid (the same layout as the app's own mesh
-  generator), clipped to the valley floor. Manning's n follows NLCD 2021
-  imperviousness: about 0.016 on pavement, up to 0.06 on grass and woods.
+* Mesh: a regular 20 ft triangle grid, clipped to the valley floor (the app's mesh layout
+  when this example was made; the app now meshes with HydroCouple MeshKit). Manning's n
+  follows NLCD 2021 imperviousness: about 0.016 on pavement, up to 0.06 on grass and woods.
 * Coupling: every storm-sewer structure and creek node on the mesh exchanges water
   with the surface, both ways. Creek cross-sections stop at their banks inside the
   mesh, so water that leaves the channel runs out over the floodplain in 2D
@@ -190,22 +190,39 @@ def mannings_from_nlcd(xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
 
 # ---------------------------------------------------------------- mesh
 def build_mesh(dem: Path):
-    import app.services.mesh_generate_service as mg
+    """The shipped example's regular 20 ft grid, kept here so the example rebuilds as published.
 
+    The app itself now meshes with HydroCouple MeshKit (app/services/mesh_generate_service.py);
+    this example predates that and keeps its uniform grid so its results stay comparable.
+    """
     poly = Polygon(AOI)
     minx, miny, maxx, maxy = poly.bounds
-    nx, ny, _ = mg.estimate_grid(minx, miny, maxx, maxy, CELL_FT)
+    nx = int((maxx - minx) / CELL_FT) + 1
+    ny = int((maxy - miny) / CELL_FT) + 1
     gx = minx + np.arange(nx) * CELL_FT
     gy = miny + np.arange(ny) * CELL_FT
     X, Y = np.meshgrid(gx, gy)
-    z = sample(dem, X.ravel(), Y.ravel())
-    mg.MAX_TRIANGLES = 10 ** 7  # a build script, not the interactive generator
-    mesh = mg.mesh_generate_service.build(
-        minx=minx, miny=miny, maxx=maxx, maxy=maxy, cell_size=CELL_FT, mannings_n=0.03,
-        elevations=[float(v) for v in z], polygon=[tuple(p) for p in AOI],
-    )
-    verts = np.array(mesh.vertices, dtype="float64")
-    tris = np.array([t[:3] for t in mesh.triangles], dtype="int64")
+    tris = []
+    for iy in range(ny - 1):
+        for ix in range(nx - 1):
+            v00, v10 = iy * nx + ix, iy * nx + ix + 1
+            v01, v11 = (iy + 1) * nx + ix, (iy + 1) * nx + ix + 1
+            if (ix + iy) % 2 == 0:
+                tris += [(v00, v10, v11), (v00, v11, v01)]
+            else:
+                tris += [(v00, v10, v01), (v10, v11, v01)]
+    tris = np.array(tris, dtype="int64")
+    xs, ys = X.ravel(), Y.ravel()
+    # Keep triangles whose centroid is on the valley floor, then renumber their vertices.
+    cx, cy = xs[tris].mean(axis=1), ys[tris].mean(axis=1)
+    keep = np.array([poly.covers(Point(x, y)) for x, y in zip(cx, cy)])
+    tris = tris[keep]
+    used = np.unique(tris)
+    renum = np.full(len(xs), -1, dtype="int64")
+    renum[used] = np.arange(len(used))
+    tris = renum[tris]
+    z = sample(dem, xs[used], ys[used])
+    verts = np.column_stack([xs[used], ys[used], z]).astype("float64")
     cx = verts[tris, 0].mean(axis=1)
     cy = verts[tris, 1].mean(axis=1)
     n = mannings_from_nlcd(cx, cy)

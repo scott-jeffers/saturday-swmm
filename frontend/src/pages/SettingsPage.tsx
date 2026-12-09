@@ -39,7 +39,7 @@ const SETTINGS_SECTIONS: { id: string; label: string; group: string; icon: typeo
   { id: 's-engine', label: 'Engine', group: 'Engine and 2D', icon: Cpu, desktop: true, blurb: 'Which engine runs the model.' },
   { id: 's-2d', label: '2D solver', group: 'Engine and 2D', icon: Grid3x3, desktop: true, blurb: 'Written to [2D_OPTIONS]. Does not rebuild the mesh.' },
   { id: 's-bc', label: '2D boundaries', group: 'Engine and 2D', icon: Grid3x3, desktop: true, blurb: 'Where water can leave the 2D surface.' },
-  { id: 's-mesh', label: '2D meshing', group: 'Engine and 2D', icon: Grid3x3, desktop: true, blurb: 'How the surface mesh is built. Draw the mesh area on the Map.' },
+  { id: 's-mesh', label: '2D meshing', group: 'Engine and 2D', icon: Grid3x3, desktop: true, blurb: 'How the surface mesh is built, with HydroCouple MeshKit. Draw the mesh area on the Map.' },
   { id: 's-app', label: 'Preferences', group: 'App', icon: Palette, blurb: 'Theme, language, subcatchment flow length and what the map shows while a run goes.' },
 ]
 /** Old links (#s-swmm, #s-all) go to General. */
@@ -235,42 +235,41 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
     })
   }
 
-  const meshEstimate = useMemo(() => {
-    const poly = mesh.aoiPolygon
-    if (!poly || poly.length < 3 || mesh.cellSize <= 0) return null
-    const xs = poly.map((p) => p[0])
-    const ys = poly.map((p) => p[1])
-    const w = Math.max(...xs) - Math.min(...xs)
-    const h = Math.max(...ys) - Math.min(...ys)
-    if (w <= 0 || h <= 0) return null
-    const nx = Math.floor(w / mesh.cellSize) + 1
-    const ny = Math.floor(h / mesh.cellSize) + 1
-    if (nx < 2 || ny < 2) return { nx, ny, triangles: 0, tooSmall: true as const }
-    return {
-      nx,
-      ny,
-      triangles: (nx - 1) * (ny - 1) * 2,
-      tooSmall: false as const,
+  /** Vector layers that can guide the mesh: lines (streets, curbs) and polygon outlines (buildings, walls). */
+  const breaklineLayers = useMemo(
+    () =>
+      (gisLayers.data?.layers ?? []).filter(
+        (l) => l.type === 'vector' && (l.geometry_types ?? []).some((g) => /LineString|Polygon/.test(g)),
+      ),
+    [gisLayers.data?.layers],
+  )
+
+  const meshRequest = () => {
+    if (!mesh.aoiPolygon || mesh.aoiPolygon.length < 3) {
+      throw new Error('Draw a polygon AOI on the Map first (grid tool)')
     }
-  }, [mesh.aoiPolygon, mesh.cellSize])
+    return {
+      polygon: mesh.aoiPolygon,
+      cell_size: mesh.cellSize,
+      min_cell_size: mesh.minCellSize,
+      terrain_tolerance: mesh.terrainTolerance,
+      follow_channels: mesh.followChannels,
+      pin_nodes: mesh.pinNodes,
+      breakline_layer_ids: mesh.breaklineLayerIds.filter((id) => breaklineLayers.some((l) => l.id === id)),
+      dem_layer_id: mesh.demId || null,
+      mannings_n: mesh.mannings,
+    }
+  }
 
   const previewMesh = useMutation({
-    mutationFn: () => {
-      if (!mesh.aoiPolygon || mesh.aoiPolygon.length < 3) {
-        throw new Error('Draw a polygon AOI on the Map first (grid tool)')
-      }
-      return api.previewTwoDMesh({
-        polygon: mesh.aoiPolygon,
-        cell_size: mesh.cellSize,
-        dem_layer_id: mesh.demId || null,
-        mannings_n: mesh.mannings,
-      })
-    },
+    mutationFn: () => api.previewTwoDMesh(meshRequest()),
     onSuccess: (data) => {
       patchMeshSettings({ preview: data })
       toast({
         title: 'Mesh preview',
-        description: `${data.counts.triangles.toLocaleString()} triangles`,
+        description:
+          `${data.counts.triangles.toLocaleString()} triangles` +
+          (data.counts.nodes_on_mesh ? `, ${data.counts.nodes_on_mesh} nodes on the mesh` : ''),
         tone: 'success',
       })
     },
@@ -279,18 +278,7 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
   })
 
   const generateMesh = useMutation({
-    mutationFn: () => {
-      if (!mesh.aoiPolygon || mesh.aoiPolygon.length < 3) {
-        throw new Error('Draw a polygon AOI on the Map first (grid tool)')
-      }
-      return api.generateTwoDMesh({
-        polygon: mesh.aoiPolygon,
-        cell_size: mesh.cellSize,
-        dem_layer_id: mesh.demId || null,
-        mannings_n: mesh.mannings,
-        replace: true,
-      })
-    },
+    mutationFn: () => api.generateTwoDMesh({ ...meshRequest(), replace: true }),
     onSuccess: (data) => {
       patchMeshSettings({ preview: null })
       void queryClient.invalidateQueries({ queryKey: ['2d-info'] })
@@ -509,19 +497,88 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
                   ))}
                 </select>
               </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block text-[11px] text-muted">
+                  Largest cell
+                  <input
+                    type="number"
+                    min={0.5}
+                    step={0.5}
+                    className="field mt-1 h-7 text-[12px]"
+                    value={mesh.cellSize}
+                    onChange={(e) => patchMeshSettings({ cellSize: Number(e.target.value) || 1 })}
+                  />
+                </label>
+                <label className="block text-[11px] text-muted">
+                  Smallest cell
+                  <input
+                    type="number"
+                    min={0.1}
+                    step={0.5}
+                    className="field mt-1 h-7 text-[12px]"
+                    placeholder={String(mesh.cellSize / 2)}
+                    value={mesh.minCellSize ?? ''}
+                    onChange={(e) =>
+                      patchMeshSettings({ minCellSize: e.target.value === '' ? null : Number(e.target.value) || null })
+                    }
+                  />
+                </label>
+              </div>
+              <p className="text-[10px] text-muted">
+                Cells are smallest along creeks and break lines and grow to the largest size on open ground.
+              </p>
               <label className="block text-[11px] text-muted">
-                Cell size
+                Terrain tolerance ({twodOpts.data?.length_unit ?? 'm'})
                 <input
                   type="number"
-                  min={0.5}
-                  step={0.5}
+                  min={0}
+                  step={0.05}
                   className="field mt-1 h-7 text-[12px]"
-                  value={mesh.cellSize}
+                  placeholder={twodOpts.data?.length_unit === 'ft' ? '0.33' : '0.1'}
+                  value={mesh.terrainTolerance ?? ''}
                   onChange={(e) =>
-                    patchMeshSettings({ cellSize: Number(e.target.value) || 1 })
+                    patchMeshSettings({ terrainTolerance: e.target.value === '' ? null : Math.max(0, Number(e.target.value) || 0) })
                   }
                 />
+                <span className="mt-0.5 block text-[10px]">
+                  Cells shrink where the ground departs from the mesh by more than this. 0 ignores the terrain.
+                </span>
               </label>
+              <label className="flex items-center justify-between gap-3 text-[12px] text-fg">
+                <span>
+                  Follow creeks and channels
+                  <span className="block text-[10px] text-muted">Cell edges run along open-channel links.</span>
+                </span>
+                <Switch checked={mesh.followChannels} onCheckedChange={(v) => patchMeshSettings({ followChannels: v })} />
+              </label>
+              <label className="flex items-center justify-between gap-3 text-[12px] text-fg">
+                <span>
+                  Manholes on the mesh
+                  <span className="block text-[10px] text-muted">A vertex at each junction, coupled to the surface.</span>
+                </span>
+                <Switch checked={mesh.pinNodes} onCheckedChange={(v) => patchMeshSettings({ pinNodes: v })} />
+              </label>
+              {breaklineLayers.length > 0 && (
+                <fieldset className="text-[11px] text-muted">
+                  <legend className="mb-1">Also follow lines from</legend>
+                  {breaklineLayers.map((l) => (
+                    <label key={l.id} className="flex items-center gap-2 text-[12px] text-fg">
+                      <input
+                        type="checkbox"
+                        checked={mesh.breaklineLayerIds.includes(l.id)}
+                        onChange={(e) =>
+                          patchMeshSettings({
+                            breaklineLayerIds: e.target.checked
+                              ? [...mesh.breaklineLayerIds, l.id]
+                              : mesh.breaklineLayerIds.filter((id) => id !== l.id),
+                          })
+                        }
+                      />
+                      <span className="truncate">{l.name}</span>
+                    </label>
+                  ))}
+                </fieldset>
+              )}
               <label className="block text-[11px] text-muted">
                 Manning&apos;s n
                 <input
@@ -535,11 +592,14 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
                   }
                 />
               </label>
-              {meshEstimate && (
+              {mesh.preview && (
                 <p className="text-[11px] text-muted">
-                  {meshEstimate.tooSmall
-                    ? 'AOI too small for this cell size'
-                    : `≤${meshEstimate.triangles.toLocaleString()} triangles before clip (${meshEstimate.nx}×${meshEstimate.ny} verts)`}
+                  Preview: {mesh.preview.counts.triangles.toLocaleString()} triangles
+                  {mesh.preview.sizes?.smallest != null && mesh.preview.sizes?.largest != null
+                    ? `, ${mesh.preview.sizes.smallest.toFixed(1)} to ${mesh.preview.sizes.largest.toFixed(1)} across`
+                    : ''}
+                  {mesh.preview.counts.nodes_on_mesh ? `, ${mesh.preview.counts.nodes_on_mesh} nodes on the mesh` : ''}
+                  {mesh.preview.mesher ? ` · ${mesh.preview.mesher}` : ''}
                 </p>
               )}
               <div className="flex flex-wrap gap-1">
@@ -556,12 +616,7 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
                   size="sm"
                   variant="primary"
                   className="flex-1"
-                  disabled={
-                    !mesh.aoiPolygon ||
-                    generateMesh.isPending ||
-                    Boolean(meshEstimate?.tooSmall) ||
-                    (meshEstimate != null && meshEstimate.triangles > 100_000)
-                  }
+                  disabled={!mesh.aoiPolygon || generateMesh.isPending}
                   onClick={() => {
                     if (twodInfo.data?.has_mesh) {
                       const ok = window.confirm(
