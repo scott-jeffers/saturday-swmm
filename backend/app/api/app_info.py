@@ -91,7 +91,7 @@ def _examples_dir() -> Path | None:
     return None
 
 
-_EXAMPLE_LABELS = {"Bellinge_SWMM": "Bellinge", "Bellinge-2D": "Bellinge 2D", "LID_Sample": "LID sample", "Drexel_Campus": "Drexel campus (LID)", "Philadelphia_Sanitary": "Northeast Philadelphia sanitary sewers", "Exton_Stormwater": "Downtown Exton stormwater", "Exton_2D": "Downtown Exton 2D flooding", "Storage_LID": "Storage-node LID (bioretention cell)", "Exton_Groundwater": "Valley Creek groundwater (2D aquifer)", "Green_Roof_Richards": "Green roof: Richards 1D vs layered", "Blue_Green_Roof_Block": "Blue-green vs green roofs (2D street flooding)", "Tools_Tour": "Tools tour (design checks, worst case, statistics)", "Philadelphia_Rivers": "Philadelphia's two rivers (2D tide)", "Philadelphia_Citywide": "All of Philadelphia (sewers, pumps, LIDs, 2D)"}
+_EXAMPLE_LABELS = {"Bellinge_SWMM": "Bellinge", "Bellinge-2D": "Bellinge 2D", "LID_Sample": "LID sample", "Drexel_Campus": "Drexel campus (LID)", "Philadelphia_Sanitary": "Northeast Philadelphia sanitary sewers", "Exton_Stormwater": "Downtown Exton stormwater", "Exton_2D": "Downtown Exton 2D flooding", "Valley_Creek": "Valley Creek 1D-2D (whole watershed)", "Storage_LID": "Storage-node LID (bioretention cell)", "Exton_Groundwater": "Valley Creek groundwater (2D aquifer)", "Green_Roof_Richards": "Green roof: Richards 1D vs layered", "Blue_Green_Roof_Block": "Blue-green vs green roofs (2D street flooding)", "Tools_Tour": "Tools tour (design checks, worst case, statistics)", "Philadelphia_Rivers": "Philadelphia's two rivers (2D tide)", "Philadelphia_Citywide": "All of Philadelphia (sewers, pumps, LIDs, 2D)"}
 
 
 @router.get("/examples")
@@ -107,7 +107,7 @@ def examples() -> list[dict[str, Any]]:
             continue
         name = "Sample model" if folder == root else _EXAMPLE_LABELS.get(folder.name, folder.name.replace("_", " "))
         out.append({"name": name, "path": str(folder)})
-    order = {"Sample model": 0, "LID sample": 1, "Drexel campus (LID)": 2, "Tools tour (design checks, worst case, statistics)": 2.2, "Storage-node LID (bioretention cell)": 2.5, "Northeast Philadelphia sanitary sewers": 3, "Downtown Exton stormwater": 4, "Downtown Exton 2D flooding": 5, "Valley Creek groundwater (2D aquifer)": 6, "Blue-green vs green roofs (2D street flooding)": 6.5, "Philadelphia's two rivers (2D tide)": 6.7, "Bellinge": 7, "Bellinge 2D": 8}
+    order = {"Sample model": 0, "LID sample": 1, "Drexel campus (LID)": 2, "Tools tour (design checks, worst case, statistics)": 2.2, "Storage-node LID (bioretention cell)": 2.5, "Northeast Philadelphia sanitary sewers": 3, "Downtown Exton stormwater": 4, "Downtown Exton 2D flooding": 5, "Valley Creek 1D-2D (whole watershed)": 5.5, "Valley Creek groundwater (2D aquifer)": 6, "Blue-green vs green roofs (2D street flooding)": 6.5, "Philadelphia's two rivers (2D tide)": 6.7, "Bellinge": 7, "Bellinge 2D": 8}
     return sorted(out, key=lambda e: (order.get(e["name"], 9), e["name"]))
 
 

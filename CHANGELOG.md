@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**New example: Valley Creek 1D-2D flood**
+- The whole 20.6-square-mile Valley Creek watershed, from Exton to its mouth at Downingtown, in one 1D-2D model built from public GIS. All 2,460 storm pipes the county publishes (sizes and depths estimated, and labelled so), every creek and lidar-traced swale, 232 road culverts and 97 detention basins run in 1D, coupled at 4,225 junctions to a 106,000-cell MeshKit surface that is finer along the creeks and main roads.
+- One storm: the 100-year 1-hour cloudburst (2.83 in), run from 11:00 to 16:30. A run takes about 4 minutes. About 180 acres flood more than 6 inches deep.
+- Build it with `scripts/build_valley_creek_example.py` and `scripts/build_valley_creek_2d.py`. The shared Exton builder now copes with braided creek reaches, creek beds below the outlet (a lidar quarry pit is filled), self-loop reaches and repeated basin curve depths.
+
 **Flow lines: pick pipes, 2D surface or both**
 - On a model with a 2D surface, the Flow lines row has a small menu: **Pipes + 2D**, **Pipes** or **2D surface**. It is remembered.
 - Pipe droplets are easier to see: a little larger, with a darker rim so they show on pale pipes. Every pipe with flow animates again from street level out to about a neighbourhood view; only the citywide view keeps to the busier pipes.

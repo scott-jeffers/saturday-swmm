@@ -49,6 +49,8 @@ const EXAMPLES = {
   phr: ['philly-rivers/philly-rivers.inp', 'philly-rivers/philly-rivers.rpt', 'philly-rivers/philly-rivers.out', 'philly-rivers/philly-rivers.ss2d.gz'],
   // The whole city: every sewer, pump and LID, coupled to a 2D surface of the city and both rivers.
   phc: ['philly-citywide/philly-citywide.inp', 'philly-citywide/philly-citywide.rpt', 'philly-citywide/philly-citywide.out', 'philly-citywide/philly-citywide.ss2d.gz'],
+  // The whole Valley Creek watershed: every county storm sewer, creek and culvert on a 2D surface.
+  vc: ['valley-creek/valley-creek.inp', 'valley-creek/valley-creek.rpt', 'valley-creek/valley-creek.out', 'valley-creek/valley-creek.ss2d.gz'],
   slid: ['storage-lid/storage-lid.inp', 'storage-lid/storage-lid-pond.rpt', 'storage-lid/storage-lid-pond.out', 'storage-lid/storage-lid-passive.rpt', 'storage-lid/storage-lid-passive.out', 'storage-lid/storage-lid.rpt', 'storage-lid/storage-lid.out'],
   // The 10-year run last, so it opens as the current run (Design checks read it).
   tour: ['tools-tour/tools-tour.inp', 'tools-tour/tools-tour-year.rpt', 'tools-tour/tools-tour-year.out', 'tools-tour/tools-tour-100yr.rpt', 'tools-tour/tools-tour-100yr.out', 'tools-tour/tools-tour-2yr.rpt', 'tools-tour/tools-tour-2yr.out', 'tools-tour/tools-tour.rpt', 'tools-tour/tools-tour.out'],
@@ -72,6 +74,7 @@ const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   nfk: 'EPSG:2284',
   phr: 'EPSG:2272',
   phc: 'EPSG:2272',
+  vc: 'EPSG:2272',
 }
 
 /** Background GIS layers some examples open with (GeoJSON in lon/lat, under examples/). */
@@ -113,6 +116,15 @@ const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>> = {
     { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
     { web: { kind: 'arcgis', url: 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:11' }, name: 'Parcels (Chester County, PASDA)', visible: false, opacity: 0.8 },
     { web: { kind: 'arcgis', url: 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:14' }, name: 'Buildings (Chester County, PASDA)', visible: false, opacity: 0.8 },
+  ],
+  vc: [
+    { file: 'valley-creek/gis/watershed.geojson', name: 'Valley Creek watershed (USGS StreamStats)', visible: true, style: { color: '#0ea5e9', fill_opacity: 0, line_width: 2 } },
+    { file: 'valley-creek/gis/streams.geojson', name: 'Streams (USGS NHD)', visible: false, style: { color: '#38bdf8', line_width: 2.5, label_field: 'name' } },
+    { file: 'valley-creek/gis/detention_basins.geojson', name: 'Detention basins (county inventory)', visible: false, style: { color: '#16a34a', fill_opacity: 0.25, line_width: 1 } },
+    { file: 'valley-creek/gis/storm_pipes.geojson', name: 'Storm pipes, as published (Chester County)', visible: false, style: { color: '#8b5cf6', line_width: 1.5 } },
+    { file: 'valley-creek/gis/storm_outfalls.geojson', name: 'MS4 outfalls, as published (Chester County)', visible: false, style: { color: '#e4572e', point_radius: 4, label_field: 'id' } },
+    { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: true, opacity: 0.5 },
+    { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
   ],
   ext2d: [
     { file: 'exton/gis/streams.geojson', name: 'Streams (USGS NHD)', visible: false, style: { color: '#38bdf8', line_width: 2.5, label_field: 'name' } },
@@ -194,6 +206,11 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     key: 'ext2d', thumb: 'exton-2d', title: 'Downtown Exton 2D flood', place: 'Exton, Pennsylvania, United States', size: 'About 18 MB',
     about: 'The Exton model with an 11,000-cell MeshKit street and floodplain surface on 2024 USGS lidar. In a 100-year cloudburst Valley Creek leaves its banks through downtown and Lionville Run ponds behind Lincoln Highway. A second run widens the creek channels, and the flooded area drops by more than half.',
     tags: ['2D surface mesh', 'Creek floodplain flooding', 'Lidar terrain', 'OpenSWMM 6', '2 runs to compare'],
+  },
+  {
+    key: 'vc', thumb: 'valley-creek', title: 'Valley Creek 1D-2D flood', place: 'Exton to Downingtown, Pennsylvania, United States', size: 'About 37 MB',
+    about: 'The whole 20.6-square-mile Valley Creek watershed in one model: all 2,460 of the county’s published storm pipes (sizes and depths estimated), every creek and lidar-traced swale, 232 road culverts and 97 detention basins, on a 106,000-cell MeshKit surface. Watch a 100-year 1-hour cloudburst flood the streets, surcharge the pipes and run down the creek to Downingtown.',
+    tags: ['Whole watershed', 'All county pipes', '2D surface mesh', 'Lidar terrain', 'OpenSWMM 6'],
   },
   {
     key: 'phr', thumb: 'philly-rivers', title: 'Philadelphia’s two rivers', place: 'Philadelphia, United States', size: 'About 12 MB',
