@@ -82,7 +82,8 @@ import {
 } from './layers/bridges'
 import { groundSampler } from './layers/demSampler'
 import { useResolvedTheme } from '../../lib/theme'
-import { getPref } from '../../lib/prefs'
+import { getPref, usePref } from '../../lib/prefs'
+import { groundMetres, readoutText, triangleUnder } from './cursorReadout'
 import {
   pinDemLayersBelowOverlays,
   gisVectorLayerIds,
@@ -2427,6 +2428,73 @@ export function NetworkMap({
     }
   }, [])
 
+  // Bottom-right readout: ground elevation, and the 2D cell's depth and WSE, under the pointer.
+  const readoutOn = usePref('map-cursor-readout', '1') !== '0'
+  const readoutElRef = useRef<HTMLDivElement | null>(null)
+  const readoutAtRef = useRef<{ lng: number; lat: number } | null>(null)
+  const readoutDataRef = useRef({ twodSnapshot, twodBinarySnapshot, show2dDepth, wgsMesh: meshGeoJson ?? null, compactMeshWgs })
+  readoutDataRef.current = { twodSnapshot, twodBinarySnapshot, show2dDepth, wgsMesh: meshGeoJson ?? null, compactMeshWgs }
+  const drawReadoutRef = useRef<() => void>(() => {})
+  drawReadoutRef.current = () => {
+    const el = readoutElRef.current
+    const map = mapRef.current
+    const at = readoutAtRef.current
+    if (!el || !map) return
+    if (!at || getPref('map-cursor-readout', '1') === '0') {
+      el.style.display = 'none'
+      return
+    }
+    const d = readoutDataRef.current
+    let depth: number | null = null
+    let depthUnit = 'm'
+    let peak = false
+    const snap = d.twodBinarySnapshot ?? d.twodSnapshot
+    const mesh = d.compactMeshWgs ?? d.wgsMesh
+    if (d.show2dDepth && snap && mesh && (snap.variable ?? 'depth') === 'depth') {
+      const t = triangleUnder(mesh, at.lng, at.lat)
+      if (t != null && t < snap.values.length) {
+        depth = snap.values[t] ?? null
+        depthUnit = snap.unit || 'm'
+        peak = snap.period < 0
+      }
+    }
+    const groundM = groundMetres(at.lng, at.lat, map.getZoom(), () => drawReadoutRef.current())
+    el.textContent = readoutText({ us: unitsRef.current !== 1, groundM, depth, depthUnit, peak })
+    el.style.display = 'block'
+    // Sit just left of the legend (folded or open), on the same baseline.
+    const box = el.parentElement?.getBoundingClientRect()
+    const legend = document.querySelector('[data-map-legend]')?.getBoundingClientRect()
+    el.style.right = box && legend && legend.width > 0 ? `${Math.max(12, box.right - legend.left + 8)}px` : '12px'
+  }
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    let raf: number | null = null
+    const onMove = (e: maplibregl.MapMouseEvent) => {
+      readoutAtRef.current = { lng: e.lngLat.lng, lat: e.lngLat.lat }
+      if (raf != null) return
+      raf = requestAnimationFrame(() => {
+        raf = null
+        drawReadoutRef.current()
+      })
+    }
+    const onOut = () => {
+      readoutAtRef.current = null
+      drawReadoutRef.current()
+    }
+    map.on('mousemove', onMove)
+    map.on('mouseout', onOut)
+    return () => {
+      if (raf != null) cancelAnimationFrame(raf)
+      map.off('mousemove', onMove)
+      map.off('mouseout', onOut)
+    }
+  }, [])
+  // A new time step (or the toggle) changes what's under a pointer that hasn't moved.
+  useEffect(() => {
+    drawReadoutRef.current()
+  }, [twodSnapshot, twodBinarySnapshot, show2dDepth, readoutOn, lengthUnitScale])
+
   useEffect(() => {
     const map = mapRef.current
     if (!map || !styleReady(map)) return
@@ -3880,6 +3948,13 @@ export function NetworkMap({
         <span className="ml-1.5 capitalize text-muted" />
         <div className="tabular-nums text-fg-soft empty:hidden" />
       </div>
+      <div
+        ref={readoutElRef}
+        data-testid="cursor-readout"
+        className="map-overlay pointer-events-none absolute bottom-[var(--map-dock-h,0.75rem)] right-3 z-10 whitespace-nowrap px-2.5 py-1.5 text-xs tabular-nums text-fg-soft"
+        style={{ display: 'none' }}
+        aria-hidden
+      />
       {geomHint && (
         <div role="status" className="map-overlay absolute bottom-[calc(var(--map-dock-h,0.75rem)+0.5rem)] left-1/2 z-30 flex w-max max-w-[min(46rem,calc(100%-2rem))] -translate-x-1/2 items-center gap-3 px-3 py-1.5 text-[12px] text-fg-soft" data-testid="geom-edit-bar">
           <span className="min-w-0">{geomHint}</span>

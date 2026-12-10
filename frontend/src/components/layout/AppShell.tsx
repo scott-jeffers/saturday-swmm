@@ -373,6 +373,7 @@ function AppMenu({ hasProject, theme, radio, audioOpen, onRadio }: { hasProject:
   const navigate = useNavigate()
   const info = useAppInfo()
   const hoverInfo = usePref('map-hover-info', '1') !== '0'
+  const cursorReadout = usePref('map-cursor-readout', '1') !== '0'
   const Sep = () => <DM.Separator className="my-1 h-px bg-border" />
   return (
     <DM.Root>
@@ -407,6 +408,10 @@ function AppMenu({ hasProject, theme, radio, audioOpen, onRadio }: { hasProject:
           <DM.Item className={menuItem} onSelect={() => setPref('map-hover-info', hoverInfo ? '0' : '1')}>
             {hoverInfo ? <MessageSquareOff className="h-4 w-4 shrink-0" aria-hidden /> : <MessageSquare className="h-4 w-4 shrink-0" aria-hidden />}
             {t(hoverInfo ? 'Hide map hover info' : 'Show map hover info')}
+          </DM.Item>
+          <DM.Item className={menuItem} onSelect={() => setPref('map-cursor-readout', cursorReadout ? '0' : '1')}>
+            <Mountain className="h-4 w-4 shrink-0" aria-hidden />
+            {t(cursorReadout ? 'Hide elevation under pointer' : 'Show elevation under pointer')}
           </DM.Item>
           {radio && (
             <DM.Item className={menuItem} onSelect={onRadio}>
