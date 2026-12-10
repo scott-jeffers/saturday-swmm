@@ -18,8 +18,10 @@ import { LABEL_OPTIONS, labelPrefKey, type LabelKind } from '../../lib/labelText
 import { useLabelChoices } from '../../lib/labelPrefs'
 import type { BasemapMode } from './MapCanvas'
 import { BUILDING_COLOURS, BUILDING_DISTANCES, BUILDING_HEIGHTS, type BuildingStyle } from './layers/buildings'
+import type { BridgeStyle } from './layers/bridges'
 import { TERRAIN_EXAGGERATIONS } from './layers/terrain'
-import { RELIEF_RAMPS, type ReliefRampId } from './layers/colorRelief'
+import { RELIEF_RAMPS, rampCssGradient, type ReliefFit, type ReliefRampId } from './layers/colorRelief'
+import { ReliefScale } from './ReliefScale'
 import { MapContextMenu, type MenuItem } from './MapContextMenu'
 import { ColourModeSwitch, defaultGraduated, GraduatedEditor, LIVE_ATTR, type AttrOption } from './GraduatedEditor'
 
@@ -114,14 +116,39 @@ function Glyph({ shape, color, opacity }: { shape: Row['shape']; color: string; 
 
 /** Options for the 3D buildings row: all paint and zoom settings on one layer. */
 function BuildingOptions({ style, onChange }: { style: BuildingStyle; onChange: (patch: Partial<BuildingStyle>) => void }) {
-  const seg = (active: boolean) =>
-    cn('h-6 flex-1 whitespace-nowrap rounded-md px-1 text-[11.5px]', active ? 'bg-elevated font-medium text-fg shadow-sm ring-1 ring-border' : 'text-fg-soft hover:text-fg')
   return (
     <div className="mb-2 ml-6 mr-1 mt-0.5 space-y-2.5 rounded-lg bg-fg/[0.035] p-2.5">
+      <StyleControls style={style} onChange={onChange} what="Building" />
+    </div>
+  )
+}
+
+/** Options for the bridges row: linked to the 3D buildings' by default, or their own. */
+function BridgeOptions({ style, buildings, onChange }: { style: BridgeStyle; buildings?: BuildingStyle; onChange: (patch: Partial<BridgeStyle>) => void }) {
+  const linked = style.link && !!buildings
+  return (
+    <div className="mb-2 ml-6 mr-1 mt-0.5 space-y-2.5 rounded-lg bg-fg/[0.035] p-2.5">
+      <label className="flex items-center gap-2 text-[12px] text-fg-soft" title="While on, bridges look the way the 3D buildings are set. Turn off to set them on their own.">
+        <input type="checkbox" className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-[var(--color-accent)]" checked={style.link} onChange={(e) => onChange({ link: e.target.checked })} />
+        Link to 3D buildings
+      </label>
+      <fieldset disabled={linked} className={cn('m-0 min-w-0 space-y-2.5 border-0 p-0', linked && 'opacity-50')}>
+        <StyleControls style={linked ? buildings! : style} onChange={onChange} what="Bridge" />
+      </fieldset>
+    </div>
+  )
+}
+
+/** Opacity, draw distance, colour and height: shared by 3D buildings and bridges. */
+function StyleControls({ style, onChange, what }: { style: BuildingStyle; onChange: (patch: Partial<BuildingStyle>) => void; what: 'Building' | 'Bridge' }) {
+  const seg = (active: boolean) =>
+    cn('h-6 flex-1 whitespace-nowrap rounded-md px-1 text-[11.5px]', active ? 'bg-elevated font-medium text-fg shadow-sm ring-1 ring-border' : 'text-fg-soft enabled:hover:text-fg')
+  return (
+    <>
       <Slider label="Opacity" min={0.1} max={1} step={0.05} value={style.opacity} format={(v) => `${Math.round(v * 100)}%`} onChange={(v) => onChange({ opacity: v })} />
       <div className="space-y-1 text-[12px] text-fg-soft">
         <span>Draw distance</span>
-        <div className="flex gap-1 rounded-lg bg-fg/[0.05] p-0.5" role="radiogroup" aria-label="Draw distance">
+        <div className="flex gap-1 rounded-lg bg-fg/[0.05] p-0.5" role="radiogroup" aria-label={what === 'Building' ? 'Draw distance' : 'Bridge draw distance'}>
           {BUILDING_DISTANCES.map((d) => (
             <button key={d.id} type="button" role="radio" aria-checked={style.distance === d.id} title={d.hint} className={seg(style.distance === d.id)} onClick={() => onChange({ distance: d.id })}>
               {d.label}
@@ -131,7 +158,7 @@ function BuildingOptions({ style, onChange }: { style: BuildingStyle; onChange: 
       </div>
       <div className="space-y-1 text-[12px] text-fg-soft">
         <span>Colour</span>
-        <div className="flex gap-1 rounded-lg bg-fg/[0.05] p-0.5" role="radiogroup" aria-label="Building colour">
+        <div className="flex gap-1 rounded-lg bg-fg/[0.05] p-0.5" role="radiogroup" aria-label={`${what} colour`}>
           {BUILDING_COLOURS.map((c) => (
             <button key={c.id} type="button" role="radio" aria-checked={style.colour === c.id} className={seg(style.colour === c.id)} onClick={() => onChange({ colour: c.id })}>
               {c.label}
@@ -139,9 +166,12 @@ function BuildingOptions({ style, onChange }: { style: BuildingStyle; onChange: 
           ))}
         </div>
       </div>
-      <label className="flex items-center justify-between gap-2 text-[12px] text-fg-soft" title="Raise buildings in flat towns so they read when tilted">
+      <label
+        className="flex items-center justify-between gap-2 text-[12px] text-fg-soft"
+        title={what === 'Building' ? 'Raise buildings in flat towns so they read when tilted' : 'Raise bridge decks higher over the ground so they read when tilted'}
+      >
         Height
-        <select className="field h-6 w-[58px] px-1 text-[11px]" aria-label="Building height" value={style.height} onChange={(e) => onChange({ height: Number(e.target.value) })}>
+        <select className="field h-6 w-[58px] px-1 text-[11px]" aria-label={`${what} height`} value={style.height} onChange={(e) => onChange({ height: Number(e.target.value) })}>
           {BUILDING_HEIGHTS.map((h) => (
             <option key={h} value={h}>
               {h}×
@@ -149,7 +179,7 @@ function BuildingOptions({ style, onChange }: { style: BuildingStyle; onChange: 
           ))}
         </select>
       </label>
-    </div>
+    </>
   )
 }
 
@@ -179,6 +209,9 @@ export type LayersButtonProps = {
   /** OSM bridges raised into decks over the water; off until turned on. */
   show3DBridges?: boolean
   onShow3DBridges?: (v: boolean) => void
+  /** Look of the bridges, or a link to the 3D buildings'; options show when the row is opened. */
+  bridgeStyle?: BridgeStyle
+  onBridgeStyle?: (patch: Partial<BridgeStyle>) => void
   /** Ground elevation from streamed tiles: shading and 3D terrain, both off until turned on. */
   terrain?: {
     hillshade: boolean
@@ -186,6 +219,13 @@ export type LayersButtonProps = {
     /** Colour ramp for the shading: grey, or the ground coloured by height. */
     ramp?: ReliefRampId
     onRamp?: (v: ReliefRampId) => void
+    /** What the colours stretch over: the model's area (fixed) or the view. */
+    fit?: ReliefFit
+    onFit?: (v: ReliefFit) => void
+    /** Heights (m) the colours run over, once known. */
+    range?: [number, number] | null
+    /** Show heights in feet. */
+    feet?: boolean
     relief: boolean
     onRelief: (v: boolean) => void
     /** Distance haze and depth blur when the map is tilted. */
@@ -420,6 +460,7 @@ function LayersBody(p: LayersButtonProps) {
   const sf = p.surface
   const surfaceOpen = expanded === ('surface' as StyleKey)
   const buildingsOpen = expanded === ('buildings' as StyleKey)
+  const bridgesOpen = expanded === ('bridges' as StyleKey)
   const backgrounds = BACKGROUNDS.filter((b) => p.hasCrs || b.mode === 'projected' || b.mode === 'custom' || b.mode === p.basemap)
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-1.5 py-2 text-[12.5px]">
@@ -632,8 +673,8 @@ function LayersBody(p: LayersButtonProps) {
           </li>
           {p.onShow3DBridges && (
             <li>
-              <label
-                className={cn(rowClass, 'pl-6', !p.hasCrs && 'opacity-50')}
+              <div
+                className={cn(rowClass, 'pl-6', !p.hasCrs && 'opacity-50', bridgesOpen && 'bg-fg/[0.05]')}
                 title={
                   p.hasCrs
                     ? 'OpenStreetMap bridges as raised decks, so water shows passing under them. Tilt the map and zoom in to see them. Deck heights come from roadway weirs where the model has them, otherwise they are estimated from the ground at each end.'
@@ -641,12 +682,21 @@ function LayersBody(p: LayersButtonProps) {
                 }
               >
                 <LayerCheck checked={!!p.show3DBridges} disabled={!p.hasCrs} onChange={p.onShow3DBridges} label="Show 3D bridges" />
-                <span className="flex w-4 justify-center">
-                  <span className="h-1 w-3 rounded-[1px] bg-fg/30" />
-                </span>
-                <span className="flex-1 truncate text-fg-soft">Bridges</span>
-                <span className="text-[11px] text-muted">zoomed in</span>
-              </label>
+                <button
+                  type="button"
+                  aria-expanded={bridgesOpen}
+                  disabled={!p.bridgeStyle}
+                  onClick={() => setExpanded(bridgesOpen ? null : ('bridges' as StyleKey))}
+                  className="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
+                >
+                  <span className="flex w-4 justify-center">
+                    <span className="h-1 w-3 rounded-[1px] bg-fg/30" />
+                  </span>
+                  <span className="flex-1 truncate text-fg-soft">Bridges</span>
+                  <span className="text-[11px] text-muted">{p.bridgeStyle && !p.bridgeStyle.link ? 'own look' : 'zoomed in'}</span>
+                </button>
+              </div>
+              {bridgesOpen && p.bridgeStyle && p.onBridgeStyle && <BridgeOptions style={p.bridgeStyle} buildings={p.buildingStyle} onChange={p.onBridgeStyle} />}
             </li>
           )}
           {p.terrain && (
@@ -662,7 +712,7 @@ function LayersBody(p: LayersButtonProps) {
                     <select
                       className="field h-6 w-[92px] px-1 text-[11px]"
                       aria-label="Terrain shading colours"
-                      title="Colour the ground by height: the ramp stretches over the heights in view"
+                      title="Colour the ground by height"
                       value={p.terrain.ramp ?? 'grey'}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => p.terrain?.onRamp?.(e.target.value as ReliefRampId)}
@@ -675,6 +725,36 @@ function LayersBody(p: LayersButtonProps) {
                     </select>
                   )}
                 </label>
+                {p.terrain.hillshade && p.hasCrs && p.terrain.ramp && p.terrain.ramp !== 'grey' && (
+                  <div className="mb-2 ml-6 mr-1 mt-0.5 space-y-2 rounded-lg bg-fg/[0.035] p-2.5">
+                    <ReliefScale gradient={rampCssGradient(p.terrain.ramp)} range={p.terrain.range ?? null} feet={!!p.terrain.feet} fit={p.terrain.fit ?? 'model'} />
+                    {p.terrain.onFit && (
+                      <div className="flex gap-1 rounded-lg bg-fg/[0.05] p-0.5" role="radiogroup" aria-label="Terrain colour scale">
+                        {(
+                          [
+                            ['model', 'Model area', "Colours fixed over the model's lowest to highest ground"],
+                            ['view', 'Fit to view', 'Colours stretch over the heights in view, and again after a big move'],
+                          ] as const
+                        ).map(([id, label, hint]) => {
+                          const on = (p.terrain?.fit ?? 'model') === id
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              role="radio"
+                              aria-checked={on}
+                              title={hint}
+                              onClick={() => p.terrain?.onFit?.(id)}
+                              className={cn('h-6 flex-1 whitespace-nowrap rounded-md px-1 text-[11.5px]', on ? 'bg-elevated font-medium text-fg shadow-sm ring-1 ring-border' : 'text-fg-soft hover:text-fg')}
+                            >
+                              {label}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
               </li>
               <li>
                 <label

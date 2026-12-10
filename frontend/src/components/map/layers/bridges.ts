@@ -16,6 +16,7 @@
 
 import type { ExpressionSpecification, FilterSpecification } from 'maplibre-gl'
 import type { Feature, FeatureCollection, Polygon } from 'geojson'
+import { DEFAULT_BUILDING_STYLE, DISTANCE_ZOOM, parseBuildingStyle, type BuildingStyle } from './buildings'
 
 export const BRIDGES_SOURCE = 'bridges-3d-src'
 export const BRIDGES_LAYER = 'bridges-3d'
@@ -370,17 +371,74 @@ export function withDrawnGround(
   }
 }
 
-/** Paint for the bridges fill-extrusion: heights are above the drawn ground `gd`. */
-export function bridgePaint(light: boolean, exaggeration: number) {
+// --- look -----------------------------------------------------------------------
+
+/**
+ * Bridges take the same options as 3D buildings. Linked (the default), they
+ * follow whatever the buildings are set to; unlinked, they keep their own.
+ */
+export type BridgeStyle = BuildingStyle & { link: boolean }
+
+export const DEFAULT_BRIDGE_STYLE: BridgeStyle = { ...DEFAULT_BUILDING_STYLE, link: true }
+
+/** Parse a saved bridge style, falling back to the defaults (linked) for anything missing or odd. */
+export function parseBridgeStyle(raw: string | null | undefined): BridgeStyle {
+  let link = true
+  try {
+    const v = JSON.parse(raw ?? '{}') as { link?: unknown }
+    if (typeof v.link === 'boolean') link = v.link
+  } catch {
+    /* defaults */
+  }
+  return { ...parseBuildingStyle(raw), link }
+}
+
+/** The look the bridges are drawn with: the buildings' while linked, else their own. */
+export function effectiveBridgeStyle(bridges: BridgeStyle, buildings: BuildingStyle): BuildingStyle {
+  if (bridges.link) return buildings
+  const { link: _link, ...own } = bridges
+  return own
+}
+
+/** The zoom the bridges start showing (and being built) at. Never before the tiles carry bridges. */
+export function bridgeMinZoom(style: BuildingStyle): number {
+  return Math.max(12, DISTANCE_ZOOM[style.distance][0])
+}
+
+function bridgeColour(style: BuildingStyle, light: boolean): ExpressionSpecification | string {
+  const pier = light ? '#a8a29e' : '#475569'
+  if (style.colour === 'glass') return light ? '#dbe7ef' : '#3b5570'
+  if (style.colour === 'height') {
+    // Decks shaded by how high they stand over the ground under them.
+    const clear = ['-', ['get', 'hi'], ['get', 'g']] as ExpressionSpecification
+    const deck = light
+      ? (['interpolate', ['linear'], clear, 0, '#e7e2d8', 8, '#cfc6b6', 20, '#a99c87', 40, '#7d705e'] as ExpressionSpecification)
+      : (['interpolate', ['linear'], clear, 0, '#334155', 8, '#3f4f66', 20, '#53698a', 40, '#7391bb'] as ExpressionSpecification)
+    return ['match', ['get', 'kind'], 'pier', pier, deck] as ExpressionSpecification
+  }
+  return ['match', ['get', 'kind'], 'pier', pier, light ? '#d6d0c4' : '#7b8798'] as ExpressionSpecification
+}
+
+/**
+ * Paint for the bridges fill-extrusion: heights are above the drawn ground `gd`.
+ * The height multiplier stretches the deck's height over the ground (and the
+ * piers with it), as it stretches buildings.
+ */
+export function bridgePaint(light: boolean, exaggeration: number, style: BuildingStyle = DEFAULT_BUILDING_STYLE) {
   const k = exaggeration
-  const above = (prop: 'hi' | 'lo') => ['-', ['*', k, ['get', prop]], ['get', 'gd']] as ExpressionSpecification
+  const m = style.height
+  const above = (prop: 'hi' | 'lo') => {
+    const h = ['-', ['*', k, ['get', prop]], ['get', 'gd']] as ExpressionSpecification
+    return (m === 1 ? h : ['*', m, h]) as ExpressionSpecification
+  }
+  const [z0] = DISTANCE_ZOOM[style.distance]
+  const start = bridgeMinZoom(style)
+  const opacity = style.colour === 'glass' ? Math.min(style.opacity, 0.45) : style.opacity
   return {
     'fill-extrusion-height': above('hi'),
     'fill-extrusion-base': ['max', 0, above('lo')] as ExpressionSpecification,
-    'fill-extrusion-color': (light
-      ? ['match', ['get', 'kind'], 'pier', '#a8a29e', '#d6d0c4']
-      : ['match', ['get', 'kind'], 'pier', '#475569', '#7b8798']) as ExpressionSpecification,
-    'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], BRIDGES_MIN_ZOOM, 0, BRIDGES_MIN_ZOOM + 0.8, 0.95] as ExpressionSpecification,
+    'fill-extrusion-color': bridgeColour(style, light),
+    'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], Math.max(start, z0), 0, Math.max(start, z0) + 0.8, opacity] as ExpressionSpecification,
     'fill-extrusion-vertical-gradient': false,
   }
 }

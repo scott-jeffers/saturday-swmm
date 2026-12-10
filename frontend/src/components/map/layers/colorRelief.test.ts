@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { colourByHeight, heightRange, isReliefRamp, rampTable, RELIEF_RAMPS, terrariumHeights } from './colorRelief'
+import { colourByHeight, heightRange, isReliefFit, isReliefRamp, rampCssGradient, rampTable, RELIEF_RAMPS, terrariumHeights } from './colorRelief'
+import { formatHeight } from '../ReliefScale'
 
 /** One Terrarium pixel for a height in metres. */
 function px(h: number): number[] {
@@ -38,5 +39,23 @@ describe('colour relief', () => {
     expect(RELIEF_RAMPS[0]!.id).toBe('grey')
     expect(isReliefRamp('terrain')).toBe(true)
     expect(isReliefRamp('rainbow')).toBe(false)
+  })
+})
+
+describe('terrain colour scale', () => {
+  it('knows its fit modes', () => {
+    expect(isReliefFit('model')).toBe(true)
+    expect(isReliefFit('view')).toBe(true)
+    expect(isReliefFit('screen')).toBe(false)
+  })
+
+  it('draws a ramp as a CSS gradient for the legend', () => {
+    expect(rampCssGradient('viridis')).toBe('linear-gradient(to right, #440154, #3b528b, #21918c, #5ec962, #fde725)')
+    expect(rampCssGradient('grey')).toBe('transparent')
+  })
+
+  it('labels heights in the model units', () => {
+    expect(formatHeight(609.6, true)).toBe('2,000 ft')
+    expect(formatHeight(612.4, false)).toBe('612 m')
   })
 })

@@ -62,13 +62,13 @@ import {
 import type { DrawMode } from './MapToolbar'
 import { BLANK_DARK, BLANK_LIGHT, CANVAS_MAXZOOM, CARTO_ATTRIBUTION, CARTO_TILES, effectiveBasemap, emptyStyle, ESRI_IMAGERY, ESRI_LABELS, ESRI_ROADS, isLightBasemap, TOPO_PAPER, type BasemapMode, type MapBackground } from './MapCanvas'
 import { syncTopo, TOPO_HILLSHADE_PAINT } from './layers/topo'
-import type { ReliefRampId } from './layers/colorRelief'
+import type { ReliefFit, ReliefRampId } from './layers/colorRelief'
 import { followTilt, syncHaze } from './layers/haze'
 import { applyBuildingStyle, buildingMinZoom, buildingPaint, DEFAULT_BUILDING_STYLE, type BuildingStyle } from './layers/buildings'
 import {
   BRIDGE_FILTER,
   BRIDGES_LAYER,
-  BRIDGES_MIN_ZOOM,
+  bridgeMinZoom,
   BRIDGES_PROBE_LAYER,
   BRIDGES_SOURCE,
   bridgeLinesFromFeatures,
@@ -209,10 +209,16 @@ interface NetworkMapProps {
   buildingStyle?: BuildingStyle
   /** OpenStreetMap bridges raised into 3D decks, so water reads as passing under them. */
   show3DBridges?: boolean
+  /** Look of the 3D bridges (already resolved: the buildings' while linked). */
+  bridgeStyle?: BuildingStyle
   /** Shaded relief from streamed elevation tiles, under the model (Google-style Terrain). */
   showHillshade?: boolean
   /** Colour ramp for terrain shading: grey (plain shading) or the ground coloured by height. */
   hillshadeRamp?: ReliefRampId
+  /** What the terrain colours stretch over: the model's area (fixed, the default) or the view. */
+  hillshadeFit?: ReliefFit
+  /** The heights (m) the terrain colours run over, for the legend; null when not coloured. */
+  onReliefRange?: (range: [number, number] | null) => void
   /** 3D terrain: the ground rises when the map is tilted; the model sits on it. */
   show3DTerrain?: boolean
   /** Distance haze and a tilt-shift blur at the screen's far and near edges, when tilted. */
@@ -1424,8 +1430,11 @@ export function NetworkMap({
   show3DBuildings = false,
   buildingStyle = DEFAULT_BUILDING_STYLE,
   show3DBridges = false,
+  bridgeStyle = DEFAULT_BUILDING_STYLE,
   showHillshade = false,
   hillshadeRamp = 'grey',
+  hillshadeFit = 'model',
+  onReliefRange,
   show3DTerrain = false,
   showHaze = false,
   terrainExaggeration = DEFAULT_TERRAIN_EXAGGERATION,
@@ -2713,14 +2722,29 @@ export function NetworkMap({
     return whenMapStyleReady(map, apply)
   }, [show3DBuildings, basemap, showNetwork3D, buildingStyle])
 
+  // The model's area (network and 2D mesh), for a terrain colour scale that stays put.
+  const modelBox = useMemo<[number, number, number, number] | null>(() => {
+    let b = geoJsonWgsBounds(wgsGeojson)
+    const m = currentMeshBounds()
+    if (m) b = b ? [[Math.min(b[0][0], m[0][0]), Math.min(b[0][1], m[0][1])], [Math.max(b[1][0], m[1][0]), Math.max(b[1][1], m[1][1])]] : m
+    if (!b || !(b[1][0] > b[0][0]) || !(b[1][1] > b[0][1])) return null
+    const r = (v: number) => Math.round(v * 1e4) / 1e4
+    return [r(b[0][0]), r(b[0][1]), r(b[1][0]), r(b[1][1])]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wgsGeojson, wgsMesh, compactMeshWgs])
+  const onReliefRangeRef = useRef(onReliefRange)
+  onReliefRangeRef.current = onReliefRange
   // Terrain shading: streamed elevation tiles, drawn right above the basemap.
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
     // The Topo basemap always has its warm shading.
     const topo = basemap === 'topo'
-    return whenMapStyleReady(map, () => syncHillshade(map, showHillshade || topo, isLightBasemap(basemap), topo ? TOPO_HILLSHADE_PAINT : undefined, showHillshade ? hillshadeRamp : 'grey'))
-  }, [showHillshade, hillshadeRamp, basemap, backgroundLayers])
+    const relief = { fixedBox: hillshadeFit === 'model' ? modelBox : null, onRange: (r: [number, number] | null) => onReliefRangeRef.current?.(r) }
+    return whenMapStyleReady(map, () =>
+      syncHillshade(map, showHillshade || topo, isLightBasemap(basemap), topo ? TOPO_HILLSHADE_PAINT : undefined, showHillshade ? hillshadeRamp : 'grey', relief),
+    )
+  }, [showHillshade, hillshadeRamp, hillshadeFit, modelBox, basemap, backgroundLayers])
 
   // Haze and depth blur: fog in MapLibre, blur as CSS bands that follow the tilt.
   const hazeRef = useRef<HTMLDivElement>(null)
@@ -2775,6 +2799,10 @@ export function NetworkMap({
     }
     return out
   }, [wgsGeojson, projectInfo.data?.flow_units])
+  // Read when the layers are made; the effect below restyles them in place, without a rebuild.
+  const bridgeStyleRef = useRef(bridgeStyle)
+  bridgeStyleRef.current = bridgeStyle
+  const bridgeRebuildRef = useRef<(() => void) | null>(null)
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
@@ -2784,7 +2812,7 @@ export function NetworkMap({
     let lastKey = ''
     const rebuild = async () => {
       timer = null
-      if (!alive || !map.getSource('ofm') || map.getZoom() < BRIDGES_MIN_ZOOM) return
+      if (!alive || !map.getSource('ofm') || map.getZoom() < bridgeMinZoom(bridgeStyleRef.current)) return
       const lines = bridgeLinesFromFeatures(
         map.querySourceFeatures('ofm', { sourceLayer: 'transportation', filter: BRIDGE_FILTER }) as unknown as Parameters<typeof bridgeLinesFromFeatures>[0],
       )
@@ -2812,7 +2840,7 @@ export function NetworkMap({
     // Re-setting the zoom range once the map settles re-lays the source out.
     const relayout = () => {
       kickTimer = null
-      if (alive && map.getLayer(BRIDGES_LAYER)) map.setLayerZoomRange(BRIDGES_LAYER, BRIDGES_MIN_ZOOM, 24)
+      if (alive && map.getLayer(BRIDGES_LAYER)) map.setLayerZoomRange(BRIDGES_LAYER, bridgeMinZoom(bridgeStyleRef.current), 24)
     }
     const schedule = () => {
       if (timer) clearTimeout(timer)
@@ -2833,20 +2861,25 @@ export function NetworkMap({
       if (!map.getSource(BRIDGES_SOURCE)) map.addSource(BRIDGES_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
       // Never seen: only there so the tiles' bridge lines load and can be read.
       if (!map.getLayer(BRIDGES_PROBE_LAYER)) {
-        map.addLayer({ id: BRIDGES_PROBE_LAYER, type: 'line', source: 'ofm', 'source-layer': 'transportation', minzoom: BRIDGES_MIN_ZOOM, filter: BRIDGE_FILTER, paint: { 'line-opacity': 0 } })
+        map.addLayer({ id: BRIDGES_PROBE_LAYER, type: 'line', source: 'ofm', 'source-layer': 'transportation', minzoom: bridgeMinZoom(bridgeStyleRef.current), filter: BRIDGE_FILTER, paint: { 'line-opacity': 0 } })
       }
       map.setLayoutProperty(BRIDGES_PROBE_LAYER, 'visibility', 'visible')
-      const paint = bridgePaint(light, exag)
+      const style = bridgeStyleRef.current
+      const minZoom = bridgeMinZoom(style)
+      map.setLayerZoomRange(BRIDGES_PROBE_LAYER, minZoom, 24)
+      const paint = bridgePaint(light, exag, style)
       if (!map.getLayer(BRIDGES_LAYER)) {
-        map.addLayer({ id: BRIDGES_LAYER, type: 'fill-extrusion', source: BRIDGES_SOURCE, minzoom: BRIDGES_MIN_ZOOM, paint })
+        map.addLayer({ id: BRIDGES_LAYER, type: 'fill-extrusion', source: BRIDGES_SOURCE, minzoom: minZoom, paint })
       } else {
         map.setLayoutProperty(BRIDGES_LAYER, 'visibility', 'visible')
         for (const [k, v] of Object.entries(paint)) map.setPaintProperty(BRIDGES_LAYER, k, v)
+        map.setLayerZoomRange(BRIDGES_LAYER, minZoom, 24)
       }
       placeBuildings(map)
       map.on('sourcedata', onData)
       map.on('moveend', schedule)
       listening = true
+      bridgeRebuildRef.current = schedule
       schedule()
     })
     return () => {
@@ -2859,8 +2892,25 @@ export function NetworkMap({
         map.off('sourcedata', onData)
         map.off('moveend', schedule)
       }
+      if (bridgeRebuildRef.current === schedule) bridgeRebuildRef.current = null
     }
   }, [show3DBridges, basemap, terrainOn, terrainExaggeration, bridgeAnchors])
+  // Bridge look (opacity, draw distance, colour, height): paint and zoom range only.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !show3DBridges) return
+    return whenMapStyleReady(map, () => {
+      if (!map.getLayer(BRIDGES_LAYER)) return
+      const exag = terrainOn ? terrainExaggeration : 1
+      for (const [k, v] of Object.entries(bridgePaint(isLightBasemap(basemap), exag, bridgeStyle))) map.setPaintProperty(BRIDGES_LAYER, k, v)
+      const minZoom = bridgeMinZoom(bridgeStyle)
+      map.setLayerZoomRange(BRIDGES_LAYER, minZoom, 24)
+      if (map.getLayer(BRIDGES_PROBE_LAYER)) map.setLayerZoomRange(BRIDGES_PROBE_LAYER, minZoom, 24)
+      // They may come in further out now: read the tiles in view again.
+      bridgeRebuildRef.current?.()
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bridgeStyle])
 
   // 2D surface flow lines (a GPU layer just above the mesh), while Flow lines is on and depths show.
   const surfaceFlowRef = useRef<SurfaceFlowLayer | null>(null)

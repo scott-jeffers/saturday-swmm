@@ -79,11 +79,23 @@ export function placeHillshade(map: MapLibreMap) {
  * basemap's warm paint), with the ground coloured by height under it when a
  * colour ramp other than grey is picked.
  */
-export function syncHillshade(map: MapLibreMap, on: boolean, light: boolean, warm?: Record<string, string | number>, ramp: ReliefRampId = 'grey') {
-  syncColorRelief(map, on ? ramp : 'grey', () => {
-    placeRelief(map)
-    placeHillshade(map)
-  })
+export function syncHillshade(
+  map: MapLibreMap,
+  on: boolean,
+  light: boolean,
+  warm?: Record<string, string | number>,
+  ramp: ReliefRampId = 'grey',
+  relief: Parameters<typeof syncColorRelief>[3] = {},
+) {
+  syncColorRelief(
+    map,
+    on ? ramp : 'grey',
+    () => {
+      placeRelief(map)
+      placeHillshade(map)
+    },
+    relief,
+  )
   if (!on) {
     if (map.getLayer(HILLSHADE_LAYER)) map.setLayoutProperty(HILLSHADE_LAYER, 'visibility', 'none')
     return

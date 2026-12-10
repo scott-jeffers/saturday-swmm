@@ -7,6 +7,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 **Colour for terrain shading**
 - Terrain shading can now colour the ground by height: pick Terrain, Earth, Viridis or Blue to red next to "Terrain shading" in the Layers panel (Grey, the plain shading, stays the default). The ramp stretches over the heights in view and stretches again after a big zoom or a move elsewhere. The choice is remembered and goes into share links.
+- The colours now stay put: by default the ramp runs from the lowest to the highest ground of the model's area, so a colour means the same height wherever you look and nothing rescales or reloads as you pan and zoom. The heights show under the Terrain shading row and in the map legend. **Fit to view** brings back the old stretch over whatever is on screen.
 
 **Faster web map layers**
 - ArcGIS image and map services that keep a tile cache (like Buncombe County's aerial photos in the Helene example) are now drawn from those ready-made tiles instead of asking the server to draw every tile. On the Helene example the after-Helene aerial photo moved about 6 times less data (50 MB to 8 MB over four views) and loaded about 30 to 50% faster.
@@ -16,6 +17,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 **3D bridges**
 - New **Bridges** switch under **3D buildings** in Layers (off to start). It raises OpenStreetMap's bridges into decks on piers, so when you tilt the map you see the 2D water and flow lines passing underneath instead of a road painted on the river. Works on the flat map and on 3D terrain; zoom in to neighbourhood level to see them.
 - Where the model has a ROADWAY weir at the crossing, its crest sets the road height. Elsewhere the deck is estimated from the ground at the bridge's ends and kept a few metres clear of the ground under it, so those heights are approximate.
+- Bridges now have the same options as 3D buildings: click **Bridges** for Opacity, Draw distance, Colour (Plain, By height, Glass) and Height. **Link to 3D buildings** is on to start, so bridges follow whatever the 3D buildings are set to; turn it off to set bridges on their own. The choice is remembered and goes into share links.
 
 **New example: Hurricane Helene in Asheville**
 - The French Broad and the Swannanoa on 27 September 2024, on a 185,000-cell MeshKit surface built from USGS 3DEP lidar. It runs from the rural French Broad above Bent Creek, through the Swannanoa confluence, Biltmore Village and the River Arts District, to Woodfin. Cells are about 24 ft in the Swannanoa and Biltmore Village, about 40 ft in the French Broad and up to 220 ft up the slopes.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { bridgeLinesFromFeatures, buildBridges, groupBridges, linesKey, withDrawnGround, type BridgeLine } from './bridges'
+import { bridgeLinesFromFeatures, bridgeMinZoom, bridgePaint, buildBridges, effectiveBridgeStyle, groupBridges, linesKey, parseBridgeStyle, withDrawnGround, type BridgeLine } from './bridges'
+import { DEFAULT_BUILDING_STYLE, type BuildingStyle } from './buildings'
 import { decodeTerrarium } from './demSampler'
 
 // A 200 m bridge running east over a valley: ground 20 m at both ends, 5 m in the middle.
@@ -72,5 +73,36 @@ describe('bridges', () => {
   it('decodes Terrarium pixels', () => {
     // 128*256 + 10 + 128/256 - 32768 = 10.5
     expect(decodeTerrarium(new Uint8ClampedArray([128, 10, 128, 255]))[0]).toBeCloseTo(10.5)
+  })
+})
+
+describe('bridge look', () => {
+  const buildings: BuildingStyle = { opacity: 0.9, distance: 'far', colour: 'glass', height: 2 }
+
+  it('is linked to the 3D buildings by default', () => {
+    const s = parseBridgeStyle('')
+    expect(s.link).toBe(true)
+    expect(effectiveBridgeStyle(s, buildings)).toEqual(buildings)
+    expect(parseBridgeStyle('not json').link).toBe(true)
+  })
+
+  it('keeps its own look when unlinked', () => {
+    const s = parseBridgeStyle(JSON.stringify({ link: false, opacity: 0.5, distance: 'near', colour: 'height', height: 1.5 }))
+    expect(effectiveBridgeStyle(s, buildings)).toEqual({ opacity: 0.5, distance: 'near', colour: 'height', height: 1.5 })
+  })
+
+  it('maps draw distance to the zoom bridges start at', () => {
+    expect(bridgeMinZoom({ ...DEFAULT_BUILDING_STYLE, distance: 'near' })).toBe(14.5)
+    expect(bridgeMinZoom({ ...DEFAULT_BUILDING_STYLE, distance: 'medium' })).toBe(13)
+    expect(bridgeMinZoom({ ...DEFAULT_BUILDING_STYLE, distance: 'far' })).toBe(12)
+  })
+
+  it('stretches deck heights by the multiplier and caps glass opacity', () => {
+    const one = bridgePaint(true, 1, DEFAULT_BUILDING_STYLE)
+    const two = bridgePaint(true, 1, buildings)
+    expect(two['fill-extrusion-height']).toEqual(['*', 2, one['fill-extrusion-height']])
+    const op = two['fill-extrusion-opacity'] as unknown[]
+    expect(op[op.length - 1]).toBe(0.45)
+    expect(two['fill-extrusion-color']).toBe('#dbe7ef')
   })
 })

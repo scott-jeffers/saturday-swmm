@@ -73,11 +73,12 @@ import { PrintMapDialog } from '../components/map/PrintMapDialog'
 import { ElementChart } from '../components/results/PinnedChart'
 import { FloatingWindow } from '../components/FloatingWindow'
 import { getPref, setPref, usePref } from '../lib/prefs'
-import { DEFAULT_RELIEF_RAMP, isReliefRamp, type ReliefRampId } from '../components/map/layers/colorRelief'
+import { DEFAULT_RELIEF_RAMP, isReliefFit, isReliefRamp, rampCssGradient, type ReliefFit, type ReliefRampId } from '../components/map/layers/colorRelief'
 import { getSavedCamera, setSharedView } from '../lib/mapViewStore'
 import { labelPrefKey } from '../lib/labelText'
 import { getPendingMapShare, registerMapShare, setPendingMapShare, subscribePendingMapShare, type ShareMapState } from '../lib/shareLink'
 import { parseBuildingStyle, type BuildingStyle } from '../components/map/layers/buildings'
+import { effectiveBridgeStyle, parseBridgeStyle, type BridgeStyle } from '../components/map/layers/bridges'
 import { DEFAULT_TERRAIN_EXAGGERATION } from '../components/map/layers/terrain'
 import { showCurrentGraph } from '../lib/graphs'
 import { useT } from '../lib/i18n'
@@ -273,8 +274,10 @@ const TABLE_KIND: Record<StyleKey, TabKind> = {
 const SHARE_PREFS: [string, string][] = [
   ['lb', 'map-labels2'],
   ['bs', 'map-building-style'],
+  ['bb', 'map-bridge-style'],
   ['te', 'terrain-exaggeration'],
   ['tc', 'terrain-ramp'],
+  ['tf', 'terrain-ramp-fit'],
   ['mo', 'mesh-opacity'],
   ['wl', 'mesh-water-look'],
   ['ws', 'mesh-water-strength'],
@@ -300,6 +303,9 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const waterStrength = Math.min(1, Math.max(0, Number(usePref('mesh-water-strength', '0')) || 0))
   const buildingStyleRaw = usePref('map-building-style', '')
   const buildingStyle = useMemo(() => parseBuildingStyle(buildingStyleRaw), [buildingStyleRaw])
+  const bridgeStyleRaw = usePref('map-bridge-style', '')
+  const bridgeStyle = useMemo(() => parseBridgeStyle(bridgeStyleRaw), [bridgeStyleRaw])
+  const bridgeLook = useMemo(() => effectiveBridgeStyle(bridgeStyle, buildingStyle), [bridgeStyle, buildingStyle])
   const [measureMode, setMeasureMode] = useState<MeasureMode | null>(null)
   const [measure, setMeasure] = useState<MeasureResult | null>(null)
   /** Drawing a transect across a channel (the measure tool's line), for a conduit and to replace a transect. */
@@ -532,6 +538,10 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [showHaze, setShowHaze] = useState(false)
   const hillshadeRampPref = usePref('terrain-ramp', DEFAULT_RELIEF_RAMP)
   const hillshadeRamp: ReliefRampId = isReliefRamp(hillshadeRampPref) ? hillshadeRampPref : DEFAULT_RELIEF_RAMP
+  const hillshadeFitPref = usePref('terrain-ramp-fit', 'model')
+  const hillshadeFit: ReliefFit = isReliefFit(hillshadeFitPref) ? hillshadeFitPref : 'model'
+  /** Heights (m) the terrain colours run over, as the map reports them. */
+  const [reliefRange, setReliefRange] = useState<[number, number] | null>(null)
   const terrainExaggeration = Number(usePref('terrain-exaggeration', String(DEFAULT_TERRAIN_EXAGGERATION))) || DEFAULT_TERRAIN_EXAGGERATION
   // The map toolbar drops tool names (kept as tooltips) when it runs out of room.
   const [toolFit, toolsRef] = useFitLevel(3, mapMode)
@@ -2388,11 +2398,19 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     onShow3DBuildings: (v) => setPref(`map-buildings:${viewKey}`, v ? '1' : '0'),
     show3DBridges,
     onShow3DBridges: (v: boolean) => setPref(`map-bridges:${viewKey}`, v ? '1' : '0'),
+    bridgeStyle,
+    onBridgeStyle: (patch: Partial<BridgeStyle>) =>
+      // Unlinking starts from the buildings' settings, so nothing jumps.
+      setPref('map-bridge-style', JSON.stringify(patch.link === false && bridgeStyle.link ? { ...buildingStyle, ...patch } : { ...bridgeStyle, ...patch })),
     terrain: {
       hillshade: showHillshade,
       onHillshade: setShowHillshade,
       ramp: hillshadeRamp,
       onRamp: (v) => setPref('terrain-ramp', v),
+      fit: hillshadeFit,
+      onFit: (v: ReliefFit) => setPref('terrain-ramp-fit', v),
+      range: reliefRange,
+      feet: usUnits,
       relief: show3DTerrain,
       onRelief: setShow3DTerrain,
       haze: showHaze,
@@ -2803,8 +2821,11 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 show3DBuildings={show3DBuildings && !crsUnconfirmed}
                 show3DBridges={show3DBridges && !crsUnconfirmed}
                 buildingStyle={buildingStyle}
+                bridgeStyle={bridgeLook}
                 showHillshade={showHillshade && !crsUnconfirmed}
                 hillshadeRamp={hillshadeRamp}
+                hillshadeFit={hillshadeFit}
+                onReliefRange={setReliefRange}
                 show3DTerrain={show3DTerrain && !crsUnconfirmed}
                 showHaze={showHaze}
                 terrainExaggeration={terrainExaggeration}
@@ -3156,6 +3177,11 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
               />
             ) : (
             <MapLegend
+              ground={
+                showHillshade && !crsUnconfirmed && hillshadeRamp !== 'grey' && reliefRange
+                  ? { gradient: rampCssGradient(hillshadeRamp), range: reliefRange, feet: usUnits, fit: hillshadeFit }
+                  : undefined
+              }
               units={{
                 len: ['CFS', 'GPM', 'MGD'].includes(String(project.data?.flow_units ?? 'CFS').toUpperCase()) ? 'ft' : 'm',
                 flow: String(project.data?.flow_units ?? 'CFS').toLowerCase().replace('cms', 'm³/s').replace('lps', 'L/s').replace('mld', 'ML/d'),
