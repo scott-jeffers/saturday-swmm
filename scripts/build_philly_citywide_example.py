@@ -3,6 +3,7 @@
     python scripts/build_philly_citywide_example.py            # build from cached data and run
     python scripts/build_philly_citywide_example.py --fetch    # download the public data again
     python scripts/build_philly_citywide_example.py --no-run   # write the model, skip the run
+    python scripts/build_philly_citywide_example.py --run-only # run the committed model and package it
 
 One SWMM model of all of Philadelphia (135 square miles), skeletonized so a storm runs in
 seconds. What is real and what is assumed:
@@ -17,7 +18,8 @@ seconds. What is real and what is assumed:
   the interceptors' routes; regulator, pump and wet-well sizes; dry-weather flows (shared out
   from each plant's average flow by area); creek channel shapes; the storm.
 
-What's in it: subcatchments (each sewershed split along its trunk sewer), combined trunk sewers
+What's in it: subcatchments built from city blocks around each sewer, snapped into one clean
+coverage of the city (parks and creek valleys far from sewers drain to the creeks), combined trunk sewers
 with brick horseshoe sections, regulators (a dry-weather outlet orifice and an overflow weir)
 on every combined sewershed, CSO outfalls with tide gates, interceptors along the Delaware,
 Schuylkill, Cobbs, Tacony-Frankford and Pennypack to the three plants, plant influent pump
@@ -35,6 +37,7 @@ Outputs: ``examples/Philadelphia_Citywide`` (app).
 from __future__ import annotations
 
 import json
+import os
 import math
 import shutil
 import sys
@@ -444,6 +447,11 @@ KEEP_AC = 12.0
 MANHOLE_FT = 1200.0
 #: Half the paved cartway (ft) of the streets around a block: each block holds half of each.
 HALF_CARTWAY_FT = 15.0
+#: Blocks bigger than this (ac) are cut into BLOCK_TILE_FT tiles; tiles farther than FAR_FT
+#: from any kept sewer drain over the ground to the nearest creek (or the sewer, with no creek near).
+BIG_BLOCK_AC = 40.0
+BLOCK_TILE_FT = 600.0
+FAR_FT = 900.0
 #: Overland flow length across a block to its street (ft): about half a Philadelphia block.
 BLOCK_FLOW_FT = 120.0
 #: A storm outfall is modelled if the streets reaching it drain at least this much (acres).
@@ -459,7 +467,7 @@ class StreetNet:
     def __init__(self, dem: Grid, city):
         from scipy.sparse import coo_matrix
         from shapely import STRtree, contains_xy
-        from shapely.geometry import LineString, shape
+        from shapely.geometry import LineString, box, shape
         from shapely.ops import polygonize, unary_union
 
         t0 = time.time()
@@ -513,6 +521,23 @@ class StreetNet:
         for g in getattr(rest, "geoms", [rest]):
             if g.geom_type == "Polygon" and g.area > 5000:
                 blocks.append(g)
+        # Big blocks (parks, cemeteries, rail yards) cut into tiles, so each drains to the
+        # nearest sewer, or the creek, rather than all of it to one.
+        n_street_blocks = len(polys)
+        cut = []
+        for k, b in enumerate(blocks):
+            if b.area <= BIG_BLOCK_AC * 43560:
+                cut.append((b, k < n_street_blocks))
+                continue
+            x0, y0, x1, y1 = b.bounds
+            for gx in np.arange(x0, x1, BLOCK_TILE_FT):
+                for gy in np.arange(y0, y1, BLOCK_TILE_FT):
+                    t = b.intersection(box(gx, gy, gx + BLOCK_TILE_FT, gy + BLOCK_TILE_FT))
+                    for q in getattr(t, "geoms", [t]):
+                        if q.geom_type == "Polygon" and q.area > 500:
+                            cut.append((q, False))
+        blocks = [b for b, _ in cut]
+        street_block = np.array([f for _, f in cut])
         self.blocks = blocks
         # Roofs: footprint areas by their centres.
         bx, by, ba = np.loadtxt(SRC / "buildings.csv", delimiter=",", skiprows=1, unpack=True)
@@ -527,7 +552,7 @@ class StreetNet:
         self.roof = np.minimum(roof, np.array([b.area for b in blocks]) * 0.95)
         perim = np.array([b.exterior.length if b.geom_type == "Polygon" else b.length for b in blocks])
         self.cartway = np.minimum(perim * HALF_CARTWAY_FT, np.array([b.area for b in blocks]) * 0.6)
-        self.cartway[len(polys):] = 0.0
+        self.cartway[~street_block] = 0.0  # tiles of big blocks and the leftovers: no streets of their own
         self.block_tree = tree
         self.node_tree = STRtree([__import__("shapely").Point(p) for p in xy])
         print(f"  streets: {n:,} street nodes, {len(self.edges):,} sewer street segments, {len(blocks):,} blocks "
@@ -709,9 +734,24 @@ def street_tree(net: StreetNet, poly, outlet_xy, nodeset=None):
             if u in hole:
                 break
         edges.append((num[j], num[u], path))
+    # Each block drains to the sewer nearest its middle (its inlets are on the streets around it),
+    # entering at that sewer's upper manhole: compact drainage areas around each pipe, as a
+    # sewer engineer would draw them. Without a kept sewer, blocks go down the tree as before.
     groups: dict[int, list] = defaultdict(list)
-    for (k, g), j in zip(blocks, owner):
-        groups[num[down_hole(j)]].append((k, g))
+    if edges:
+        from shapely import STRtree as _Tree, points as _pts
+        from shapely.geometry import LineString as _LS
+
+        pipes = [_LS(path) for _, _, path in edges]
+        ptree = _Tree(pipes)
+        mids = _pts([(g.representative_point().x, g.representative_point().y) for _, g in blocks])
+        near, dist_ = ptree.query_nearest(mids, all_matches=False, return_distance=True)
+        for (bi, pi), d in zip(near.T, dist_):
+            k, g = blocks[int(bi)]
+            groups["open" if d > FAR_FT else edges[int(pi)][0]].append((k, g))
+    else:
+        for (k, g), j in zip(blocks, owner):
+            groups[num[down_hole(j)]].append((k, g))
     pieces = {}
     for h, bl in groups.items():
         g = unary_union([b for _, b in bl]).buffer(0.5).buffer(-0.5)
@@ -1070,6 +1110,7 @@ def build() -> Model:
                    creek_head=creek_head, creek_mouth=creek_mouth, creek_lines=creek_lines, dam_s=dam_s)
     add_combined(M, ctx)
     add_separate(M, ctx)
+    tidy_subcatchments(M, ctx)
     add_upstream(M, ctx)
     add_interceptors(M, ctx)
     streets_for_interceptors(M, ctx)
@@ -1104,7 +1145,19 @@ def add_tree(M: Model, ctx, prefix: str, poly, outlet_xy, group: str, unit: str,
         L = sum(math.dist(u, v) for u, v in zip(verts, verts[1:]))
         M.link(f"{prefix}_P{k:03d}", names[a], names[b], "C", verts=verts[1:-1], length=max(L, 50.0), group=group, unit=unit)
     for k, (p, roof, street) in pieces.items():
-        if p.area < 43560 * 0.25:
+        if p.area < 500:  # the smallest pieces are merged into their neighbours later (tidy_subcatchments)
+            continue
+        if k == "open":
+            # Ground far from any sewer: over the surface to the nearest creek, else the sewer's nearest manhole.
+            c = p.representative_point()
+            out = nearest_creek_node(ctx, c.x, c.y, 3000) or min(names, key=lambda nm: (M.nodes[nm]["x"] - c.x) ** 2 + (M.nodes[nm]["y"] - c.y) ** 2)
+            ps = [q for q in getattr(p, "geoms", [p]) if q.area > 1000]
+            if not ps:
+                continue
+            M.subs[f"S_{names[0]}_OPEN"] = {"outlet": out, "area": p.area / 43560, "imperv": round(min(95.0, imperv(p)), 1),
+                                            "width": p.area / 300.0, "slope": 2.0, "poly": max(ps, key=lambda q: q.area),
+                                            "x": c.x, "y": c.y, "group": "open", "unit": unit, "geom": p, "roof_pct": round(100 * roof / p.area, 1),
+                                            "desc": "Open ground (park, rail yard or the like) far from any sewer"}
             continue
         ps = [q for q in getattr(p, "geoms", [p]) if q.area > 1000]
         if not ps:
@@ -1293,6 +1346,216 @@ def add_separate(M: Model, ctx) -> None:
                     M.link(f"{nm}_OUT", out, o, "C", length=max(MIN_PIPE_FT, math.hypot(n["x"] - ox, n["y"] - oy)), group="storm", unit=nm)
     del STRtree, contains_xy
     print(f"  separate storm: {len(ctx['sep_units'])} storm outfall drainage areas")
+
+
+#: Subcatchment tidying: pieces smaller than this (ac) join a neighbour; gaps up to GAP_FILL_AC
+#: join the neighbour they share most edge with; larger dry gaps become their own subcatchments.
+MIN_SUB_AC = 1.0
+GAP_FILL_AC = 25.0
+#: Outlines are simplified together, so neighbours keep sharing their edges (ft).
+OUTLINE_TOL_FT = 40.0
+
+
+def _polys(g):
+    """The polygons of any geometry, as a list."""
+    from shapely import make_valid
+
+    if g is None or g.is_empty:
+        return []
+    if not g.is_valid:
+        g = make_valid(g)
+    if g.geom_type == "Polygon":
+        return [g]
+    return [q for q in getattr(g, "geoms", []) for q in _polys(q)]
+
+
+def keyhole(poly) -> list[tuple[float, float]]:
+    """One ring for a polygon with holes (SWMM outlines have none): each hole joined to the
+    outline by a zero-width cut from its nearest vertex, so the hole stays empty when drawn."""
+    from shapely.geometry.polygon import orient
+
+    p = orient(poly, 1.0)
+    ring = list(p.exterior.coords)[:-1]
+    for h in sorted(p.interiors, key=lambda h: -abs(h.length)):
+        hc = list(h.coords)[:-1]
+        if len(hc) < 3:
+            continue
+        R = np.array(ring)
+        Hc = np.array(hc)
+        d = ((R[:, None, :] - Hc[None, :, :]) ** 2).sum(-1)
+        i, j = np.unravel_index(int(np.argmin(d)), d.shape)
+        ring = ring[:i + 1] + hc[j:] + hc[:j + 1] + ring[i:]
+    return ring
+
+
+def tidy_subcatchments(M: Model, ctx) -> None:
+    """Make the city's subcatchments one clean coverage: no overlaps (sewersheds that overlap
+    give the shared ground to the first), no gaps (slivers between sewersheds join the
+    neighbour they share most edge with; big dry gaps such as parks become subcatchments of
+    their own, draining to the nearest creek or sewer), every subcatchment one piece (stray
+    pieces join a neighbour), and outlines simplified together so neighbours share edges."""
+    from shapely import STRtree, coverage_simplify
+    from shapely.ops import unary_union
+
+    t0 = time.time()
+    ids = [k for k, s in M.subs.items() if s["group"] in ("combined", "storm", "open")]
+    geom = {k: unary_union(_polys(M.subs[k]["geom"])) for k in ids}
+    # 1. Overlaps: the first subcatchment keeps the shared ground.
+    tree = STRtree([geom[k] for k in ids])
+    for i, k in enumerate(ids):
+        g = geom[k]
+        if g.is_empty:
+            continue
+        for j in tree.query(g, predicate="intersects"):
+            if j < i and not geom[ids[j]].is_empty:
+                g = g.difference(geom[ids[j]])
+        geom[k] = unary_union([q for q in _polys(g) if q.area > 50])
+    # 2. Pieces: (owner, polygon) for every part of every subcatchment; gaps join as unowned pieces.
+    pieces: list[list] = [[k, q] for k in ids for q in _polys(geom[k])]
+    covered = unary_union([q for _, q in pieces])
+    gaps = ctx["city"].difference(covered.buffer(0.5)).buffer(-0.25)
+    # Not the rivers themselves.
+    import rasterio.features
+    from shapely.geometry import box, shape
+
+    _, T, dela, sch, _ = surface_terrain(ctx)
+    water = unary_union([shape(g) for g, v in rasterio.features.shapes((dela | sch).astype("uint8"), mask=dela | sch, transform=T) if v == 1])
+    gaps = gaps.difference(water.buffer(25))
+    n_gap_subs = 0
+    for q0 in _polys(gaps):
+        if q0.area < 0.01 * 43560:
+            continue
+        if q0.area <= GAP_FILL_AC * 43560:
+            pieces.append([None, q0])
+            continue
+        # Parks, creek valleys, rail yards: in tiles, those near a creek drain to it; the rest
+        # join their neighbours when small, else become open ground to the nearest manhole.
+        x0, y0, x1, y1 = q0.bounds
+        for gx in np.arange(x0, x1, 1500.0):
+            for gy in np.arange(y0, y1, 1500.0):
+                for q in _polys(q0.intersection(box(gx, gy, gx + 1500, gy + 1500))):
+                    if q.area < 0.01 * 43560:
+                        continue
+                    c = q.representative_point()
+                    ck = nearest_creek_node(ctx, c.x, c.y, 1500)
+                    if ck is None and q.area <= GAP_FILL_AC * 43560:
+                        pieces.append([None, q])
+                        continue
+                    if ck is None:
+                        ck = min((nm for nm, n in M.nodes.items() if n.get("group") in ("combined", "storm") and n["kind"] == "J"),
+                                 key=lambda nm: (M.nodes[nm]["x"] - c.x) ** 2 + (M.nodes[nm]["y"] - c.y) ** 2)
+                    n_gap_subs += 1
+                    sid = f"S_OPEN_{n_gap_subs:03d}"
+                    M.subs[sid] = {"outlet": ck, "area": q.area / 43560, "imperv": round(min(95.0, ctx["imperv"](q)), 1), "width": q.area / 300.0,
+                                   "slope": 2.0, "poly": q, "x": c.x, "y": c.y, "group": "open", "unit": M.nodes[ck].get("unit", "open"),
+                                   "geom": q, "roof_pct": 0.0, "desc": "Open ground (park, creek valley, rail yard) with no sewer street of its own"}
+                    ids.append(sid)
+                    pieces.append([sid, q])
+    # 3. Every subcatchment one piece: its biggest part stays; the rest, small subcatchments and
+    #    gap pieces join the neighbour they share the longest edge with (repeated, as merges grow pieces).
+    biggest = {}
+    for idx, (k, q) in enumerate(pieces):
+        if k is not None and (k not in biggest or q.area > pieces[biggest[k]][1].area):
+            biggest[k] = idx
+    small_ac = {k for k in ids if M.subs[k]["area"] < MIN_SUB_AC and k in biggest}
+    for _ in range(6):
+        anchored = [i for i, (k, q) in enumerate(pieces) if k is not None and biggest.get(k) == i and k not in small_ac]
+        loose = [i for i in range(len(pieces)) if i not in set(anchored)]
+        if not loose:
+            break
+        tree = STRtree([pieces[i][1] for i in anchored])
+        moved = 0
+        for i in loose:
+            q = pieces[i][1]
+            best, best_len = None, 0.0
+            edge = q.boundary.buffer(2)
+            for j in tree.query(q.buffer(2), predicate="intersects"):
+                L = pieces[anchored[j]][1].boundary.intersection(edge).length
+                if L > best_len:
+                    best, best_len = anchored[j], L
+            if best is not None and best_len > 5:
+                pieces[best][1] = unary_union([pieces[best][1], q.buffer(0.3)]).buffer(-0.3)
+                pieces[best][1] = max(_polys(pieces[best][1]), key=lambda g: g.area)
+                pieces[i] = [None, None]
+                moved += 1
+        pieces = [p for p in pieces if p[1] is not None]
+        biggest = {}
+        for idx, (k, q) in enumerate(pieces):
+            if k is not None and (k not in biggest or q.area > pieces[biggest[k]][1].area):
+                biggest[k] = idx
+        small_ac = set()
+        if not moved:
+            break
+    final = {}
+    for k, q in pieces:
+        if k is None:
+            continue
+        final.setdefault(k, []).append(q)
+    # Areas that never found a neighbour stay with their owner as before (drawn as their biggest part).
+    keys = list(final)
+    merged = [unary_union(final[k]) for k in keys]
+    # An exact coverage: cut the city into faces along every subcatchment edge (noded on a
+    # 0.1 ft grid), give each face to the first subcatchment holding it, and hairline gaps to the
+    # neighbour sharing the longest edge. Neighbours then share their edges exactly, so they can
+    # be simplified together.
+    from shapely import set_precision
+    from shapely.ops import polygonize
+
+    merged = [set_precision(g, 0.1) for g in merged]
+    edges = unary_union([g.boundary for g in merged])
+    faces = [f for f in polygonize(edges) if f.area > 1]
+    tree = STRtree(merged)
+    owner = []
+    for f in faces:
+        hit = tree.query(f.representative_point(), predicate="within")
+        owner.append(int(hit.min()) if len(hit) else -1)
+    ftree = STRtree(faces)
+    for _ in range(3):
+        for i, f in enumerate(faces):
+            if owner[i] >= 0 or f.area > GAP_FILL_AC * 43560:
+                continue
+            best, best_len = -1, 0.0
+            for j in ftree.query(f, predicate="touches"):
+                if owner[j] >= 0:
+                    L = f.intersection(faces[j]).length
+                    if L > best_len:
+                        best, best_len = owner[j], L
+            owner[i] = best
+    parts: dict[int, list] = defaultdict(list)
+    for f, o in zip(faces, owner):
+        if o >= 0:
+            parts[o].append(f)
+    merged = [unary_union(parts[i]) if parts.get(i) else merged[i] for i in range(len(merged))]
+    simple = coverage_simplify(merged, OUTLINE_TOL_FT)
+    dropped = 0
+    for k in ids:
+        if k not in final:
+            del M.subs[k]
+            dropped += 1
+    for k, g, gs in zip(keys, merged, simple):
+        s = M.subs[k]
+        old = s["area"]
+        a = g.area / 43560
+        if a <= 0:
+            del M.subs[k]
+            continue
+        s["area"] = a
+        s["width"] = g.area / (300.0 if s["group"] == "open" else BLOCK_FLOW_FT)
+        s["geom"] = g
+        ps = _polys(gs.buffer(0)) or _polys(g)
+        s["poly"] = max(ps, key=lambda q: q.area)
+        s["drawn"] = True
+        c = g.representative_point()
+        s["x"], s["y"] = c.x, c.y
+        if s.get("roof_pct") and old > 0:
+            s["roof_pct"] = round(s["roof_pct"] * old / a, 1)
+    if os.environ.get("TIDY_DEBUG"):
+        import pickle
+        pickle.dump({"keys": keys, "merged": merged, "simple": simple, "faces": faces, "owner": owner}, open(os.environ["TIDY_DEBUG"], "wb"))
+    tot = sum(M.subs[k]["area"] for k in keys if k in M.subs)
+    multi = sum(1 for g in merged if len(_polys(g)) > 1)
+    print(f"  subcatchments tidied: {len(keys):,} ({dropped} merged away, {n_gap_subs} open-ground), {tot:,.0f} ac, "
+          f"{multi} still in parts, in {time.time() - t0:.0f} s")
 
 
 def add_upstream(M: Model, ctx) -> None:
@@ -1611,7 +1874,7 @@ def add_gsi(M: Model, ctx) -> None:
     from shapely.geometry import MultiPoint, Point
 
     rows = [r for r in csv.DictReader((SRC / "gsi_systems.csv").open()) if r["status"] in GSI_BUILT]
-    ids = [k for k, s in M.subs.items() if s["group"] in ("combined", "storm")]
+    ids = [k for k, s in M.subs.items() if s["group"] in ("combined", "storm", "open")]
     tree = STRtree([M.subs[k]["geom"] for k in ids])
     node_sys: dict[tuple[str, str], list] = defaultdict(list)
     sub_sys: dict[tuple[str, str], list] = defaultdict(list)
@@ -2175,7 +2438,7 @@ def inp_text(M: Model, ctx) -> str:
     a(";;Subcatchment         X-Coord            Y-Coord")
     for sid, s in subs.items():
         # Outlines to 60 ft and whole feet: drawing only, and it keeps the download small.
-        ring = list(s["poly"].simplify(60).exterior.coords)[:-1]
+        ring = keyhole(s["poly"]) if s.get("drawn") else list(s["poly"].simplify(60).exterior.coords)[:-1]
         for x, y in ring:
             a(f"{sid} {x:.0f} {y:.0f}")
     a("")
@@ -2260,6 +2523,12 @@ def main() -> int:
     if "--package-only" in sys.argv:
         package()
         return 0
+    if "--run-only" in sys.argv:
+        # Run the committed model as it stands and package it for the viewer (for running on
+        # another machine: needs only openswmm and the backend's requirements, not the sources).
+        run(OUT / f"{NAME}.inp")
+        package()
+        return 0
     SRC.mkdir(exist_ok=True)
     if FETCH or not (SRC / "sewersheds.geojson").exists():
         fetch_city()
@@ -2286,7 +2555,9 @@ def main() -> int:
     inp = OUT / f"{NAME}.inp"
     twod = "--no-2d" not in sys.argv
     if twod:
-        if FETCH or not (SRC / "coned_creeks_25ft.tif").exists():
+        if FETCH or not (SRC / "streams.geojson").exists():
+            fetch_streams()
+        if FETCH or not (SRC / LIDAR_FILE).exists():
             fetch_creek_lidar()
         domain = build_surface(M, ctx, {}, domain_only=True)
         prof = creeks_onto_surface(M, ctx, domain)
@@ -2319,9 +2590,15 @@ def main() -> int:
 #: the Schuylkill and low ground, so a run stays a few minutes.
 MESH_MAX_FT = 1000.0
 MESH_NEAR_FT = 300.0
-MESH_RIVER_FT = 800.0
+MESH_RIVER_FT = 400.0
 MESH_TERRAIN_TOL_FT = 8.0
-MESH_GRADATION = 0.3
+#: Finer cells along the rivers: both banks (BANK_BAND_FT either side of the shore) and the
+#: Schuylkill's whole channel; and down the smaller streams.
+BANK_CELL_FT = 125.0
+BANK_BAND_FT = 400.0
+STREAM_CELL_FT = 80.0
+STREAM_BAND_FT = 120.0
+MESH_GRADATION = 0.4
 #: The Schuylkill is hydro-flattened in the terrain: its assumed bed deepens 1 ft for every
 #: SCH_BED_SLOPE ft from the bank, down to SCH_MAX_DEPTH (the rivers example's assumption).
 SCH_HALF_WIDTH_FT = 220.0
@@ -2359,11 +2636,14 @@ def surface_terrain(ctx):
 
 #: The surface terrain grid (ft): the citywide one at half its cell size.
 RES = 25.0
+LIDAR_FILE = "coned_lidar_25ft.tif"
+STREAM_CORRIDOR_FT = 600.0
+RIVER_LAND_FT = 2000.0
 #: Lidar is read within this distance of each creek (ft).
 CORRIDOR_FT = 1500.0
 #: Mesh cell sizes (ft): down the channel, across the valley floor, and how wide that floor is.
-CH_CELL_FT = 70.0
-FP_CELL_FT = 150.0
+CH_CELL_FT = 50.0
+FP_CELL_FT = 120.0
 FP_HALF_WIDTH_FT = 450.0
 N_CHANNEL = 0.040
 N_FLOODPLAIN = 0.080  # the creek parks: wooded valley floors
@@ -2382,9 +2662,40 @@ def bankfull(key: str) -> tuple[float, float]:
     return 14.7 * da ** 0.38, 1.18 * da ** 0.32
 
 
+def fetch_streams() -> None:
+    """The city's smaller open streams (PWD hydrographic arcs other than the five creeks and two
+    rivers, culverted reaches, canals and basins left out), for finer 2D cells down their valleys."""
+    from shapely.geometry import mapping, shape
+    from shapely.ops import linemerge, unary_union
+
+    city = unary_union([shape(f["geometry"]) for f in read_fc("city_limits.geojson")]).buffer(0)
+    main = {n for names, _ in CREEKS.values() for n in names} | {"Delaware River", "Schuylkill River"}
+    arcs = phl_layer("Hydrographic_Features_Arc", "objectid,creek_name,inf1")
+    by_name: dict[str, list] = defaultdict(list)
+    for f in arcs:
+        p = f["properties"]
+        nm = p.get("creek_name")
+        if not nm or nm in main or p.get("inf1") in ("Culverted", "Impoundment", "Virtual Line") \
+                or any(w in nm.lower() for w in ("canal", "basin", "lake", "pond", "reservoir")):
+            continue
+        g = shape(f["geometry"]).intersection(city.buffer(300))
+        if not g.is_empty:
+            by_name[nm].append(g)
+    feats = []
+    for nm, gs in sorted(by_name.items()):
+        u = unary_union(gs)
+        merged = linemerge(u) if u.geom_type == "MultiLineString" else u
+        for g in getattr(merged, "geoms", [merged]):
+            if g.geom_type == "LineString" and g.length >= 400:
+                feats.append({"type": "Feature", "properties": {"name": nm}, "geometry": mapping(g.simplify(10))})
+    write_fc(SRC / "streams.geojson", feats)
+    print(f"  streams: {len(feats)} reaches, {sum(shape(f['geometry']).length for f in feats) / 5280:.0f} miles")
+
+
 def fetch_creek_lidar() -> None:
     """USGS CoNED NJ/DE topobathy (lidar), averaged to RES ft within CORRIDOR_FT of each creek
-    inside the city. Stored as decimetres (int16) to keep the file small."""
+    inside the city, STREAM_CORRIDOR_FT of the smaller streams and RIVER_LAND_FT inland of
+    both rivers. Stored as decimetres (int16) to keep the file small."""
     import rasterio
     import rasterio.features
     from rasterio.transform import from_origin
@@ -2399,9 +2710,16 @@ def fetch_creek_lidar() -> None:
     dst = np.full((h, w), np.nan, dtype="float32")
     t0 = time.time()
     with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_NUM_THREADS="4"), rasterio.open(CONED) as s:
-        for key in CREEKS:
-            g = unary_union([shape(f["geometry"]) for f in read_fc("creeks.geojson") if f["properties"]["creek"] == key])
-            corridor = g.intersection(city.buffer(2000)).buffer(CORRIDOR_FT)
+        creeks = read_fc("creeks.geojson")
+        corridors = {key: unary_union([shape(f["geometry"]) for f in creeks if f["properties"]["creek"] == key]).intersection(city.buffer(2000)).buffer(CORRIDOR_FT)
+                     for key in CREEKS}
+        corridors["streams"] = unary_union([shape(f["geometry"]).buffer(STREAM_CORRIDOR_FT) for f in read_fc("streams.geojson")])
+        for nm, half in (("Delaware", 2800.0), ("Schuylkill", 300.0)):
+            line = unary_union([shape(f["geometry"]) for f in creeks if f["properties"]["creek"] == nm])
+            corridors[nm] = line.buffer(half + RIVER_LAND_FT).intersection(city.buffer(500))
+        for key, corridor in corridors.items():
+            if corridor.is_empty:
+                continue
             bx0, by0, bx1, by1 = corridor.bounds
             b = transform_bounds(CRS, s.crs, bx0, by0, bx1, by1)
             win = s.window(*b).round_offsets().round_lengths()
@@ -2417,7 +2735,7 @@ def fetch_creek_lidar() -> None:
             print(f"  lidar {key}: {int(m.sum()):,} cells, {time.time() - t0:.0f} s")
     SRC.mkdir(parents=True, exist_ok=True)
     dm = np.where(np.isfinite(dst), np.round(dst / 0.3048 * 10), -32768).astype("int16")
-    with rasterio.open(SRC / "coned_creeks_25ft.tif", "w", driver="GTiff", width=w, height=h, count=1, dtype="int16",
+    with rasterio.open(SRC / LIDAR_FILE, "w", driver="GTiff", width=w, height=h, count=1, dtype="int16",
                        crs=CRS, transform=T, nodata=-32768, compress="deflate", predictor=2, tiled=True) as d:
         d.write(dm, 1)
 
@@ -2471,7 +2789,7 @@ def surface_terrain_fine(ctx, prof):
     sch = np.kron(sch50, np.ones((f, f), bool))
     wl = np.kron(wl50, np.ones((f, f)))
     T = from_origin(T50.c, T50.f, RES, RES)
-    with rasterio.open(SRC / "coned_creeks_25ft.tif") as s:
+    with rasterio.open(SRC / LIDAR_FILE) as s:
         lid = s.read(1).astype("float64")
         assert s.transform == T and lid.shape == z.shape, "creek lidar grid does not match"
     ok = lid != -32768
@@ -2588,22 +2906,33 @@ def build_surface(M, ctx, prof, domain_only=False):
         if g.geom_type == "Polygon" and g.area > 1e6:
             regions.append({"ring": [list(c) for c in g.simplify(100).exterior.coords[:-1]], "size": MESH_RIVER_FT})
     inner = domain.buffer(-100)
+
+    def tiled(band, size: float, step: float) -> None:
+        # MeshKit sizes a region over its whole bounding box, so a long winding band is cut
+        # into small tiles, each its own region.
+        x0, y0, x1, y1 = band.bounds
+        for gx in np.arange(x0, x1, step):
+            for gy in np.arange(y0, y1, step):
+                tile = band.intersection(box(gx, gy, gx + step, gy + step))
+                for g in getattr(tile, "geoms", [tile]):
+                    if g.geom_type == "Polygon" and g.area > 200:
+                        regions.append({"ring": [list(c) for c in g.simplify(5).exterior.coords[:-1]], "size": size})
+
+    # Both river banks, water side and land side, and the Schuylkill's channel.
+    shore = river_near.boundary.intersection(inner.buffer(-50))
+    rivers_fine = unary_union([shore.buffer(BANK_BAND_FT), ctx["schuylkill"].buffer(SCH_HALF_WIDTH_FT + 100)]).intersection(inner)
+    tiled(rivers_fine, BANK_CELL_FT, 1000.0)
+    # The smaller streams.
+    streams = unary_union([shape(f["geometry"]).buffer(STREAM_BAND_FT) for f in read_fc("streams.geojson")])
+    creek_fp = unary_union([cl.buffer(FP_HALF_WIDTH_FT) for cl in ctx["creek_lines"].values()])
+    tiled(streams.intersection(inner).difference(creek_fp).difference(rivers_fine), STREAM_CELL_FT, 150.0)
     for key, cl in ctx["creek_lines"].items():
         bf_w, _ = bankfull(key)
         for band, size in ((cl.buffer(FP_HALF_WIDTH_FT), FP_CELL_FT), (cl.buffer(bf_w / 2 + 20), CH_CELL_FT)):
-            # Not near the rivers: the tidal creek mouths are deep, and small cells there would
-            # set the time step.
-            band = band.intersection(inner).difference(river_near.buffer(1500 if size == CH_CELL_FT else 300))
-            # MeshKit sizes a region over its whole bounding box, so a long winding band is cut
-            # into small tiles, each its own region.
-            step = 150.0 if size == CH_CELL_FT else 500.0
-            x0, y0, x1, y1 = band.bounds
-            for gx in np.arange(x0, x1, step):
-                for gy in np.arange(y0, y1, step):
-                    tile = band.intersection(box(gx, gy, gx + step, gy + step))
-                    for g in getattr(tile, "geoms", [tile]):
-                        if g.geom_type == "Polygon" and g.area > 200:
-                            regions.append({"ring": [list(c) for c in g.exterior.coords[:-1]], "size": size})
+            # Not right at the rivers: the tidal creek mouths are deep, and the smallest cells
+            # there would set the time step.
+            band = band.intersection(inner).difference(river_near.buffer(400 if size == CH_CELL_FT else 100))
+            tiled(band, size, 100.0 if size == CH_CELL_FT else 500.0)
     raster = {"heights": np.ascontiguousarray(z[::-1].astype("float64")),
               "origin": [T.c + T.a / 2, T.f + T.e * (z.shape[0] - 0.5)], "spacing": [T.a, -T.e]}
     request = {
@@ -2629,6 +2958,9 @@ def build_surface(M, ctx, prof, domain_only=False):
     tris = cells[np.array(res.cell_types) == 3][:, :3].astype(np.int64)
     print(f"  MeshKit {meshkit.__version__}: {len(tris):,} triangles, {len(verts):,} vertices in {time.time() - t0:.0f} s")
     verts, tris = collapse_short_edges(verts, tris, MIN_EDGE_FT)
+    if os.environ.get("MESH_DUMP"):
+        import pickle
+        pickle.dump((verts, tris, regions), open(os.environ["MESH_DUMP"], "wb"))
     cx = verts[tris, 0].mean(axis=1)
     cy = verts[tris, 1].mean(axis=1)
     col = np.clip(((cx - T.c) / T.a).astype(int), 0, z.shape[1] - 1)
@@ -2649,7 +2981,7 @@ def build_surface(M, ctx, prof, domain_only=False):
 
 #: Edges shorter than this (ft) are collapsed after meshing: a handful of sliver cells where
 #: break lines end near each other would otherwise set the 2D time step for the whole city.
-MIN_EDGE_FT = 30.0
+MIN_EDGE_FT = 15.0
 
 
 def collapse_short_edges(verts, tris, min_len: float):
