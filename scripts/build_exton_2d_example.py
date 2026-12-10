@@ -495,7 +495,7 @@ def twod_sections(stem: str) -> dict[str, list[str]]:
             "FACE_RECONSTRUCTION    VFR_FACE",
             "",
         ],
-        "2D_MESH_FILE": [";; FILE  <path relative to this .inp, or absolute>", f"FILE  {NAME}.2dm", ""],
+        "2D_MESH_FILE": [";; FILE  <path relative to this .inp, or absolute>", f"FILE  {stem}.2dm", ""],
     }
 
 

@@ -2,6 +2,8 @@
 
     python scripts/build_valley_creek_2d.py            # mesh, write and run
     python scripts/build_valley_creek_2d.py --no-run   # mesh and write only
+    VC_STORM=24h python scripts/build_valley_creek_2d.py --no-run
+        # Valley_Creek_24h.inp: the 100-year 24-hour storm on a finer mesh, for a desktop run
 
 Starts from ``examples/Valley_Creek`` (1D, built by ``build_valley_creek_example.py``) and
 meshes the whole watershed with HydroCouple MeshKit:
@@ -50,32 +52,44 @@ import build_exton_2d_example as B  # noqa: E402
 
 OUT = REPO / "examples" / "Valley_Creek"
 NAME = "Valley_Creek"
+#: The 2D model written (the 1D source is always NAME_1D.inp).
+OUT_NAME = NAME + ("_24h" if os.environ.get("VC_STORM") == "24h" else "")
 LIDAR = OUT / "source" / "usgs_3dep_5ft.tif"
 #: The lidar with Valley Creek's channel cut back through the filled quarry (see carve_creek).
 DEM = OUT / "source" / "usgs_3dep_5ft_creek.tif"
 ROADS = OUT / "source" / "roads.geojson"
 RUN = "--no-run" not in sys.argv
 
-MESH_MIN_FT = float(os.environ.get("VC_MIN", 60))
+MESH_MIN_FT = float(os.environ.get("VC_MIN", 40 if os.environ.get("VC_STORM") == "24h" else 60))
 #: Cells along Valley Creek itself, and along every other mapped (NHD) stream, and the half
 #: width of each corridor.
-CREEK_FT = float(os.environ.get("VC_CREEK", 25))
+_FINE = os.environ.get("VC_STORM", "cloudburst") == "24h"
+CREEK_FT = float(os.environ.get("VC_CREEK", 15 if _FINE else 25))
 CREEK_HALF_FT = float(os.environ.get("VC_CREEK_HALF", 60))
-TRIB_FT = float(os.environ.get("VC_TRIB", 35))
+TRIB_FT = float(os.environ.get("VC_TRIB", 20 if _FINE else 35))
 TRIB_HALF_FT = float(os.environ.get("VC_TRIB_HALF", 45))
 #: Closest two storm structures (or a structure and a creek) may be and both get a vertex.
 FIXED_GAP_FT = float(os.environ.get("VC_GAP", 50))
 #: Manning's n of the creek channel cells (natural stream, some vegetation).
 CHANNEL_N = 0.035
-MESH_MAX_FT = float(os.environ.get("VC_MAX", 200))
+MESH_MAX_FT = float(os.environ.get("VC_MAX", 150 if _FINE else 200))
 MESH_TERRAIN_TOL_FT = float(os.environ.get("VC_TOL", 0))
 MESH_GRADATION = float(os.environ.get("VC_GRAD", 0.5))
 #: Road classes the mesh follows as break lines.
 ROAD_CLASSES = tuple(os.environ.get("VC_ROADS", "Highway,Primary,Secondary").split(","))
 
-STORM_FILE = "100-year-1-hour-cloudburst.dat"
-START = os.environ.get("VC_START", "11:00:00")
-END = os.environ.get("VC_END", "14:30:00")
+#: Which storm: "cloudburst" (the online example: 100-year 1-hour, 11:00 to 14:30) or "24h"
+#: (100-year 24-hour NRCS Type II, the whole day, on a finer mesh, written as
+#: Valley_Creek_24h.inp for a desktop run).
+STORM = os.environ.get("VC_STORM", "cloudburst")
+LONG = STORM == "24h"
+STORM_FILE = "100-year-24-hour.dat" if LONG else "100-year-1-hour-cloudburst.dat"
+START = os.environ.get("VC_START", "00:00:00" if LONG else "11:00:00")
+END = os.environ.get("VC_END", "23:59:59" if LONG else "14:30:00")
+#: The 24-hour run ends at midnight on the next day, after the creek has drained.
+END_DATE = os.environ.get("VC_END_DATE", "06/02/2025" if LONG else "06/01/2025")
+END_TIME = os.environ.get("VC_END_TIME", "00:00:00" if LONG else END)
+REPORT_STEP = os.environ.get("VC_REPORT_STEP", "00:15:00" if LONG else "00:05:00")
 
 TITLE = [
     "Valley Creek 1D-2D flagship demo: the whole 20.6 sq mi watershed from Exton to Downingtown. West Whiteland's storm",
@@ -683,15 +697,25 @@ def main() -> int:
         if ln.split()[:1] == ["MIN_SURFAREA"]:
             opts[i] = f"{'MIN_SURFAREA':<22}{MIN_SURFAREA_FT2:g}"
     model.sec["TITLE"] = TITLE + [""]
-    B.write_2dm(OUT / f"{NAME}.2dm", verts, tris, n, coupling, edges)
-    for k, v in B.twod_sections(NAME).items():
+    if LONG:
+        model.sec["TITLE"][1] = model.sec["TITLE"][1].replace("100-year 1-hour cloudburst", "100-year 24-hour NRCS Type II storm (7.46 in)")
+    for i, ln in enumerate(opts):
+        k = ln.split()[:1]
+        if k == ["END_DATE"]:
+            opts[i] = f"{'END_DATE':<22}{END_DATE}"
+        elif k == ["END_TIME"]:
+            opts[i] = f"{'END_TIME':<22}{END_TIME}"
+        elif k == ["REPORT_STEP"]:
+            opts[i] = f"{'REPORT_STEP':<22}{REPORT_STEP}"
+    B.write_2dm(OUT / f"{OUT_NAME}.2dm", verts, tris, n, coupling, edges)
+    for k, v in B.twod_sections(OUT_NAME).items():
         model.set_section(k, v)
-    (OUT / f"{NAME}.inp").write_text(model.text())
+    (OUT / f"{OUT_NAME}.inp").write_text(model.text())
     (OUT / "gis").mkdir(exist_ok=True)
     write_added_culverts(added)
     print(f"  coupled nodes: {len(coupling)} ({sum(1 for _, nd, _ in coupling if nd in outlets)} outfalls onto the mesh)")
     if RUN:
-        B.run(OUT / f"{NAME}.inp")
+        B.run(OUT / f"{OUT_NAME}.inp")
     return 0
 
 
