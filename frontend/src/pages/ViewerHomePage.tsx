@@ -8,9 +8,11 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Plus, FileText, FolderOpen, LibraryBig, Upload, X } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Button, useToast } from '../components/ui'
+import { AlertDialog, Button, useToast } from '../components/ui'
 import { DOWNLOAD_URL } from '../lib/mode'
-import { addGisVectorLayer, addGisWebLayer, closeProject, getProject, setLidReports, setProjectFiles, setResultTwoD, subscribe, updateResult } from '../viewer/store'
+import { addGisVectorLayer, addGisWebLayer, baseInpText, closeProject, getProject, makeCurrent, patchGisLayer, setLidReports, setProjectFiles, setResultTwoD, subscribe, updateResult } from '../viewer/store'
+import { fetchLibraryFiles } from '../viewer/library'
+import { decodeShare, getModelSource, setModelSource, setPendingMapShare, type ShareState } from '../lib/shareLink'
 import { fingerprint } from '../lib/fingerprint'
 import { loadExampleScenarios } from '../viewer/exampleScenarios'
 import { setCompareTarget } from '../lib/compare'
@@ -264,6 +266,9 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
   },
 ]
 
+/** The share link being opened: React may run the effect twice for one link. */
+let lastShareParam = ''
+
 function fmtSize(n: number) {
   return n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`
 }
@@ -286,8 +291,9 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
   }, [Boolean(project)])
 
   const take = (incoming: File[], crs?: string) => openFiles(incoming, crs, setBusy)
+  const [search, setSearch] = useSearchParams()
 
-  const openExample = async (kind: keyof typeof EXAMPLES) => {
+  const openExample = async (kind: keyof typeof EXAMPLES): Promise<boolean> => {
     setBusy(true)
     try {
       const files = await Promise.all(
@@ -391,15 +397,92 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
           }
         }
         await qc.invalidateQueries()
+        // An example is published: it can be shared as a link.
+        const p = getProject()
+        if (p) setModelSource({ m: { e: kind }, inp: p.inpName, fp: fingerprint(baseInpText() ?? '') })
       }
+      return opened
     } catch (e) {
       toast({ title: 'Couldn’t open the example', description: (e as Error).message, tone: 'danger' })
       setBusy(false)
+      return false
     }
   }
 
+  // A share link: /#/?share=<state>. Opens the example or library model, then puts the view back.
+  const openShared = async (s: ShareState) => {
+    let ok = false
+    if ('e' in s.m) {
+      const kind = s.m.e
+      if (!(kind in EXAMPLES)) {
+        toast({ title: 'That example isn’t here any more', description: 'The link names an example this version doesn’t have. Pick one below.', tone: 'danger' })
+        return
+      }
+      setOpening(kind as keyof typeof EXAMPLES)
+      ok = await openExample(kind as keyof typeof EXAMPLES).finally(() => setOpening(null))
+    } else {
+      const l = s.m.l
+      setBusy(true)
+      try {
+        const files = await fetchLibraryFiles(l.repo, l.branch, { p: l.path, rpt: l.rpt, out: l.out }, (mb) =>
+          toast({ title: 'Results left on GitHub', description: `The .out is ${mb.toFixed(0)} MB, too big to load in a browser tab. Opened the model and its report.` }),
+        )
+        ok = await take(files)
+        const p = getProject()
+        if (ok && p) setModelSource({ m: s.m, inp: p.inpName, fp: fingerprint(baseInpText() ?? '') })
+      } catch (e) {
+        toast({ title: 'Couldn’t open the shared model', description: (e as Error).message, tone: 'danger' })
+        setBusy(false)
+      }
+    }
+    if (!ok) return
+    const p = getProject()
+    if (!p) return
+    // The run shown and the run compared with, by their names.
+    const shown = s.r ? p.results.find((r) => r.label === s.r) : undefined
+    if (shown) await makeCurrent(shown.id)
+    const compared = s.k ? p.results.find((r) => r.label === s.k && r.id !== shown?.id) : undefined
+    setCompareTarget(compared?.id ?? null, 'This browser')
+    // Background layers: the model's own by name, web layers the sender added by address.
+    // Two layers can share a name: match them in order.
+    const seen = new Map<string, number>()
+    for (const g of s.g ?? []) {
+      try {
+        const nth = seen.get(g.n) ?? 0
+        seen.set(g.n, nth + 1)
+        const have = getProject()?.gisLayers?.filter((x) => x.name === g.n)[nth]
+        if (have) await patchGisLayer(have.id, { visible: g.v, ...(g.o != null ? { opacity: g.o } : {}), ...(g.s ? { style: g.s } : {}) })
+        else if (g.w) await addGisWebLayer(g.n, g.w, { visible: g.v, opacity: g.o })
+      } catch {
+        /* the view still opens without it */
+      }
+    }
+    await qc.invalidateQueries()
+    setPendingMapShare({ c: s.c, p: s.p, s: s.s, h: s.h, f: s.f, sv: s.sv, t: s.t })
+    navigate('/map')
+  }
+
+  const [confirmShare, setConfirmShare] = useState<ShareState | null>(null)
+  const shareParam = search.get('share')
+  useEffect(() => {
+    if (!shareParam || busy || shareParam === lastShareParam) return
+    lastShareParam = shareParam
+    setSearch({}, { replace: true })
+    void decodeShare(shareParam).then((s) => {
+      if (!s) {
+        toast({ title: 'Couldn’t read that share link', description: 'It may have been cut short when it was copied. Ask for the link again.', tone: 'danger' })
+        return
+      }
+      // Work of their own in this browser (not an untouched example): ask before replacing it.
+      const p = getProject()
+      const src = getModelSource(p?.inpName)
+      if (p && !(src && src.fp === fingerprint(baseInpText() ?? ''))) setConfirmShare(s)
+      else void openShared(s)
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shareParam])
+
   // Header → Model → Examples: /?example=<kind>
-  const [search, setSearch] = useSearchParams()
   const exampleParam = search.get('example')
   useEffect(() => {
     if (!exampleParam || !(exampleParam in EXAMPLES) || busy) return
@@ -431,6 +514,20 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
       }}
       onDrop={onDrop}
     >
+      <AlertDialog
+        open={confirmShare != null}
+        onOpenChange={(o) => !o && setConfirmShare(null)}
+        title="Open the shared model?"
+        description={`It takes the place of ${project?.inpName ?? 'the model open'} in this browser. Save that first if you want to keep your changes.`}
+        confirmLabel="Open shared model"
+        cancelLabel="Keep mine"
+        danger={false}
+        onConfirm={() => {
+          const s = confirmShare
+          setConfirmShare(null)
+          if (s) void openShared(s)
+        }}
+      />
       <div className="mx-auto max-w-4xl px-5 py-10 sm:px-6 sm:py-12">
         <h1 className="m-0 text-2xl font-semibold tracking-[-0.01em] text-fg">Edit and run a SWMM model in your browser</h1>
         <p className="mb-7 mt-2 max-w-2xl text-[13.5px] leading-relaxed text-fg-soft">

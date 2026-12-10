@@ -13,6 +13,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - One storm: the 100-year 1-hour cloudburst (2.83 in), run from 11:00 to 16:30. A run takes about 4 minutes. About 180 acres flood more than 6 inches deep at some point, and about 124 acres at once at the 14:30 peak.
 - Build it with `scripts/build_valley_creek_example.py` and `scripts/build_valley_creek_2d.py`. The shared Exton builder now copes with braided creek reaches, creek beds below the outlet (a lidar quarry pit is filled), self-loop reaches and repeated basin curve depths.
 
+**Share a model as a link (Saturday-SWMM Online)**
+- A **Share** button next to Save copies a link that opens the same example or library model with the map as you left it: element layers on or off, their sizes, colours and graduated colours, labels, basemap, 3D buildings, terrain, haze, water look, flow lines, the camera (centre, zoom, tilt, turn), the run shown and the run compared with, the time step (or peaks) and the background layers.
+- The link holds no model data, only where to fetch the model and the view, deflated into the address (`#/?share=…`, usually under 1,000 characters). A link from an older or newer version still opens the model and keeps what it understands.
+- A model opened from your computer can't be reached by a link, so for it the button is greyed out with "Feature pending". If you've edited an example, the link opens it as published and the share box says so.
+- Opening a link when you have your own model open asks first, so it isn't replaced by surprise.
+
 **Flow lines: pick pipes, 2D surface or both**
 - On a model with a 2D surface, the Flow lines row has a small menu: **Pipes + 2D**, **Pipes** or **2D surface**. It is remembered.
 - Pipe droplets are easier to see: a little larger, with a darker rim so they show on pale pipes. Every pipe with flow animates again from street level out to about a neighbourhood view; only the citywide view keeps to the busier pipes.

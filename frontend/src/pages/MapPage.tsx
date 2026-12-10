@@ -73,6 +73,9 @@ import { PrintMapDialog } from '../components/map/PrintMapDialog'
 import { ElementChart } from '../components/results/PinnedChart'
 import { FloatingWindow } from '../components/FloatingWindow'
 import { getPref, setPref, usePref } from '../lib/prefs'
+import { getSavedCamera, setSharedView } from '../lib/mapViewStore'
+import { labelPrefKey } from '../lib/labelText'
+import { getPendingMapShare, registerMapShare, setPendingMapShare, subscribePendingMapShare, type ShareMapState } from '../lib/shareLink'
 import { parseBuildingStyle, type BuildingStyle } from '../components/map/layers/buildings'
 import { DEFAULT_TERRAIN_EXAGGERATION } from '../components/map/layers/terrain'
 import { showCurrentGraph } from '../lib/graphs'
@@ -264,6 +267,18 @@ const TABLE_KIND: Record<StyleKey, TabKind> = {
   outlet: 'outlets',
   subcatchment: 'subcatchments',
 }
+
+/** Map settings a share link carries, kept as preferences: short name in the link, preference key. */
+const SHARE_PREFS: [string, string][] = [
+  ['lb', 'map-labels2'],
+  ['bs', 'map-building-style'],
+  ['te', 'terrain-exaggeration'],
+  ['mo', 'mesh-opacity'],
+  ['wl', 'mesh-water-look'],
+  ['ws', 'mesh-water-strength'],
+  ['fw', 'flow-lines-where'],
+]
+const BASEMAPS = new Set<BasemapMode>(['projected', 'osm', 'topo', 'light', 'dark', 'satellite', 'hybrid', 'custom'])
 
 export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const queryClient = useQueryClient()
@@ -1005,6 +1020,99 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const changeSnap = useMemo(() => (cmpMapMode === 'change' ? changeSnapshot(displaySnapshot, cmpSnap.data) : null), [cmpMapMode, displaySnapshot, cmpSnap.data])
   const mapSnapshot = cmpMapMode === 'change' ? (changeSnap ?? displaySnapshot) : displaySnapshot
   const changeExtents = useMapSymbologyExtents(changeSnap)
+
+  // ------------------------------------------------------------ share links
+  // The Share button asks the map for its state; a share link hands it one to put back.
+  const shareRef = useRef<() => ShareMapState>(() => ({}))
+  shareRef.current = () => {
+    const p: Record<string, string> = { bm: basemap }
+    if (basemap === 'custom' && customTilesUrl) p.ct = customTilesUrl
+    p.b3 = show3DBuildings ? '1' : '0'
+    for (const [short, key] of SHARE_PREFS) {
+      const v = getPref(key)
+      if (v) p[short] = v
+    }
+    for (const k of STYLE_KEYS) {
+      const v = getPref(labelPrefKey(k))
+      if (v && v !== 'id') p[`l:${k}`] = v
+    }
+    const cam = getSavedCamera(projectPath)
+    const r = (x: number, d: number) => Math.round(x * 10 ** d) / 10 ** d
+    const out: ShareMapState = {
+      p,
+      h: (Object.keys(layerVisible) as StyleKey[]).filter((k) => !layerVisible[k]),
+      f: { hs: showHillshade, tr: show3DTerrain, hz: showHaze, fl: showFlowAnim, p3: showNetwork3D, mm: show2dMesh, md: show2dDepth, mb: show2dBoundaries },
+    }
+    if (Object.keys(mapStyle.style).length) out.s = mapStyle.style
+    if (cam) out.c = [r(cam.longitude, 5), r(cam.latitude, 5), r(cam.zoom, 2), r(cam.bearing ?? 0, 1), r(cam.pitch ?? 0, 1)]
+    if (twodVariable !== 'depth') out.sv = twodVariable
+    if (showAllPeaks) out.t = -1
+    else if (hasResultPeriods) out.t = period
+    return out
+  }
+  useEffect(() => {
+    registerMapShare(() => shareRef.current())
+    return () => registerMapShare(null)
+  }, [])
+
+  const pendingShare = useSyncExternalStore(subscribePendingMapShare, getPendingMapShare)
+  const pendingPeriodRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!pendingShare || !project.data || !network.data || !viewKey) return
+    setPendingMapShare(null)
+    const s = pendingShare
+    const p = s.p ?? {}
+    if (p.bm && BASEMAPS.has(p.bm as BasemapMode)) {
+      if (p.bm === 'custom' && p.ct && /^https:\/\//i.test(p.ct)) setPref('custom-tiles-url', p.ct)
+      if (p.bm !== 'custom' || p.ct) setBasemap(p.bm as BasemapMode)
+    }
+    if (p.b3 === '0' || p.b3 === '1') setPref(`map-buildings:${viewKey}`, p.b3)
+    for (const [short, key] of SHARE_PREFS) if (p[short] != null) setPref(key, p[short])
+    for (const k of STYLE_KEYS) setPref(labelPrefKey(k), p[`l:${k}`] ?? 'id')
+    // The sender's styles replace this browser's: the map should look as it did for them.
+    setPref(`map-style:${projectPath || '_'}`, JSON.stringify(s.s ?? {}))
+    const hidden = new Set(s.h ?? [])
+    setShowJunctions(!hidden.has('junction'))
+    setShowOutfalls(!hidden.has('outfall'))
+    setShowStorage(!hidden.has('storage'))
+    setShowSubcatchments(!hidden.has('subcatchment'))
+    setShowLinks(true)
+    setVisibleLinkKinds((prev) => {
+      const next = { ...prev }
+      for (const k of Object.keys(next) as (keyof typeof next)[]) next[k] = !hidden.has(k)
+      return next
+    })
+    const f = s.f ?? {}
+    if (f.hs != null) setShowHillshade(f.hs)
+    if (f.tr != null) setShow3DTerrain(f.tr)
+    if (f.hz != null) setShowHaze(f.hz)
+    if (f.fl != null) setShowFlowAnim(f.fl)
+    if (f.p3 != null) setShowNetwork3D(f.p3)
+    if (f.mm != null) setShow2dMesh(f.mm)
+    if (f.md != null) setShow2dDepth(f.md)
+    if (f.mb != null) setShow2dBoundaries(f.mb)
+    if (s.sv && SURFACE_VARIABLES.some((v) => v.id === s.sv)) setTwodVariablePick(s.sv as SurfaceVariable)
+    if (s.c) {
+      const [longitude, latitude, zoom, bearing, pitch] = s.c
+      setSharedView({ longitude, latitude, zoom, bearing, pitch })
+      setAutoFitNonce((n) => n + 1)
+    }
+    pendingPeriodRef.current = s.t ?? null
+    setPlaying(false)
+    setView('map')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingShare, project.data, network.data, viewKey])
+  // The time step waits for the run's time steps to load.
+  useEffect(() => {
+    const t = pendingPeriodRef.current
+    if (t == null || scrubberPeriodCount <= 0) return
+    pendingPeriodRef.current = null
+    if (t < 0) setShowAllPeaks(true)
+    else {
+      setShowAllPeaks(false)
+      setPeriod(Math.min(t, scrubberPeriodCount - 1))
+    }
+  }, [scrubberPeriodCount, pendingShare, setPeriod, setShowAllPeaks])
 
   // A recording ends when playback reaches the last time step.
   useEffect(() => {

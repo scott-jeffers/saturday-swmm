@@ -94,6 +94,33 @@ export function githubUrl(repo: string, branch: string, path: string): string {
   return `https://github.com/${repo}/blob/${encodeURIComponent(branch)}/${path.split('/').map(encodeURIComponent).join('/')}`
 }
 
+/** Results files bigger than this stay on GitHub: too big for a browser tab. */
+export const MAX_OUT_MB = 120
+
+/**
+ * Fetch a library model and the .rpt / .out next to it. A missing report or results
+ * file is left out; results too big for the browser too, and `onTooBig` says so.
+ */
+export async function fetchLibraryFiles(repo: string, branch: string, m: Pick<LibraryModel, 'p' | 'rpt' | 'out'>, onTooBig?: (mb: number) => void): Promise<File[]> {
+  const stem = m.p.slice(0, -4)
+  const name = (p: string) => p.split('/').pop()!
+  const get = async (path: string) => {
+    const r = await fetch(rawUrl(repo, branch, path))
+    if (!r.ok) throw new Error(`${name(path)}: GitHub answered ${r.status}`)
+    return new File([await r.blob()], name(path))
+  }
+  const files: (File | null)[] = [await get(m.p)]
+  if (m.rpt) files.push(await get(stem + m.rpt).catch(() => null))
+  if (m.out) {
+    const url = rawUrl(repo, branch, stem + m.out)
+    const head = await fetch(url, { method: 'HEAD' }).catch(() => null)
+    const mb = Number(head?.headers.get('content-length') ?? 0) / 1e6
+    if (mb > MAX_OUT_MB) onTooBig?.(mb)
+    else files.push(await get(stem + m.out).catch(() => null))
+  }
+  return files.filter((f): f is File => f != null)
+}
+
 export function modelName(m: LibraryModel): string {
   const base = m.p.split('/').pop() ?? m.p
   return base.replace(/\.inp$/i, '')
