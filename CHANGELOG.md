@@ -5,6 +5,14 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Colour for terrain shading**
+- Terrain shading can now colour the ground by height: pick Terrain, Earth, Viridis or Blue to red next to "Terrain shading" in the Layers panel (Grey, the plain shading, stays the default). The ramp stretches over the heights in view and stretches again after a big zoom or a move elsewhere. The choice is remembered and goes into share links.
+
+**Faster web map layers**
+- ArcGIS image and map services that keep a tile cache (like Buncombe County's aerial photos in the Helene example) are now drawn from those ready-made tiles instead of asking the server to draw every tile. On the Helene example the after-Helene aerial photo moved about 6 times less data (50 MB to 8 MB over four views) and loaded about 30 to 50% faster.
+- Layers that must be drawn on demand (a picked sublayer, like the FEMA flood zones) ask for 512-pixel images, a quarter of the requests, and aerial photos come as JPEG where opaque.
+- Web layers only ask for tiles inside the service's extent and stop at the cache's deepest level, enlarging those tiles past it instead of asking for tiles that don't exist (the USGS lidar hillshade stops at zoom 16).
+
 **New example: Hurricane Helene in Asheville**
 - The French Broad and the Swannanoa on 27 September 2024, on a 185,000-cell MeshKit surface built from USGS 3DEP lidar. It runs from the rural French Broad above Bent Creek, through the Swannanoa confluence, Biltmore Village and the River Arts District, to Woodfin. Cells are about 24 ft in the Swannanoa and Biltmore Village, about 40 ft in the French Broad and up to 220 ft up the slopes.
 - The rivers come in from the USGS gauges (French Broad near Fletcher, Swannanoa at Biltmore, Hominy Creek). Stage IV radar rain falls on the surface and on 66 hillside subcatchments (35 sq mi) that drain onto it. The French Broad leaves at normal depth.

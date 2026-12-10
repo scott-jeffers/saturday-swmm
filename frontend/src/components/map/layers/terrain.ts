@@ -8,6 +8,7 @@
  */
 
 import { LngLat, MercatorCoordinate, type Map as MapLibreMap } from 'maplibre-gl'
+import { RELIEF_LAYER, syncColorRelief, type ReliefRampId } from './colorRelief'
 
 export const TERRAIN_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'
 export const TERRAIN_ATTRIBUTION =
@@ -37,7 +38,19 @@ function ensureDem(map: MapLibreMap, id: string) {
 }
 
 /** Basemap and raster backgrounds sit under the shading; everything else sits above it. */
-const UNDER_SHADING = /^(background|osm|esri-imagery|canvas-.*|custom-tiles|bg-dem-.*|bg-tile-.*|topo-base-.*)$/
+const UNDER_SHADING = /^(background|osm|esri-imagery|canvas-.*|custom-tiles|bg-dem-.*|bg-tile-.*|topo-base-.*|terrain-relief)$/
+/** The basemap's own picture: the height colour sits right above it, under the raster backgrounds. */
+const BASEMAP_PICTURE = /^(background|osm|esri-imagery|canvas-.*|custom-tiles|topo-base-.*)$/
+
+/** Keep the height colour right above the basemap picture (under its road and place labels, and under aerial photos). */
+export function placeRelief(map: MapLibreMap) {
+  if (!map.getLayer(RELIEF_LAYER)) return
+  const ids = map.getLayersOrder().filter((id) => id !== RELIEF_LAYER)
+  const before = ids.find((id) => !BASEMAP_PICTURE.test(id))
+  const order = map.getLayersOrder()
+  const next = order[order.indexOf(RELIEF_LAYER) + 1]
+  if (next !== before) map.moveLayer(RELIEF_LAYER, before)
+}
 
 /** Keep the shading right above the basemap and the raster backgrounds, under the model. */
 export function placeHillshade(map: MapLibreMap) {
@@ -61,8 +74,16 @@ export function placeHillshade(map: MapLibreMap) {
   if (at !== wantAt) map.moveLayer(HILLSHADE_LAYER, before)
 }
 
-/** Shaded relief under the model, tuned for light or dark basemaps (or the Topo basemap's warm paint). */
-export function syncHillshade(map: MapLibreMap, on: boolean, light: boolean, warm?: Record<string, string | number>) {
+/**
+ * Shaded relief under the model, tuned for light or dark basemaps (or the Topo
+ * basemap's warm paint), with the ground coloured by height under it when a
+ * colour ramp other than grey is picked.
+ */
+export function syncHillshade(map: MapLibreMap, on: boolean, light: boolean, warm?: Record<string, string | number>, ramp: ReliefRampId = 'grey') {
+  syncColorRelief(map, on ? ramp : 'grey', () => {
+    placeRelief(map)
+    placeHillshade(map)
+  })
   if (!on) {
     if (map.getLayer(HILLSHADE_LAYER)) map.setLayoutProperty(HILLSHADE_LAYER, 'visibility', 'none')
     return

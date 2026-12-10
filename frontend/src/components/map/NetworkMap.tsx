@@ -62,6 +62,7 @@ import {
 import type { DrawMode } from './MapToolbar'
 import { BLANK_DARK, BLANK_LIGHT, CANVAS_MAXZOOM, CARTO_ATTRIBUTION, CARTO_TILES, effectiveBasemap, emptyStyle, ESRI_IMAGERY, ESRI_LABELS, ESRI_ROADS, isLightBasemap, TOPO_PAPER, type BasemapMode, type MapBackground } from './MapCanvas'
 import { syncTopo, TOPO_HILLSHADE_PAINT } from './layers/topo'
+import type { ReliefRampId } from './layers/colorRelief'
 import { followTilt, syncHaze } from './layers/haze'
 import { applyBuildingStyle, buildingMinZoom, buildingPaint, DEFAULT_BUILDING_STYLE, type BuildingStyle } from './layers/buildings'
 import { useResolvedTheme } from '../../lib/theme'
@@ -192,6 +193,8 @@ interface NetworkMapProps {
   buildingStyle?: BuildingStyle
   /** Shaded relief from streamed elevation tiles, under the model (Google-style Terrain). */
   showHillshade?: boolean
+  /** Colour ramp for terrain shading: grey (plain shading) or the ground coloured by height. */
+  hillshadeRamp?: ReliefRampId
   /** 3D terrain: the ground rises when the map is tilted; the model sits on it. */
   show3DTerrain?: boolean
   /** Distance haze and a tilt-shift blur at the screen's far and near edges, when tilted. */
@@ -1400,6 +1403,7 @@ export function NetworkMap({
   show3DBuildings = false,
   buildingStyle = DEFAULT_BUILDING_STYLE,
   showHillshade = false,
+  hillshadeRamp = 'grey',
   show3DTerrain = false,
   showHaze = false,
   terrainExaggeration = DEFAULT_TERRAIN_EXAGGERATION,
@@ -2693,8 +2697,8 @@ export function NetworkMap({
     if (!map) return
     // The Topo basemap always has its warm shading.
     const topo = basemap === 'topo'
-    return whenMapStyleReady(map, () => syncHillshade(map, showHillshade || topo, isLightBasemap(basemap), topo ? TOPO_HILLSHADE_PAINT : undefined))
-  }, [showHillshade, basemap, backgroundLayers])
+    return whenMapStyleReady(map, () => syncHillshade(map, showHillshade || topo, isLightBasemap(basemap), topo ? TOPO_HILLSHADE_PAINT : undefined, showHillshade ? hillshadeRamp : 'grey'))
+  }, [showHillshade, hillshadeRamp, basemap, backgroundLayers])
 
   // Haze and depth blur: fog in MapLibre, blur as CSS bands that follow the tilt.
   const hazeRef = useRef<HTMLDivElement>(null)
