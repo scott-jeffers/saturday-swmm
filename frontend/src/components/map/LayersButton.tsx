@@ -175,6 +175,9 @@ export type LayersButtonProps = {
   buildingStyle?: BuildingStyle
   onBuildingStyle?: (patch: Partial<BuildingStyle>) => void
   onShow3DBuildings: (v: boolean) => void
+  /** OSM bridges raised into decks over the water; off until turned on. */
+  show3DBridges?: boolean
+  onShow3DBridges?: (v: boolean) => void
   /** Ground elevation from streamed tiles: shading and 3D terrain, both off until turned on. */
   terrain?: {
     hillshade: boolean
@@ -623,6 +626,25 @@ function LayersBody(p: LayersButtonProps) {
               <BuildingOptions style={p.buildingStyle} onChange={p.onBuildingStyle} />
             )}
           </li>
+          {p.onShow3DBridges && (
+            <li>
+              <label
+                className={cn(rowClass, 'pl-6', !p.hasCrs && 'opacity-50')}
+                title={
+                  p.hasCrs
+                    ? 'OpenStreetMap bridges as raised decks, so water shows passing under them. Tilt the map and zoom in to see them. Deck heights come from roadway weirs where the model has them, otherwise they are estimated from the ground at each end.'
+                    : 'Set the coordinate system first'
+                }
+              >
+                <LayerCheck checked={!!p.show3DBridges} disabled={!p.hasCrs} onChange={p.onShow3DBridges} label="Show 3D bridges" />
+                <span className="flex w-4 justify-center">
+                  <span className="h-1 w-3 rounded-[1px] bg-fg/30" />
+                </span>
+                <span className="flex-1 truncate text-fg-soft">Bridges</span>
+                <span className="text-[11px] text-muted">zoomed in</span>
+              </label>
+            </li>
+          )}
           {p.terrain && (
             <>
               <li>

@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**3D bridges**
+- New **Bridges** switch under **3D buildings** in Layers (off to start). It raises OpenStreetMap's bridges into decks on piers, so when you tilt the map you see the 2D water and flow lines passing underneath instead of a road painted on the river. Works on the flat map and on 3D terrain; zoom in to neighbourhood level to see them.
+- Where the model has a ROADWAY weir at the crossing, its crest sets the road height. Elsewhere the deck is estimated from the ground at the bridge's ends and kept a few metres clear of the ground under it, so those heights are approximate.
+
 **Faster tables on big models**
 - The Elements table (and the attribute table under the map) now only puts the rows in view on the page. On the citywide Philadelphia model, opening a tab went from 5 to 12 seconds to about a quarter of a second, and sorting, filtering, ticking a row and typing in a cell are now instant. Column widths stay put while you scroll. Small models (150 rows or fewer) draw every row as before.
 - The report's summary tables on **Results → Tables** do the same, and switching between them on a big model is about four times faster.

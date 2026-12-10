@@ -32,7 +32,7 @@ import {
   Network3DCustomLayer,
 } from './layers/Network3DCustomLayer'
 import { pinMeshLayersAboveSubs, pinNetwork3DLayer } from './layers/NetworkLayer'
-import { DEFAULT_TERRAIN_EXAGGERATION, groundGrid, onGroundChange, syncHillshade, syncTerrain } from './layers/terrain'
+import { DEFAULT_TERRAIN_EXAGGERATION, groundAt, groundGrid, hasTerrain, onGroundChange, syncHillshade, syncTerrain } from './layers/terrain'
 import {
   boundsToViewState,
   boundsToWgs84,
@@ -64,6 +64,22 @@ import { BLANK_DARK, BLANK_LIGHT, CANVAS_MAXZOOM, CARTO_ATTRIBUTION, CARTO_TILES
 import { syncTopo, TOPO_HILLSHADE_PAINT } from './layers/topo'
 import { followTilt, syncHaze } from './layers/haze'
 import { applyBuildingStyle, buildingMinZoom, buildingPaint, DEFAULT_BUILDING_STYLE, type BuildingStyle } from './layers/buildings'
+import {
+  BRIDGE_FILTER,
+  BRIDGES_LAYER,
+  BRIDGES_MIN_ZOOM,
+  BRIDGES_PROBE_LAYER,
+  BRIDGES_SOURCE,
+  bridgeLinesFromFeatures,
+  bridgePaint,
+  buildBridges,
+  groundPoints,
+  linesKey,
+  withDrawnGround,
+  type BridgeProps,
+  type DeckAnchor,
+} from './layers/bridges'
+import { groundSampler } from './layers/demSampler'
 import { useResolvedTheme } from '../../lib/theme'
 import { getPref } from '../../lib/prefs'
 import {
@@ -190,6 +206,8 @@ interface NetworkMapProps {
   show3DBuildings?: boolean
   /** Look of the 3D buildings (opacity, draw distance, colour, height). */
   buildingStyle?: BuildingStyle
+  /** OpenStreetMap bridges raised into 3D decks, so water reads as passing under them. */
+  show3DBridges?: boolean
   /** Shaded relief from streamed elevation tiles, under the model (Google-style Terrain). */
   showHillshade?: boolean
   /** 3D terrain: the ground rises when the map is tilted; the model sits on it. */
@@ -355,12 +373,15 @@ function styleReady(map: MapLibreMap): boolean {
  * such as satellite or streets hid them completely.
  */
 function placeBuildings(map: MapLibreMap) {
-  if (!map.getLayer('buildings-3d')) return
-  const before = ['measure-fill', 'draw-temp-fill'].find((id) => map.getLayer(id))
-  const ids = map.getLayersOrder()
-  const at = ids.indexOf('buildings-3d')
-  const want = before ? ids.indexOf(before) - 1 : ids.length - 1
-  if (at !== want) map.moveLayer('buildings-3d', before)
+  // Bridges too: decks above the water and flow lines, under the drawing layers.
+  for (const id of ['buildings-3d', BRIDGES_LAYER]) {
+    if (!map.getLayer(id)) continue
+    const before = ['measure-fill', 'draw-temp-fill'].find((l) => map.getLayer(l))
+    const ids = map.getLayersOrder()
+    const at = ids.indexOf(id)
+    const want = before ? ids.indexOf(before) - 1 : ids.length - 1
+    if (at !== want) map.moveLayer(id, before)
+  }
 }
 
 function whenMapStyleReady(map: MapLibreMap, cb: () => void): () => void {
@@ -1399,6 +1420,7 @@ export function NetworkMap({
   twodVelocity = null,
   show3DBuildings = false,
   buildingStyle = DEFAULT_BUILDING_STYLE,
+  show3DBridges = false,
   showHillshade = false,
   show3DTerrain = false,
   showHaze = false,
@@ -2725,6 +2747,116 @@ export function NetworkMap({
       }
     })
   }, [terrainOn, terrainExaggeration])
+
+  // 3D bridges: OSM bridge lines from the same OpenFreeMap tiles, raised into decks.
+  // Road surfaces the model knows (ROADWAY weir crests) win over the estimate.
+  const bridgeAnchors = useMemo<DeckAnchor[]>(() => {
+    const ft = ['CFS', 'GPM', 'MGD'].includes(String(projectInfo.data?.flow_units ?? 'CFS').toUpperCase()) ? 0.3048 : 1
+    const inverts = new Map<string, number>()
+    for (const f of wgsGeojson.features) {
+      const p = f.properties ?? {}
+      if (p.object_type === 'node' && Number.isFinite(Number(p.elevation))) inverts.set(String(p.id), Number(p.elevation))
+    }
+    const out: DeckAnchor[] = []
+    for (const f of wgsGeojson.features) {
+      const p = f.properties ?? {}
+      if (p.object_type !== 'link' || p.link_kind !== 'weir' || String(p.weir_type ?? '').toUpperCase() !== 'ROADWAY') continue
+      if (f.geometry?.type !== 'LineString') continue
+      const inv = inverts.get(String(p.from_node))
+      const crest = Number(p.crest_height_depth ?? p.crest_height)
+      if (inv == null || !Number.isFinite(crest)) continue
+      const c = f.geometry.coordinates
+      const a = c[0], b = c[c.length - 1]
+      out.push({ id: String(p.id), lng: (a[0] + b[0]) / 2, lat: (a[1] + b[1]) / 2, elev: (inv + crest) * ft })
+    }
+    return out
+  }, [wgsGeojson, projectInfo.data?.flow_units])
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    const exag = terrainOn ? terrainExaggeration : 1
+    let alive = true
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let lastKey = ''
+    const rebuild = async () => {
+      timer = null
+      if (!alive || !map.getSource('ofm') || map.getZoom() < BRIDGES_MIN_ZOOM) return
+      const lines = bridgeLinesFromFeatures(
+        map.querySourceFeatures('ofm', { sourceLayer: 'transportation', filter: BRIDGE_FILTER }) as unknown as Parameters<typeof bridgeLinesFromFeatures>[0],
+      )
+      const key = linesKey(lines)
+      if (key === lastKey) return
+      const ground = await groundSampler(groundPoints(lines))
+      if (!alive) return
+      lastKey = key
+      built = buildBridges(lines, ground, bridgeAnchors)
+      push()
+    }
+    // Hand the decks to the map, standing on the ground as drawn (refreshed as terrain tiles land).
+    let built: GeoJSON.FeatureCollection<GeoJSON.Polygon, BridgeProps> | null = null
+    const push = () => {
+      const src = map.getSource(BRIDGES_SOURCE) as maplibregl.GeoJSONSource | undefined
+      if (!alive || !built || !src) return
+      src.setData(withDrawnGround(built, exag, hasTerrain(map) ? (lng, lat) => groundAt(map, lng, lat) : undefined))
+      if (hasTerrain(map)) {
+        if (kickTimer) clearTimeout(kickTimer)
+        kickTimer = setTimeout(relayout, 1000)
+      }
+    }
+    let kickTimer: ReturnType<typeof setTimeout> | null = null
+    // Under 3D terrain, new GeoJSON extrusion data isn't drawn until the camera moves.
+    // Re-setting the zoom range once the map settles re-lays the source out.
+    const relayout = () => {
+      kickTimer = null
+      if (alive && map.getLayer(BRIDGES_LAYER)) map.setLayerZoomRange(BRIDGES_LAYER, BRIDGES_MIN_ZOOM, 24)
+    }
+    const schedule = () => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => void rebuild(), 350)
+    }
+    const onData = (e: { sourceId?: string; tile?: unknown }) => {
+      if (e.sourceId === 'ofm' && e.tile) schedule()
+    }
+    const detachGround = terrainOn ? onGroundChange(map, push) : () => {}
+    let listening = false
+    const detachReady = whenMapStyleReady(map, () => {
+      if (!show3DBridges) {
+        for (const id of [BRIDGES_LAYER, BRIDGES_PROBE_LAYER]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none')
+        return
+      }
+      const light = isLightBasemap(basemap)
+      if (!map.getSource('ofm')) map.addSource('ofm', { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors' })
+      if (!map.getSource(BRIDGES_SOURCE)) map.addSource(BRIDGES_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+      // Never seen: only there so the tiles' bridge lines load and can be read.
+      if (!map.getLayer(BRIDGES_PROBE_LAYER)) {
+        map.addLayer({ id: BRIDGES_PROBE_LAYER, type: 'line', source: 'ofm', 'source-layer': 'transportation', minzoom: BRIDGES_MIN_ZOOM, filter: BRIDGE_FILTER, paint: { 'line-opacity': 0 } })
+      }
+      map.setLayoutProperty(BRIDGES_PROBE_LAYER, 'visibility', 'visible')
+      const paint = bridgePaint(light, exag)
+      if (!map.getLayer(BRIDGES_LAYER)) {
+        map.addLayer({ id: BRIDGES_LAYER, type: 'fill-extrusion', source: BRIDGES_SOURCE, minzoom: BRIDGES_MIN_ZOOM, paint })
+      } else {
+        map.setLayoutProperty(BRIDGES_LAYER, 'visibility', 'visible')
+        for (const [k, v] of Object.entries(paint)) map.setPaintProperty(BRIDGES_LAYER, k, v)
+      }
+      placeBuildings(map)
+      map.on('sourcedata', onData)
+      map.on('moveend', schedule)
+      listening = true
+      schedule()
+    })
+    return () => {
+      alive = false
+      detachReady()
+      detachGround()
+      if (timer) clearTimeout(timer)
+      if (kickTimer) clearTimeout(kickTimer)
+      if (listening) {
+        map.off('sourcedata', onData)
+        map.off('moveend', schedule)
+      }
+    }
+  }, [show3DBridges, basemap, terrainOn, terrainExaggeration, bridgeAnchors])
 
   // 2D surface flow lines (a GPU layer just above the mesh), while Flow lines is on and depths show.
   const surfaceFlowRef = useRef<SurfaceFlowLayer | null>(null)
