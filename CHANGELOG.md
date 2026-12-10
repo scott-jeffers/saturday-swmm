@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**MeshKit 0.3.2**
+- 2D meshing now uses HydroCouple MeshKit 0.3.2 (was 0.3.0). New meshes come out in Hilbert order, so neighbouring cells sit close together in the file; the cells themselves are the same.
+
 **Peak jumps to the flood peak on 2D models**
 - On a model with 2D results, **Peak** on the time bar now jumps to the moment the most ground is flooded (deeper than 0.15 m, about half a foot). It used to jump to the moment of the single deepest 1D node, which on a big model can be far from the flood. Models without a 2D surface keep the deepest-node peak. **All peaks** is unchanged: it still shows every element's own maximum.
 
