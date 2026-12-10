@@ -721,6 +721,8 @@ def build_creeks(lines, G5: Grid, G25: Grid, outlet_pt: Point) -> None:
                         names.append(nm)
                 links.append({"kind": "culvert", "from": prev, "to": nxt, "geom": substring(line, s0, s1), "creek": r["tag"], "roads": info["roads"], "road_names": names})
                 prev = nxt
+    # A braided reach can close on itself; a link from a node to the same node carries nothing.
+    links[:] = [l for l in links if l["from"] != l["to"]]
     # Outlet: the last node on Valley Creek downstream.
     outs = {l["from"] for l in links}
     sinks = [n for n, v in nodes.items() if v["kind"] == "creek" and n not in outs]
@@ -749,7 +751,7 @@ def renumber_creeks(sink: str) -> None:
             dist[n] = min(l["geom"].length + d(l["to"]) for l in down[n])
         return dist[n]
 
-    sys.setrecursionlimit(10000)
+    sys.setrecursionlimit(max(sys.getrecursionlimit(), 10000))
     creek = [n for n, v in nodes.items() if v.get("creek")]
     for n in creek:
         d(n)
@@ -783,17 +785,21 @@ def creek_inverts() -> None:
         if l["kind"] in ("channel", "culvert"):
             ups[l["to"]].append(l)
     done: dict[str, float] = {}
+    # No creek bed below the outlet's: a quarry pit beside a creek would otherwise drag every
+    # node downstream of it below the mouth.
+    floor = next((v["bed"] for v in nodes.values() if v.get("outlet")), -1e9) - 1.0
 
     def inv(n: str) -> float:
         if n in done:
             return done[n]
-        v = nodes[n]["bed"] - (1.0 if nodes[n]["creek"] in ("VC", "LR") else 0.5)
+        v = max(nodes[n]["bed"], floor) - (1.0 if nodes[n]["creek"] in ("VC", "LR") else 0.5)
+        done[n] = v  # provisional, so a braided (looped) reach can't recurse forever
         for l in ups[n]:
             v = min(v, inv(l["from"]) - 0.0005 * max(l["geom"].length, 1.0))
         done[n] = v
         return v
 
-    sys.setrecursionlimit(10000)
+    sys.setrecursionlimit(max(sys.getrecursionlimit(), 10000))
     for n, v in nodes.items():
         if v.get("creek"):
             v["inv"] = inv(n)
@@ -1418,7 +1424,7 @@ def design(imperv: dict[str, float]) -> None:
             d = k * 0.5
             a = A if underground else max(0.05 * A, float((z <= inv + d).sum()) * G5.res ** 2)
             pts_.append((d, a))
-        if pts_[-1][0] < maxd:
+        if round(maxd, 2) > round(pts_[-1][0], 2):  # equal after rounding would repeat a depth
             pts_.append((maxd, A))
         # incoming pipes must not end below the basin floor
         inv = min(inv, min([l["inv_out"] for l in links if l.get("to") == n and "inv_out" in l] or [inv]))

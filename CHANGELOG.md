@@ -5,6 +5,14 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Peak jumps to the flood peak on 2D models**
+- On a model with 2D results, **Peak** on the time bar now jumps to the moment the most ground is flooded (deeper than 0.15 m, about half a foot). It used to jump to the moment of the single deepest 1D node, which on a big model can be far from the flood: on Valley Creek that was 12:35, with 39 acres flooded, while the flood peaks at 14:30 with about 124 acres. Models without a 2D surface keep the deepest-node peak. **All peaks** is unchanged: it still shows every element's own maximum.
+
+**New example: Valley Creek 1D-2D flood**
+- The whole 20.6-square-mile Valley Creek watershed, from Exton to its mouth at Downingtown, in one 1D-2D model built from public GIS. All 2,460 storm pipes the county publishes (sizes and depths estimated, and labelled so), every creek and lidar-traced swale, 232 road culverts and 97 detention basins run in 1D, coupled at 4,225 junctions to a 106,000-cell MeshKit surface that is finer along the creeks and main roads.
+- One storm: the 100-year 1-hour cloudburst (2.83 in), run from 11:00 to 16:30. A run takes about 4 minutes. About 180 acres flood more than 6 inches deep at some point, and about 124 acres at once at the 14:30 peak.
+- Build it with `scripts/build_valley_creek_example.py` and `scripts/build_valley_creek_2d.py`. The shared Exton builder now copes with braided creek reaches, creek beds below the outlet (a lidar quarry pit is filled), self-loop reaches and repeated basin curve depths.
+
 **Share a model as a link (Saturday-SWMM Online)**
 - A **Share** button next to Save copies a link that opens the same example or library model with the map as you left it: element layers on or off, their sizes, colours and graduated colours, labels, basemap, 3D buildings, terrain, haze, water look, flow lines, the camera (centre, zoom, tilt, turn), the run shown and the run compared with, the time step (or peaks) and the background layers.
 - The link holds no model data, only where to fetch the model and the view, deflated into the address (`#/?share=…`, usually under 1,000 characters). A link from an older or newer version still opens the model and keeps what it understands.

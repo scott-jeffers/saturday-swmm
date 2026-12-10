@@ -968,6 +968,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     largeMesh,
     liveSnapshot,
     periods,
+    twodPeriods,
     snapshot,
     displaySnapshot,
     displayTwodSnapshot,
@@ -992,6 +993,23 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     // The water look is drawn by the compact mesh layer, at any mesh size.
     preferCompactMesh: waterLook,
   })
+  // Peak: on a model with 2D results, the moment the most ground is flooded; otherwise the
+  // moment of the deepest 1D node.
+  const peak = useMemo(() => {
+    const flood = hasTwoDResults ? twodPeriods.data?.peak_period : null
+    if (flood != null && (scrubberPeriodCount < 1 || flood < scrubberPeriodCount)) {
+      return {
+        period: flood,
+        time: periods.data?.times?.[flood] ?? twodPeriods.data?.peak_time ?? null,
+        kind: 'flood' as const,
+      }
+    }
+    return {
+      period: periods.data?.peak_depth_period ?? null,
+      time: periods.data?.peak_time ?? null,
+      kind: 'depth' as const,
+    }
+  }, [hasTwoDResults, twodPeriods.data, periods.data, scrubberPeriodCount])
 
   // Comparing with another scenario / result set (shared with Graphs and Profile).
   const cmp = useCompare(`${runStatus?.status ?? ''}-${runStatus?.out_path ?? ''}`)
@@ -2185,8 +2203,9 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                       hasExistingOut={Boolean(
                         project.data?.has_out,
                       )}
-                      peakPeriod={periods.data?.peak_depth_period ?? null}
-                      peakTime={periods.data?.peak_time ?? null}
+                      peakPeriod={peak.period}
+                      peakTime={peak.time}
+                      peakKind={peak.kind}
                       peakDepthMax={
                         periods.data?.peak_depth_max ??
                         autoSymbology.twodDepthMax ??
@@ -3212,8 +3231,9 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                       hasExistingOut={Boolean(
                         project.data?.has_out,
                       )}
-                      peakPeriod={periods.data?.peak_depth_period ?? null}
-                      peakTime={periods.data?.peak_time ?? null}
+                      peakPeriod={peak.period}
+                      peakTime={peak.time}
+                      peakKind={peak.kind}
                       peakDepthMax={
                         periods.data?.peak_depth_max ??
                         autoSymbology.twodDepthMax ??

@@ -1,6 +1,7 @@
 # Python
 backend/.venv/
 backend/**/__pycache__/
+scripts/__pycache__/
 backend/**/*.pyc
 backend/**/*.pyo
 backend/.pytest_cache/
@@ -86,6 +87,10 @@ examples/Blue_Green_Roof_Block/*.lidnodes.json
 examples/Exton_Stormwater/source/*.tif
 examples/Exton_Stormwater/source/buildings.geojson
 examples/Exton_Stormwater/source/roads.geojson
+# Valley Creek: same, plus the 1D-only model the 2D build starts from
+examples/Valley_Creek/source/*.tif
+examples/Valley_Creek/source/roads.geojson
+examples/Valley_Creek/Valley_Creek_1D.inp
 *.hsf
 
 # Project GIS uploads / previews (local only; large DEM/shapefile data)
@@ -99,10 +104,12 @@ examples/Exton_Stormwater/source/roads.geojson
 !examples/Exton_Stormwater/gis/
 !examples/Exton_2D/gis/
 !examples/Exton_Groundwater/gis/
+!examples/Valley_Creek/gis/
 !examples/Blue_Green_Roof_Block/gis/
 !frontend/public/examples/blue-green-roof/gis/
 !frontend/public/examples/norfolk-coastal/gis/
 !frontend/public/examples/exton/gis/
+!frontend/public/examples/valley-creek/gis/
 !frontend/public/examples/drexel/gis/
 
 # Env
@@ -176,6 +183,9 @@ dist-viewer/
 !frontend/public/examples/philly-citywide/
 !frontend/public/examples/philly-citywide/*.out
 !frontend/public/examples/philly-citywide/*.rpt
+!frontend/public/examples/valley-creek/
+!frontend/public/examples/valley-creek/*.out
+!frontend/public/examples/valley-creek/*.rpt
 
 
 # Runs of a scenario under a library storm (made by the app)

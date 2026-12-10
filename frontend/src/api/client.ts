@@ -664,6 +664,10 @@ export interface TwoDPeriodsResponse {
   times: string[]
   times_sec: number[]
   peak_depth_max?: number | null
+  /** Report period with the largest flooded area on the surface (the flood peak). */
+  peak_period?: number | null
+  peak_time?: string | null
+  peak_flooded_area?: number | null
 }
 
 export interface TwoDMetadata {
