@@ -1300,7 +1300,8 @@ function applyOneThematic(map: MapLibreMap, t: ThematicStyle, style: MapStyle) {
     map.setPaintProperty('links', 'line-width', ['*', width, linkKindMatch((k) => styleSize(style, k))] as maplibregl.ExpressionSpecification)
   } else if (t.target === 'subcatchment' && map.getLayer('subs-fill')) {
     map.setPaintProperty('subs-fill', 'fill-color', expr)
-    map.setPaintProperty('subs-fill', 'fill-opacity', 0.6)
+    // Keep the Opacity slider from the Layers panel working while coloured by element.
+    map.setPaintProperty('subs-fill', 'fill-opacity', 0.6 * styleOpacity(style, 'subcatchment'))
   } else if (t.target === 'node' && map.getLayer('nodes-junction-depth')) {
     map.setLayoutProperty('nodes-junction-depth', 'visibility', 'visible')
     map.setPaintProperty('nodes-junction-depth', 'circle-color', expr)
