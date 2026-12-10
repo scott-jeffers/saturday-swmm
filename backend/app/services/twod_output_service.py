@@ -29,6 +29,11 @@ from app.models.schemas import (
     TwoDSnapshotResponse,
 )
 
+#: Depth (m) a surface cell must exceed to count as flooded when finding the flood peak.
+FLOOD_PEAK_DEPTH_M = 0.15
+#: Largest depth cube (bytes) periods() scans, one period at a time, for the flood peak.
+FLOOD_PEAK_MAX_BYTES = 1024 * 1024 * 1024
+
 logger = logging.getLogger(__name__)
 
 # Logical variable id -> (dataset path, label, unit)
@@ -345,12 +350,55 @@ class TwoDOutputService:
                 "(avoid full HDF5 load). Re-run with REPORT_2D for envelope dataset."
             )
             peak_depth_max = None
+        peak_period, peak_area = self._flood_peak(handle, n)
         return TwoDPeriodsResponse(
             period_count=n,
             times=times,
             times_sec=times_sec,
             peak_depth_max=peak_depth_max,
+            peak_period=peak_period,
+            peak_time=times[peak_period] if peak_period is not None and peak_period < len(times) else None,
+            peak_flooded_area=peak_area,
         )
+
+    def _flood_peak(self, handle, n: int) -> tuple[Optional[int], Optional[float]]:
+        """The report period with the largest flooded area on the surface.
+
+        Flooded means deeper than FLOOD_PEAK_DEPTH_M (about half a foot), the
+        depth a flood map is usually drawn at. When nothing gets that deep the
+        period with the most water on the surface is used. Reads one period at
+        a time, so the time x face cube is never loaded whole.
+        """
+        if n < 1 or "Mesh2_face_depth" not in handle:
+            return None, None
+        import numpy as np
+
+        ds = handle["Mesh2_face_depth"]
+        shape = getattr(ds, "shape", ())
+        if len(shape) != 2 or shape[0] < n:
+            return None, None
+        if _dataset_size_bytes(ds) > FLOOD_PEAK_MAX_BYTES:
+            # Too big to scan on every load; the time bar falls back to the 1D peak.
+            return None, None
+        area = None
+        if "Mesh2_face_area" in handle:
+            area = np.asarray(handle["Mesh2_face_area"][:], dtype=np.float64)
+            if area.shape != (shape[1],):
+                area = None
+        if area is None:
+            area = np.ones(shape[1])
+        flooded = np.zeros(n)
+        volume = np.zeros(n)
+        for p in range(n):
+            d = np.nan_to_num(np.asarray(ds[p], dtype=np.float64))
+            flooded[p] = float(area[d > FLOOD_PEAK_DEPTH_M].sum())
+            volume[p] = float((np.clip(d, 0.0, None) * area).sum())
+        if flooded.max() > 0:
+            p = int(flooded.argmax())
+            return p, float(flooded[p])
+        if volume.max() > 0:
+            return int(volume.argmax()), 0.0
+        return None, None
 
     def envelope(
         self,

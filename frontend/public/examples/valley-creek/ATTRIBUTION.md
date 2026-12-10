@@ -38,7 +38,7 @@ are estimated**: they are not public (see "Assumed, not real" below).
   parameters. Urban land and Udorthents (no group) are taken as group C.
 - **Rainfall**: NOAA Atlas 14, Volume 2, 100-year 1-hour depth (2.83 in) at Exton as an
   alternating-block cloudburst from 11:30 to 12:30. The run is clipped to the hours around the
-  flood, 11:00 to 16:30: the flooded area peaks around 13:45 to 14:00. The slower creek wave is still
+  flood, 11:00 to 16:30: the flooded area peaks around 14:30. The slower creek wave is still
   arriving at Downingtown when the run ends.
 - **Mesh**: HydroCouple MeshKit (Saturday-SWMM's mesher): about 106,000 triangles over the whole
   watershed, 60 ft along the creeks, swales and main roads with a vertex at every storm-sewer

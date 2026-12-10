@@ -37,6 +37,12 @@ describe('2D package', () => {
     expect(pkg.faceSeries(0).map((v) => +v.toFixed(3))).toEqual([0, 0.25, 0.1])
     expect(Array.from(pkg.envelope)).toEqual([0.25, Math.fround(0.05)])
   })
+  it('finds the flood peak: the period with the most ground deeper than 0.15 m', () => {
+    const p = pkg.periods()
+    expect(p.peak_period).toBe(1)
+    expect(p.peak_time).toBe('00:15:00')
+    expect(p.peak_flooded_area).toBe(50)
+  })
   it('rejects other files', () => {
     expect(() => new TwoDPackage(new ArrayBuffer(16))).toThrow(TwoDPackageError)
   })

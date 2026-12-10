@@ -71,6 +71,8 @@ interface TimeSliderProps {
   peakPeriod?: number | null
   peakTime?: string | null
   peakDepthMax?: number | null
+  /** What Peak jumps to: the largest 2D flooded area ('flood') or the deepest 1D node ('depth'). */
+  peakKind?: 'flood' | 'depth'
   /** When true, map shows per-element max-over-time (not a single period). */
   showAllPeaks?: boolean
   onShowAllPeaksChange?: (v: boolean) => void
@@ -96,6 +98,7 @@ export function TimeSlider({
   peakPeriod = null,
   peakTime = null,
   peakDepthMax = null,
+  peakKind = 'depth',
   showAllPeaks = false,
   onShowAllPeaksChange,
   playing = false,
@@ -165,9 +168,13 @@ export function TimeSlider({
   const atPeak = !showAllPeaks && peakPeriod != null && period === peakPeriod
   const peakTitle =
     peakPeriod != null
-      ? `Jump to peak depth (period ${peakPeriod + 1}${
-          peakTime ? ` · ${peakTime}` : ''
-        }${peakDepthMax != null ? ` · max ${peakDepthMax.toFixed(3)}` : ''})`
+      ? peakKind === 'flood'
+        ? `Jump to the flood peak, when the most ground is flooded (period ${peakPeriod + 1}${
+            peakTime ? ` · ${peakTime}` : ''
+          })`
+        : `Jump to peak depth (period ${peakPeriod + 1}${
+            peakTime ? ` · ${peakTime}` : ''
+          }${peakDepthMax != null ? ` · max ${peakDepthMax.toFixed(3)}` : ''})`
       : 'Peak time unavailable'
 
   const iconBtn =

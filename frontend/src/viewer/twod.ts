@@ -14,6 +14,9 @@
  *   (other surface variables, such as OpenSWMM 6's groundwater under the mesh)
  */
 
+/** Depth (m) a surface cell must exceed to count as flooded when finding the flood peak. */
+const FLOOD_PEAK_DEPTH_M = 0.15
+
 /** A surface variable besides depth and velocity, as /api/2d/metadata lists it. */
 export type TwoDExtraVariable = { id: string; label: string; unit: string }
 
@@ -180,7 +183,47 @@ export class TwoDPackage {
 
   periods() {
     const h = this.header
-    return { period_count: h.period_count, times: h.times, times_sec: h.times_sec, peak_depth_max: h.peak_depth_max }
+    this.floodPeakCache ??= this.floodPeak()
+    const { period, area } = this.floodPeakCache
+    return {
+      period_count: h.period_count, times: h.times, times_sec: h.times_sec, peak_depth_max: h.peak_depth_max,
+      peak_period: period, peak_time: period != null ? (h.times[period] ?? null) : null, peak_flooded_area: area,
+    }
+  }
+
+  private floodPeakCache: { period: number | null; area: number | null } | null = null
+
+  /**
+   * The period with the largest flooded area (cells deeper than FLOOD_PEAK_DEPTH_M), or with the
+   * most water on the surface when nothing gets that deep. Same rule as the desktop app's backend.
+   */
+  private floodPeak(): { period: number | null; area: number | null } {
+    const h = this.header
+    const n = h.triangle_count
+    if (h.period_count < 1 || n < 1) return { period: null, area: null }
+    const area = new Float64Array(n)
+    const v = this.vertices
+    const t = this.triangles
+    for (let k = 0; k < n; k++) {
+      const a = t[3 * k]!, b = t[3 * k + 1]!, c = t[3 * k + 2]!
+      area[k] = Math.abs((v[2 * b]! - v[2 * a]!) * (v[2 * c + 1]! - v[2 * a + 1]!) - (v[2 * c]! - v[2 * a]!) * (v[2 * b + 1]! - v[2 * a + 1]!)) / 2
+    }
+    const wet = FLOOD_PEAK_DEPTH_M / h.depth_scale
+    let bestFlood = 0, floodP = -1, bestVol = 0, volP = -1
+    for (let p = 0; p < h.period_count; p++) {
+      let flood = 0, vol = 0
+      const base = p * n
+      for (let k = 0; k < n; k++) {
+        const d = this.depths[base + k]!
+        if (d > wet) flood += area[k]!
+        vol += d * area[k]!
+      }
+      if (flood > bestFlood) { bestFlood = flood; floodP = p }
+      if (vol > bestVol) { bestVol = vol; volP = p }
+    }
+    if (floodP >= 0) return { period: floodP, area: bestFlood }
+    if (volP >= 0) return { period: volP, area: 0 }
+    return { period: null, area: null }
   }
 
   metadata(name: string) {

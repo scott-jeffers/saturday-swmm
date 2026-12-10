@@ -65,3 +65,61 @@ def test_envelope_chunked_path_never_full_slice(monkeypatch: pytest.MonkeyPatch)
     values = np.frombuffer(env.body, dtype=np.float32)
     expected = data.max(axis=0)
     assert np.allclose(values, expected)
+
+
+def test_periods_flood_peak_is_largest_flooded_area(monkeypatch: pytest.MonkeyPatch):
+    """Peak is the period with the most flooded ground, not the deepest single cell."""
+    import numpy as np
+
+    svc = TwoDOutputService()
+    # Period 1: one deep cell (3 m). Period 2: three cells flooded 0.5 m.
+    depth = np.array(
+        [
+            [0.0, 0.0, 0.0, 0.0],
+            [3.0, 0.0, 0.0, 0.0],
+            [0.5, 0.5, 0.5, 0.0],
+            [0.1, 0.1, 0.0, 0.0],
+        ],
+        dtype=np.float32,
+    )
+
+    class Rows:
+        shape = depth.shape
+        dtype = depth.dtype
+
+        def __getitem__(self, key):
+            if not isinstance(key, int):
+                raise AssertionError("flood peak must read one period at a time")
+            return depth[key]
+
+    handle = {"Mesh2_face_depth": Rows(), "Mesh2_face_area": np.ones(4)}
+    monkeypatch.setattr(svc, "_open", lambda path: handle)
+    monkeypatch.setattr(svc, "_period_count", lambda h: 4)
+    monkeypatch.setattr(svc, "_time_labels", lambda h, n: ([f"t{i}" for i in range(n)], list(range(n))))
+
+    resp = svc.periods(Path("fake.2d.h5"))
+    assert resp.peak_period == 2
+    assert resp.peak_time == "t2"
+    assert resp.peak_flooded_area == pytest.approx(3.0)
+
+
+def test_periods_flood_peak_falls_back_to_volume(monkeypatch: pytest.MonkeyPatch):
+    import numpy as np
+
+    svc = TwoDOutputService()
+    depth = np.array([[0.0, 0.0], [0.05, 0.0], [0.1, 0.1], [0.02, 0.0]], dtype=np.float32)
+
+    class Rows:
+        shape = depth.shape
+        dtype = depth.dtype
+
+        def __getitem__(self, key):
+            return depth[key]
+
+    handle = {"Mesh2_face_depth": Rows()}
+    monkeypatch.setattr(svc, "_open", lambda path: handle)
+    monkeypatch.setattr(svc, "_period_count", lambda h: 4)
+    monkeypatch.setattr(svc, "_time_labels", lambda h, n: ([f"t{i}" for i in range(n)], list(range(n))))
+
+    resp = svc.periods(Path("fake.2d.h5"))
+    assert resp.peak_period == 2

@@ -865,6 +865,11 @@ class TwoDPeriodsResponse(BaseModel):
     times: list[str] = Field(default_factory=list)
     times_sec: list[float] = Field(default_factory=list)
     peak_depth_max: Optional[float] = None
+    # The report period with the largest flooded area (cells deeper than
+    # FLOOD_PEAK_DEPTH_M), or the most water on the surface if nothing floods.
+    peak_period: Optional[int] = None
+    peak_time: Optional[str] = None
+    peak_flooded_area: Optional[float] = None
 
 
 class TwoDSnapshotResponse(BaseModel):
