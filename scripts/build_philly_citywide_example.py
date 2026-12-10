@@ -1399,7 +1399,9 @@ def tidy_subcatchments(M: Model, ctx) -> None:
 
     t0 = time.time()
     ids = [k for k, s in M.subs.items() if s["group"] in ("combined", "storm", "open")]
-    geom = {k: unary_union(_polys(M.subs[k]["geom"])) for k in ids}
+    # Closed by 2 ft first: hairline cracks (where sewershed outlines cut blocks) would split pieces.
+    geom = {k: unary_union(_polys(unary_union(_polys(M.subs[k]["geom"])).buffer(2.0, quad_segs=2).buffer(-2.0, quad_segs=2)))
+            for k in ids}
     # 1. Overlaps: the first subcatchment keeps the shared ground.
     tree = STRtree([geom[k] for k in ids])
     for i, k in enumerate(ids):
@@ -1412,8 +1414,9 @@ def tidy_subcatchments(M: Model, ctx) -> None:
         geom[k] = unary_union([q for q in _polys(g) if q.area > 50])
     # 2. Pieces: (owner, polygon) for every part of every subcatchment; gaps join as unowned pieces.
     pieces: list[list] = [[k, q] for k in ids for q in _polys(geom[k])]
-    covered = unary_union([q for _, q in pieces])
-    gaps = ctx["city"].difference(covered.buffer(0.5)).buffer(-0.25)
+    covered = unary_union([q for _, q in pieces]).buffer(0.5)
+    import shapely
+    gaps = shapely.difference(ctx["city"], covered, grid_size=0.01).buffer(-0.25)
     # Not the rivers themselves.
     import rasterio.features
     from shapely.geometry import box, shape
@@ -1474,8 +1477,7 @@ def tidy_subcatchments(M: Model, ctx) -> None:
                 if L > best_len:
                     best, best_len = anchored[j], L
             if best is not None and best_len > 5:
-                pieces[best][1] = unary_union([pieces[best][1], q.buffer(0.3)]).buffer(-0.3)
-                pieces[best][1] = max(_polys(pieces[best][1]), key=lambda g: g.area)
+                pieces[best][1] = unary_union([pieces[best][1], q])
                 pieces[i] = [None, None]
                 moved += 1
         pieces = [p for p in pieces if p[1] is not None]
@@ -1521,11 +1523,49 @@ def tidy_subcatchments(M: Model, ctx) -> None:
                     if L > best_len:
                         best, best_len = owner[j], L
             owner[i] = best
+    # One piece each: faces cut off from a subcatchment's main body go to the neighbour they
+    # share the longest edge with.
+    for _ in range(6):
+        by_owner: dict[int, list[int]] = defaultdict(list)
+        for i, o in enumerate(owner):
+            if o >= 0:
+                by_owner[o].append(i)
+        changed = 0
+        for o, fl in by_owner.items():
+            if len(fl) < 2:
+                continue
+            comps = _polys(unary_union([faces[i] for i in fl]))
+            if len(comps) < 2:
+                continue
+            comps.sort(key=lambda g: -g.area)
+            for comp in comps[1:]:
+                mine = [i for i in fl if comp.contains(faces[i].representative_point())]
+                edge_len: dict[int, float] = defaultdict(float)
+                for j in ftree.query(comp, predicate="intersects"):
+                    if owner[j] >= 0 and owner[j] != o:
+                        edge_len[owner[j]] += comp.intersection(faces[j]).length
+                if edge_len:
+                    best = max(edge_len, key=edge_len.get)
+                    for i in mine:
+                        owner[i] = best
+                    changed += 1
+        if not changed:
+            break
     parts: dict[int, list] = defaultdict(list)
     for f, o in zip(faces, owner):
         if o >= 0:
             parts[o].append(f)
     merged = [unary_union(parts[i]) if parts.get(i) else merged[i] for i in range(len(merged))]
+    # Pieces split only by a crack (under 3 ft): bridged, without taking any neighbour's ground.
+    tree = STRtree(merged)
+    for i, g in enumerate(merged):
+        if len(_polys(g)) < 2:
+            continue
+        closed = g.buffer(1.5, quad_segs=2).buffer(-1.5, quad_segs=2)
+        others = [merged[j] for j in tree.query(closed, predicate="intersects") if j != i]
+        if others:
+            closed = closed.difference(unary_union(others))
+        merged[i] = set_precision(unary_union(_polys(unary_union([g, closed]))), 0.1)
     simple = coverage_simplify(merged, OUTLINE_TOL_FT)
     dropped = 0
     for k in ids:
