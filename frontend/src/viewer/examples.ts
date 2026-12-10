@@ -41,6 +41,8 @@ export const EXAMPLES = {
   ],
   // One run, no sewers: the two tidal rivers' 2D surface only.
   phr: ['philly-rivers/philly-rivers.inp', 'philly-rivers/philly-rivers.rpt', 'philly-rivers/philly-rivers.out', 'philly-rivers/philly-rivers.ss2d.gz'],
+  // One run: Hurricane Helene's flood through Asheville, rain on the 2D surface and SWMM hillsides around it.
+  ahv: ['asheville-helene/asheville-helene.inp', 'asheville-helene/asheville-helene.rpt', 'asheville-helene/asheville-helene.out', 'asheville-helene/asheville-helene.ss2d.gz'],
   // The whole city: every sewer, pump and LID, coupled to a 2D surface of the city and both rivers.
   phc: ['philly-citywide/philly-citywide.inp', 'philly-citywide/philly-citywide.rpt', 'philly-citywide/philly-citywide.out', 'philly-citywide/philly-citywide.ss2d.gz'],
   // The whole Valley Creek watershed: every county storm sewer, creek and culvert on a 2D surface.
@@ -69,6 +71,7 @@ export const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   phr: 'EPSG:2272',
   phc: 'EPSG:2272',
   vc: 'EPSG:2272',
+  ahv: 'EPSG:2264',
 }
 
 /** Background GIS layers some examples open with (GeoJSON in lon/lat, under examples/). */
@@ -77,6 +80,15 @@ export type ExampleLayer =
   | { web: GisWebSource; name: string; visible: boolean; opacity?: number }
 
 export const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>> = {
+  ahv: [
+    { file: 'asheville-helene/gis/places.geojson', name: 'Places', visible: true, style: { color: '#111827', point_radius: 4, label_field: 'name' } },
+    { file: 'asheville-helene/gis/usgs_gauges.geojson', name: 'USGS stream gauges (peaks on 27 September 2024)', visible: true, style: { color: '#e4572e', point_radius: 5, label_field: 'name' } },
+    { web: { kind: 'arcgis', url: 'https://gis.buncombecounty.org/arcgis/rest/services/Images_2024_posthelene/ImageServer' }, name: 'Aerial photo after Helene, 2024 (Buncombe County)', visible: false, opacity: 1 },
+    { web: { kind: 'arcgis', url: 'https://gis.buncombecounty.org/arcgis/rest/services/Images_2024/ImageServer' }, name: 'Aerial photo before Helene, 2024 (Buncombe County)', visible: false, opacity: 1 },
+    { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
+    { web: { kind: 'arcgis', url: 'https://gis.buncombecounty.org/arcgis/rest/services/opendata_2/MapServer?layers=show:5' }, name: 'Buildings (Buncombe County)', visible: false, opacity: 0.8 },
+    { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: false, opacity: 0.5 },
+  ],
   bgr: [
     { file: 'blue-green-roof/gis/roofs-conventional.geojson', name: 'Conventional roofs', visible: true, style: { color: '#9aa0a8', fill_opacity: 0.85, line_width: 0.8 } },
     { file: 'blue-green-roof/gis/roofs-green.geojson', name: 'Green roofs', visible: true, style: { color: '#4f9d4a', fill_opacity: 0.85, line_width: 0.8 } },

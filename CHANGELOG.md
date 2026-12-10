@@ -9,6 +9,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - New **Bridges** switch under **3D buildings** in Layers (off to start). It raises OpenStreetMap's bridges into decks on piers, so when you tilt the map you see the 2D water and flow lines passing underneath instead of a road painted on the river. Works on the flat map and on 3D terrain; zoom in to neighbourhood level to see them.
 - Where the model has a ROADWAY weir at the crossing, its crest sets the road height. Elsewhere the deck is estimated from the ground at the bridge's ends and kept a few metres clear of the ground under it, so those heights are approximate.
 
+**New example: Hurricane Helene in Asheville**
+- The French Broad and the Swannanoa on 27 September 2024, on a 185,000-cell MeshKit surface built from USGS 3DEP lidar. It runs from the rural French Broad above Bent Creek, through the Swannanoa confluence, Biltmore Village and the River Arts District, to Woodfin. Cells are about 24 ft in the Swannanoa and Biltmore Village, about 40 ft in the French Broad and up to 220 ft up the slopes.
+- The rivers come in from the USGS gauges (French Broad near Fletcher, Swannanoa at Biltmore, Hominy Creek). Stage IV radar rain falls on the surface and on 66 hillside subcatchments (35 sq mi) that drain onto it. The French Broad leaves at normal depth.
+- Checked against the gauges: peak water level +1.0 ft at the French Broad at Asheville and −0.4 ft at the Swannanoa at Biltmore. The Wendy's on Biltmore Avenue is about 11 ft under at the peak. There is no storm-sewer network, because Asheville's stormwater GIS isn't public, and USGS has no Helene high-water marks near Asheville.
+- Map layers: Buncombe County's aerial photos from before and after Helene, FEMA flood zones, building footprints, lidar hillshade, the gauges and places. `scripts/build_asheville_helene_example.py` rebuilds it from the cached public data in `examples/Asheville_Helene/site-data` (`--test` makes a coarse mesh for quick checks).
+
 **Faster tables on big models**
 - The Elements table (and the attribute table under the map) now only puts the rows in view on the page. On the citywide Philadelphia model, opening a tab went from 5 to 12 seconds to about a quarter of a second, and sorting, filtering, ticking a row and typing in a cell are now instant. Column widths stay put while you scroll. Small models (150 rows or fewer) draw every row as before.
 - The report's summary tables on **Results → Tables** do the same, and switching between them on a big model is about four times faster.

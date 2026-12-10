@@ -17,6 +17,11 @@ import { useViewerOpen } from '../hooks/useViewerOpen'
 /** The example cards: a picture of each network (examples/thumbs, drawn from its .inp) and what's in it. */
 const EXAMPLE_CARDS: { key: ExampleKey; thumb: string; title: string; place: string; size: string; about: string; tags: string[] }[] = [
   {
+    key: 'ahv', thumb: 'asheville-helene', title: 'Hurricane Helene in Asheville', place: 'Asheville, North Carolina, United States', size: 'About 40 MB',
+    about: 'The French Broad and the Swannanoa on 27 September 2024, the worst flood in Asheville’s records, on a 185,000-cell lidar surface from Bent Creek through Biltmore Village and the River Arts District to Woodfin. The rivers come in from the USGS gauges, radar rain falls on the surface and on 66 hillside subcatchments around it, and the peaks are checked against the river gauges. Flip on the post-storm aerial photo to compare.',
+    tags: ['2D surface mesh', 'Rain on the mesh', 'Gauged inflows', 'Checked against river gauges', 'Post-storm aerials', 'OpenSWMM 6'],
+  },
+  {
     key: 'lid', thumb: 'lid', title: 'LID sample', place: 'Philadelphia, United States', size: 'Under 1 MB',
     about: 'A small storm sewer with seven kinds of green infrastructure, run with and without them.',
     tags: ['7 pipes', 'LID controls', '2 runs to compare'],
