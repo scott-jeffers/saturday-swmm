@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**New example: Hurricane Helene in Asheville**
+- The French Broad and the Swannanoa on 27 September 2024, on a 185,000-cell MeshKit surface built from USGS 3DEP lidar. It runs from the rural French Broad above Bent Creek, through the Swannanoa confluence, Biltmore Village and the River Arts District, to Woodfin. Cells are about 24 ft in the Swannanoa and Biltmore Village, about 40 ft in the French Broad and up to 220 ft up the slopes.
+- The rivers come in from the USGS gauges (French Broad near Fletcher, Swannanoa at Biltmore, Hominy Creek). Stage IV radar rain falls on the surface and on 66 hillside subcatchments (35 sq mi) that drain onto it. The French Broad leaves at normal depth.
+- Checked against the gauges: peak water level +1.0 ft at the French Broad at Asheville and −0.4 ft at the Swannanoa at Biltmore. The Wendy's on Biltmore Avenue is about 11 ft under at the peak. There is no storm-sewer network, because Asheville's stormwater GIS isn't public, and USGS has no Helene high-water marks near Asheville.
+- Map layers: Buncombe County's aerial photos from before and after Helene, FEMA flood zones, building footprints, lidar hillshade, the gauges and places. `scripts/build_asheville_helene_example.py` rebuilds it from the cached public data in `examples/Asheville_Helene/site-data` (`--test` makes a coarse mesh for quick checks).
+
 **Flow lines: pick pipes, 2D surface or both**
 - On a model with a 2D surface, the Flow lines row has a small menu: **Pipes + 2D**, **Pipes** or **2D surface**. It is remembered.
 - Pipe droplets are easier to see: a little larger, with a darker rim so they show on pale pipes. Every pipe with flow animates again from street level out to about a neighbourhood view; only the citywide view keeps to the busier pipes.
