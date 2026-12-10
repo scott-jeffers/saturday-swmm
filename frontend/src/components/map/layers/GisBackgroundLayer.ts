@@ -8,7 +8,8 @@ import { gradExpression, type GradScale } from '../../../lib/graduated'
 import type maplibregl from 'maplibre-gl'
 import type { Map as MapLibreMap, GeoJSONSource } from 'maplibre-gl'
 import type { GisLayer } from '../../../api/client'
-import { GLYPHS_URL, LABEL_FONT, LAYER_COLORS, tileTemplate } from '../../../lib/gisSources'
+import { GLYPHS_URL, LABEL_FONT, LAYER_COLORS } from '../../../lib/gisSources'
+import { cachedWebTileSource } from '../../../lib/webTiles'
 
 const BASEMAP_IDS = new Set(['background', 'osm', 'esri-imagery', 'esri-roads', 'esri-labels'])
 const isBg = (id: string) => /^bg-(dem|tile|vec-(fill|line|pt|lbl))-/.test(id)
@@ -18,7 +19,7 @@ const isRasterBg = (id: string) => id.startsWith('bg-dem-') || id.startsWith('bg
 function rasterInsertBeforeId(map: MapLibreMap): string | undefined {
   for (const layer of map.getStyle()?.layers ?? []) {
     const id = layer.id
-    if (BASEMAP_IDS.has(id) || id.startsWith('canvas-') || isRasterBg(id)) continue
+    if (BASEMAP_IDS.has(id) || id.startsWith('canvas-') || id === 'terrain-relief' || isRasterBg(id)) continue
     return id
   }
   return undefined
@@ -63,8 +64,18 @@ export function layerColor(layer: GisLayer): string {
   return LAYER_COLORS[h % LAYER_COLORS.length]!
 }
 
-type Tracked = { __bgKeys?: Map<string, string> }
+type Tracked = { __bgKeys?: Map<string, string>; __bgLast?: GisLayer[] }
 const keys = (map: MapLibreMap) => ((map as unknown as Tracked).__bgKeys ??= new Map())
+
+/** Draw again with the latest list once a web service's description has been read. */
+function resyncLater(map: MapLibreMap) {
+  const last = (map as unknown as Tracked).__bgLast
+  try {
+    if (last && map.getStyle()) syncGisBackgroundLayers(map, last)
+  } catch {
+    // The map was removed meanwhile.
+  }
+}
 
 function upsert(map: MapLibreMap, spec: Parameters<MapLibreMap['addLayer']>[0], before: string | undefined) {
   if (!map.getLayer(spec.id)) map.addLayer(spec, before)
@@ -81,6 +92,7 @@ export function syncGisBackgroundLayers(map: MapLibreMap, backgroundLayers: GisL
   const want = new Set<string>()
   const wantSrc = new Set(ordered.map((l) => `bg-src-${l.id}`))
   const k = keys(map)
+  ;(map as unknown as Tracked).__bgLast = backgroundLayers
 
   for (const layer of ordered) {
     const srcId = `bg-src-${layer.id}`
@@ -108,14 +120,24 @@ export function syncGisBackgroundLayers(map: MapLibreMap, backgroundLayers: GisL
         }
       } else {
         if (!layer.web) continue
-        const tiles = tileTemplate(layer.web)
-        key = `tiles|${tiles}`
+        // Cached ArcGIS tiles where the service has them: read its description first (once).
+        const src = cachedWebTileSource(layer.web, () => resyncLater(map))
+        if (!src) continue
+        key = `tiles|${JSON.stringify(src)}`
         if (k.get(srcId) !== key && map.getSource(srcId)) {
           if (map.getLayer(layerId)) map.removeLayer(layerId)
           map.removeSource(srcId)
         }
         if (!map.getSource(srcId)) {
-          map.addSource(srcId, { type: 'raster', tiles: [tiles], tileSize: 256, ...(layer.web.attribution ? { attribution: layer.web.attribution } : {}) })
+          map.addSource(srcId, {
+            type: 'raster',
+            tiles: [src.tiles],
+            tileSize: src.tileSize,
+            ...(src.minzoom != null ? { minzoom: src.minzoom } : {}),
+            ...(src.maxzoom != null ? { maxzoom: src.maxzoom } : {}),
+            ...(src.bounds ? { bounds: src.bounds } : {}),
+            ...(layer.web.attribution ? { attribution: layer.web.attribution } : {}),
+          })
         }
       }
       k.set(srcId, key)

@@ -5,6 +5,14 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Colour for terrain shading**
+- Terrain shading can now colour the ground by height: pick Terrain, Earth, Viridis or Blue to red next to "Terrain shading" in the Layers panel (Grey, the plain shading, stays the default). The ramp stretches over the heights in view and stretches again after a big zoom or a move elsewhere. The choice is remembered and goes into share links.
+
+**Faster web map layers**
+- ArcGIS image and map services that keep a tile cache (like Buncombe County's aerial photos in the Helene example) are now drawn from those ready-made tiles instead of asking the server to draw every tile. On the Helene example the after-Helene aerial photo moved about 6 times less data (50 MB to 8 MB over four views) and loaded about 30 to 50% faster.
+- Layers that must be drawn on demand (a picked sublayer, like the FEMA flood zones) ask for 512-pixel images, a quarter of the requests, and aerial photos come as JPEG where opaque.
+- Web layers only ask for tiles inside the service's extent and stop at the cache's deepest level, enlarging those tiles past it instead of asking for tiles that don't exist (the USGS lidar hillshade stops at zoom 16).
+
 **3D bridges**
 - New **Bridges** switch under **3D buildings** in Layers (off to start). It raises OpenStreetMap's bridges into decks on piers, so when you tilt the map you see the 2D water and flow lines passing underneath instead of a road painted on the river. Works on the flat map and on 3D terrain; zoom in to neighbourhood level to see them.
 - Where the model has a ROADWAY weir at the crossing, its crest sets the road height. Elsewhere the deck is estimated from the ground at the bridge's ends and kept a few metres clear of the ground under it, so those heights are approximate.

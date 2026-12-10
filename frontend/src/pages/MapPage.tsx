@@ -73,6 +73,7 @@ import { PrintMapDialog } from '../components/map/PrintMapDialog'
 import { ElementChart } from '../components/results/PinnedChart'
 import { FloatingWindow } from '../components/FloatingWindow'
 import { getPref, setPref, usePref } from '../lib/prefs'
+import { DEFAULT_RELIEF_RAMP, isReliefRamp, type ReliefRampId } from '../components/map/layers/colorRelief'
 import { getSavedCamera, setSharedView } from '../lib/mapViewStore'
 import { labelPrefKey } from '../lib/labelText'
 import { getPendingMapShare, registerMapShare, setPendingMapShare, subscribePendingMapShare, type ShareMapState } from '../lib/shareLink'
@@ -273,6 +274,7 @@ const SHARE_PREFS: [string, string][] = [
   ['lb', 'map-labels2'],
   ['bs', 'map-building-style'],
   ['te', 'terrain-exaggeration'],
+  ['tc', 'terrain-ramp'],
   ['mo', 'mesh-opacity'],
   ['wl', 'mesh-water-look'],
   ['ws', 'mesh-water-strength'],
@@ -528,6 +530,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [showHillshade, setShowHillshade] = useState(false)
   const [show3DTerrain, setShow3DTerrain] = useState(false)
   const [showHaze, setShowHaze] = useState(false)
+  const hillshadeRampPref = usePref('terrain-ramp', DEFAULT_RELIEF_RAMP)
+  const hillshadeRamp: ReliefRampId = isReliefRamp(hillshadeRampPref) ? hillshadeRampPref : DEFAULT_RELIEF_RAMP
   const terrainExaggeration = Number(usePref('terrain-exaggeration', String(DEFAULT_TERRAIN_EXAGGERATION))) || DEFAULT_TERRAIN_EXAGGERATION
   // The map toolbar drops tool names (kept as tooltips) when it runs out of room.
   const [toolFit, toolsRef] = useFitLevel(3, mapMode)
@@ -2387,6 +2391,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     terrain: {
       hillshade: showHillshade,
       onHillshade: setShowHillshade,
+      ramp: hillshadeRamp,
+      onRamp: (v) => setPref('terrain-ramp', v),
       relief: show3DTerrain,
       onRelief: setShow3DTerrain,
       haze: showHaze,
@@ -2798,6 +2804,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 show3DBridges={show3DBridges && !crsUnconfirmed}
                 buildingStyle={buildingStyle}
                 showHillshade={showHillshade && !crsUnconfirmed}
+                hillshadeRamp={hillshadeRamp}
                 show3DTerrain={show3DTerrain && !crsUnconfirmed}
                 showHaze={showHaze}
                 terrainExaggeration={terrainExaggeration}

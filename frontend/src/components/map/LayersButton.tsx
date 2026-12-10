@@ -19,6 +19,7 @@ import { useLabelChoices } from '../../lib/labelPrefs'
 import type { BasemapMode } from './MapCanvas'
 import { BUILDING_COLOURS, BUILDING_DISTANCES, BUILDING_HEIGHTS, type BuildingStyle } from './layers/buildings'
 import { TERRAIN_EXAGGERATIONS } from './layers/terrain'
+import { RELIEF_RAMPS, type ReliefRampId } from './layers/colorRelief'
 import { MapContextMenu, type MenuItem } from './MapContextMenu'
 import { ColourModeSwitch, defaultGraduated, GraduatedEditor, LIVE_ATTR, type AttrOption } from './GraduatedEditor'
 
@@ -182,6 +183,9 @@ export type LayersButtonProps = {
   terrain?: {
     hillshade: boolean
     onHillshade: (v: boolean) => void
+    /** Colour ramp for the shading: grey, or the ground coloured by height. */
+    ramp?: ReliefRampId
+    onRamp?: (v: ReliefRampId) => void
     relief: boolean
     onRelief: (v: boolean) => void
     /** Distance haze and depth blur when the map is tilted. */
@@ -654,6 +658,22 @@ function LayersBody(p: LayersButtonProps) {
                     <Mountain className="h-3.5 w-3.5 text-muted" aria-hidden />
                   </span>
                   <span className="flex-1 truncate text-fg-soft">Terrain shading</span>
+                  {p.terrain.hillshade && p.hasCrs && p.terrain.onRamp && (
+                    <select
+                      className="field h-6 w-[92px] px-1 text-[11px]"
+                      aria-label="Terrain shading colours"
+                      title="Colour the ground by height: the ramp stretches over the heights in view"
+                      value={p.terrain.ramp ?? 'grey'}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => p.terrain?.onRamp?.(e.target.value as ReliefRampId)}
+                    >
+                      {RELIEF_RAMPS.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </label>
               </li>
               <li>
