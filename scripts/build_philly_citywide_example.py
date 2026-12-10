@@ -1395,6 +1395,7 @@ def tidy_subcatchments(M: Model, ctx) -> None:
     their own, draining to the nearest creek or sewer), every subcatchment one piece (stray
     pieces join a neighbour), and outlines simplified together so neighbours share edges."""
     from shapely import STRtree, coverage_simplify
+    from shapely.geometry import Polygon
     from shapely.ops import unary_union
 
     t0 = time.time()
@@ -1583,7 +1584,9 @@ def tidy_subcatchments(M: Model, ctx) -> None:
         s["width"] = g.area / (300.0 if s["group"] == "open" else BLOCK_FLOW_FT)
         s["geom"] = g
         ps = _polys(gs.buffer(0)) or _polys(g)
-        s["poly"] = max(ps, key=lambda q: q.area)
+        big = max(ps, key=lambda q: q.area)
+        # Pinholes (slivers left between faces) are not drawn: only holes of a quarter acre or more.
+        s["poly"] = Polygon(big.exterior, [h for h in big.interiors if Polygon(h).area >= 0.25 * 43560])
         s["drawn"] = True
         c = g.representative_point()
         s["x"], s["y"] = c.x, c.y
