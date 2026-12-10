@@ -213,5 +213,6 @@ draw_flood(EX / "valley-creek/valley-creek.ss2d.gz", EX / "valley-creek/valley-c
 draw_flood(EX / "norfolk-coastal/norfolk-coastal.ss2d.gz", EX / "norfolk-coastal/norfolk-coastal.inp", "norfolk-coastal")
 draw_flood(EX / "philly-rivers/philly-rivers.ss2d.gz", EX / "philly-rivers/philly-rivers.inp", "philly-rivers", bands=RIVER_BANDS)
 draw_flood(EX / "philly-citywide/philly-citywide.ss2d.gz", EX / "philly-citywide/philly-citywide.inp", "philly-citywide", bands=RIVER_BANDS)
+draw_flood(EX / "asheville-helene/asheville-helene.ss2d.gz", EX / "asheville-helene/asheville-helene.inp", "asheville-helene", bands=RIVER_BANDS)
 draw_flood(EX / "exton-groundwater/exton-groundwater.ss2d.gz", EX / "exton-groundwater/exton-groundwater.inp", "exton-groundwater", extra="gw_depth", bands=GW_DEPTH_BANDS)
 draw_roof_block(EX / "blue-green-roof/blue-green-roof.ss2d.gz", EX / "blue-green-roof/blue-green-roof.inp", "blue-green-roof")
