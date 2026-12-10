@@ -108,3 +108,18 @@ export function setStartView(projectKey: string, camera: MapCamera | null): void
     /* private browsing / quota */
   }
 }
+
+// ------------------------------------------------------------ shared view
+/** A view from a share link: the next fit of a newly opened model goes there once, instead of
+ *  the model's extent. Not remembered. */
+let sharedView: MapCamera | null = null
+
+export function setSharedView(camera: MapCamera | null): void {
+  sharedView = camera
+}
+
+export function takeSharedView(): MapCamera | null {
+  const v = sharedView
+  sharedView = null
+  return v
+}

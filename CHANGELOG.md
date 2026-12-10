@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Share a model as a link (Saturday-SWMM Online)**
+- A **Share** button next to Save copies a link that opens the same example or library model with the map as you left it: element layers on or off, their sizes, colours and graduated colours, labels, basemap, 3D buildings, terrain, haze, water look, flow lines, the camera (centre, zoom, tilt, turn), the run shown and the run compared with, the time step (or peaks) and the background layers.
+- The link holds no model data, only where to fetch the model and the view, deflated into the address (`#/?share=…`, usually under 1,000 characters). A link from an older or newer version still opens the model and keeps what it understands.
+- A model opened from your computer can't be reached by a link, so for it the button is greyed out with "Feature pending". If you've edited an example, the link opens it as published and the share box says so.
+- Opening a link when you have your own model open asks first, so it isn't replaced by surprise.
+
 **Flow lines: pick pipes, 2D surface or both**
 - On a model with a 2D surface, the Flow lines row has a small menu: **Pipes + 2D**, **Pipes** or **2D surface**. It is remembered.
 - Pipe droplets are easier to see: a little larger, with a darker rim so they show on pale pipes. Every pipe with flow animates again from street level out to about a neighbourhood view; only the citywide view keeps to the busier pipes.
