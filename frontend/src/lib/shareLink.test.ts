@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { shareParamOf } from '../components/ShareLinkOpener'
 import { decodeShare, encodeShare, sanitizeShare, shareUrl, type ShareState } from './shareLink'
 
 const full: ShareState = {
@@ -59,7 +60,13 @@ describe('share links', () => {
     expect(await decodeShare('1j' + Buffer.from('{"c":[1,2,3]}').toString('base64url'))).toBeNull()
   })
 
-  it('puts the state in the hash route of this page', () => {
-    expect(shareUrl('1zabc', { origin: 'https://saturday-swmm.com', pathname: '/app/' })).toBe('https://saturday-swmm.com/app/#/?share=1zabc')
+  it('puts the state in the hash route of the map', () => {
+    expect(shareUrl('1zabc', { origin: 'https://saturday-swmm.com', pathname: '/app/' })).toBe('https://saturday-swmm.com/app/#/map?share=1zabc')
+  })
+
+  it('finds the link in new and old addresses', () => {
+    expect(shareParamOf('#/map?share=1zabc')).toBe('1zabc')
+    expect(shareParamOf('#/?share=1zabc')).toBe('1zabc')
+    expect(shareParamOf('#/map')).toBeNull()
   })
 })
