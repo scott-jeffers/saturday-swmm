@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Share links open straight on the map**
+- A share link now goes to the map: a short "Opening the shared model" screen covers the app while the model downloads, then the map appears with the sender's view. The start page no longer shows first. Links are now `#/map?share=…`; older `#/?share=…` links open the same way.
+
 **MeshKit 0.3.2**
 - 2D meshing now uses HydroCouple MeshKit 0.3.2 (was 0.3.0). New meshes come out in Hilbert order, so neighbouring cells sit close together in the file; the cells themselves are the same.
 

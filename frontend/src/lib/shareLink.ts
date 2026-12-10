@@ -5,7 +5,7 @@
  * The link carries no model data, only where to fetch the model and a small
  * description of the view: layers and their styles, basemap, terrain, water,
  * flow lines, the camera, the run shown and compared, and the time step. It is
- * JSON, deflated and base64url-encoded into `#/?share=`. Every field is
+ * JSON, deflated and base64url-encoded into `#/map?share=` (older links: `#/?share=`). Every field is
  * optional and checked on the way in, so an old link, or one from a newer
  * version, still opens the model and keeps what it can.
  *
@@ -265,9 +265,9 @@ export function sanitizeShare(raw: unknown): ShareState | null {
   return s
 }
 
-/** The address to send: this page, at the start page, with the state. */
+/** The address to send: this page's map, with the state. */
 export function shareUrl(value: string, loc: { origin: string; pathname: string } = window.location): string {
-  return `${loc.origin}${loc.pathname}#/?share=${value}`
+  return `${loc.origin}${loc.pathname}#/map?share=${value}`
 }
 
 // ---------------------------------------------------------------- the open model's source
