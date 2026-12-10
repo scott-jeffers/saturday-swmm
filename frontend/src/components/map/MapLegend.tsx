@@ -8,6 +8,20 @@ import {
   nodeDepthCssGradient,
   runoffCssGradient,
 } from '../../lib/resultsSymbology'
+import type { ReliefFit } from './layers/colorRelief'
+import { ReliefScale } from './ReliefScale'
+
+type GroundLegend = { gradient: string; range: [number, number]; feet: boolean; fit: ReliefFit }
+
+/** The terrain shading's colours, when the ground is coloured by height. */
+function GroundSection({ ground, last }: { ground: GroundLegend; last?: boolean }) {
+  return (
+    <div className={last ? '' : 'mb-3 border-b border-border pb-3'}>
+      <div className="mb-1 text-muted">Ground elevation{ground.fit === 'view' ? ' (in view)' : ''}</div>
+      <ReliefScale gradient={ground.gradient} range={ground.range} feet={ground.feet} fit={ground.fit} />
+    </div>
+  )
+}
 
 type LegendKey = 'depthMax' | 'flowMax' | 'runoffMax' | 'twodDepthMax'
 
@@ -191,6 +205,7 @@ export function MapLegend({
   onOverrideChange,
   counts,
   hideElementTypes = false,
+  ground,
 }: {
   depthMax: number
   flowMax: number
@@ -213,11 +228,21 @@ export function MapLegend({
   hideElementTypes?: boolean
   /** Display units, e.g. { len: 'ft', flow: 'cfs' }. */
   units?: { len: string; flow: string }
+  /** Terrain shading coloured by height: its scale. */
+  ground?: GroundLegend
 }) {
   if (!resultsSymbology) {
-    if (hideElementTypes) return null
+    if (hideElementTypes) {
+      if (!ground) return null
+      return (
+        <LegendShell title="Legend" width="w-44">
+          <GroundSection ground={ground} last />
+        </LegendShell>
+      )
+    }
     return (
       <LegendShell title="Element types" width="w-44">
+        {ground && <GroundSection ground={ground} />}
         <div className="space-y-1.5 text-muted">
           {ELEMENT_KINDS.filter(([key]) => !counts || (counts[key] ?? 0) > 0).map(([key, label, color, shape]) => (
             <div key={key} className="flex items-center gap-2">
@@ -251,6 +276,7 @@ export function MapLegend({
   return (
     <LegendShell title="Results legend" width="w-48">
       <p className="mb-2 text-[9px] text-muted">Click a max to set the color scale</p>
+      {ground && <GroundSection ground={ground} />}
       {show2dDepth && twodDepthMax != null && (
         <>
           <div className="mb-1 text-muted">

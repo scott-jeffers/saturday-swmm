@@ -7,6 +7,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 **Colour for terrain shading**
 - Terrain shading can now colour the ground by height: pick Terrain, Earth, Viridis or Blue to red next to "Terrain shading" in the Layers panel (Grey, the plain shading, stays the default). The ramp stretches over the heights in view and stretches again after a big zoom or a move elsewhere. The choice is remembered and goes into share links.
+- The colours now stay put: by default the ramp runs from the lowest to the highest ground of the model's area, so a colour means the same height wherever you look and nothing rescales or reloads as you pan and zoom. The heights show under the Terrain shading row and in the map legend. **Fit to view** brings back the old stretch over whatever is on screen.
 
 **Faster web map layers**
 - ArcGIS image and map services that keep a tile cache (like Buncombe County's aerial photos in the Helene example) are now drawn from those ready-made tiles instead of asking the server to draw every tile. On the Helene example the after-Helene aerial photo moved about 6 times less data (50 MB to 8 MB over four views) and loaded about 30 to 50% faster.

@@ -62,7 +62,7 @@ import {
 import type { DrawMode } from './MapToolbar'
 import { BLANK_DARK, BLANK_LIGHT, CANVAS_MAXZOOM, CARTO_ATTRIBUTION, CARTO_TILES, effectiveBasemap, emptyStyle, ESRI_IMAGERY, ESRI_LABELS, ESRI_ROADS, isLightBasemap, TOPO_PAPER, type BasemapMode, type MapBackground } from './MapCanvas'
 import { syncTopo, TOPO_HILLSHADE_PAINT } from './layers/topo'
-import type { ReliefRampId } from './layers/colorRelief'
+import type { ReliefFit, ReliefRampId } from './layers/colorRelief'
 import { followTilt, syncHaze } from './layers/haze'
 import { applyBuildingStyle, buildingMinZoom, buildingPaint, DEFAULT_BUILDING_STYLE, type BuildingStyle } from './layers/buildings'
 import {
@@ -215,6 +215,10 @@ interface NetworkMapProps {
   showHillshade?: boolean
   /** Colour ramp for terrain shading: grey (plain shading) or the ground coloured by height. */
   hillshadeRamp?: ReliefRampId
+  /** What the terrain colours stretch over: the model's area (fixed, the default) or the view. */
+  hillshadeFit?: ReliefFit
+  /** The heights (m) the terrain colours run over, for the legend; null when not coloured. */
+  onReliefRange?: (range: [number, number] | null) => void
   /** 3D terrain: the ground rises when the map is tilted; the model sits on it. */
   show3DTerrain?: boolean
   /** Distance haze and a tilt-shift blur at the screen's far and near edges, when tilted. */
@@ -1429,6 +1433,8 @@ export function NetworkMap({
   bridgeStyle = DEFAULT_BUILDING_STYLE,
   showHillshade = false,
   hillshadeRamp = 'grey',
+  hillshadeFit = 'model',
+  onReliefRange,
   show3DTerrain = false,
   showHaze = false,
   terrainExaggeration = DEFAULT_TERRAIN_EXAGGERATION,
@@ -2716,14 +2722,29 @@ export function NetworkMap({
     return whenMapStyleReady(map, apply)
   }, [show3DBuildings, basemap, showNetwork3D, buildingStyle])
 
+  // The model's area (network and 2D mesh), for a terrain colour scale that stays put.
+  const modelBox = useMemo<[number, number, number, number] | null>(() => {
+    let b = geoJsonWgsBounds(wgsGeojson)
+    const m = currentMeshBounds()
+    if (m) b = b ? [[Math.min(b[0][0], m[0][0]), Math.min(b[0][1], m[0][1])], [Math.max(b[1][0], m[1][0]), Math.max(b[1][1], m[1][1])]] : m
+    if (!b || !(b[1][0] > b[0][0]) || !(b[1][1] > b[0][1])) return null
+    const r = (v: number) => Math.round(v * 1e4) / 1e4
+    return [r(b[0][0]), r(b[0][1]), r(b[1][0]), r(b[1][1])]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wgsGeojson, wgsMesh, compactMeshWgs])
+  const onReliefRangeRef = useRef(onReliefRange)
+  onReliefRangeRef.current = onReliefRange
   // Terrain shading: streamed elevation tiles, drawn right above the basemap.
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
     // The Topo basemap always has its warm shading.
     const topo = basemap === 'topo'
-    return whenMapStyleReady(map, () => syncHillshade(map, showHillshade || topo, isLightBasemap(basemap), topo ? TOPO_HILLSHADE_PAINT : undefined, showHillshade ? hillshadeRamp : 'grey'))
-  }, [showHillshade, hillshadeRamp, basemap, backgroundLayers])
+    const relief = { fixedBox: hillshadeFit === 'model' ? modelBox : null, onRange: (r: [number, number] | null) => onReliefRangeRef.current?.(r) }
+    return whenMapStyleReady(map, () =>
+      syncHillshade(map, showHillshade || topo, isLightBasemap(basemap), topo ? TOPO_HILLSHADE_PAINT : undefined, showHillshade ? hillshadeRamp : 'grey', relief),
+    )
+  }, [showHillshade, hillshadeRamp, hillshadeFit, modelBox, basemap, backgroundLayers])
 
   // Haze and depth blur: fog in MapLibre, blur as CSS bands that follow the tilt.
   const hazeRef = useRef<HTMLDivElement>(null)

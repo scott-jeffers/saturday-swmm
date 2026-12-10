@@ -20,7 +20,8 @@ import type { BasemapMode } from './MapCanvas'
 import { BUILDING_COLOURS, BUILDING_DISTANCES, BUILDING_HEIGHTS, type BuildingStyle } from './layers/buildings'
 import type { BridgeStyle } from './layers/bridges'
 import { TERRAIN_EXAGGERATIONS } from './layers/terrain'
-import { RELIEF_RAMPS, type ReliefRampId } from './layers/colorRelief'
+import { RELIEF_RAMPS, rampCssGradient, type ReliefFit, type ReliefRampId } from './layers/colorRelief'
+import { ReliefScale } from './ReliefScale'
 import { MapContextMenu, type MenuItem } from './MapContextMenu'
 import { ColourModeSwitch, defaultGraduated, GraduatedEditor, LIVE_ATTR, type AttrOption } from './GraduatedEditor'
 
@@ -218,6 +219,13 @@ export type LayersButtonProps = {
     /** Colour ramp for the shading: grey, or the ground coloured by height. */
     ramp?: ReliefRampId
     onRamp?: (v: ReliefRampId) => void
+    /** What the colours stretch over: the model's area (fixed) or the view. */
+    fit?: ReliefFit
+    onFit?: (v: ReliefFit) => void
+    /** Heights (m) the colours run over, once known. */
+    range?: [number, number] | null
+    /** Show heights in feet. */
+    feet?: boolean
     relief: boolean
     onRelief: (v: boolean) => void
     /** Distance haze and depth blur when the map is tilted. */
@@ -704,7 +712,7 @@ function LayersBody(p: LayersButtonProps) {
                     <select
                       className="field h-6 w-[92px] px-1 text-[11px]"
                       aria-label="Terrain shading colours"
-                      title="Colour the ground by height: the ramp stretches over the heights in view"
+                      title="Colour the ground by height"
                       value={p.terrain.ramp ?? 'grey'}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => p.terrain?.onRamp?.(e.target.value as ReliefRampId)}
@@ -717,6 +725,36 @@ function LayersBody(p: LayersButtonProps) {
                     </select>
                   )}
                 </label>
+                {p.terrain.hillshade && p.hasCrs && p.terrain.ramp && p.terrain.ramp !== 'grey' && (
+                  <div className="mb-2 ml-6 mr-1 mt-0.5 space-y-2 rounded-lg bg-fg/[0.035] p-2.5">
+                    <ReliefScale gradient={rampCssGradient(p.terrain.ramp)} range={p.terrain.range ?? null} feet={!!p.terrain.feet} fit={p.terrain.fit ?? 'model'} />
+                    {p.terrain.onFit && (
+                      <div className="flex gap-1 rounded-lg bg-fg/[0.05] p-0.5" role="radiogroup" aria-label="Terrain colour scale">
+                        {(
+                          [
+                            ['model', 'Model area', "Colours fixed over the model's lowest to highest ground"],
+                            ['view', 'Fit to view', 'Colours stretch over the heights in view, and again after a big move'],
+                          ] as const
+                        ).map(([id, label, hint]) => {
+                          const on = (p.terrain?.fit ?? 'model') === id
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              role="radio"
+                              aria-checked={on}
+                              title={hint}
+                              onClick={() => p.terrain?.onFit?.(id)}
+                              className={cn('h-6 flex-1 whitespace-nowrap rounded-md px-1 text-[11.5px]', on ? 'bg-elevated font-medium text-fg shadow-sm ring-1 ring-border' : 'text-fg-soft hover:text-fg')}
+                            >
+                              {label}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
               </li>
               <li>
                 <label

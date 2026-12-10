@@ -5,9 +5,10 @@
  *
  * MapLibre 4 has no colour-relief layer, so the same free Terrarium elevation
  * tiles the shading uses are read through a small `relief://` protocol that
- * colours each tile as it streams in. The ramp is stretched over the heights in
- * view (2nd to 98th percentile) when it is turned on, so a flat town and a
- * mountain valley both use the whole ramp; it is stretched again after a large
+ * colours each tile as it streams in. The ramp is stretched over the heights
+ * (2nd to 98th percentile) of the model's area by default, so a colour means
+ * the same height wherever you look and nothing rescales while you pan. "Fit to
+ * view" stretches it over the heights in view instead, and again after a large
  * zoom or a move to somewhere else.
  */
 
@@ -24,6 +25,19 @@ export const RELIEF_RAMPS: { id: ReliefRampId; name: string; stops: string[] }[]
   { id: 'spectral', name: 'Blue to red', stops: ['#2c7bb6', '#abd9e9', '#ffffbf', '#fdae61', '#d7191c'] },
 ]
 export const DEFAULT_RELIEF_RAMP: ReliefRampId = 'grey'
+
+/** What the ramp is stretched over: the model's area (fixed), or whatever is in view. */
+export type ReliefFit = 'model' | 'view'
+
+export function isReliefFit(v: string | null | undefined): v is ReliefFit {
+  return v === 'model' || v === 'view'
+}
+
+/** A CSS gradient of a ramp, for legends. */
+export function rampCssGradient(id: ReliefRampId): string {
+  const stops = RELIEF_RAMPS.find((r) => r.id === id)?.stops ?? []
+  return stops.length ? `linear-gradient(to right, ${stops.join(', ')})` : 'transparent'
+}
 
 export function isReliefRamp(v: string | null | undefined): v is ReliefRampId {
   return RELIEF_RAMPS.some((r) => r.id === v)
@@ -180,12 +194,15 @@ export async function viewHeightRange(box: [number, number, number, number]): Pr
 type ReliefState = {
   ramp: ReliefRampId
   range?: [number, number]
-  /** The view the range was read from: [w, s, e, n] and zoom. */
+  /** The box the range was read from: [w, s, e, n], and the zoom (view fits only). */
   fitBox?: [number, number, number, number]
   fitZoom?: number
+  /** The model's area: when set, the range is read from it once and kept. */
+  fixedBox?: [number, number, number, number] | null
   busy?: boolean
   detach?: () => void
   place?: () => void
+  onRange?: (range: [number, number] | null) => void
 }
 const stateOf = (map: MapLibreMap): ReliefState => ((map as unknown as { __relief?: ReliefState }).__relief ??= { ramp: 'grey' })
 
@@ -193,6 +210,8 @@ function viewBox(map: MapLibreMap): [number, number, number, number] {
   const b = map.getBounds()
   return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]
 }
+
+const sameBox = (a?: number[] | null, b?: number[] | null) => !!a && !!b && a.every((v, i) => v === b[i])
 
 function tilesUrl(ramp: ReliefRampId, [lo, hi]: [number, number]) {
   return `relief://{z}/{x}/{y}?ramp=${ramp}&lo=${lo}&hi=${hi}`
@@ -214,28 +233,34 @@ function draw(map: MapLibreMap, st: ReliefState) {
   st.place?.()
 }
 
-/** Read the heights in view and (re)draw the colour. */
+/** Read the heights (of the model's area, or in view) and (re)draw the colour. */
 async function fit(map: MapLibreMap, st: ReliefState) {
   if (st.busy) return
   st.busy = true
-  const box = viewBox(map)
+  const fixed = st.fixedBox ?? null
+  const box = fixed ?? viewBox(map)
   const zoom = map.getZoom()
   try {
     const range = await viewHeightRange(box)
     if (range) {
       st.range = range
       st.fitBox = box
-      st.fitZoom = zoom
+      st.fitZoom = fixed ? undefined : zoom
     }
   } finally {
     st.busy = false
   }
+  // The fit wanted changed while reading (fit mode or model moved): read again.
+  if (!sameBox(st.fixedBox ?? null, fixed) && (st.fixedBox || fixed)) return void fit(map, st)
   if (st.ramp !== 'grey' && map.getStyle()) draw(map, st)
+  st.onRange?.(st.ramp === 'grey' ? null : (st.range ?? null))
 }
 
-/** Whether the view has moved far enough from the one the range came from to stretch again. */
-function farFrom(map: MapLibreMap, st: ReliefState): boolean {
-  if (!st.fitBox || st.fitZoom == null) return true
+/** Whether the colour needs a new range: another model area, or (fitting to view) a big move. */
+function needsFit(map: MapLibreMap, st: ReliefState): boolean {
+  if (!st.fitBox) return true
+  if (st.fixedBox) return !sameBox(st.fitBox, st.fixedBox)
+  if (st.fitZoom == null) return true
   if (Math.abs(map.getZoom() - st.fitZoom) > 1.5) return true
   const c = map.getCenter()
   const [w, s, e, n] = st.fitBox
@@ -245,15 +270,26 @@ function farFrom(map: MapLibreMap, st: ReliefState): boolean {
 /**
  * Colour the ground by height under the terrain shading, or take the colour
  * away (`ramp` grey). `place` puts the colour layer where it belongs in the stack.
+ * With `fixedBox` (the model's area) the ramp is stretched over that area's
+ * heights once and kept; without, it follows the view. `onRange` hears the
+ * heights (m) the ramp runs over, for a legend.
  */
-export function syncColorRelief(map: MapLibreMap, ramp: ReliefRampId, place: () => void) {
+export function syncColorRelief(
+  map: MapLibreMap,
+  ramp: ReliefRampId,
+  place: () => void,
+  opts: { fixedBox?: [number, number, number, number] | null; onRange?: (range: [number, number] | null) => void } = {},
+) {
   const st = stateOf(map)
   st.place = place
+  st.onRange = opts.onRange
+  st.fixedBox = opts.fixedBox ?? null
   if (ramp === 'grey') {
     st.ramp = ramp
     st.detach?.()
     st.detach = undefined
     if (map.getLayer(RELIEF_LAYER)) map.setLayoutProperty(RELIEF_LAYER, 'visibility', 'none')
+    st.onRange?.(null)
     return
   }
   registerProtocol()
@@ -263,7 +299,7 @@ export function syncColorRelief(map: MapLibreMap, ramp: ReliefRampId, place: () 
     const onMoveEnd = () => {
       if (timer) clearTimeout(timer)
       timer = setTimeout(() => {
-        if (st.ramp !== 'grey' && farFrom(map, st)) void fit(map, st)
+        if (st.ramp !== 'grey' && !st.fixedBox && needsFit(map, st)) void fit(map, st)
       }, 600)
     }
     map.on('moveend', onMoveEnd)
@@ -272,6 +308,8 @@ export function syncColorRelief(map: MapLibreMap, ramp: ReliefRampId, place: () 
       map.off('moveend', onMoveEnd)
     }
   }
-  if (st.range && !farFrom(map, st)) draw(map, st)
-  else void fit(map, st)
+  if (st.range && !needsFit(map, st)) {
+    draw(map, st)
+    st.onRange?.(st.range)
+  } else void fit(map, st)
 }
