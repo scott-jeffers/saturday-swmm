@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Faster tables on big models**
+- The Elements table (and the attribute table under the map) now only puts the rows in view on the page. On the citywide Philadelphia model, opening a tab went from 5 to 12 seconds to about a quarter of a second, and sorting, filtering, ticking a row and typing in a cell are now instant. Column widths stay put while you scroll. Small models (150 rows or fewer) draw every row as before.
+- The report's summary tables on **Results → Tables** do the same, and switching between them on a big model is about four times faster.
+- The table's header row no longer slides under the ID column when you scroll down.
+
 **Share links open straight on the map**
 - A share link now goes to the map: a short "Opening the shared model" screen covers the app while the model downloads, then the map appears with the sender's view. The start page no longer shows first. Links are now `#/map?share=…`; older `#/?share=…` links open the same way.
 
