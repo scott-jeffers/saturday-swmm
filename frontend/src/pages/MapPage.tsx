@@ -717,6 +717,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   viewKeyRef.current = viewKey
   const crsOk = Boolean(project.data && !crsUnconfirmed && project.data.crs)
   const show3DBuildings = usePref(`map-buildings:${viewKey}`, crsOk ? '1' : '0') === '1'
+  const show3DBridges = usePref(`map-bridges:${viewKey}`, '0') === '1'
   useEffect(() => {
     if (!viewKey) return
     if (getPref('map-fresh-model') === '1') {
@@ -1032,6 +1033,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     const p: Record<string, string> = { bm: basemap }
     if (basemap === 'custom' && customTilesUrl) p.ct = customTilesUrl
     p.b3 = show3DBuildings ? '1' : '0'
+    p.br = show3DBridges ? '1' : '0'
     for (const [short, key] of SHARE_PREFS) {
       const v = getPref(key)
       if (v) p[short] = v
@@ -1071,6 +1073,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       if (p.bm !== 'custom' || p.ct) setBasemap(p.bm as BasemapMode)
     }
     if (p.b3 === '0' || p.b3 === '1') setPref(`map-buildings:${viewKey}`, p.b3)
+    if (p.br === '0' || p.br === '1') setPref(`map-bridges:${viewKey}`, p.br)
     for (const [short, key] of SHARE_PREFS) if (p[short] != null) setPref(key, p[short])
     for (const k of STYLE_KEYS) setPref(labelPrefKey(k), p[`l:${k}`] ?? 'id')
     // The sender's styles replace this browser's: the map should look as it did for them.
@@ -2383,6 +2386,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     buildingStyle,
     onBuildingStyle: (patch: Partial<BuildingStyle>) => setPref('map-building-style', JSON.stringify({ ...buildingStyle, ...patch })),
     onShow3DBuildings: (v) => setPref(`map-buildings:${viewKey}`, v ? '1' : '0'),
+    show3DBridges,
+    onShow3DBridges: (v: boolean) => setPref(`map-bridges:${viewKey}`, v ? '1' : '0'),
     terrain: {
       hillshade: showHillshade,
       onHillshade: setShowHillshade,
@@ -2796,6 +2801,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 twodVelocity={waterVelWanted && velocity.data && displayTwodBinary?.values && velocity.data.vx.length === displayTwodBinary.values.length ? velocity.data : null}
                 showLabels={showLabels}
                 show3DBuildings={show3DBuildings && !crsUnconfirmed}
+                show3DBridges={show3DBridges && !crsUnconfirmed}
                 buildingStyle={buildingStyle}
                 showHillshade={showHillshade && !crsUnconfirmed}
                 hillshadeRamp={hillshadeRamp}
