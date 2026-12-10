@@ -11,6 +11,35 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Checked against the gauges: peak water level +1.0 ft at the French Broad at Asheville and −0.4 ft at the Swannanoa at Biltmore. The Wendy's on Biltmore Avenue is about 11 ft under at the peak. There is no storm-sewer network, because Asheville's stormwater GIS isn't public, and USGS has no Helene high-water marks near Asheville.
 - Map layers: Buncombe County's aerial photos from before and after Helene, FEMA flood zones, building footprints, lidar hillshade, the gauges and places. `scripts/build_asheville_helene_example.py` rebuilds it from the cached public data in `examples/Asheville_Helene/site-data` (`--test` makes a coarse mesh for quick checks).
 
+**Faster tables on big models**
+- The Elements table (and the attribute table under the map) now only puts the rows in view on the page. On the citywide Philadelphia model, opening a tab went from 5 to 12 seconds to about a quarter of a second, and sorting, filtering, ticking a row and typing in a cell are now instant. Column widths stay put while you scroll. Small models (150 rows or fewer) draw every row as before.
+- The report's summary tables on **Results → Tables** do the same, and switching between them on a big model is about four times faster.
+- The table's header row no longer slides under the ID column when you scroll down.
+
+**Share links open straight on the map**
+- A share link now goes to the map: a short "Opening the shared model" screen covers the app while the model downloads, then the map appears with the sender's view. The start page no longer shows first. Links are now `#/map?share=…`; older `#/?share=…` links open the same way.
+
+**MeshKit 0.3.2**
+- 2D meshing now uses HydroCouple MeshKit 0.3.2 (was 0.3.0). New meshes come out in Hilbert order, so neighbouring cells sit close together in the file; the cells themselves are the same.
+
+**Peak jumps to the flood peak on 2D models**
+- On a model with 2D results, **Peak** on the time bar now jumps to the moment the most ground is flooded (deeper than 0.15 m, about half a foot). It used to jump to the moment of the single deepest 1D node, which on a big model can be far from the flood. Models without a 2D surface keep the deepest-node peak. **All peaks** is unchanged: it still shows every element's own maximum.
+
+**New example: Valley Creek 1D-2D flood**
+- The whole 20.6-square-mile Valley Creek watershed, from Exton to its mouth at Downingtown, in one 1D-2D model built from public GIS. All 2,460 storm pipes the county publishes (sizes and depths estimated, and labelled so), 248 road culverts and 97 detention basins run in 1D, with every creek and lidar-traced swale on the 2D surface, coupled at 4,354 points to a MeshKit surface that is finer along the creeks and main roads.
+- One storm: the 100-year 1-hour cloudburst (2.83 in), run from 11:00 to 14:30. About 470 acres flood more than 6 inches deep at some point, and about 310 acres at once at the 13:10 peak.
+- The creeks run in 2D, not 1D. Every creek and swale channel left the 1D network, so creek flow is no longer counted twice and the flood draws as one continuous creek from the headwaters to the mouth. The mesh is finer along the creeks (25 ft along Valley Creek, 35 ft along its tributaries; 130,000 cells), and its creek cells take the channel bed from the lidar.
+- 16 culverts that the county data doesn't have were found by walking each creek along the lidar and stopping at road and rail embankments with no pipe through them (the US 30 bypass and the railway among them). They are in the model, sized like their neighbours, and on the map as a layer.
+- Valley Creek no longer ponds above Downingtown. Filling the quarry pit in the lidar had buried about 9,000 ft of the creek under a flat; the channel is now cut back through it.
+- Where pipes and culverts end, their water goes onto the mesh through outfalls. The 1D water balance closes to about 3%. A run takes about 10 minutes on a 4-core machine.
+- Build it with `scripts/build_valley_creek_example.py` and `scripts/build_valley_creek_2d.py`. The shared Exton builder now copes with braided creek reaches, creek beds below the outlet (a lidar quarry pit is filled), self-loop reaches and repeated basin curve depths.
+
+**Share a model as a link (Saturday-SWMM Online)**
+- A **Share** button next to Save copies a link that opens the same example or library model with the map as you left it: element layers on or off, their sizes, colours and graduated colours, labels, basemap, 3D buildings, terrain, haze, water look, flow lines, the camera (centre, zoom, tilt, turn), the run shown and the run compared with, the time step (or peaks) and the background layers.
+- The link holds no model data, only where to fetch the model and the view, deflated into the address (`#/?share=…`, usually under 1,000 characters). A link from an older or newer version still opens the model and keeps what it understands.
+- A model opened from your computer can't be reached by a link, so for it the button is greyed out with "Feature pending". If you've edited an example, the link opens it as published and the share box says so.
+- Opening a link when you have your own model open asks first, so it isn't replaced by surprise.
+
 **Flow lines: pick pipes, 2D surface or both**
 - On a model with a 2D surface, the Flow lines row has a small menu: **Pipes + 2D**, **Pipes** or **2D surface**. It is remembered.
 - Pipe droplets are easier to see: a little larger, with a darker rim so they show on pale pipes. Every pipe with flow animates again from street level out to about a neighbourhood view; only the citywide view keeps to the busier pipes.

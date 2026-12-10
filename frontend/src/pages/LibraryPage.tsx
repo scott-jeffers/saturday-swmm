@@ -9,6 +9,9 @@ import { useDeferredValue, useMemo, useState } from 'react'
 import { Button, Tooltip, useToast } from '../components/ui'
 import { useViewerOpen } from '../hooks/useViewerOpen'
 import { cn } from '../lib/cn'
+import { fingerprint } from '../lib/fingerprint'
+import { setModelSource } from '../lib/shareLink'
+import { baseInpText, getProject } from '../viewer/store'
 import {
   BUILTIN_LIBRARY,
   EMPTY_FILTER,
@@ -20,7 +23,7 @@ import {
   modelName,
   parseRepo,
   rank,
-  rawUrl,
+  fetchLibraryFiles,
   ROUTING_LABEL,
   saveLibraries,
   savedLibraries,
@@ -31,7 +34,6 @@ import {
 } from '../viewer/library'
 
 const PAGE = 60
-const MAX_OUT_MB = 120
 
 async function loadBuiltin(): Promise<LibraryCatalog> {
   const r = await fetch(`${import.meta.env.BASE_URL}library/${BUILTIN_LIBRARY.id}.json`)
@@ -109,23 +111,14 @@ export function LibraryPage({ onOpen }: { onOpen: (path: string | null) => void 
     if (!cat) return
     setOpening(m.p)
     try {
-      const stem = m.p.slice(0, -4)
-      const name = (p: string) => p.split('/').pop()!
-      const get = async (path: string) => {
-        const r = await fetch(rawUrl(cat.repo, cat.branch, path))
-        if (!r.ok) throw new Error(`${name(path)}: GitHub answered ${r.status}`)
-        return new File([await r.blob()], name(path))
+      const files = await fetchLibraryFiles(cat.repo, cat.branch, m, (mb) =>
+        toast({ title: 'Results left on GitHub', description: `The .out is ${mb.toFixed(0)} MB, too big to load in a browser tab. Opened the model and its report.` }),
+      )
+      if (await openFiles(files, undefined, () => {})) {
+        // Opened from GitHub: the model can be shared as a link.
+        const inp = getProject()?.inpName ?? files[0].name
+        setModelSource({ m: { l: { repo: cat.repo, branch: cat.branch, path: m.p, ...(m.rpt ? { rpt: m.rpt } : {}), ...(m.out ? { out: m.out } : {}) } }, inp, fp: fingerprint(baseInpText() ?? '') })
       }
-      const files: File[] = [await get(m.p)]
-      if (m.rpt) files.push(await get(stem + m.rpt).catch(() => null as unknown as File))
-      if (m.out) {
-        const url = rawUrl(cat.repo, cat.branch, stem + m.out)
-        const head = await fetch(url, { method: 'HEAD' }).catch(() => null)
-        const mb = Number(head?.headers.get('content-length') ?? 0) / 1e6
-        if (mb > MAX_OUT_MB) toast({ title: 'Results left on GitHub', description: `The .out is ${mb.toFixed(0)} MB, too big to load in a browser tab. Opened the model and its report.` })
-        else files.push(await get(stem + m.out).catch(() => null as unknown as File))
-      }
-      await openFiles(files.filter(Boolean), undefined, () => {})
     } catch (e) {
       toast({ title: `Couldn’t open ${modelName(m)}`, description: (e as Error).message, tone: 'danger' })
     } finally {

@@ -41,7 +41,7 @@ import {
   reprojectGeoJson,
   wgs84ToProject,
 } from '../../lib/projection'
-import { clearCamera, getLastShownCamera, getSavedCamera, getStartView, saveCamera, setStartView } from '../../lib/mapViewStore'
+import { clearCamera, getLastShownCamera, getSavedCamera, getStartView, saveCamera, setStartView, takeSharedView } from '../../lib/mapViewStore'
 import { modelOpenFlyPending, subscribeModelOpened, takeModelOpenFly } from '../../lib/modelOpen'
 import { ensureNodeIcons, NODE_ICON_IDS, NODE_ICON_SHAPE_RADIUS, NODE_ICON_STROKE_PX } from '../../lib/nodeIcons'
 import {
@@ -1300,7 +1300,8 @@ function applyOneThematic(map: MapLibreMap, t: ThematicStyle, style: MapStyle) {
     map.setPaintProperty('links', 'line-width', ['*', width, linkKindMatch((k) => styleSize(style, k))] as maplibregl.ExpressionSpecification)
   } else if (t.target === 'subcatchment' && map.getLayer('subs-fill')) {
     map.setPaintProperty('subs-fill', 'fill-color', expr)
-    map.setPaintProperty('subs-fill', 'fill-opacity', 0.6)
+    // Keep the Opacity slider from the Layers panel working while coloured by element.
+    map.setPaintProperty('subs-fill', 'fill-opacity', 0.6 * styleOpacity(style, 'subcatchment'))
   } else if (t.target === 'node' && map.getLayer('nodes-junction-depth')) {
     map.setLayoutProperty('nodes-junction-depth', 'visibility', 'visible')
     map.setPaintProperty('nodes-junction-depth', 'circle-color', expr)
@@ -1687,7 +1688,8 @@ export function NetworkMap({
 
     // Opening the project (not a click on the extent button): go to the view
     // the user saved for it, if there is one.
-    const startView = !fitAnimatedRef.current ? getStartView(projectKeyRef.current) : null
+    // A share link's view comes first, once.
+    const startView = !fitAnimatedRef.current ? (takeSharedView() ?? getStartView(projectKeyRef.current)) : null
     if (startView) {
       fitWithoutMeshRef.current = null
       pendingFitRef.current = false

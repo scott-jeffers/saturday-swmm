@@ -6,6 +6,7 @@ import { ViewerHomePage } from './pages/ViewerHomePage'
 import { IS_VIEWER } from './lib/mode'
 import { NewModelDialog } from './components/NewModelDialog'
 import { MapPage } from './pages/MapPage'
+import { ShareLinkOpener } from './components/ShareLinkOpener'
 
 // Secondary pages load on first visit so the app starts faster
 // (the code editor, charts and storm tools are large).
@@ -127,6 +128,7 @@ function AppInner() {
   return (
     <AppShell projectPath={projectPath}>
       <NewModelDialog open={newModelOpen} onOpenChange={setNewModelOpen} onCreated={(p) => setActiveProject(p)} />
+      {IS_VIEWER && <ShareLinkOpener onOpen={(path) => setActiveProject(path)} />}
       <div className="relative h-full min-h-0">
         {/* Keep map mounted so camera / GL context survive tab switches */}
         {projectPath && (

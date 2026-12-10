@@ -10,178 +10,12 @@ import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } fro
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, useToast } from '../components/ui'
 import { DOWNLOAD_URL } from '../lib/mode'
-import { addGisVectorLayer, addGisWebLayer, closeProject, getProject, setLidReports, setProjectFiles, setResultTwoD, subscribe, updateResult } from '../viewer/store'
-import { fingerprint } from '../lib/fingerprint'
-import { loadExampleScenarios } from '../viewer/exampleScenarios'
-import { setCompareTarget } from '../lib/compare'
+import { closeProject, getProject, subscribe } from '../viewer/store'
+import { isExample, openExample as openExampleFiles, type ExampleKey } from '../viewer/examples'
 import { useViewerOpen } from '../hooks/useViewerOpen'
-import type { GisLayerStyle, GisWebSource } from '../api/client'
-
-const EXAMPLES = {
-  // The No LID run first: each result set goes in front, and With LID (this .inp) should end up current.
-  lid: ['lid-sample/lid-sample.inp', 'lid-sample/lid-sample-nolid.rpt', 'lid-sample/lid-sample-nolid.out', 'lid-sample/lid-sample.rpt', 'lid-sample/lid-sample.out'],
-  '1d': ['bellinge.inp', 'bellinge.rpt', 'bellinge.out'],
-  '2d': ['bellinge-2d/bellinge-2d.inp', 'bellinge-2d/bellinge-2d.rpt', 'bellinge-2d/bellinge-2d.out', 'bellinge-2d/bellinge-2d.ss2d.gz'],
-  drexel: ['drexel/drexel.inp', 'drexel/drexel-nolid.rpt', 'drexel/drexel-nolid.out', 'drexel/drexel.rpt', 'drexel/drexel.out'],
-  phl: ['philly-sanitary/philly-sanitary.inp', 'philly-sanitary/philly-sanitary-rehab.rpt', 'philly-sanitary/philly-sanitary-rehab.out', 'philly-sanitary/philly-sanitary.rpt', 'philly-sanitary/philly-sanitary.out'],
-  ext: ['exton/exton.inp', 'exton/exton-culverts.rpt', 'exton/exton-culverts.out', 'exton/exton.rpt', 'exton/exton.out'],
-  ext2d: ['exton-2d/exton-2d.inp', 'exton-2d/exton-2d-wider.rpt', 'exton-2d/exton-2d-wider.out', 'exton-2d/exton-2d.rpt', 'exton-2d/exton-2d.out', 'exton-2d/exton-2d.ss2d.gz'],
-  gr: ['green-roof/green-roof.inp', 'green-roof/green-roof-richards.rpt', 'green-roof/green-roof-richards.out', 'green-roof/green-roof.rpt', 'green-roof/green-roof.out'],
-  gw: ['exton-groundwater/exton-groundwater.inp', 'exton-groundwater/exton-groundwater.rpt', 'exton-groundwater/exton-groundwater.out', 'exton-groundwater/exton-groundwater.ss2d.gz'],
-  // Six runs, each with its own 2D surface; the king tide (the .inp itself) last, so it opens current.
-  nfk: [
-    'norfolk-coastal/norfolk-coastal.inp',
-    'norfolk-coastal/norfolk-coastal-gate.rpt',
-    'norfolk-coastal/norfolk-coastal-gate.out',
-    'norfolk-coastal/norfolk-coastal-ophelia.rpt',
-    'norfolk-coastal/norfolk-coastal-ophelia.out',
-    'norfolk-coastal/norfolk-coastal-2100.rpt',
-    'norfolk-coastal/norfolk-coastal-2100.out',
-    'norfolk-coastal/norfolk-coastal-2050.rpt',
-    'norfolk-coastal/norfolk-coastal-2050.out',
-    'norfolk-coastal/norfolk-coastal-valves.rpt',
-    'norfolk-coastal/norfolk-coastal-valves.out',
-    'norfolk-coastal/norfolk-coastal.rpt',
-    'norfolk-coastal/norfolk-coastal.out',
-    'norfolk-coastal/norfolk-coastal.ss2d.gz',
-  ],
-  // One run, no sewers: the two tidal rivers' 2D surface only.
-  phr: ['philly-rivers/philly-rivers.inp', 'philly-rivers/philly-rivers.rpt', 'philly-rivers/philly-rivers.out', 'philly-rivers/philly-rivers.ss2d.gz'],
-  // One run: Hurricane Helene's flood through Asheville, rain on the 2D surface and SWMM hillsides around it.
-  ahv: ['asheville-helene/asheville-helene.inp', 'asheville-helene/asheville-helene.rpt', 'asheville-helene/asheville-helene.out', 'asheville-helene/asheville-helene.ss2d.gz'],
-  // The whole city: every sewer, pump and LID, coupled to a 2D surface of the city and both rivers.
-  phc: ['philly-citywide/philly-citywide.inp', 'philly-citywide/philly-citywide.rpt', 'philly-citywide/philly-citywide.out', 'philly-citywide/philly-citywide.ss2d.gz'],
-  slid: ['storage-lid/storage-lid.inp', 'storage-lid/storage-lid-pond.rpt', 'storage-lid/storage-lid-pond.out', 'storage-lid/storage-lid-passive.rpt', 'storage-lid/storage-lid-passive.out', 'storage-lid/storage-lid.rpt', 'storage-lid/storage-lid.out'],
-  // The 10-year run last, so it opens as the current run (Design checks read it).
-  tour: ['tools-tour/tools-tour.inp', 'tools-tour/tools-tour-year.rpt', 'tools-tour/tools-tour-year.out', 'tools-tour/tools-tour-100yr.rpt', 'tools-tour/tools-tour-100yr.out', 'tools-tour/tools-tour-2yr.rpt', 'tools-tour/tools-tour-2yr.out', 'tools-tour/tools-tour.rpt', 'tools-tour/tools-tour.out'],
-  bgr: ['blue-green-roof/blue-green-roof.inp', 'blue-green-roof/blue-green-roof.rpt', 'blue-green-roof/blue-green-roof.out', 'blue-green-roof/blue-green-roof.ss2d.gz', 'blue-green-roof/blue-green-roof.lidnodes.json'],
-} as const
-
-/** Each example's coordinate system: Bellinge is ETRS89 / UTM 32N, the Pennsylvania ones Pennsylvania South (ft), Asheville North Carolina (ft). */
-const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
-  lid: 'EPSG:2272',
-  '1d': 'EPSG:25832',
-  '2d': 'EPSG:25832',
-  drexel: 'EPSG:2272',
-  phl: 'EPSG:2272',
-  ext: 'EPSG:2272',
-  ext2d: 'EPSG:2272',
-  slid: 'EPSG:2272',
-  gw: 'EPSG:2272',
-  gr: 'EPSG:2272',
-  bgr: 'EPSG:2272',
-  tour: 'EPSG:2272',
-  nfk: 'EPSG:2284',
-  phr: 'EPSG:2272',
-  phc: 'EPSG:2272',
-  ahv: 'EPSG:2264',
-}
-
-/** Background GIS layers some examples open with (GeoJSON in lon/lat, under examples/). */
-type ExampleLayer =
-  | { file: string; name: string; visible: boolean; style: GisLayerStyle }
-  | { web: GisWebSource; name: string; visible: boolean; opacity?: number }
-
-const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>> = {
-  ahv: [
-    { file: 'asheville-helene/gis/places.geojson', name: 'Places', visible: true, style: { color: '#111827', point_radius: 4, label_field: 'name' } },
-    { file: 'asheville-helene/gis/usgs_gauges.geojson', name: 'USGS stream gauges (peaks on 27 September 2024)', visible: true, style: { color: '#e4572e', point_radius: 5, label_field: 'name' } },
-    { web: { kind: 'arcgis', url: 'https://gis.buncombecounty.org/arcgis/rest/services/Images_2024_posthelene/ImageServer' }, name: 'Aerial photo after Helene, 2024 (Buncombe County)', visible: false, opacity: 1 },
-    { web: { kind: 'arcgis', url: 'https://gis.buncombecounty.org/arcgis/rest/services/Images_2024/ImageServer' }, name: 'Aerial photo before Helene, 2024 (Buncombe County)', visible: false, opacity: 1 },
-    { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
-    { web: { kind: 'arcgis', url: 'https://gis.buncombecounty.org/arcgis/rest/services/opendata_2/MapServer?layers=show:5' }, name: 'Buildings (Buncombe County)', visible: false, opacity: 0.8 },
-    { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: false, opacity: 0.5 },
-  ],
-  bgr: [
-    { file: 'blue-green-roof/gis/roofs-conventional.geojson', name: 'Conventional roofs', visible: true, style: { color: '#9aa0a8', fill_opacity: 0.85, line_width: 0.8 } },
-    { file: 'blue-green-roof/gis/roofs-green.geojson', name: 'Green roofs', visible: true, style: { color: '#4f9d4a', fill_opacity: 0.85, line_width: 0.8 } },
-    { file: 'blue-green-roof/gis/roofs-blue-green.geojson', name: 'Blue-green roofs', visible: true, style: { color: '#2c9fb8', fill_opacity: 0.85, line_width: 0.8 } },
-    { file: 'blue-green-roof/gis/street-names.geojson', name: 'Street names', visible: true, style: { color: '#1f2937', point_radius: 0, label_field: 'name' } },
-  ],
-  tour: [
-    { file: 'tools-tour/gis/buildings.geojson', name: 'Building footprints', visible: true, style: { color: '#6b7280', fill_opacity: 0.35, line_width: 0.5 } },
-    { file: 'tools-tour/gis/proposed-manholes.geojson', name: 'Proposed manholes (add to the model)', visible: true, style: { color: '#e4572e', point_radius: 4, label_field: 'name' } },
-    { file: 'tools-tour/gis/proposed-pipes.geojson', name: 'Proposed pipes (add to the model)', visible: true, style: { color: '#e4572e', line_width: 2.5, label_field: 'name' } },
-  ],
-  drexel: [
-    { file: 'drexel/gis/buildings.geojson', name: 'Building footprints', visible: true, style: { color: '#6b7280', fill_opacity: 0.35, line_width: 0.5 } },
-    { file: 'drexel/gis/drexel-parcels.geojson', name: 'Drexel parcels', visible: false, style: { color: '#3a86ff', fill_opacity: 0, line_width: 2, label_field: 'address' } },
-    { file: 'drexel/gis/inlets.geojson', name: 'PWD inlets', visible: false, style: { color: '#2a9d8f', point_radius: 3 } },
-  ],
-  phl: [
-    { file: 'philly-sanitary/gis/pennypack_creek.geojson', name: 'Pennypack Creek', visible: true, style: { color: '#38bdf8', line_width: 2.5 } },
-    { file: 'philly-sanitary/gis/historic_streams.geojson', name: 'Buried streams (1842 survey)', visible: false, style: { color: '#a78bfa', line_width: 1.5 } },
-  ],
-  ext: [
-    { file: 'exton/gis/watershed.geojson', name: 'Valley Creek watershed (traced from USGS 3DEP)', visible: true, style: { color: '#0ea5e9', fill_opacity: 0, line_width: 2 } },
-    { file: 'exton/gis/streams.geojson', name: 'Streams (USGS NHD)', visible: true, style: { color: '#38bdf8', line_width: 2.5, label_field: 'name' } },
-    { file: 'exton/gis/detention_basins.geojson', name: 'Detention basins (county inventory)', visible: true, style: { color: '#16a34a', fill_opacity: 0.25, line_width: 1 } },
-    { file: 'exton/gis/storm_pipes.geojson', name: 'Storm pipes, as published (Chester County)', visible: false, style: { color: '#8b5cf6', line_width: 1.5 } },
-    { file: 'exton/gis/storm_inlets.geojson', name: 'Inlets, as published (Chester County)', visible: false, style: { color: '#2a9d8f', point_radius: 3 } },
-    { file: 'exton/gis/storm_outfalls.geojson', name: 'MS4 outfalls, as published (Chester County)', visible: false, style: { color: '#e4572e', point_radius: 4, label_field: 'id' } },
-    { file: 'exton/gis/soils.geojson', name: 'Soils, hydrologic group (NRCS SSURGO)', visible: false, style: { color: '#a16207', fill_opacity: 0.15, line_width: 1, label_field: 'hsg' } },
-    { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: false, opacity: 0.5 },
-    { web: { kind: 'wms', url: 'https://www.mrlc.gov/geoserver/mrlc_display/wms', wms_layers: 'mrlc_display:NLCD_2021_Impervious_L48' }, name: 'Impervious surface (NLCD 2021)', visible: false, opacity: 0.6 },
-    { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
-    { web: { kind: 'arcgis', url: 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:11' }, name: 'Parcels (Chester County, PASDA)', visible: false, opacity: 0.8 },
-    { web: { kind: 'arcgis', url: 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:14' }, name: 'Buildings (Chester County, PASDA)', visible: false, opacity: 0.8 },
-  ],
-  ext2d: [
-    { file: 'exton/gis/streams.geojson', name: 'Streams (USGS NHD)', visible: false, style: { color: '#38bdf8', line_width: 2.5, label_field: 'name' } },
-    { file: 'exton/gis/detention_basins.geojson', name: 'Detention basins (county inventory)', visible: true, style: { color: '#16a34a', fill_opacity: 0.25, line_width: 1 } },
-    { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: true, opacity: 0.5 },
-    { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
-    { web: { kind: 'arcgis', url: 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:14' }, name: 'Buildings (Chester County, PASDA)', visible: false, opacity: 0.8 },
-  ],
-  nfk: [
-    { file: 'norfolk-coastal/gis/tide_gate.geojson', name: 'Tide gate across The Hague (proposed)', visible: false, style: { color: '#f97316', line_width: 4, label_field: 'name' } },
-    { file: 'norfolk-coastal/gis/outfalls.geojson', name: 'Storm outfalls, as published (City of Norfolk)', visible: false, style: { color: '#e4572e', point_radius: 4, label_field: 'id' } },
-    { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: false, opacity: 0.5 },
-    { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
-  ],
-  gw: [
-    { file: 'exton/gis/streams.geojson', name: 'Streams (USGS NHD)', visible: true, style: { color: '#38bdf8', line_width: 2.5, label_field: 'name' } },
-    { file: 'exton/gis/soils.geojson', name: 'Soils, hydrologic group (NRCS SSURGO)', visible: false, style: { color: '#a16207', fill_opacity: 0.15, line_width: 1, label_field: 'hsg' } },
-    { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: true, opacity: 0.5 },
-  ],
-}
-
-/**
- * Examples with two or more runs (a design and its alternatives), opened named and ready to compare.
- * `other` is the run compared against; `more` are further alternatives, in the order of their scenarios.
- * `twod`: each alternative has its own 2D results, <stem><other>.ss2d.gz.
- * A run with a `storm` is the base model under that storm (from the example's storms/), not a scenario.
- */
-type PairRun = { other: string; otherLabel: string; storm?: string }
-const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: string; label: string; other: string; otherLabel: string; otherStorm?: string; more?: PairRun[]; storms?: boolean; lid: boolean; twod?: boolean }>> = {
-  lid: { dir: 'lid-sample', stem: 'lid-sample', label: 'With LID', other: '-nolid', otherLabel: 'No LID (fully impervious)', lid: true },
-  drexel: { dir: 'drexel', stem: 'drexel', label: 'With LID', other: '-nolid', otherLabel: 'No LID (campus today)', lid: true },
-  phl: { dir: 'philly-sanitary', stem: 'philly-sanitary', label: 'Existing system', other: '-rehab', otherLabel: 'Bustleton I/I reduction', lid: false },
-  ext: { dir: 'exton', stem: 'exton', label: 'Existing system', other: '-culverts', otherLabel: 'Upsized culverts', lid: false },
-  // The alternative has its own 2D results: <stem><other>.ss2d.gz.
-  ext2d: { dir: 'exton-2d', stem: 'exton-2d', label: 'Existing creek', other: '-wider', otherLabel: 'Wider creek', lid: false, twod: true },
-  // Storage-node LIDs have no per-unit LID reports, so lid is false.
-  gr: { dir: 'green-roof', stem: 'green-roof', label: 'Layered (SWMM style)', other: '-richards', otherLabel: 'Richards 1D', lid: false },
-  nfk: {
-    dir: 'norfolk-coastal', stem: 'norfolk-coastal', label: 'King tide, no rain', other: '-valves', otherLabel: 'King tide with check valves',
-    more: [
-      { other: '-2050', otherLabel: 'King tide in 2050' },
-      { other: '-2100', otherLabel: 'King tide in 2100' },
-      { other: '-ophelia', otherLabel: 'Ophelia: surge plus rain' },
-      { other: '-gate', otherLabel: 'Ophelia with a tide gate and check valves' },
-    ],
-    lid: false,
-    twod: true,
-  },
-  slid: { dir: 'storage-lid', stem: 'storage-lid', label: 'Smart valve', other: '-passive', otherLabel: 'Passive underdrain', more: [{ other: '-pond', otherLabel: 'Plain detention pond' }], lid: false },
-  tour: {
-    dir: 'tools-tour', stem: 'tools-tour', label: '10-year storm', other: '-2yr', otherLabel: '2-year storm', otherStorm: '2-year-24-hour', storms: true,
-    more: [{ other: '-100yr', otherLabel: '100-year storm', storm: '100-year-24-hour' }, { other: '-year', otherLabel: 'Rain year (synthetic)' }], lid: false,
-  },
-}
 
 /** The example cards: a picture of each network (examples/thumbs, drawn from its .inp) and what's in it. */
-const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string; place: string; size: string; about: string; tags: string[] }[] = [
+const EXAMPLE_CARDS: { key: ExampleKey; thumb: string; title: string; place: string; size: string; about: string; tags: string[] }[] = [
   {
     key: 'ahv', thumb: 'asheville-helene', title: 'Hurricane Helene in Asheville', place: 'Asheville, North Carolina, United States', size: 'About 40 MB',
     about: 'The French Broad and the Swannanoa on 27 September 2024, the worst flood in Asheville’s records, on a 185,000-cell lidar surface from Bent Creek through Biltmore Village and the River Arts District to Woodfin. The rivers come in from the USGS gauges, radar rain falls on the surface and on 66 hillside subcatchments around it, and the peaks are checked against the river gauges. Flip on the post-storm aerial photo to compare.',
@@ -211,6 +45,11 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     key: 'ext2d', thumb: 'exton-2d', title: 'Downtown Exton 2D flood', place: 'Exton, Pennsylvania, United States', size: 'About 18 MB',
     about: 'The Exton model with an 11,000-cell MeshKit street and floodplain surface on 2024 USGS lidar. In a 100-year cloudburst Valley Creek leaves its banks through downtown and Lionville Run ponds behind Lincoln Highway. A second run widens the creek channels, and the flooded area drops by more than half.',
     tags: ['2D surface mesh', 'Creek floodplain flooding', 'Lidar terrain', 'OpenSWMM 6', '2 runs to compare'],
+  },
+  {
+    key: 'vc', thumb: 'valley-creek', title: 'Valley Creek 1D-2D flood', place: 'Exton to Downingtown, Pennsylvania, United States', size: 'About 31 MB',
+    about: 'The whole 20.6-square-mile Valley Creek watershed in one model: all 2,460 of the county’s published storm pipes (sizes and depths estimated), road culverts and 97 detention basins in 1D, with every creek and swale running on a 130,000-cell MeshKit surface that is finest along Valley Creek. Watch a 100-year 1-hour cloudburst flood the streets, surcharge the pipes and run down the creek to Downingtown.',
+    tags: ['Whole watershed', 'All county pipes', 'Creeks in 2D', '2D surface mesh', 'Lidar terrain', 'OpenSWMM 6'],
   },
   {
     key: 'phr', thumb: 'philly-rivers', title: 'Philadelphia’s two rivers', place: 'Philadelphia, United States', size: 'About 12 MB',
@@ -264,6 +103,7 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
   },
 ]
 
+
 function fmtSize(n: number) {
   return n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`
 }
@@ -276,7 +116,7 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
   const project = useSyncExternalStore(subscribe, getProject)
   const [over, setOver] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [opening, setOpening] = useState<keyof typeof EXAMPLES | null>(null)
+  const [opening, setOpening] = useState<ExampleKey | null>(null)
   const input = useRef<HTMLInputElement>(null)
 
   // A model kept from an earlier visit counts as open, so the map and every page work straight away.
@@ -286,125 +126,25 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
   }, [Boolean(project)])
 
   const take = (incoming: File[], crs?: string) => openFiles(incoming, crs, setBusy)
+  const [search, setSearch] = useSearchParams()
 
-  const openExample = async (kind: keyof typeof EXAMPLES) => {
+  const openExample = async (kind: ExampleKey): Promise<boolean> => {
     setBusy(true)
     try {
-      const files = await Promise.all(
-        EXAMPLES[kind].map(async (path) => {
-          const r = await fetch(`${import.meta.env.BASE_URL}examples/${path}`)
-          const name = path.split('/').pop()!
-          if (!r.ok) throw new Error(`Couldn’t load ${name}`)
-          return new File([await r.blob()], name)
-        }),
-      )
-      const pair = PAIRS[kind]
-      const opened = await take(files, EXAMPLE_CRS[kind])
-      // An example's results are runs of its model (the base, under its own rain), not imported files.
-      if (opened && !pair) for (const r of getProject()?.results ?? []) if (r.imported) await updateResult(r.id, { scenarioId: 'base', scenarioName: 'Base' })
-      // The two runs, named, and ready to compare.
-      if (opened && pair) {
-        const p = getProject()
-        const nolid = p?.results.find((r) => r.rptName === `${pair.stem}${pair.other}.rpt`)
-        const lid = p?.results.find((r) => r.rptName === `${pair.stem}.rpt`)
-        if (lid) {
-          await updateResult(lid.id, { label: pair.label })
-        }
-        if (lid && pair.lid) {
-          // Each LID unit's own report (its time series), for Graphs → LID units.
-          try {
-            const base = `${import.meta.env.BASE_URL}examples/${pair.dir}/${pair.stem}.lid/`
-            const names: string[] = await fetch(`${base}index.json`).then((r) => r.json())
-            const reports = await Promise.all(names.map(async (name) => ({ name, text: await fetch(base + name).then((r) => r.text()) })))
-            await setLidReports(lid.id, reports)
-          } catch {
-            /* the example still opens without them */
-          }
-        }
-        if (pair.twod) {
-          const runs = [{ other: pair.other, run: nolid }, ...(pair.more ?? []).map((m) => ({ other: m.other, run: p?.results.find((r) => r.rptName === `${pair.stem}${m.other}.rpt`) }))]
-          // One at a time: each one saves the project.
-          for (const { other, run } of runs) {
-            if (!run) continue
-            try {
-              const name = `${pair.stem}${other}.ss2d.gz`
-              const r = await fetch(`${import.meta.env.BASE_URL}examples/${pair.dir}/${name}`)
-              if (r.ok) await setResultTwoD(run.id, new File([await r.blob()], name))
-            } catch {
-              /* the example still opens, with the base run's 2D results only */
-            }
-          }
-        }
-        if (nolid) {
-          await updateResult(nolid.id, { label: pair.otherLabel })
-          setCompareTarget(nolid.id, 'This browser')
-        }
-        const more = (pair.more ?? []).map((m) => ({ ...m, run: p?.results.find((r) => r.rptName === `${pair.stem}${m.other}.rpt`) }))
-        for (const m of more) if (m.run) await updateResult(m.run.id, { label: m.otherLabel })
-        // The alternative is a scenario of the model, as in the desktop example, with its run attached.
-        try {
-          const sc = p ? await loadExampleScenarios(pair.dir, p.inpText) : null
-          if (sc) {
-            // The example's storm library, so its storm runs sit in their own Runs columns.
-            const storms = new Map<string, string>()
-            const stormFiles: Record<string, Uint8Array> = {}
-            if (pair.storms) {
-              const at = `${import.meta.env.BASE_URL}examples/${pair.dir}/storms/`
-              const idx: { storms: { id: string; name: string; file: string }[] } = await fetch(`${at}storms.json`).then((r) => r.json())
-              stormFiles['storms/storms.json'] = new TextEncoder().encode(JSON.stringify(idx, null, 2) + '\n')
-              for (const s of idx.storms) {
-                const buf: ArrayBuffer = await (await fetch(at + s.file)).arrayBuffer()
-                stormFiles[`storms/${s.file}`] = new Uint8Array(buf)
-                storms.set(s.id, s.name)
-              }
-            }
-            await setProjectFiles({ ...sc.files, ...stormFiles })
-            ;(await import('../viewer/py/backend')).forgetSync()
-            const children = sc.index.scenarios.filter((x) => x.parent)
-            const baseName = sc.index.scenarios.find((x) => x.id === 'base')?.name
-            if (lid) await updateResult(lid.id, { scenarioId: 'base', scenarioName: baseName })
-            let next = 0
-            for (const [run, storm] of [[nolid, pair.otherStorm], ...more.map((m) => [m.run, m.storm] as const)] as const) {
-              if (storm) {
-                if (run) await updateResult(run.id, { scenarioId: 'base', scenarioName: baseName, stormId: storm, stormName: storms.get(storm) ?? storm })
-                continue
-              }
-              const child = children[next++]
-              if (run && child) await updateResult(run.id, { scenarioId: child.id, scenarioName: child.name, inpPrint: fingerprint(sc.texts.get(child.id)!) })
-            }
-          }
-        } catch {
-          /* the example still opens, as two runs */
-        }
-      }
-      if (opened) {
-        for (const g of EXAMPLE_GIS[kind] ?? []) {
-          try {
-            if ('web' in g) {
-              await addGisWebLayer(g.name, g.web, { visible: g.visible, opacity: g.opacity })
-              continue
-            }
-            const fc = await fetch(`${import.meta.env.BASE_URL}examples/${g.file}`).then((r) => r.json())
-            await addGisVectorLayer(g.name, fc, { visible: g.visible, style: g.style })
-          } catch {
-            /* the example still opens without it */
-          }
-        }
-        await qc.invalidateQueries()
-      }
+      return await openExampleFiles(kind, take, qc)
     } catch (e) {
       toast({ title: 'Couldn’t open the example', description: (e as Error).message, tone: 'danger' })
       setBusy(false)
+      return false
     }
   }
 
   // Header → Model → Examples: /?example=<kind>
-  const [search, setSearch] = useSearchParams()
   const exampleParam = search.get('example')
   useEffect(() => {
-    if (!exampleParam || !(exampleParam in EXAMPLES) || busy) return
+    if (!exampleParam || !isExample(exampleParam) || busy) return
     setSearch({}, { replace: true })
-    void openExample(exampleParam as keyof typeof EXAMPLES)
+    void openExample(exampleParam as ExampleKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exampleParam])
 
@@ -414,7 +154,7 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
     void take([...e.dataTransfer.files])
   }
 
-  const startExample = (k: keyof typeof EXAMPLES) => {
+  const startExample = (k: ExampleKey) => {
     setOpening(k)
     void openExample(k).finally(() => setOpening(null))
   }
