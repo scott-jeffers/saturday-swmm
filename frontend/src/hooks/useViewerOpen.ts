@@ -10,6 +10,7 @@ import { invalidateProjectQueries } from '../lib/projectQueries'
 import { unzip } from '../lib/unzip'
 import { lookupCrs } from '../viewer/router'
 import { setPref } from '../lib/prefs'
+import { setModelSource } from '../lib/shareLink'
 import { MAP_STYLE_PREF, markProjectSaved } from '../viewer/projectZip'
 import { addFiles, getProject, RAIN_FILE, setCrs, setGisLayersFromFolder, setProjectFiles, ViewerFileError } from '../viewer/store'
 
@@ -103,7 +104,11 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
         if (row) await setCrs(`EPSG:${row[0]}`, row[3])
       }
       const newModel = files.some((f) => /\.inp$/i.test(f.name))
-      if (newModel) noteModelOpened()
+      if (newModel) {
+        noteModelOpened()
+        // A model from the computer: no link can reach it. An example or library model notes itself after.
+        setModelSource(null)
+      }
       onOpen('browser')
       invalidateProjectQueries(qc)
       void qc.invalidateQueries()

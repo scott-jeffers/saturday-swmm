@@ -46,6 +46,7 @@ import { Tooltip, TooltipProvider } from '../ui/Tooltip'
 import { cn } from '../../lib/cn'
 import { HeaderRunControls } from '../HeaderRunControls'
 import { SaveButton } from '../SaveButton'
+import { ShareButton } from '../ShareButton'
 import { fingerprint } from '../../lib/fingerprint'
 import { getProject as getViewerProject, subscribe as subscribeViewer } from '../../viewer/store'
 import { ContextBar, HeaderFit } from './ContextBar'
@@ -354,6 +355,7 @@ function ViewerHeaderControls({ compact = false }: { compact?: boolean } = {}) {
         </button>
       )}
       <ModelCheckDialog open={open} onOpenChange={setOpen} check={check.data} />
+      <ShareButton compact={compact} />
       {!compact && <SaveButton />}
       <BrowserRunButton />
     </div>
