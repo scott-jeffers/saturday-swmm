@@ -14786,12 +14786,11 @@ CX007_U               402.23    4.00      0         0         0
 CX008_U               362.64    34.04     0         0         0
 CX009_U               361.50    23.08     0         0         0
 CX010_U               363.33    13.00     0         0         0
-CX011_U               313.23    50.21     0         0         0
-CX012_U               321.15    23.24     0         0         0
-CX013_U               309.81    28.06     0         0         0
-CX014_U               330.95    5.37      0         0         0
-CX015_U               312.54    5.48      0         0         0
-CX016_U               309.81    4.97      0         0         0
+CX011_U               321.15    23.24     0         0         0
+CX012_U               309.81    28.06     0         0         0
+CX013_U               330.95    5.37      0         0         0
+CX014_U               312.54    5.48      0         0         0
+CX015_U               309.81    4.97      0         0         0
 
 
 [OUTFALLS]
@@ -14807,12 +14806,11 @@ CX007_D               397.17    FREE                    YES
 CX008_D               352.19    FREE                    YES
 CX009_D               357.04    FREE                    YES
 CX010_D               358.04    FREE                    YES
-CX011_D               305.43    FREE                    YES
-CX012_D               317.45    FREE                    YES
-CX013_D               305.82    FREE                    YES
-CX014_D               327.74    FREE                    YES
-CX015_D               312.44    FREE                    YES
-CX016_D               306.56    FREE                    YES
+CX011_D               317.45    FREE                    YES
+CX012_D               305.82    FREE                    YES
+CX013_D               327.74    FREE                    YES
+CX014_D               312.44    FREE                    YES
+CX015_D               306.56    FREE                    YES
 EP13                  285.93    FREE                    YES
 EP14                  286.01    FREE                    YES
 EW1                   457.56    FREE                    YES
@@ -18572,12 +18570,11 @@ CULV_X007             CX007_U               CX007_D               75.0     0.013
 CULV_X008             CX008_U               CX008_D               150.0    0.013  362.64  352.19  0  0
 CULV_X009             CX009_U               CX009_D               200.0    0.013  361.50  357.04  0  0
 CULV_X010             CX010_U               CX010_D               60.0     0.013  363.33  358.04  0  0
-CULV_X011             CX011_U               CX011_D               235.0    0.013  313.23  305.43  0  0
-CULV_X012             CX012_U               CX012_D               85.0     0.013  321.15  317.45  0  0
-CULV_X013             CX013_U               CX013_D               130.0    0.013  309.81  305.82  0  0
-CULV_X014             CX014_U               CX014_D               70.0     0.013  330.95  327.74  0  0
-CULV_X015             CX015_U               CX015_D               120.0    0.013  312.54  312.44  0  0
-CULV_X016             CX016_U               CX016_D               85.0     0.013  309.81  306.56  0  0
+CULV_X011             CX011_U               CX011_D               85.0     0.013  321.15  317.45  0  0
+CULV_X012             CX012_U               CX012_D               130.0    0.013  309.81  305.82  0  0
+CULV_X013             CX013_U               CX013_D               70.0     0.013  330.95  327.74  0  0
+CULV_X014             CX014_U               CX014_D               120.0    0.013  312.54  312.44  0  0
+CULV_X015             CX015_U               CX015_D               85.0     0.013  309.81  306.56  0  0
 
 [ORIFICES]
 ;;Name  From  To  Type  Offset  Qcoeff  Gated  CloseTime
@@ -21678,12 +21675,11 @@ CULV_X007             RECT_CLOSED  3  4  0  0  1
 CULV_X008             RECT_CLOSED  4  10  0  0  1
 CULV_X009             RECT_CLOSED  4  10  0  0  1
 CULV_X010             RECT_CLOSED  12  4  0  0  1
-CULV_X011             RECT_CLOSED  12  16  0  0  1
-CULV_X012             RECT_CLOSED  12  4  0  0  1
-CULV_X013             RECT_CLOSED  3  6  0  0  1
+CULV_X011             RECT_CLOSED  12  4  0  0  1
+CULV_X012             RECT_CLOSED  3  6  0  0  1
+CULV_X013             RECT_CLOSED  3  4  0  0  1
 CULV_X014             RECT_CLOSED  3  4  0  0  1
-CULV_X015             RECT_CLOSED  3  4  0  0  1
-CULV_X016             RECT_CLOSED  3  11  0  0  1
+CULV_X015             RECT_CLOSED  3  11  0  0  1
 
 [TRANSECTS]
 
@@ -24205,7 +24201,6 @@ Link  CULV_X012  culvert-from-lidar
 Link  CULV_X013  culvert-from-lidar
 Link  CULV_X014  culvert-from-lidar
 Link  CULV_X015  culvert-from-lidar
-Link  CULV_X016  culvert-from-lidar
 
 [MAP]
 DIMENSIONS 2547574.4 238352.4 2576634.4 270632.4
@@ -28596,18 +28591,16 @@ CX009_U               2563909.395       256767.757
 CX009_D               2563838.185       256951.261
 CX010_U               2558099.134       253356.309
 CX010_D               2558071.059       253409.335
-CX011_U               2552516.221       251498.805
-CX011_D               2552621.990       251289.410
-CX012_U               2557691.591       254146.155
-CX012_D               2557664.439       254226.510
-CX013_U               2556140.066       253432.010
-CX013_D               2556048.168       253523.952
-CX014_U               2558730.234       243539.015
-CX014_D               2558699.500       243601.586
-CX015_U               2550578.681       243920.942
-CX015_D               2550672.534       243994.983
-CX016_U               2561204.451       245562.379
-CX016_D               2561148.001       245549.339
+CX011_U               2557691.591       254146.155
+CX011_D               2557664.439       254226.510
+CX012_U               2556140.066       253432.010
+CX012_D               2556048.168       253523.952
+CX013_U               2558730.234       243539.015
+CX013_D               2558699.500       243601.586
+CX014_U               2550578.681       243920.942
+CX014_D               2550672.534       243994.983
+CX015_U               2561204.451       245562.379
+CX015_D               2561148.001       245549.339
 
 [VERTICES]
 CULV_DUNWOODY_DR      2574594.95  260377.76

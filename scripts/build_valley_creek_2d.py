@@ -362,7 +362,8 @@ def carve_creek() -> None:
     follow it 60 ft below sea level. On the 2D surface that flat buries the creek for about
     1.5 miles, and the creek ponds behind it. Along Valley Creek (its 1D reaches, in order), every run of
     dead-flat ground at least FLAT_MIN_FT long gets a CARVE_WIDTH_FT channel whose bed falls
-    evenly from the bed above the flat to the lowest bed in the 1,500 ft below it.
+    evenly from the bed above the flat to the lowest bed in the 1,500 ft below it, and runs
+    all the way there.
     """
     import rasterio
     import shapely
@@ -403,11 +404,15 @@ def carve_creek() -> None:
                 # Start at the creek bed above the flat (the fill's edge slopes up to it).
                 w0 = max(k - 60, 0)
                 i0 = w0 + int(np.nanargmin(b[w0:k])) if k > w0 else k
+                # End at the lowest bed in the 1,500 ft below the flat, cutting through whatever
+                # stands between (the quarry's far wall). Ending at the flat's edge instead left
+                # a 44 ft hole there, with the creek ponding in it behind the wall.
                 after = b[j:j + 300]
-                lo = float(np.nanmin(after)) if after.size else float(b[i0]) - 1.0
+                i1 = j + int(np.nanargmin(after)) if after.size else j - 1
+                lo = float(b[i1]) if after.size else float(b[i0]) - 1.0
                 top, bot = float(b[i0]), min(lo, float(b[i0]) - 1.0)
-                seg = LineString(pts[i0:j])
-                bed = np.linspace(top, bot, len(pts[i0:j]))
+                seg = LineString(pts[i0:i1 + 1])
+                bed = np.linspace(top, bot, len(pts[i0:i1 + 1]))
                 cuts.append((seg, bed, float(b[k])))
             k = j
     for seg, bed, level in cuts:
