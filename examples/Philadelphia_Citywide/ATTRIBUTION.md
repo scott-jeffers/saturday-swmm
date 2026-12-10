@@ -23,7 +23,7 @@ outfalls, and their sizes are designed, not surveyed.
   https://www.usgs.gov/3d-elevation-program
 - **Terrain and river bed for the 2D surface**: USGS Coastal National Elevation Database (CoNED)
   topobathymetric model of New Jersey and Delaware (2015). NAVD88, 50 ft citywide and 25 ft lidar
-  along the five creek valleys. Public domain.
+  along the five creek valleys, the city's smaller streams and both river banks. Public domain.
   https://www.usgs.gov/special-topics/coastal-national-elevation-database-%28coned%29-applications-project
 - **Imperviousness**: NLCD 2021 Fractional Impervious Surface, MRLC. Public domain.
   https://www.mrlc.gov/
@@ -42,6 +42,12 @@ outfalls, and their sizes are designed, not surveyed.
   acres are left out (their blocks drain to the first modelled manhole). Pipes are sized by the
   rational method for the NOAA Atlas 14 5-year storm. Each block's impervious share is its roofs
   and half of its streets' cartway, or NLCD 2021 where that sees more.
+- Subcatchments are city blocks grouped around the sewer nearest each block's middle, snapped
+  into one coverage of the city with no gaps or overlaps. Parks, cemeteries and rail yards are
+  cut into tiles; tiles more than 900 ft from any sewer drain over the ground to the nearest creek.
+- The 2D mesh is finest down the creek channels (about 25 ft cells), across the creek valleys
+  (about 60 ft), down 66 miles of smaller open streams (PWD hydrographic lines, culverted reaches
+  left out; about 40 ft) and along both river banks (about 60 ft).
 - Each creek's bankfull channel (Piedmont regional curves) is cut into the lidar, so road
   embankments over culverts don't dam it on the 2D surface.
 - Built green stormwater sites are grouped by sewershed; the 30 largest groups are storage-node
