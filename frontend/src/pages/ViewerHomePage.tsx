@@ -125,6 +125,7 @@ const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>> = {
     { file: 'valley-creek/gis/detention_basins.geojson', name: 'Detention basins (county inventory)', visible: false, style: { color: '#16a34a', fill_opacity: 0.25, line_width: 1 } },
     { file: 'valley-creek/gis/storm_pipes.geojson', name: 'Storm pipes, as published (Chester County)', visible: false, style: { color: '#8b5cf6', line_width: 1.5 } },
     { file: 'valley-creek/gis/storm_outfalls.geojson', name: 'MS4 outfalls, as published (Chester County)', visible: false, style: { color: '#e4572e', point_radius: 4, label_field: 'id' } },
+    { file: 'valley-creek/gis/culverts_found_on_lidar.geojson', name: 'Culverts found on the lidar (not in the GIS data)', visible: false, style: { color: '#f59e0b', line_width: 4, label_field: 'id' } },
     { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: true, opacity: 0.5 },
     { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
   ],
@@ -210,9 +211,9 @@ const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string;
     tags: ['2D surface mesh', 'Creek floodplain flooding', 'Lidar terrain', 'OpenSWMM 6', '2 runs to compare'],
   },
   {
-    key: 'vc', thumb: 'valley-creek', title: 'Valley Creek 1D-2D flood', place: 'Exton to Downingtown, Pennsylvania, United States', size: 'About 37 MB',
-    about: 'The whole 20.6-square-mile Valley Creek watershed in one model: all 2,460 of the county’s published storm pipes (sizes and depths estimated), every creek and lidar-traced swale, 232 road culverts and 97 detention basins, on a 106,000-cell MeshKit surface. Watch a 100-year 1-hour cloudburst flood the streets, surcharge the pipes and run down the creek to Downingtown.',
-    tags: ['Whole watershed', 'All county pipes', '2D surface mesh', 'Lidar terrain', 'OpenSWMM 6'],
+    key: 'vc', thumb: 'valley-creek', title: 'Valley Creek 1D-2D flood', place: 'Exton to Downingtown, Pennsylvania, United States', size: 'About 31 MB',
+    about: 'The whole 20.6-square-mile Valley Creek watershed in one model: all 2,460 of the county’s published storm pipes (sizes and depths estimated), road culverts and 97 detention basins in 1D, with every creek and swale running on a 130,000-cell MeshKit surface that is finest along Valley Creek. Watch a 100-year 1-hour cloudburst flood the streets, surcharge the pipes and run down the creek to Downingtown.',
+    tags: ['Whole watershed', 'All county pipes', 'Creeks in 2D', '2D surface mesh', 'Lidar terrain', 'OpenSWMM 6'],
   },
   {
     key: 'phr', thumb: 'philly-rivers', title: 'Philadelphia’s two rivers', place: 'Philadelphia, United States', size: 'About 12 MB',
