@@ -6,6 +6,7 @@
 import { ArrowDown, ArrowUp, Download } from 'lucide-react'
 import { downloadText, safeName, toCsv } from '../lib/exportFiles'
 import { useMemo, useState, type ReactNode } from 'react'
+import { useVirtualRows } from '../hooks/useVirtualRows'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { cn } from '../lib/cn'
 import { sideItemClass } from './AppLifecycle'
@@ -54,6 +55,15 @@ function Table({ t, flaggedOnly = false, tools }: { t: RptTable; flaggedOnly?: b
     }
     return r
   }, [t.rows, sort, filter, flaggedOnly, t.title, t.columns])
+  // Long tables (thousands of elements) only put the rows in view on the page.
+  const { ref: scrollRef, virtual, first, last, padTop, padBottom } = useVirtualRows(rows.length, 29)
+  /** Each column as wide as its longest value, so columns don't shift while scrolling. */
+  const colCh = useMemo(() => {
+    if (!virtual) return null
+    const out = t.columns.map(() => 0)
+    for (const row of t.rows) row.forEach((v, ci) => (out[ci] = Math.max(out[ci] ?? 0, fmt(v, t.columns[ci]!).length)))
+    return out
+  }, [virtual, t.rows, t.columns])
 
   return (
     <section className="rounded-[var(--radius-panel)] border border-border bg-elevated">
@@ -89,12 +99,12 @@ function Table({ t, flaggedOnly = false, tools }: { t: RptTable; flaggedOnly?: b
           <Download className="h-3.5 w-3.5" /> CSV
         </button>
       </header>
-      <div className="max-h-[68vh] overflow-auto">
+      <div ref={scrollRef} className="max-h-[68vh] overflow-auto">
         <table className="w-full border-collapse text-xs tabular-nums">
           <thead className="sticky top-0 bg-elevated">
             <tr>
               {t.columns.map((c, i) => (
-                <th key={c + i} className="whitespace-nowrap px-3 py-2 text-left font-medium text-muted">
+                <th key={c + i} className="whitespace-nowrap px-3 py-2 text-left font-medium text-muted" style={colCh ? { minWidth: `calc(${colCh[i]}ch + 1.5rem)` } : undefined}>
                   <button
                     type="button"
                     className="inline-flex items-center gap-1 hover:text-fg"
@@ -109,8 +119,13 @@ function Table({ t, flaggedOnly = false, tools }: { t: RptTable; flaggedOnly?: b
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, ri) => (
-              <tr key={ri} className="border-t border-border/60 hover:bg-fg/5">
+            {padTop > 0 && (
+              <tr aria-hidden style={{ height: padTop }}>
+                <td colSpan={t.columns.length} className="p-0" />
+              </tr>
+            )}
+            {(virtual ? rows.slice(first, last) : rows).map((row, i) => (
+              <tr key={first + i} data-vrow className="border-t border-border/60 hover:bg-fg/5">
                 {row.map((v, ci) => (
                   <td
                     key={ci}
@@ -136,6 +151,11 @@ function Table({ t, flaggedOnly = false, tools }: { t: RptTable; flaggedOnly?: b
                 ))}
               </tr>
             ))}
+            {padBottom > 0 && (
+              <tr aria-hidden style={{ height: padBottom }}>
+                <td colSpan={t.columns.length} className="p-0" />
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -159,13 +179,15 @@ export function ReportTables({ tables: raw }: { tables: RptTable[] }) {
   const tables = useMemo(() => raw.map((t) => convertTable(t, system)), [raw, system])
   const [params, setParams] = useSearchParams()
   const [flagged, setFlagged] = useState(false)
+  // Worked out once per report, not on every render: big models have thousands of rows per table.
+  const flaggedTables = useMemo(() => new Set(tables.filter((t) => t.rows.some((r) => r.some((v, ci) => flagReason(t.title, t.columns[ci]!, v)))).map((t) => t.title)), [tables])
+  const hasFlags = (t: RptTable) => flaggedTables.has(t.title)
   if (!tables.length)
     return (
       <div className="rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-10 text-center text-[13px] text-muted">
         This report has no summary tables.
       </div>
     )
-  const hasFlags = (t: RptTable) => t.rows.some((r) => r.some((v, ci) => flagReason(t.title, t.columns[ci], v)))
   const current = tables.find((t) => t.title === params.get('table')) ?? tables[0]
   const pick = (title: string) => setParams((p) => (p.set('table', title), p), { replace: true })
   const item = (t: RptTable, compact = false) => {

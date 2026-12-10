@@ -46,6 +46,7 @@ import { downloadText, safeName, toCsv } from '../lib/exportFiles'
 import { MapContextMenu, type MenuItem } from '../components/map/MapContextMenu'
 import { ManualLink } from '../components/ManualLink'
 import { MANUAL } from '../lib/manual'
+import { useVirtualRows } from '../hooks/useVirtualRows'
 
 const TAB_KINDS = ['junctions', 'outfalls', 'storage', 'conduits', 'pumps', 'orifices', 'weirs', 'outlets', 'subcatchments'] as const
 export type { TabKind }
@@ -73,6 +74,9 @@ function filterLinks(features: Feature[], kind: string) {
 
 const idOf = (f: Feature) => String(f.properties?.id ?? '')
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
+
+/** An editable cell's width in characters, as wide as its value (long coordinates, IDs) but no wider than 18. */
+const cellCh = (len: number) => Math.min(18, Math.max(4, len + 1))
 
 /**
  * `embedded`: shown as an attribute table under the map, opened from a layer in the Layers
@@ -546,12 +550,13 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
             label: 'Show me',
             onClick: () => {
               const field = d && typeof d === 'object' && 'field' in (d as object) ? String((d as { field: string }).field) : ''
-              const row = document.querySelector(`tr[data-row-id="${CSS.escape(first.id)}"]`)
-              const el =
-                (field && row?.querySelector<HTMLElement>(`td[data-col="${CSS.escape(field)}"] input, td[data-col="${CSS.escape(field)}"] select`)) ||
-                row?.querySelector<HTMLElement>('td[data-col] input')
-              el?.scrollIntoView({ block: 'center' })
-              el?.focus()
+              revealRow(first.id, (row) => {
+                const el =
+                  (field && row?.querySelector<HTMLElement>(`td[data-col="${CSS.escape(field)}"] input, td[data-col="${CSS.escape(field)}"] select`)) ||
+                  row?.querySelector<HTMLElement>('td[data-col] input')
+                el?.scrollIntoView({ block: 'center' })
+                el?.focus()
+              })
             },
           },
           tone: 'danger',
@@ -692,6 +697,37 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
   }
 
   const cellInput = 'w-full min-w-[5rem] rounded border border-transparent bg-transparent px-2 tabular-nums text-fg hover:border-border focus:border-accent focus:bg-surface focus:outline-none'
+  // ------------------------------------------------------------------ rows in view
+  // Big models only put the rows in view on the page (see useVirtualRows).
+  const { ref: scrollRef, virtual, first, last, padTop, padBottom, scrollToIndex } = useVirtualRows(filtered.length, compact ? 25 : 33)
+  const visibleRows = virtual ? filtered.slice(first, last) : filtered
+  /** Each column's width from its longest value in the whole tab, so columns don't shift while scrolling. */
+  const colCh = useMemo(() => {
+    const out: Record<string, number> = {}
+    if (!virtual) return out
+    for (const f of rows) {
+      const v = baseRow(idOf(f), f.properties as Record<string, unknown>)
+      for (const k of colKeys) {
+        const n = (v[k] ?? '').length
+        if (n > (out[k] ?? 0)) out[k] = n
+      }
+    }
+    return out
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [virtual, rows, colKeys.join(','), extra, us])
+  const colMinWidth = (c: ColDef): string | undefined => {
+    if (!virtual) return undefined
+    const n = colCh[c.key] ?? 0
+    if (c.readOnly) return `calc(${n}ch + 1.5rem)`
+    return c.options ? `calc(${cellCh(n)}ch + 2.5rem)` : `calc(${cellCh(n)}ch + 1.5rem)`
+  }
+  /** Scroll a row into the rendered window (it may not be on the page yet), then run `then`. */
+  const revealRow = (id: string, then: (row: HTMLTableRowElement | null) => void) => {
+    const i = filtered.findIndex((f) => idOf(f) === id)
+    if (i >= 0) scrollToIndex(i)
+    window.setTimeout(() => then(document.querySelector<HTMLTableRowElement>(`tr[data-row-id="${CSS.escape(id)}"]`)), 60)
+  }
+
   const calcDef = def.get(calcCol)
   const pasteStart = def.get(calcCol || editableAll[0]?.key || '')
 
@@ -1068,9 +1104,9 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                 </div>
               )}
               {network.data && kind === tab && rows.length > 0 && (
-                <div className="min-h-0 flex-1 overflow-auto">
+                <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
                   <table className={cn('w-full min-w-[720px] border-separate border-spacing-0 text-left', compact ? 'text-[12px]' : 'text-[13px]')}>
-                    <thead className="sticky top-0 z-10 bg-elevated">
+                    <thead className="sticky top-0 z-30 bg-elevated">
                       {showGroups && (
                         <tr className="text-[11px] uppercase tracking-wide text-muted">
                           <th className="sticky left-0 z-20 w-8 min-w-8 max-w-8 border-b border-border bg-elevated" />
@@ -1106,6 +1142,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                             key={c.key}
                             aria-sort={sort?.col === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}
                             title={c.hint}
+                            style={{ minWidth: colMinWidth(c) }}
                             onContextMenu={(e) => {
                               e.preventDefault()
                               setHeaderMenu({ x: e.clientX, y: e.clientY, col: c })
@@ -1168,7 +1205,12 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                       )}
                     </thead>
                     <tbody>
-                      {filtered.map((f) => {
+                      {padTop > 0 && (
+                        <tr aria-hidden style={{ height: padTop }}>
+                          <td colSpan={cols.length + 2} className="p-0" />
+                        </tr>
+                      )}
+                      {visibleRows.map((f) => {
                         const id = idOf(f)
                         const values = getRow(id, f.properties as Record<string, unknown>)
                         const dirty = dirtyIds.has(id)
@@ -1179,6 +1221,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                           <tr
                             key={id}
                             data-row-id={id}
+                            data-vrow
                             aria-selected={isSel}
                             className={cn('group hover:bg-fg/[0.025]', dirty && 'bg-accent/[0.06] hover:bg-accent/[0.08]', isSel && 'bg-accent/[0.12] hover:bg-accent/[0.15]')}
                             onContextMenu={(e) => {
@@ -1231,7 +1274,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                                         setAutoSave((n) => n + 1)
                                       }}
                                       onKeyDown={(e) => onCellKey(e, id, c.key)}
-                                      style={{ minWidth: `calc(${Math.min(18, Math.max(4, v.length + 1))}ch + 2rem)` }}
+                                      style={{ minWidth: `calc(${cellCh(v.length)}ch + 2rem)` }}
                                       className={cn(cellInput, compact ? 'h-6' : 'h-7', 'pr-1')}
                                     >
                                       {!c.options.some((o) => o === v) && <option value={v}>{v || '—'}</option>}
@@ -1253,11 +1296,11 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                                       onPaste={(e) => onCellPaste(e, id, c.key)}
                                       aria-label={`${c.label} for ${id}`}
                                       // Wide enough for the value (long coordinates, IDs), so nothing is cut off.
-                                      style={{ minWidth: `calc(${Math.min(18, Math.max(4, v.length + 1))}ch + 1rem)` }}
+                                      style={{ minWidth: `calc(${cellCh(v.length)}ch + 1rem)` }}
                                       className={cn(cellInput, compact ? 'h-6' : 'h-7')}
                                     />
                                   ) : (
-                                    <span className={cn('px-1', c.key === 'id' ? 'text-fg' : 'text-fg-soft')}>{v}</span>
+                                    <span className={cn('whitespace-nowrap px-1', c.key === 'id' ? 'text-fg' : 'text-fg-soft')}>{v}</span>
                                   )}
                                 </td>
                               )
@@ -1275,6 +1318,11 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                           </tr>
                         )
                       })}
+                      {padBottom > 0 && (
+                        <tr aria-hidden style={{ height: padBottom }}>
+                          <td colSpan={cols.length + 2} className="p-0" />
+                        </tr>
+                      )}
                       {filtered.length === 0 && (
                         <tr>
                           <td colSpan={cols.length + 2} className="px-3 py-8 text-center text-[13px] text-muted">
