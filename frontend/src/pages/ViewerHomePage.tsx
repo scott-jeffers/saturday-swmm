@@ -47,6 +47,8 @@ const EXAMPLES = {
   ],
   // One run, no sewers: the two tidal rivers' 2D surface only.
   phr: ['philly-rivers/philly-rivers.inp', 'philly-rivers/philly-rivers.rpt', 'philly-rivers/philly-rivers.out', 'philly-rivers/philly-rivers.ss2d.gz'],
+  // One run: Hurricane Helene's flood through Asheville, rain on the 2D surface and SWMM hillsides around it.
+  ahv: ['asheville-helene/asheville-helene.inp', 'asheville-helene/asheville-helene.rpt', 'asheville-helene/asheville-helene.out', 'asheville-helene/asheville-helene.ss2d.gz'],
   // The whole city: every sewer, pump and LID, coupled to a 2D surface of the city and both rivers.
   phc: ['philly-citywide/philly-citywide.inp', 'philly-citywide/philly-citywide.rpt', 'philly-citywide/philly-citywide.out', 'philly-citywide/philly-citywide.ss2d.gz'],
   slid: ['storage-lid/storage-lid.inp', 'storage-lid/storage-lid-pond.rpt', 'storage-lid/storage-lid-pond.out', 'storage-lid/storage-lid-passive.rpt', 'storage-lid/storage-lid-passive.out', 'storage-lid/storage-lid.rpt', 'storage-lid/storage-lid.out'],
@@ -55,7 +57,7 @@ const EXAMPLES = {
   bgr: ['blue-green-roof/blue-green-roof.inp', 'blue-green-roof/blue-green-roof.rpt', 'blue-green-roof/blue-green-roof.out', 'blue-green-roof/blue-green-roof.ss2d.gz', 'blue-green-roof/blue-green-roof.lidnodes.json'],
 } as const
 
-/** Each example's coordinate system: Bellinge is ETRS89 / UTM 32N, the Pennsylvania ones Pennsylvania South (ft). */
+/** Each example's coordinate system: Bellinge is ETRS89 / UTM 32N, the Pennsylvania ones Pennsylvania South (ft), Asheville North Carolina (ft). */
 const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   lid: 'EPSG:2272',
   '1d': 'EPSG:25832',
@@ -72,6 +74,7 @@ const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   nfk: 'EPSG:2284',
   phr: 'EPSG:2272',
   phc: 'EPSG:2272',
+  ahv: 'EPSG:2264',
 }
 
 /** Background GIS layers some examples open with (GeoJSON in lon/lat, under examples/). */
@@ -80,6 +83,16 @@ type ExampleLayer =
   | { web: GisWebSource; name: string; visible: boolean; opacity?: number }
 
 const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>> = {
+  ahv: [
+    { file: 'asheville-helene/gis/places.geojson', name: 'Places', visible: true, style: { color: '#111827', point_radius: 4, label_field: 'name' } },
+    { file: 'asheville-helene/gis/usgs_gauges.geojson', name: 'USGS stream gauges (peaks on 27 September 2024)', visible: true, style: { color: '#e4572e', point_radius: 5, label_field: 'name' } },
+    { file: 'asheville-helene/gis/high_water_marks.geojson', name: 'USGS high-water marks (model minus surveyed)', visible: false, style: { color: '#7c3aed', point_radius: 4, label_field: 'name' } },
+    { web: { kind: 'arcgis', url: 'https://gis.buncombecounty.org/arcgis/rest/services/Images_2024_posthelene/ImageServer' }, name: 'Aerial photo after Helene, 2024 (Buncombe County)', visible: false, opacity: 1 },
+    { web: { kind: 'arcgis', url: 'https://gis.buncombecounty.org/arcgis/rest/services/Images_2024/ImageServer' }, name: 'Aerial photo before Helene, 2024 (Buncombe County)', visible: false, opacity: 1 },
+    { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
+    { web: { kind: 'arcgis', url: 'https://gis.buncombecounty.org/arcgis/rest/services/opendata_2/MapServer?layers=show:5' }, name: 'Buildings (Buncombe County)', visible: false, opacity: 0.8 },
+    { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: false, opacity: 0.5 },
+  ],
   bgr: [
     { file: 'blue-green-roof/gis/roofs-conventional.geojson', name: 'Conventional roofs', visible: true, style: { color: '#9aa0a8', fill_opacity: 0.85, line_width: 0.8 } },
     { file: 'blue-green-roof/gis/roofs-green.geojson', name: 'Green roofs', visible: true, style: { color: '#4f9d4a', fill_opacity: 0.85, line_width: 0.8 } },
@@ -170,6 +183,11 @@ const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: string; 
 
 /** The example cards: a picture of each network (examples/thumbs, drawn from its .inp) and what's in it. */
 const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string; place: string; size: string; about: string; tags: string[] }[] = [
+  {
+    key: 'ahv', thumb: 'asheville-helene', title: 'Hurricane Helene in Asheville', place: 'Asheville, North Carolina, United States', size: 'About __SIZE__ MB',
+    about: 'The French Broad and the Swannanoa on 27 September 2024, the worst flood in Asheville’s records, on a __CELLS__-cell lidar surface from Bent Creek through Biltmore Village and the River Arts District to Woodfin. The rivers come in from the USGS gauges, radar rain falls on the surface and on 66 hillside subcatchments around it, and the peaks are checked against the gauges and USGS high-water marks. Flip on the post-storm aerial photo to compare.',
+    tags: ['2D surface mesh', 'Rain on the mesh', 'Gauged inflows', 'Checked against high-water marks', 'Post-storm aerials', 'OpenSWMM 6'],
+  },
   {
     key: 'lid', thumb: 'lid', title: 'LID sample', place: 'Philadelphia, United States', size: 'Under 1 MB',
     about: 'A small storm sewer with seven kinds of green infrastructure, run with and without them.',

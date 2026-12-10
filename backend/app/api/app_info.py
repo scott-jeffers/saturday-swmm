@@ -91,7 +91,7 @@ def _examples_dir() -> Path | None:
     return None
 
 
-_EXAMPLE_LABELS = {"Bellinge_SWMM": "Bellinge", "Bellinge-2D": "Bellinge 2D", "LID_Sample": "LID sample", "Drexel_Campus": "Drexel campus (LID)", "Philadelphia_Sanitary": "Northeast Philadelphia sanitary sewers", "Exton_Stormwater": "Downtown Exton stormwater", "Exton_2D": "Downtown Exton 2D flooding", "Storage_LID": "Storage-node LID (bioretention cell)", "Exton_Groundwater": "Valley Creek groundwater (2D aquifer)", "Green_Roof_Richards": "Green roof: Richards 1D vs layered", "Blue_Green_Roof_Block": "Blue-green vs green roofs (2D street flooding)", "Tools_Tour": "Tools tour (design checks, worst case, statistics)", "Philadelphia_Rivers": "Philadelphia's two rivers (2D tide)", "Philadelphia_Citywide": "All of Philadelphia (sewers, pumps, LIDs, 2D)"}
+_EXAMPLE_LABELS = {"Bellinge_SWMM": "Bellinge", "Bellinge-2D": "Bellinge 2D", "LID_Sample": "LID sample", "Drexel_Campus": "Drexel campus (LID)", "Philadelphia_Sanitary": "Northeast Philadelphia sanitary sewers", "Exton_Stormwater": "Downtown Exton stormwater", "Exton_2D": "Downtown Exton 2D flooding", "Storage_LID": "Storage-node LID (bioretention cell)", "Exton_Groundwater": "Valley Creek groundwater (2D aquifer)", "Green_Roof_Richards": "Green roof: Richards 1D vs layered", "Blue_Green_Roof_Block": "Blue-green vs green roofs (2D street flooding)", "Tools_Tour": "Tools tour (design checks, worst case, statistics)", "Philadelphia_Rivers": "Philadelphia's two rivers (2D tide)", "Philadelphia_Citywide": "All of Philadelphia (sewers, pumps, LIDs, 2D)", "Asheville_Helene": "Hurricane Helene in Asheville (2D, rain on the mesh)"}
 
 
 @router.get("/examples")
