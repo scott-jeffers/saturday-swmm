@@ -180,3 +180,4 @@ dist-viewer/
 
 # Runs of a scenario under a library storm (made by the app)
 **/.storms/
+scripts/__pycache__/
