@@ -16,6 +16,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 **3D bridges**
 - New **Bridges** switch under **3D buildings** in Layers (off to start). It raises OpenStreetMap's bridges into decks on piers, so when you tilt the map you see the 2D water and flow lines passing underneath instead of a road painted on the river. Works on the flat map and on 3D terrain; zoom in to neighbourhood level to see them.
 - Where the model has a ROADWAY weir at the crossing, its crest sets the road height. Elsewhere the deck is estimated from the ground at the bridge's ends and kept a few metres clear of the ground under it, so those heights are approximate.
+- Bridges now have the same options as 3D buildings: click **Bridges** for Opacity, Draw distance, Colour (Plain, By height, Glass) and Height. **Link to 3D buildings** is on to start, so bridges follow whatever the 3D buildings are set to; turn it off to set bridges on their own. The choice is remembered and goes into share links.
 
 **New example: Hurricane Helene in Asheville**
 - The French Broad and the Swannanoa on 27 September 2024, on a 185,000-cell MeshKit surface built from USGS 3DEP lidar. It runs from the rural French Broad above Bent Creek, through the Swannanoa confluence, Biltmore Village and the River Arts District, to Woodfin. Cells are about 24 ft in the Swannanoa and Biltmore Village, about 40 ft in the French Broad and up to 220 ft up the slopes.

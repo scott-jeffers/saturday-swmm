@@ -68,7 +68,7 @@ import { applyBuildingStyle, buildingMinZoom, buildingPaint, DEFAULT_BUILDING_ST
 import {
   BRIDGE_FILTER,
   BRIDGES_LAYER,
-  BRIDGES_MIN_ZOOM,
+  bridgeMinZoom,
   BRIDGES_PROBE_LAYER,
   BRIDGES_SOURCE,
   bridgeLinesFromFeatures,
@@ -209,6 +209,8 @@ interface NetworkMapProps {
   buildingStyle?: BuildingStyle
   /** OpenStreetMap bridges raised into 3D decks, so water reads as passing under them. */
   show3DBridges?: boolean
+  /** Look of the 3D bridges (already resolved: the buildings' while linked). */
+  bridgeStyle?: BuildingStyle
   /** Shaded relief from streamed elevation tiles, under the model (Google-style Terrain). */
   showHillshade?: boolean
   /** Colour ramp for terrain shading: grey (plain shading) or the ground coloured by height. */
@@ -1424,6 +1426,7 @@ export function NetworkMap({
   show3DBuildings = false,
   buildingStyle = DEFAULT_BUILDING_STYLE,
   show3DBridges = false,
+  bridgeStyle = DEFAULT_BUILDING_STYLE,
   showHillshade = false,
   hillshadeRamp = 'grey',
   show3DTerrain = false,
@@ -2775,6 +2778,10 @@ export function NetworkMap({
     }
     return out
   }, [wgsGeojson, projectInfo.data?.flow_units])
+  // Read when the layers are made; the effect below restyles them in place, without a rebuild.
+  const bridgeStyleRef = useRef(bridgeStyle)
+  bridgeStyleRef.current = bridgeStyle
+  const bridgeRebuildRef = useRef<(() => void) | null>(null)
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
@@ -2784,7 +2791,7 @@ export function NetworkMap({
     let lastKey = ''
     const rebuild = async () => {
       timer = null
-      if (!alive || !map.getSource('ofm') || map.getZoom() < BRIDGES_MIN_ZOOM) return
+      if (!alive || !map.getSource('ofm') || map.getZoom() < bridgeMinZoom(bridgeStyleRef.current)) return
       const lines = bridgeLinesFromFeatures(
         map.querySourceFeatures('ofm', { sourceLayer: 'transportation', filter: BRIDGE_FILTER }) as unknown as Parameters<typeof bridgeLinesFromFeatures>[0],
       )
@@ -2812,7 +2819,7 @@ export function NetworkMap({
     // Re-setting the zoom range once the map settles re-lays the source out.
     const relayout = () => {
       kickTimer = null
-      if (alive && map.getLayer(BRIDGES_LAYER)) map.setLayerZoomRange(BRIDGES_LAYER, BRIDGES_MIN_ZOOM, 24)
+      if (alive && map.getLayer(BRIDGES_LAYER)) map.setLayerZoomRange(BRIDGES_LAYER, bridgeMinZoom(bridgeStyleRef.current), 24)
     }
     const schedule = () => {
       if (timer) clearTimeout(timer)
@@ -2833,20 +2840,25 @@ export function NetworkMap({
       if (!map.getSource(BRIDGES_SOURCE)) map.addSource(BRIDGES_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
       // Never seen: only there so the tiles' bridge lines load and can be read.
       if (!map.getLayer(BRIDGES_PROBE_LAYER)) {
-        map.addLayer({ id: BRIDGES_PROBE_LAYER, type: 'line', source: 'ofm', 'source-layer': 'transportation', minzoom: BRIDGES_MIN_ZOOM, filter: BRIDGE_FILTER, paint: { 'line-opacity': 0 } })
+        map.addLayer({ id: BRIDGES_PROBE_LAYER, type: 'line', source: 'ofm', 'source-layer': 'transportation', minzoom: bridgeMinZoom(bridgeStyleRef.current), filter: BRIDGE_FILTER, paint: { 'line-opacity': 0 } })
       }
       map.setLayoutProperty(BRIDGES_PROBE_LAYER, 'visibility', 'visible')
-      const paint = bridgePaint(light, exag)
+      const style = bridgeStyleRef.current
+      const minZoom = bridgeMinZoom(style)
+      map.setLayerZoomRange(BRIDGES_PROBE_LAYER, minZoom, 24)
+      const paint = bridgePaint(light, exag, style)
       if (!map.getLayer(BRIDGES_LAYER)) {
-        map.addLayer({ id: BRIDGES_LAYER, type: 'fill-extrusion', source: BRIDGES_SOURCE, minzoom: BRIDGES_MIN_ZOOM, paint })
+        map.addLayer({ id: BRIDGES_LAYER, type: 'fill-extrusion', source: BRIDGES_SOURCE, minzoom: minZoom, paint })
       } else {
         map.setLayoutProperty(BRIDGES_LAYER, 'visibility', 'visible')
         for (const [k, v] of Object.entries(paint)) map.setPaintProperty(BRIDGES_LAYER, k, v)
+        map.setLayerZoomRange(BRIDGES_LAYER, minZoom, 24)
       }
       placeBuildings(map)
       map.on('sourcedata', onData)
       map.on('moveend', schedule)
       listening = true
+      bridgeRebuildRef.current = schedule
       schedule()
     })
     return () => {
@@ -2859,8 +2871,25 @@ export function NetworkMap({
         map.off('sourcedata', onData)
         map.off('moveend', schedule)
       }
+      if (bridgeRebuildRef.current === schedule) bridgeRebuildRef.current = null
     }
   }, [show3DBridges, basemap, terrainOn, terrainExaggeration, bridgeAnchors])
+  // Bridge look (opacity, draw distance, colour, height): paint and zoom range only.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !show3DBridges) return
+    return whenMapStyleReady(map, () => {
+      if (!map.getLayer(BRIDGES_LAYER)) return
+      const exag = terrainOn ? terrainExaggeration : 1
+      for (const [k, v] of Object.entries(bridgePaint(isLightBasemap(basemap), exag, bridgeStyle))) map.setPaintProperty(BRIDGES_LAYER, k, v)
+      const minZoom = bridgeMinZoom(bridgeStyle)
+      map.setLayerZoomRange(BRIDGES_LAYER, minZoom, 24)
+      if (map.getLayer(BRIDGES_PROBE_LAYER)) map.setLayerZoomRange(BRIDGES_PROBE_LAYER, minZoom, 24)
+      // They may come in further out now: read the tiles in view again.
+      bridgeRebuildRef.current?.()
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bridgeStyle])
 
   // 2D surface flow lines (a GPU layer just above the mesh), while Flow lines is on and depths show.
   const surfaceFlowRef = useRef<SurfaceFlowLayer | null>(null)

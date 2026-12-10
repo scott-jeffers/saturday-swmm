@@ -78,6 +78,7 @@ import { getSavedCamera, setSharedView } from '../lib/mapViewStore'
 import { labelPrefKey } from '../lib/labelText'
 import { getPendingMapShare, registerMapShare, setPendingMapShare, subscribePendingMapShare, type ShareMapState } from '../lib/shareLink'
 import { parseBuildingStyle, type BuildingStyle } from '../components/map/layers/buildings'
+import { effectiveBridgeStyle, parseBridgeStyle, type BridgeStyle } from '../components/map/layers/bridges'
 import { DEFAULT_TERRAIN_EXAGGERATION } from '../components/map/layers/terrain'
 import { showCurrentGraph } from '../lib/graphs'
 import { useT } from '../lib/i18n'
@@ -273,6 +274,7 @@ const TABLE_KIND: Record<StyleKey, TabKind> = {
 const SHARE_PREFS: [string, string][] = [
   ['lb', 'map-labels2'],
   ['bs', 'map-building-style'],
+  ['bb', 'map-bridge-style'],
   ['te', 'terrain-exaggeration'],
   ['tc', 'terrain-ramp'],
   ['mo', 'mesh-opacity'],
@@ -300,6 +302,9 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const waterStrength = Math.min(1, Math.max(0, Number(usePref('mesh-water-strength', '0')) || 0))
   const buildingStyleRaw = usePref('map-building-style', '')
   const buildingStyle = useMemo(() => parseBuildingStyle(buildingStyleRaw), [buildingStyleRaw])
+  const bridgeStyleRaw = usePref('map-bridge-style', '')
+  const bridgeStyle = useMemo(() => parseBridgeStyle(bridgeStyleRaw), [bridgeStyleRaw])
+  const bridgeLook = useMemo(() => effectiveBridgeStyle(bridgeStyle, buildingStyle), [bridgeStyle, buildingStyle])
   const [measureMode, setMeasureMode] = useState<MeasureMode | null>(null)
   const [measure, setMeasure] = useState<MeasureResult | null>(null)
   /** Drawing a transect across a channel (the measure tool's line), for a conduit and to replace a transect. */
@@ -2388,6 +2393,10 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     onShow3DBuildings: (v) => setPref(`map-buildings:${viewKey}`, v ? '1' : '0'),
     show3DBridges,
     onShow3DBridges: (v: boolean) => setPref(`map-bridges:${viewKey}`, v ? '1' : '0'),
+    bridgeStyle,
+    onBridgeStyle: (patch: Partial<BridgeStyle>) =>
+      // Unlinking starts from the buildings' settings, so nothing jumps.
+      setPref('map-bridge-style', JSON.stringify(patch.link === false && bridgeStyle.link ? { ...buildingStyle, ...patch } : { ...bridgeStyle, ...patch })),
     terrain: {
       hillshade: showHillshade,
       onHillshade: setShowHillshade,
@@ -2803,6 +2812,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 show3DBuildings={show3DBuildings && !crsUnconfirmed}
                 show3DBridges={show3DBridges && !crsUnconfirmed}
                 buildingStyle={buildingStyle}
+                bridgeStyle={bridgeLook}
                 showHillshade={showHillshade && !crsUnconfirmed}
                 hillshadeRamp={hillshadeRamp}
                 show3DTerrain={show3DTerrain && !crsUnconfirmed}

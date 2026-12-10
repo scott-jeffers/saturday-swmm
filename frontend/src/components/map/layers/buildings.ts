@@ -35,7 +35,7 @@ export const BUILDING_COLOURS: { id: BuildingColour; label: string }[] = [
 export const BUILDING_HEIGHTS = [1, 1.5, 2] as const
 
 /** Zoom at which buildings start to fade in, and are fully shown. */
-const DISTANCE_ZOOM: Record<BuildingDistance, [number, number]> = {
+export const DISTANCE_ZOOM: Record<BuildingDistance, [number, number]> = {
   near: [14.5, 15.5],
   medium: [13, 14.5],
   far: [12, 13],
