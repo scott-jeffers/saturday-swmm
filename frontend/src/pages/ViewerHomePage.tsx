@@ -86,7 +86,6 @@ const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>> = {
   ahv: [
     { file: 'asheville-helene/gis/places.geojson', name: 'Places', visible: true, style: { color: '#111827', point_radius: 4, label_field: 'name' } },
     { file: 'asheville-helene/gis/usgs_gauges.geojson', name: 'USGS stream gauges (peaks on 27 September 2024)', visible: true, style: { color: '#e4572e', point_radius: 5, label_field: 'name' } },
-    { file: 'asheville-helene/gis/high_water_marks.geojson', name: 'USGS high-water marks (model minus surveyed)', visible: false, style: { color: '#7c3aed', point_radius: 4, label_field: 'name' } },
     { web: { kind: 'arcgis', url: 'https://gis.buncombecounty.org/arcgis/rest/services/Images_2024_posthelene/ImageServer' }, name: 'Aerial photo after Helene, 2024 (Buncombe County)', visible: false, opacity: 1 },
     { web: { kind: 'arcgis', url: 'https://gis.buncombecounty.org/arcgis/rest/services/Images_2024/ImageServer' }, name: 'Aerial photo before Helene, 2024 (Buncombe County)', visible: false, opacity: 1 },
     { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
@@ -185,8 +184,8 @@ const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: string; 
 const EXAMPLE_CARDS: { key: keyof typeof EXAMPLES; thumb: string; title: string; place: string; size: string; about: string; tags: string[] }[] = [
   {
     key: 'ahv', thumb: 'asheville-helene', title: 'Hurricane Helene in Asheville', place: 'Asheville, North Carolina, United States', size: 'About __SIZE__ MB',
-    about: 'The French Broad and the Swannanoa on 27 September 2024, the worst flood in Asheville’s records, on a __CELLS__-cell lidar surface from Bent Creek through Biltmore Village and the River Arts District to Woodfin. The rivers come in from the USGS gauges, radar rain falls on the surface and on 66 hillside subcatchments around it, and the peaks are checked against the gauges and USGS high-water marks. Flip on the post-storm aerial photo to compare.',
-    tags: ['2D surface mesh', 'Rain on the mesh', 'Gauged inflows', 'Checked against high-water marks', 'Post-storm aerials', 'OpenSWMM 6'],
+    about: 'The French Broad and the Swannanoa on 27 September 2024, the worst flood in Asheville’s records, on a __CELLS__-cell lidar surface from Bent Creek through Biltmore Village and the River Arts District to Woodfin. The rivers come in from the USGS gauges, radar rain falls on the surface and on 66 hillside subcatchments around it, and the peaks are checked against the river gauges. Flip on the post-storm aerial photo to compare.',
+    tags: ['2D surface mesh', 'Rain on the mesh', 'Gauged inflows', 'Checked against river gauges', 'Post-storm aerials', 'OpenSWMM 6'],
   },
   {
     key: 'lid', thumb: 'lid', title: 'LID sample', place: 'Philadelphia, United States', size: 'Under 1 MB',

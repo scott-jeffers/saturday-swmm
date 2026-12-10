@@ -135,7 +135,7 @@ NLCD_N = {11: 0.035, 21: 0.040, 22: 0.050, 23: 0.060, 24: 0.080, 31: 0.035, 41: 
 UTC_OFFSET_H = -4
 SPIN_START = "2024-09-27 04:00"
 REPORT_START = "2024-09-27 06:00"
-END = "2024-09-27 20:30"
+END = "2024-09-27 19:00"
 REPORT_STEP = "00:15:00"
 #: ``--short``: two hours, for quick checks.
 if "--short" in sys.argv:
@@ -155,9 +155,10 @@ GAUGES = {
 DA_FLETCHER = 640.0
 DA_BENT_CREEK = 676.0
 #: Travel time from the Fletcher gauge to the mesh (about 9 river miles), and how far ahead of
-#: the Biltmore gauge the Swannanoa enters the mesh (about 3 miles upstream).
+#: the Biltmore gauge the Swannanoa enters the mesh (about 3 miles upstream; the calibration run
+#: with 0.5 h rose about 1.5 h behind the gauge, the flood wave being slowed by the floodplain's storage).
 FB_LAG_H = 1.5
-SWAN_LEAD_H = 0.5
+SWAN_LEAD_H = 1.5
 #: Gaps in the gauge records at the peak, filled with USGS's published peaks (the peak-flow
 #: file, times in EDT): Swannanoa at Biltmore 60,800 cfs at 15:00 (estimated), Hominy Creek
 #: 34,200 cfs at 12:00.
@@ -1535,7 +1536,6 @@ The model is a demonstration, not a flood study.
 - **Buildings, addresses and aerial photos**: Buncombe County GIS open data (building footprints,
   address points, 2024 and post-Helene 2024 imagery), used under the county's open data terms.
 - **Flood zones** (map layer): FEMA National Flood Hazard Layer. Public domain.
-- **High-water marks**: USGS Short-Term Network (STN), event "2024 Helene", where included. Public domain.
 
 There is no storm-sewer network in this model: Asheville's stormwater GIS was not publicly reachable
 when it was built, and the example does not invent one.
