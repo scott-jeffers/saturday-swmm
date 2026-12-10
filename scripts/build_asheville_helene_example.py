@@ -99,19 +99,19 @@ HOMINY_HALF_W = 28.0
 CARVE_FT = {"french_broad": 6.0, "swannanoa": 4.0, "hominy": 3.0}
 
 # ---------------------------------------------------------------- mesh sizing (ft)
-FB_CELL = 30.0
-SWAN_CELL = 18.0
-VILLAGE_CELL = 18.0
-PLAIN_CELL = 40.0
+FB_CELL = 50.0
+SWAN_CELL = 30.0
+VILLAGE_CELL = 30.0
+PLAIN_CELL = 80.0
 #: Cells along the outline and the river banks.
-NEAR_CELL = 40.0
+NEAR_CELL = 60.0
 #: MeshKit refines where the terrain needs it, down to this size.
 MIN_TARGET = 24.0
 #: Ground more than PLAIN_HAND_FT above the river: cells up to MAX_CELL.
 PLAIN_HAND_FT = 28.0
-MAX_CELL = 90.0
+MAX_CELL = 220.0
 GRADATION = 0.35
-TERRAIN_TOL_FT = 1.5
+TERRAIN_TOL_FT = 4.0
 #: The terrain tolerance applies at cells this size; bigger cells may stray further (up to 4x).
 TERRAIN_REF_FT = 30.0
 SIMPLIFY_FT = 12.0
@@ -654,6 +654,35 @@ def _clean_cuts(geom, tol: float = 10.0):
     return unary_union(polys)
 
 
+def _tidy_banks(lines: list, gap: float = 12.0) -> list:
+    """Bank lines whose ends nearly meet (the inner clip cuts one bank into pieces) make slivers:
+    join ends within gap of each other, and pull back any end within gap of another line."""
+    from shapely.geometry import LineString, MultiLineString, Point
+    from shapely.ops import linemerge
+
+    cs = [list(g.coords) for g in lines]
+    ends = [(i, e) for i in range(len(cs)) for e in (0, -1)]
+    for a in range(len(ends)):
+        for b in range(a + 1, len(ends)):
+            (i, e), (j, f) = ends[a], ends[b]
+            if i != j and math.dist(cs[i][e], cs[j][f]) < gap:
+                m = tuple((np.array(cs[i][e]) + np.array(cs[j][f])) / 2)
+                cs[i][e] = cs[j][f] = m
+    merged = linemerge(MultiLineString([LineString(c) for c in cs]))
+    out = [g for g in getattr(merged, "geoms", [merged])]
+    tidy = []
+    for k, g in enumerate(out):
+        others = [o for m, o in enumerate(out) if m != k]
+        c = list(g.coords)
+        for end in (0, -1):
+            while len(c) > 2 and c[0] != c[-1] and any(o.distance(Point(c[end])) < gap for o in others):
+                c.pop(end)
+        g = LineString(c)
+        if g.length > 4 * SWAN_CELL and g.is_simple:
+            tidy.append(g)
+    return tidy
+
+
 def build_mesh(z: np.ndarray, T, hand: np.ndarray, masks: dict):
     """A MeshKit mesh of the valley floors: fine in the channels and Biltmore Village, coarser up the slopes."""
     import meshkit
@@ -702,9 +731,19 @@ def build_mesh(z: np.ndarray, T, hand: np.ndarray, masks: dict):
             continue
         cut = LineString(p.exterior.simplify(2 * SIMPLIFY_FT).coords).intersection(inner)
         for g in getattr(cut, "geoms", [cut]):
+            if isinstance(g, LineString):
+                # Clipping can leave points a hair apart, which make zero-area cells.
+                cs = [g.coords[0]]
+                for c in g.coords[1:]:
+                    if math.dist(c, cs[-1]) >= SWAN_CELL / 2:
+                        cs.append(c)
+                    elif c == g.coords[-1] and len(cs) > 1:
+                        cs[-1] = c
+                g = LineString(cs) if len(cs) > 1 else LineString()
             if isinstance(g, LineString) and g.length > 4 * SWAN_CELL and g.is_simple:
                 banks.append(g)
-                add(g.coords, "line", False)
+    for g in _tidy_banks(banks):
+        add(g.coords, "line", False)
     # Sizes: the rivers, Biltmore Village, the floodplain, then the slopes up to MAX_CELL.
     regions = []
     fb = unary_union(_polys(masks["french_broad"], T, 20_000.0)).buffer(FB_CELL)
@@ -743,6 +782,11 @@ def build_mesh(z: np.ndarray, T, hand: np.ndarray, masks: dict):
     tris = cells[np.array(res.cell_types) == 3][:, :3].astype(np.int64)
     if len(tris) != len(cells):
         raise SystemExit("MeshKit returned quadrilaterals; this example asks for triangles only")
+    a, b_, c = verts[tris[:, 0], :2], verts[tris[:, 1], :2], verts[tris[:, 2], :2]
+    ar = 0.5 * ((b_[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b_[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]))
+    if (ar < 1.0).any():
+        k = int(np.argmin(ar))
+        raise SystemExit(f"MeshKit: {(ar < 1.0).sum()} cells under 1 sq ft, e.g. at {a[k].round(1).tolist()}")
     # Vertex heights straight from the carved terrain (MeshKit's own are the same grid, bilinear).
     verts[:, 2] = sample_grid(zf, T, verts[:, 0], verts[:, 1])
     print(f"  MeshKit {meshkit.__version__}: {rep.get('status')} in {time.time() - t0:.0f} s, {len(verts):,} vertices, "
@@ -1028,6 +1072,9 @@ def inflow_series(port: str, es, rows: list[tuple[str, float]], slope: float):
     nb = min(INFLOW_BANDS, len(es))
     cuts = np.quantile(zb, np.linspace(0, 1, nb + 1))
     band = np.clip(np.searchsorted(cuts, zb, side="right") - 1, 0, nb - 1)
+    # Equal bed levels can leave a band empty: number only the bands that have edges.
+    _, band = np.unique(band, return_inverse=True)
+    nb = int(band.max()) + 1
     name = port.upper()
     bcs = {(e[0], e[1]): f"TS_FLOW {name}{band[i] + 1}" for i, e in enumerate(es)}
     series: dict[str, list] = {f"{name}{b + 1}": [] for b in range(nb)}
@@ -1238,11 +1285,12 @@ def read_results(h5: Path):
     return {"x": x, "y": y, "z": z, "head": head, "depth": depth, "peak": peak, "peak_depth": pdepth, "times": when}
 
 
-def gauge_cell(res: dict, x: float, y: float, radius: float = 250.0) -> int:
-    """The river cell that stands for a gauge: the lowest cell within radius (the channel by the gauge)."""
+def gauge_cell(res: dict, x: float, y: float, radius: float = 250.0) -> int | None:
+    """The river cell that stands for a gauge: the lowest cell within radius (the channel by the gauge).
+    None when the gauge is off the mesh (the Hominy gauge is where its inflow comes in)."""
     d = np.hypot(res["x"] - x, res["y"] - y)
     near = np.flatnonzero(d < radius)
-    return int(near[np.argmin(res["z"][near])])
+    return int(near[np.argmin(res["z"][near])]) if len(near) else None
 
 
 def checks(h5: Path) -> dict:
@@ -1255,6 +1303,8 @@ def checks(h5: Path) -> dict:
         v = g[site]
         x, y = tr.transform(v["lon"], v["lat"])
         j = gauge_cell(res, x, y)
+        if j is None:
+            continue
         obs = {t: s + v["datum_ft"] for t, s in v.get("stage_ft", [])}
         rows = [(t, round(float(res["head"][k, j]), 2), round(obs[t], 2) if t in obs else None) for k, t in enumerate(res["times"])]
         pk_obs = max((o for _, _, o in rows if o is not None), default=None)
@@ -1461,7 +1511,35 @@ def package() -> None:
             shutil.copy(OUT / f"{NAME}{ext}", t / f"{NAME}{ext}")
         shutil.copy(OUT / ".saturday-swmm.json", t / ".saturday-swmm.json")
         subprocess.run([sys.executable, str(REPO / "scripts" / "build_viewer_2d_example.py"), str(t), str(VIEWER), "asheville-helene"], check=True)
+    val = checks(OUT / f"{NAME}.2d.h5")
+    for dest in (OUT / "gis", VIEWER / "gis"):
+        write_gis(dest, val)
+    (OUT / "ATTRIBUTION.md").write_text(ATTRIBUTION)
     shutil.copy(OUT / "ATTRIBUTION.md", VIEWER / "ATTRIBUTION.md")
+
+
+ATTRIBUTION = """# Hurricane Helene in Asheville: sources
+
+Everything in this example is built by `scripts/build_asheville_helene_example.py` from public data.
+The model is a demonstration, not a flood study.
+
+- **Ground**: USGS 3D Elevation Program lidar (NC Phase 5, 2018), 1 m tiles averaged to 10 ft, with
+  the river beds carved below the lidar's water surface. Hillsides: 3DEP 1/3 arc-second DEM. Public domain.
+- **Rivers and creeks**: USGS National Hydrography Dataset (NHD) flowlines and areas. Public domain.
+- **River flows and stages**: USGS National Water Information System, gauges 03447687 (French Broad
+  near Fletcher), 03451000 (Swannanoa at Biltmore), 0344878100 (Hominy Creek near West Asheville) and
+  03451500 (French Broad at Asheville). Provisional data, subject to revision. Public domain.
+- **Rain**: NOAA/NCEP Stage IV radar and gauge analysis, hourly, through the Iowa Environmental Mesonet
+  (IEMRE). Public domain.
+- **Land cover and roughness**: USGS/MRLC National Land Cover Database 2021. Public domain.
+- **Buildings, addresses and aerial photos**: Buncombe County GIS open data (building footprints,
+  address points, 2024 and post-Helene 2024 imagery), used under the county's open data terms.
+- **Flood zones** (map layer): FEMA National Flood Hazard Layer. Public domain.
+- **High-water marks**: USGS Short-Term Network (STN), event "2024 Helene", where included. Public domain.
+
+There is no storm-sewer network in this model: Asheville's stormwater GIS was not publicly reachable
+when it was built, and the example does not invent one.
+"""
 
 
 if __name__ == "__main__":
