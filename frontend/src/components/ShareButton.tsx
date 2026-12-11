@@ -8,7 +8,7 @@ import { useState, useSyncExternalStore } from 'react'
 import { cn } from '../lib/cn'
 import { fingerprint } from '../lib/fingerprint'
 import { getPref } from '../lib/prefs'
-import { collectMapShare, encodeShare, getModelSource, shareUrl, type ShareGisLayer, type ShareState } from '../lib/shareLink'
+import { collectMapShare, encodeShare, getModelSource, shareUrl, useModelSourcePref, type ShareGisLayer, type ShareState } from '../lib/shareLink'
 import { baseInpText, getProject, getVersion, subscribe } from '../viewer/store'
 import { Button, Dialog, DialogContent, Tooltip, useToast } from './ui'
 
@@ -49,6 +49,7 @@ const btn = 'inline-flex h-7 items-center gap-1.5 rounded-md border border-borde
 export function ShareButton({ compact = false }: { compact?: boolean }) {
   const { toast } = useToast()
   useSyncExternalStore(subscribe, getVersion)
+  useModelSourcePref()
   const { src, edited } = shareability()
   const [link, setLink] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)

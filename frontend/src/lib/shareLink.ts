@@ -15,7 +15,7 @@
 import type { GisLayerStyle, GisWebSource } from '../api/client'
 import type { Graduated, GradScale } from './graduated'
 import { STYLE_KEYS, type ElementStyle, type MapStyle } from './mapStyle'
-import { getPref, setPref } from './prefs'
+import { getPref, setPref, usePref } from './prefs'
 
 /** Where the model comes from: an example (by its key) or a GitHub library model. */
 export type ShareModel = { e: string } | { l: { repo: string; branch: string; path: string; rpt?: string; out?: string } }
@@ -280,6 +280,15 @@ export type ModelSource = { m: ShareModel; inp: string; fp: string }
 /** Note what was just opened (an example or library model), or forget it (a model from the computer). */
 export function setModelSource(src: ModelSource | null) {
   setPref(SOURCE_PREF, src ? JSON.stringify(src) : '')
+}
+
+/**
+ * Re-render when the open model's source is noted. An example notes itself after its
+ * last change to the model, so without this the Share button kept its "not shareable"
+ * look until something else redrew it (Helene, the biggest example, never did).
+ */
+export function useModelSourcePref(): string {
+  return usePref(SOURCE_PREF)
 }
 
 export function getModelSource(inpName: string | null | undefined): ModelSource | null {
