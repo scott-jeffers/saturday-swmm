@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPA SWMM 5 runs match EPA SWMM run directly**
+- EPA SWMM 5 runs now take every routing step as swmm5 does. Before, the app advanced the engine in chunks of about 43 seconds of simulated time to update its progress bar, and SWMM shortened its time step to land on each chunk's end. That changed peak depths where the hydraulics oscillate: on Bellinge, G70S010 peaked at 3.34 m in the app vs 2.95 m in EPA SWMM run directly, and G64F070 at 5.37 m vs 2.38 m. Results are now identical, byte for byte. On Bellinge a run takes about 8% longer.
+
 **Colour for terrain shading**
 - Terrain shading can now colour the ground by height: pick Terrain, Earth, Viridis or Blue to red next to "Terrain shading" in the Layers panel (Grey, the plain shading, stays the default). The ramp stretches over the heights in view and stretches again after a big zoom or a move elsewhere. The choice is remembered and goes into share links.
 - The colours now stay put: by default the ramp runs from the lowest to the highest ground of the model's area, so a colour means the same height wherever you look and nothing rescales or reloads as you pan and zoom. The heights show under the Terrain shading row and in the map legend. **Fit to view** brings back the old stretch over whatever is on screen.
