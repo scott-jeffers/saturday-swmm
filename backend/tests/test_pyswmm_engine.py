@@ -57,6 +57,27 @@ def test_pyswmm_run_produces_readable_out(tmp_path: Path):
     r.close()
 
 
+def test_pyswmm_run_matches_epa_swmm_run_directly(tmp_path: Path):
+    """The app's EPA path steps like swmm5 itself: same results, byte for byte."""
+    app = tmp_path / "app"
+    direct = tmp_path / "direct"
+    app.mkdir()
+    direct.mkdir()
+    shutil.copy(SAMPLE, app / "sample.inp")
+    svc = PySwmmRunService()
+    inp = app / "sample.inp"
+    svc.start(inp, inp.with_suffix(".rpt"), inp.with_suffix(".out"), live_rendering=False)
+    st = _wait(svc)
+    assert st.status == RunStatus.completed, st.error
+
+    # Reference: the same input EPA SWMM reads in the app, run start to finish.
+    shutil.copy(SAMPLE, direct / "sample.inp")
+    ref_inp, _ = prepare_epa_inp(direct / "sample.inp")
+    with pyswmm.Simulation(str(ref_inp), str(direct / "sample.rpt"), str(direct / "sample.out")) as sim:
+        sim.execute()
+    assert (app / "sample.out").read_bytes() == (direct / "sample.out").read_bytes()
+
+
 def test_status_follows_the_engine_last_started(tmp_path: Path, monkeypatch):
     """After an EPA SWMM run, /api/runs/current reports it, not an older OpenSWMM result."""
     from fastapi.testclient import TestClient
