@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Spill tracking on the 2D surface**
+- Right-click anywhere on a 2D model's surface (on open ground, a subcatchment, a pipe or a manhole) after a run and pick **Release a spill here**. Choose how many particles (500 to 5,000), whether they go in all at once or over 10 minutes to an hour, and whether turbulence spreads them, then **Track the spill**. The particles and the paths they took show on the map and move with the time slider, so you can play the spill like the flood.
+- The card says where the spill is at the time on the slider: on the water, stranded on dry ground or gone out of the model edge, and how long after release the first particles left. The spill is released at the time on the slider when you right-click.
+- The particles ride the flow the run saved across each cell edge, so they can't cross a wall, and they follow the water both ways: on the Norfolk king-tide example a spill drifts north-east, then comes back past where it started when the tide turns. Spreading is a random walk scaled by depth, speed and roughness (Elder).
+- This is Caleb Buahin's Particle Tracking from the OpenSWMM GUI (SWMMVis), ported to the app's backend. For now particles stay on the surface; the next step carries them into and out of the pipes. On Exton, 2,000 particles take about 4 seconds.
+
 **Colour for terrain shading**
 - Terrain shading can now colour the ground by height: pick Terrain, Earth, Viridis or Blue to red next to "Terrain shading" in the Layers panel (Grey, the plain shading, stays the default). The ramp stretches over the heights in view and stretches again after a big zoom or a move elsewhere. The choice is remembered and goes into share links.
 - The colours now stay put: by default the ramp runs from the lowest to the highest ground of the model's area, so a colour means the same height wherever you look and nothing rescales or reloads as you pan and zoom. The heights show under the Terrain shading row and in the map legend. **Fit to view** brings back the old stretch over whatever is on screen.

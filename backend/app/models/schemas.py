@@ -860,6 +860,35 @@ class TwoDMetadata(BaseModel):
     periods_match_out: Optional[bool] = None
 
 
+class SpillTraceRequest(BaseModel):
+    """Release particles on the 2D mesh and follow them through the saved run."""
+
+    # Release points in the model's coordinates (project CRS units).
+    points: list[tuple[float, float]] = Field(min_length=1, max_length=50)
+    start_sec: float = 0.0  # seconds after the first saved 2D frame
+    duration_sec: float = 0.0  # 0 = all at once
+    particles: int = Field(default=1000, ge=1, le=5000)
+    dispersion: str = "elder"  # none | elder
+    seed: int = 1
+
+
+class SpillTraceSummary(BaseModel):
+    particle_count: int
+    frame_count: int
+    times_sec: list[float] = Field(default_factory=list)
+    # Particles in each state at each frame: pending, active, stranded,
+    # exited_edge, exited_pipes, unplaced.
+    counts: dict[str, list[int]] = Field(default_factory=dict)
+    first_exit_sec: Optional[float] = None
+    median_exit_sec: Optional[float] = None
+    dispersion: str = "elder"
+    tracks_pipes: bool = False
+    held_warnings: int = 0
+    unplaced: int = 0
+    elapsed_sec: float = 0.0
+    triangle_count: int = 0
+
+
 class TwoDPeriodsResponse(BaseModel):
     period_count: int
     times: list[str] = Field(default_factory=list)
