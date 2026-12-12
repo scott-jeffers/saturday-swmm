@@ -1,0 +1,71 @@
+file,bytes,verdict,detail
+1D-2D_LeveeBreak_Flood_Initial_m.xp,958770,rescuable,Real 1D-2D network (36 nodes) in newer xpswmm format with FONT LIST header; needs reader update
+1D-2D_LeveeBreak_Flood_m.xp,1104732,rescuable,Real 1D-2D network (36 nodes) in newer xpswmm format with FONT LIST header; needs reader update
+1D-2D_River_Flood_m.xp,286200,rescuable,Real 1D-2D network (11 nodes) in newer xpswmm format with FONT LIST header; needs reader update
+ALT1ROD.XP,4134,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+B20ARI.XP,70914,partial,"XP-RAFTS hydrology network (39 nodes), not SWMM hydraulics; could convert layout and subcatchments only"
+BASIC.XP,7314,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+BRYAN.XP,85369,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+CHAR.XP,312574,rescuable,Saved email with PRIMAY1.XP attached; extract attachment then convert
+CHARL.XP,312153,rescuable,BinHex body without header; decode then convert
+CHUTE2.XP,30067,rescuable,Normal XP card file but spaces were replaced by NUL bytes; replace NULs then convert
+cityofsurrey_master.xp,137058,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+cypresscrk.xp,58300,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+data.xp,103456,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+DATA10.XP,3180,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+datax.XP,0,not a model,Empty file (0 bytes)
+datHHa.XP,0,not a model,Empty file (0 bytes)
+DEMOFILE.XP,18550,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+Edmonton_Master.xp,115964,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+EMASTER.XP,89994,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+EXTUT19.XP,3710,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+FLSRN1.XP,24213,rescuable,BinHex 4.0 wrapped file; decode then convert
+FONTS.XP,6466,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+FORBOB.XP,21504,not a model,Word document saved with an .XP name
+FRESH.XP,4346,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+geopak_master.xp,55226,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+HEL2.XP,2968,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+HPG1.XP,4558,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+ICLOSS.XP,2862,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+KELLEY.XP,3710,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+M18-1D2D Culvert_complete_final.xp,231398,rescuable,Small 1D-2D culvert network (4 nodes) in newer xpswmm format; needs reader update
+M18-1D2D Culvert_Start_final.xp,229172,rescuable,Small 1D-2D culvert network (4 nodes) in newer xpswmm format; needs reader update
+MAIRUN.XP,2862,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+MASTER.XP,52470,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+mchenrn.xp,5406,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+MMASTER.XP,98686,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+MOD5.XP,42188,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+MOD5_v1.52.xp,25970,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+mydata.xp,5194,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+NEW1.XP,3180,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+NEWERASC.XP,5300,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+NEWFILE.XP,4770,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+PBSF.XP,2862,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+PJSJ11.XP,2862,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+ponds.xp,165,not a model,XP project list pointing to other files
+PROSEX1.XP,88722,partial,"XP-RAFTS hydrology network (33 nodes), not SWMM hydraulics; could convert layout and subcatchments only"
+RAFTEST2.XP,29150,partial,"XP-RAFTS hydrology network (13 nodes), not SWMM hydraulics; could convert layout and subcatchments only"
+Rational_method.xp,25546,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+RNDATA.XP,8268,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+rnlms.xp,7950,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+RNTALL.XP,4452,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+RNW20.XP,4028,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+roralsun.xp,31,not a model,Contains only an email address
+Saskatoon_Master.xp,82998,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+SCS Storms.xp,43460,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+SCSSF.XP,4134,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+SNOWJ1.XP,2862,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+STATS2.XP,5088,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+STB3.XP,19712,rescuable,Zip archive holding STBRY3.XP; unzip then convert
+SWFWMD.XP,57664,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+SWRUN1.XP,3286,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+T1.XP,0,not a model,Empty file (0 bytes)
+temp.XP,0,not a model,Empty file (0 bytes)
+TGAB913.XP,253697,not a model,"Binary program code, not a model"
+TPA.XP,4770,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+TRLOSS.XP,2862,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+ursrain.xp,6042,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+WARDROP0.XP,2029,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+WARDROP1.XP,1884,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+WESTLAK1.XP,2862,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"
+WOOLLY.XP,4558,no network,"XP settings/global database only (rainfall, infiltration, symbols, report options); no nodes or links to draw"

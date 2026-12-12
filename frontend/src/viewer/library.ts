@@ -5,8 +5,12 @@
  * catalog made at deploy time (scripts/build_model_library.py) with facts from
  * each model's Markdown summary; any other repository is listed on the fly
  * through GitHub's public API. Models are fetched from raw.githubusercontent.com
- * only when opened, so nothing ships with the site.
+ * only when opened, so nothing ships with the site. The exception is the handful of
+ * XPSWMM models whose library .inp is empty: tools/xp-rescue/build.py converts those
+ * again and ships them under public/library/rescued/ (see libraryRescue.ts).
  */
+
+import { XP_RESCUE } from './libraryRescue'
 
 export type LibraryModel = {
   /** Path of the .inp in the repository. */
@@ -33,6 +37,13 @@ export type LibraryModel = {
   /** SWMM error code of the failed run that wrote the library's .out. That .out
    *  can't be read, so the model can't be opened from the library. */
   xe?: number
+  /** XPSWMM model whose library .inp is empty: the name of the rescued copy shipped
+   *  with the site, or why there is nothing to open (set by applyRescue). */
+  rz?: string
+  nm?: string
+  /** Rescued from XP-RAFTS hydrology: layout only. Rescued with no inflow: network only. */
+  rzPartial?: true
+  rzDry?: true
 }
 
 export type LibraryCatalog = {
@@ -79,9 +90,33 @@ const SWMM_ERRORS: Record<number, string> = {
 
 /** Why a library model can't be opened here, or null when it can. */
 export function unopenableReason(m: LibraryModel): string | null {
+  if (m.nm) return `Nothing to open: ${m.nm.replace(/;.*$/, '')}.`
   if (!m.xe) return null
   const what = SWMM_ERRORS[m.xe]
   return `Can’t open: the results file (.out) stored with this model is from a run that failed with SWMM error ${m.xe}${what ? `, because ${what}` : ''}. Saturday-SWMM Online can’t read results from a failed run.`
+}
+
+/** Rescued copies of the built-in library's empty XPSWMM models, served with the site. */
+export function rescueUrl(stem: string, ext: string): string {
+  return `${import.meta.env.BASE_URL}library/rescued/XPSWMM/${encodeURIComponent(stem)}${ext}`
+}
+
+function rescueOf(repo: string, path: string) {
+  const r = repo.toLowerCase() === BUILTIN_LIBRARY.repo.toLowerCase() ? XP_RESCUE[path] : undefined
+  return r && 'rescued' in r ? r : undefined
+}
+
+/** Mark the built-in catalog's empty XPSWMM models: rescued (open the copy shipped with the
+ *  site) or not a model (greyed out with the reason). */
+export function applyRescue(cat: LibraryCatalog): LibraryCatalog {
+  if (cat.repo.toLowerCase() !== BUILTIN_LIBRARY.repo.toLowerCase()) return cat
+  const models = cat.models.map((m) => {
+    const r = XP_RESCUE[m.p]
+    if (!r) return m
+    if ('skip' in r) return { ...m, nm: r.skip }
+    return { ...m, rz: r.rescued, n: r.n, l: r.l, st: 'ok' as const, rpt: '.rpt', out: r.wet ? '.out' : undefined, ...(r.partial ? { rzPartial: true as const } : {}), ...(r.wet ? {} : { rzDry: true as const }) }
+  })
+  return { ...cat, models }
 }
 
 export const ROUTING_LABEL: Record<string, string> = { DYNWAVE: 'Dynamic wave', KINWAVE: 'Kinematic wave', STEADY: 'Steady' }
@@ -104,6 +139,18 @@ export const MAX_OUT_MB = 120
 export async function fetchLibraryFiles(repo: string, branch: string, m: Pick<LibraryModel, 'p' | 'rpt' | 'out'>, onTooBig?: (mb: number) => void): Promise<File[]> {
   const stem = m.p.slice(0, -4)
   const name = (p: string) => p.split('/').pop()!
+  const rescued = rescueOf(repo, m.p)
+  if (rescued) {
+    // The library's own .inp is empty: open the copy converted again and shipped with the site.
+    const exts = ['.inp', '.rpt', ...(rescued.wet ? ['.out'] : [])]
+    return Promise.all(
+      exts.map(async (ext) => {
+        const r = await fetch(rescueUrl(rescued.rescued, ext))
+        if (!r.ok) throw new Error(`${rescued.rescued}${ext}: not found (${r.status})`)
+        return new File([await r.blob()], rescued.rescued + ext)
+      }),
+    )
+  }
   const get = async (path: string) => {
     const r = await fetch(rawUrl(repo, branch, path))
     if (!r.ok) throw new Error(`${name(path)}: GitHub answered ${r.status}`)
@@ -219,7 +266,7 @@ export function matches(m: LibraryModel, f: LibraryFilter): boolean {
 
 /** Titled, summarised, results-bearing models first; then by name. */
 export function rank(m: LibraryModel): number {
-  return (m.t ? 0 : 2) + (m.md ? 0 : 1) + (m.out ? 0 : 1)
+  return (m.t ? 0 : 2) + (m.md ? 0 : 1) + (m.out ? 0 : 1) + (m.nm ? 10 : 0)
 }
 
 // ------------------------------------------------------- saved libraries
