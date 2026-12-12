@@ -710,6 +710,16 @@ export interface SpillTraceSummary {
   outfalls?: { id: string; particles: number }[]
 }
 
+/** A spill tracked on the desktop and shipped with a web example (GET /api/2d/spill/saved). */
+export interface SavedSpill {
+  title: string
+  note?: string
+  /** Release point in the model's coordinates, or the node it was released into. */
+  release: { xy: [number, number]; start_sec: number; start_label: string; node?: string | null }
+  settings: { particles: number; duration_sec: number; dispersion: string }
+  summary: SpillTraceSummary
+}
+
 export interface TwoDMetadata {
   path: string
   period_count: number
@@ -1458,6 +1468,7 @@ export const api = {
     ),
   getTwoDFaceInfo: (faceIndex: number) =>
     request<TwoDFaceInfo>(`/api/2d/faces/${faceIndex}`),
+  savedSpill: () => request<SavedSpill>('/api/2d/spill/saved'),
   runSpill: (body: SpillTraceRequest) =>
     request<SpillTraceSummary>('/api/2d/spill', { method: 'POST', body: JSON.stringify(body) }),
   /** The last spill: int32 triangle[F·N] | float32 (w1, w2)[F·N] | uint8 state[F·N]. */

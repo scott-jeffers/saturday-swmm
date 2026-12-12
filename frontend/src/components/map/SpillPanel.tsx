@@ -26,6 +26,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`
 export function SpillPanel({
   startLabel,
   nodeId,
+  saved,
   running,
   error,
   summary,
@@ -38,6 +39,8 @@ export function SpillPanel({
   startLabel: string
   /** Released into this manhole or inlet instead of onto the surface. */
   nodeId?: string | null
+  /** A spill tracked on the desktop and shipped with a web example: shown, not re-run. */
+  saved?: { title: string; note?: string } | null
   running: boolean
   error: string | null
   summary: SpillTraceSummary | null
@@ -62,67 +65,85 @@ export function SpillPanel({
           <X className="h-4 w-4" />
         </button>
       </div>
+      {saved ? (
+        <>
+          <p className="mb-1 text-xs font-medium text-fg-soft">{saved.title}</p>
+          <p className="mb-0 text-xs text-muted">
+            {nodeId ? (
+              <>
+                Released into <span className="text-fg-soft">{nodeId}</span>
+              </>
+            ) : (
+              'Released at the red ring'
+            )}{' '}
+            at <span className="text-fg-soft">{startLabel}</span>. {saved.note ?? ''}
+          </p>
+        </>
+      ) : (
+        <>
       <p className="mb-3 text-xs text-muted">
-        {nodeId ? (
-          <>
-            Released into <span className="text-fg-soft">{nodeId}</span> at <span className="text-fg-soft">{startLabel}</span>, then carried
-            by the saved pipe and 2D flows.
-          </>
-        ) : (
-          <>
-            Released at the red ring at <span className="text-fg-soft">{startLabel}</span>, then carried by the saved 2D flow.
-          </>
-        )}
-      </p>
-      <div className="grid grid-cols-2 gap-2">
-        <label className="text-[11px] text-muted">
-          Particles
-          <select
-            className="mt-0.5 block h-7 w-full rounded-md border border-border-strong bg-elevated px-1.5 text-xs text-fg"
-            value={particles}
-            onChange={(e) => setParticles(Number(e.target.value))}
-          >
-            {PARTICLE_CHOICES.map((n) => (
-              <option key={n} value={n}>
-                {n.toLocaleString()}
-              </option>
-            ))}
-          </select>
+          {nodeId ? (
+            <>
+              Released into <span className="text-fg-soft">{nodeId}</span> at <span className="text-fg-soft">{startLabel}</span>, then carried
+              by the saved pipe and 2D flows.
+            </>
+          ) : (
+            <>
+              Released at the red ring at <span className="text-fg-soft">{startLabel}</span>, then carried by the saved 2D flow.
+            </>
+          )}
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-[11px] text-muted">
+            Particles
+            <select
+              className="mt-0.5 block h-7 w-full rounded-md border border-border-strong bg-elevated px-1.5 text-xs text-fg"
+              value={particles}
+              onChange={(e) => setParticles(Number(e.target.value))}
+            >
+              {PARTICLE_CHOICES.map((n) => (
+                <option key={n} value={n}>
+                  {n.toLocaleString()}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-[11px] text-muted">
+            Release
+            <select
+              className="mt-0.5 block h-7 w-full rounded-md border border-border-strong bg-elevated px-1.5 text-xs text-fg"
+              value={durationSec}
+              onChange={(e) => setDurationSec(Number(e.target.value))}
+            >
+              {DURATION_CHOICES.map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label className="mt-2.5 flex items-center gap-2 text-xs text-fg-soft">
+          <Switch checked={spread} onCheckedChange={setSpread} />
+          Spread with turbulence
         </label>
-        <label className="text-[11px] text-muted">
-          Release
-          <select
-            className="mt-0.5 block h-7 w-full rounded-md border border-border-strong bg-elevated px-1.5 text-xs text-fg"
-            value={durationSec}
-            onChange={(e) => setDurationSec(Number(e.target.value))}
-          >
-            {DURATION_CHOICES.map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <label className="mt-2.5 flex items-center gap-2 text-xs text-fg-soft">
-        <Switch checked={spread} onCheckedChange={setSpread} />
-        Spread with turbulence
-      </label>
-      <p className="mb-0 mt-1 text-[11px] text-muted">
-        {spread
-          ? 'Random-walk mixing scaled by depth, speed and roughness (Elder on the surface, Taylor in the pipes).'
-          : 'Particles follow the flow exactly.'}
-      </p>
-      <Button
-        variant="primary"
-        size="sm"
-        className="mt-3 w-full justify-center"
-        disabled={running}
-        onClick={() => onRun({ particles, durationSec, spread })}
-      >
-        {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-        {running ? 'Tracking…' : summary ? 'Track again' : 'Track the spill'}
-      </Button>
+        <p className="mb-0 mt-1 text-[11px] text-muted">
+          {spread
+            ? 'Random-walk mixing scaled by depth, speed and roughness (Elder on the surface, Taylor in the pipes).'
+            : 'Particles follow the flow exactly.'}
+        </p>
+        <Button
+          variant="primary"
+          size="sm"
+          className="mt-3 w-full justify-center"
+          disabled={running}
+          onClick={() => onRun({ particles, durationSec, spread })}
+        >
+          {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+          {running ? 'Tracking…' : summary ? 'Track again' : 'Track the spill'}
+        </Button>
+        </>
+      )}
       {error && <p className="mb-0 mt-2 text-xs text-danger">{error}</p>}
       {summary && shares && (
         <div className="mt-3 border-t border-border pt-3">

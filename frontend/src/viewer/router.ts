@@ -18,6 +18,7 @@ import { BACKEND_PREFIXES, backendStarted, callBackend } from './py/backend'
 import { noaaPfdsCsv, openMeteoArchive, openMeteoForecast, WebDataError } from './web'
 import { checkModel, getOptions, getSection, listSections } from './tools'
 import { readLidLayers } from '../lib/lidLayers'
+import { SAVED_SPILLS } from './examples'
 
 declare const __APP_VERSION__: string
 const VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'
@@ -657,6 +658,24 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         const held = current()?.twod?.pkg ? current()!.twod! : p.twod
         const t = held?.pkg
         if (!t) return err(404, 'No 2D mesh or results in this browser.')
+        if (path === '/api/2d/spill/saved' || path === '/api/2d/spill/frames') {
+          // A spill tracked on the desktop and shipped with the example, for this run.
+          const prefix = SAVED_SPILLS[current()?.rptName ?? '']
+          if (!prefix) return err(404, 'No tracked spill for this run.')
+          const at = `${import.meta.env.BASE_URL}examples/${prefix}`
+          if (path === '/api/2d/spill/saved') {
+            const r = await fetch(`${at}.spill.json`)
+            return r.ok ? ok(await r.json()) : err(404, 'No tracked spill for this run.')
+          }
+          const r = await fetch(`${at}.spill.bin.gz`)
+          if (!r.ok) return err(404, 'No tracked spill for this run.')
+          let buf = await r.arrayBuffer()
+          const head = new Uint8Array(buf, 0, Math.min(2, buf.byteLength))
+          // Some servers send it already decompressed (Content-Encoding: gzip).
+          if (head[0] === 0x1f && head[1] === 0x8b)
+            buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+          return { status: 200, json: null, binary: { body: buf, headers: {} } }
+        }
         if (path === '/api/2d/mesh') return ok(t.mesh())
         if (path === '/api/2d/boundaries') return ok({ crs: t.header.crs, geojson: { type: 'FeatureCollection', features: [] }, count: 0, bc_types: [] })
         if (path === '/api/2d/periods') return ok(t.periods())
