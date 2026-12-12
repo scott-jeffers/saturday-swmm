@@ -1,13 +1,14 @@
 /**
  * US site data for the model's area, sized for the map's GIS panel:
- * USGS 3DEP elevation, NLCD impervious cover and USDA SSURGO soils.
+ * USGS 3DEP elevation, NLCD impervious cover, NLCD land cover (2D roughness)
+ * and USDA SSURGO soils.
  * Downloads go to the project's site-data folder; the DEM and soils also
  * become map layers. Clicking a subcatchment in a table selects it on the map.
  */
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, Download, Layers, Mountain, Sprout } from 'lucide-react'
-import { api, type SiteImpervious, type SiteSoils } from '../../api/client'
+import { ChevronRight, Download, Layers, Mountain, Sprout, Trees } from 'lucide-react'
+import { api, type SiteImpervious, type SiteLandCover, type SiteSoils } from '../../api/client'
 import { Button, useToast } from '../ui'
 import { refreshAfterEdit } from '../UndoRedo'
 import { cn } from '../../lib/cn'
@@ -87,6 +88,45 @@ export function SiteDataSections({ onSelectSubcatchment }: { onSelectSubcatchmen
       toast({ title: `Updated infiltration for ${r.changed.length} subcatchment${r.changed.length === 1 ? '' : 's'}`, description: 'Ctrl+Z undoes it.', tone: 'success' })
     },
     onError: fail('Couldn’t update the model'),
+  })
+
+  // 2D roughness from land cover: only for models with a mesh.
+  const twodInfo = useQuery({ queryKey: ['2d-info', project.data?.path], queryFn: api.getTwoDInfo, retry: false })
+  const hasMesh = Boolean(twodInfo.data?.has_mesh)
+  const lc = useQuery<SiteLandCover | null>({
+    queryKey: ['site-land-cover', project.data?.path],
+    queryFn: () => api.siteLandCover(false).then((d) => (d.available === false ? null : d)),
+    enabled: hasMesh,
+    retry: false,
+  })
+  const [nEdits, setNEdits] = useState<Record<number, string>>({})
+  const lcDl = useMutation({ mutationFn: () => api.siteLandCover(true), onSuccess: (d) => qc.setQueryData(['site-land-cover', project.data?.path], d), onError: fail('Couldn’t get land cover') })
+  const lcAfter = (title: string) => {
+    void qc.invalidateQueries({ queryKey: ['site-land-cover'] })
+    for (const k of ['2d-mesh', '2d-info', '2d-face']) void qc.invalidateQueries({ queryKey: [k] })
+    toast({ title, tone: 'success' })
+  }
+  const lcApply = useMutation({
+    mutationFn: (table: Record<string, number>) => api.siteLandCoverApply(table),
+    onSuccess: (r) => lcAfter(r.changed ? `Set Manning’s n on ${r.changed.toLocaleString()} cells` : 'No cells changed'),
+    onError: fail('Couldn’t update the mesh'),
+  })
+  const lcUndo = useMutation({ mutationFn: api.siteLandCoverUndo, onSuccess: () => lcAfter('Put back the previous Manning’s n'), onError: fail('Couldn’t put it back') })
+  const lcRows = lc.data?.classes ?? []
+  const nFor = (r: SiteLandCover['classes'][number]) => nEdits[r.code] ?? (r.suggested_n != null ? String(r.suggested_n) : '')
+  const lcTable = () => {
+    const t: Record<string, number> = {}
+    for (const r of lcRows) {
+      const v = Number(nFor(r))
+      if (r.code !== 0 && Number.isFinite(v) && v > 0) t[String(r.code)] = v
+    }
+    return t
+  }
+  const lcBad = lcRows.some((r) => {
+    const raw = nFor(r)
+    if (raw === '') return false
+    const v = Number(raw)
+    return !(v >= 0.001 && v <= 1)
   })
 
   const impRows = imp.data?.subcatchments ?? []
@@ -177,6 +217,75 @@ export function SiteDataSections({ onSelectSubcatchment }: { onSelectSubcatchmen
         )}
         {impRows.some((r) => r.cells < 4) && <p className="m-0 text-[11px] text-warning">Some subcatchments cover only a few 30 m cells, so their NLCD value is rough.</p>}
       </Section>
+
+      {hasMesh && (
+        <Section
+          id="lc"
+          icon={<Trees className="h-4 w-4" />}
+          title="2D roughness from land cover"
+          summary={lcRows.length ? `NLCD 2021 · ${lcRows.length} classes on ${(lc.data?.cells ?? 0).toLocaleString()} cells` : 'NLCD 2021 land cover, 30 m'}
+        >
+          <p className={note}>
+            Sets each 2D cell’s Manning’s n from the land cover under its centre, instead of one n for the whole surface. The n values are starting points: change any before you apply
+            them. Leave a box empty to keep those cells as they are.
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            <Button size="sm" variant={lcRows.length ? 'outline' : 'primary'} disabled={lcDl.isPending} onClick={() => lcDl.mutate()}>
+              <Download className="h-3.5 w-3.5" /> {lcDl.isPending ? 'Downloading…' : lcRows.length ? 'Download again' : 'Download land cover'}
+            </Button>
+            {lcRows.length > 0 && (
+              <Button size="sm" variant="primary" disabled={lcApply.isPending || lcBad} onClick={() => lcApply.mutate(lcTable())}>
+                {lcApply.isPending ? 'Applying…' : 'Apply to the mesh'}
+              </Button>
+            )}
+            {lc.data?.can_undo && (
+              <Button size="sm" variant="outline" disabled={lcUndo.isPending} onClick={() => lcUndo.mutate()}>
+                Put back the previous n
+              </Button>
+            )}
+          </div>
+          {lcRows.length > 0 && (
+            <div className="max-h-[42vh] overflow-auto">
+              <table className="w-full border-collapse text-[11.5px]">
+                <thead className="sticky top-0 bg-elevated">
+                  <tr className="border-b border-border text-left text-muted">
+                    <th className="py-1 pr-2 font-medium">Land cover</th>
+                    <th className="py-1 pr-2 text-right font-medium">Area</th>
+                    <th className="py-1 pr-2 text-right font-medium" title="Median n of these cells now">Now</th>
+                    <th className="py-1 text-right font-medium">New n</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {lcRows.map((r) => (
+                    <tr key={r.code} className="border-b border-border/60" title={`${r.cells.toLocaleString()} cells, NLCD class ${r.code}`}>
+                      <td className="py-1 pr-2 text-fg-soft">{r.name}</td>
+                      <td className="py-1 pr-2 text-right tabular-nums text-muted">{r.area_pct}%</td>
+                      <td className="py-1 pr-2 text-right tabular-nums">{r.current_n}</td>
+                      <td className="py-1 text-right">
+                        {r.code === 0 ? (
+                          <span className="text-muted">kept</span>
+                        ) : (
+                          <input
+                            aria-label={`Manning’s n for ${r.name}`}
+                            inputMode="decimal"
+                            className={cn('field w-16 py-0.5 text-right tabular-nums', (() => { const raw = nFor(r); const v = Number(raw); return raw !== '' && !(v >= 0.001 && v <= 1) ? 'border-danger' : '' })())}
+                            value={nFor(r)}
+                            onChange={(e) => setNEdits((m) => ({ ...m, [r.code]: e.target.value }))}
+                          />
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="m-0 mt-1.5 text-[11px] text-muted">
+                Developed classes start rough (0.05 to 0.08) because buildings and walls slow the water where the mesh doesn’t draw them; use about 0.015 to 0.02 if your mesh carves out
+                the buildings and only streets are left. Run the model again to see the change.
+              </p>
+            </div>
+          )}
+        </Section>
+      )}
 
       <Section
         id="soils"

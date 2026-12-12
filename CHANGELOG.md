@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**2D roughness from land cover**
+- New in the GIS panel's **Site data**, for models with a 2D surface: **2D roughness from land cover** downloads NLCD 2021 land cover for the mesh and sets each cell's Manning's n from the land cover under it, instead of one n for the whole surface. A table lists each class (developed, forest, wetland, open water…) with its share of the area, the cells' n now and the new n, which you can change before you press **Apply to the mesh**. Leave a box empty to keep those cells as they are.
+- The starting values treat developed land as rough (0.05 to 0.08) because buildings slow the water where the mesh doesn't draw them; the note under the table says when to use about 0.015 to 0.02 instead. **Put back the previous n** undoes the last apply, also when the mesh is in its own `.2dm` file.
+- After the HydroCouple GUI's **Assign 2D Cell Data from a raster**.
+
 **Where does the flow come from, and how long does it take?**
 - Right-click a node after a run and pick **Where does the flow here come from?** The pipes upstream that feed it light up, as wide as their share of its flow and coloured by how long the water takes to get there (blue quick, red slow). A card lists the biggest sources (the nodes where runoff and inflows enter) with their share and travel time. **Where does the flow from here go?** does the same downstream and lists the outfalls and flooded nodes it leaves through. Switch the colour to **Share** on the card, or flip between the two directions there.
 - These are averages over the whole run, not one moment: each pipe's mean net flow, and its length over its flow-weighted mean speed (so dry spells don't slow it down). Storage units add their mean volume over their mean outflow. Widths add up at confluences like the flow does. Pipes that ran backwards for part of the run are counted, and the card says so.

@@ -946,6 +946,14 @@ export type SimOption = { key: string; label: string; choices: string[] | null; 
 export type SimOptions = { groups: { name: string; options: SimOption[] }[]; other: Record<string, string> }
 export type ModelIssue = { severity: 'error' | 'warning' | 'info'; message: string; object_type: string | null; id: string | null }
 export type SiteImpervious = { source: string; file?: string; subcatchments: { id: string; current: number | null; nlcd: number; cells: number }[] }
+export type SiteLandCover = {
+  available?: boolean
+  source?: string
+  file?: string
+  cells?: number
+  can_undo?: boolean
+  classes: { code: number; name: string; cells: number; area_pct: number; current_n: number; suggested_n: number | null }[]
+}
 export type SiteSoils = {
   method: string
   units: string
@@ -1296,6 +1304,10 @@ export const api = {
   siteImpervious: (download: boolean) =>
     request<SiteImpervious>('/api/site-data/impervious', download ? { method: 'POST' } : undefined),
   siteImperviousApply: (ids?: string[]) => request<{ changed: string[] }>('/api/site-data/impervious/apply', { method: 'POST', body: JSON.stringify({ ids: ids ?? null }) }),
+  siteLandCover: (download: boolean) => request<SiteLandCover>('/api/site-data/land-cover', download ? { method: 'POST' } : undefined),
+  siteLandCoverApply: (table: Record<string, number>, cells?: number[]) =>
+    request<{ changed: number; cells: number }>('/api/site-data/land-cover/apply', { method: 'POST', body: JSON.stringify({ table, cells: cells ?? null }) }),
+  siteLandCoverUndo: () => request<{ restored: number }>('/api/site-data/land-cover/undo', { method: 'POST' }),
   siteSoils: (download: boolean) => request<SiteSoils>('/api/site-data/soils', download ? { method: 'POST' } : undefined),
   siteSoilsApply: (ids?: string[]) => request<{ changed: string[] }>('/api/site-data/soils/apply', { method: 'POST', body: JSON.stringify({ ids: ids ?? null }) }),
   runScript: (code: string, timeout = 60) =>

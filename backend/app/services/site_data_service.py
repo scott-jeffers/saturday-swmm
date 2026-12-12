@@ -27,6 +27,30 @@ UA = {"User-Agent": "Saturday-SWMM (https://saturday-swmm.com)"}
 DEM_URL = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
 NLCD_WCS = "https://www.mrlc.gov/geoserver/ows"
 NLCD_COVERAGE = "mrlc_download__NLCD_2021_Impervious_L48"
+NLCD_LAND_COVER = "mrlc_download__NLCD_2021_Land_Cover_L48"
+#: NLCD 2021 classes: name and a starting Manning's n for overland flow on a 2D surface.
+#: Developed classes count buildings and walls as roughness (the mesh rarely resolves
+#: them); edit the table to suit, e.g. ~0.015-0.02 for paved streets.
+NLCD_CLASSES: dict[int, tuple[str, float]] = {
+    11: ("Open water", 0.035),
+    12: ("Ice and snow", 0.035),
+    21: ("Developed, open space", 0.040),
+    22: ("Developed, low intensity", 0.050),
+    23: ("Developed, medium intensity", 0.060),
+    24: ("Developed, high intensity", 0.080),
+    31: ("Barren land", 0.035),
+    41: ("Deciduous forest", 0.120),
+    42: ("Evergreen forest", 0.120),
+    43: ("Mixed forest", 0.120),
+    51: ("Dwarf scrub", 0.070),
+    52: ("Shrub", 0.070),
+    71: ("Grassland", 0.045),
+    72: ("Sedge", 0.045),
+    81: ("Pasture and hay", 0.040),
+    82: ("Cultivated crops", 0.040),
+    90: ("Woody wetlands", 0.100),
+    95: ("Herbaceous wetlands", 0.060),
+}
 SDA_URL = "https://SDMDataAccess.sc.egov.usda.gov/Tabular/post.rest"
 MAX_PX = 8000
 
@@ -276,6 +300,145 @@ class SiteDataService:
         s = self.impervious_summary()
         rows = [r for r in s["subcatchments"] if not ids or r["id"] in ids]
         return self._patch_subcatchments({r["id"]: {4: f"{r['nlcd']:g}"} for r in rows}, "SUBCATCHMENTS", f"Set % impervious from NLCD for {len(rows)} subcatchments")
+
+    # ------------------------------------------------- 2D roughness (land cover)
+    def _land_cover_path(self, root: Path) -> Path:
+        return self._dir(root) / "nlcd_2021_land_cover.tif"
+
+    def _roughness_undo_path(self, root: Path) -> Path:
+        return self._dir(root) / "roughness_before.json"
+
+    def _mesh_cells(self, ctx: dict[str, Any]):
+        """The open model's 2D mesh: its cells' centre x, y, area and current n (numpy)."""
+        import numpy as np
+
+        from app.services.twod_mesh_service import twod_mesh_service
+
+        mesh = twod_mesh_service.load(ctx["inp"])
+        if not mesh.has_mesh:
+            raise HTTPException(status_code=400, detail="This model has no 2D mesh. Make one under Settings → 2D surface first.")
+        v = np.asarray([(x, y) for x, y, _z in mesh.vertices], dtype="float64")
+        t = np.asarray([(a, b, c) for a, b, c, _n in mesh.triangles], dtype="int64")
+        n = np.asarray([tri[3] for tri in mesh.triangles], dtype="float64")
+        p0, p1, p2 = v[t[:, 0]], v[t[:, 1]], v[t[:, 2]]
+        cx = (p0[:, 0] + p1[:, 0] + p2[:, 0]) / 3
+        cy = (p0[:, 1] + p1[:, 1] + p2[:, 1]) / 3
+        area = np.abs((p1[:, 0] - p0[:, 0]) * (p2[:, 1] - p0[:, 1]) - (p2[:, 0] - p0[:, 0]) * (p1[:, 1] - p0[:, 1])) / 2
+        return mesh, cx, cy, area, n
+
+    def download_land_cover(self) -> dict[str, Any]:
+        from pyproj import Transformer
+
+        ctx = self._ctx()
+        _mesh, cx, cy, _a, _n = self._mesh_cells(ctx)
+        x0, y0, x1, y1 = float(cx.min()), float(cy.min()), float(cx.max()), float(cy.max())
+        pad = max(x1 - x0, y1 - y0) * 0.02 + 1.0
+        t = Transformer.from_crs(ctx["crs"], "EPSG:5070", always_xy=True)
+        xs, ys = zip(*[t.transform(x, y) for x, y in ((x0 - pad, y0 - pad), (x0 - pad, y1 + pad), (x1 + pad, y0 - pad), (x1 + pad, y1 + pad))])
+        q = (
+            f"service=WCS&version=2.0.1&request=GetCoverage&coverageId={NLCD_LAND_COVER}"
+            f"&subset=X({min(xs) - 60:.0f},{max(xs) + 60:.0f})&subset=Y({min(ys) - 60:.0f},{max(ys) + 60:.0f})&format=image/geotiff"
+        )
+        raw = _fetch(f"{NLCD_WCS}?{q}", timeout=300, what="MRLC (NLCD)")
+        if not raw.startswith((b"II*", b"MM\x00*")):
+            raise HTTPException(status_code=502, detail="MRLC did not return land cover here. NLCD 2021 covers the lower 48 states only.")
+        path = self._land_cover_path(ctx["root"])
+        path.write_bytes(raw)
+        return {"file": str(path.relative_to(ctx["root"])), **self.roughness_summary()}
+
+    def _cell_classes(self, ctx: dict[str, Any], cx: Any, cy: Any) -> Any:
+        """NLCD class under each cell centre (0 outside the raster)."""
+        import numpy as np
+        import rasterio
+        from pyproj import Transformer
+
+        with rasterio.open(self._land_cover_path(ctx["root"])) as src:
+            tr = Transformer.from_crs(ctx["crs"], src.crs.to_string(), always_xy=True)
+            ax, ay = tr.transform(cx, cy)
+            a = src.read(1)
+            inv = ~src.transform
+            col, row = inv * (np.asarray(ax), np.asarray(ay))
+            row = np.floor(row).astype("int64")
+            col = np.floor(col).astype("int64")
+        inside = (row >= 0) & (row < a.shape[0]) & (col >= 0) & (col < a.shape[1])
+        out = np.zeros(len(cx), dtype="int64")
+        out[inside] = a[row[inside], col[inside]]
+        return out
+
+    def roughness_summary(self) -> dict[str, Any]:
+        import numpy as np
+
+        ctx = self._ctx()
+        if not self._land_cover_path(ctx["root"]).is_file():
+            return {"available": False, "classes": []}
+        _mesh, cx, cy, area, n = self._mesh_cells(ctx)
+        cls = self._cell_classes(ctx, cx, cy)
+        total = float(area.sum()) or 1.0
+        rows = []
+        for code in sorted(set(int(c) for c in np.unique(cls))):
+            m = cls == code
+            name, default_n = NLCD_CLASSES.get(code, ("Outside the land cover" if code == 0 else f"Class {code}", 0.0))
+            rows.append({
+                "code": code,
+                "name": name,
+                "cells": int(m.sum()),
+                "area_pct": round(100.0 * float(area[m].sum()) / total, 1),
+                "current_n": round(float(np.median(n[m])), 4),
+                "suggested_n": default_n if code in NLCD_CLASSES else None,
+            })
+        rows.sort(key=lambda r: -r["area_pct"])
+        return {
+            "available": True,
+            "source": "NLCD 2021 land cover, 30 m (MRLC)",
+            "cells": int(len(n)),
+            "classes": rows,
+            "can_undo": self._roughness_undo_path(ctx["root"]).is_file(),
+        }
+
+    def apply_roughness(self, table: dict[int, float], cells: Optional[list[int]] = None) -> dict[str, Any]:
+        """Set each cell's n from its land cover class (all cells, or the given ones)."""
+        import json
+
+        import numpy as np
+
+        from app.services.twod_mesh_service import twod_mesh_service
+
+        ctx = self._ctx()
+        if not self._land_cover_path(ctx["root"]).is_file():
+            raise HTTPException(status_code=400, detail="Download the land cover first.")
+        for code, v in table.items():
+            if not (0.001 <= float(v) <= 1.0):
+                raise HTTPException(status_code=422, detail=f"Manning's n for class {code} must be between 0.001 and 1.")
+        _mesh, cx, cy, _a, n = self._mesh_cells(ctx)
+        cls = self._cell_classes(ctx, cx, cy)
+        new = n.copy()
+        pick = np.zeros(len(n), dtype=bool)
+        if cells:
+            idx = np.asarray([c for c in cells if 0 <= c < len(n)], dtype="int64")
+            pick[idx] = True
+        else:
+            pick[:] = True
+        for code, v in table.items():
+            new[pick & (cls == int(code))] = float(v)
+        changed = int((np.abs(new - n) > 1e-9).sum())
+        if changed:
+            self._roughness_undo_path(ctx["root"]).write_text(json.dumps({"n": [float(x) for x in n]}))
+            twod_mesh_service.write_mannings(ctx["inp"], [float(x) for x in new])
+        return {"changed": changed, "cells": int(pick.sum())}
+
+    def undo_roughness(self) -> dict[str, Any]:
+        import json
+
+        from app.services.twod_mesh_service import twod_mesh_service
+
+        ctx = self._ctx()
+        p = self._roughness_undo_path(ctx["root"])
+        if not p.is_file():
+            raise HTTPException(status_code=404, detail="Nothing to put back.")
+        before = json.loads(p.read_text())["n"]
+        r = twod_mesh_service.write_mannings(ctx["inp"], before)
+        p.unlink()
+        return {"restored": r["cells"]}
 
     # --------------------------------------------------------------- soils
     def _soils_path(self, root: Path) -> Path:
