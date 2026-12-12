@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EMPTY_FILTER, matches, parseRepo, rawUrl, unopenableReason, type LibraryModel } from './library'
+import { applyRescue, BUILTIN_LIBRARY, EMPTY_FILTER, matches, parseRepo, rawUrl, unopenableReason, type LibraryModel } from './library'
 
 const lid: LibraryModel = { p: 'LID/lid2_evap timeseries.inp', t: 'LID with evaporation', u: 'CFS', r: 'DYNWAVE', n: 1, s: 2, st: 'ok', g: ['lid'], rpt: '.rpt', out: '.out', md: 1 }
 const big: LibraryModel = { p: 'SWMM5_NCIMM/12350_H_Elements.inp', u: 'CMS', r: 'DYNWAVE', n: 6153, l: 6239, st: 'warn', g: ['pumps', 'storage'] }
@@ -30,5 +30,25 @@ describe('model library', () => {
   })
   it('encodes raw URLs', () => {
     expect(rawUrl('a/b', 'master', 'LID/lid2_evap timeseries.inp')).toBe('https://raw.githubusercontent.com/a/b/master/LID/lid2_evap%20timeseries.inp')
+  })
+})
+
+describe('XPSWMM rescue', () => {
+  const cat = (repo: string) => ({
+    repo, branch: 'master', title: '', count: 3,
+    models: [{ p: 'XPSWMM/CHUTE2.inp', n: 0 }, { p: 'XPSWMM/FORBOB.inp' }, { p: 'XPSWMM/0308.inp' }],
+  })
+  it('opens rescued copies and greys out files that are not models', () => {
+    const [chute, forbob, ok] = applyRescue(cat(BUILTIN_LIBRARY.repo)).models
+    expect(chute.rz).toBe('CHUTE2')
+    expect(chute.n).toBeGreaterThan(0)
+    expect(unopenableReason(chute)).toBeNull()
+    expect(unopenableReason(forbob)).toMatch(/^Nothing to open: Word document/)
+    expect(ok).toEqual({ p: 'XPSWMM/0308.inp' })
+  })
+  it('leaves other libraries alone', () => {
+    const [chute, forbob] = applyRescue(cat('someone/else')).models
+    expect(chute.rz).toBeUndefined()
+    expect(unopenableReason(forbob)).toBeNull()
   })
 })
