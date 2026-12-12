@@ -13,6 +13,7 @@ import type { ProfileLink, ProfileNode, ProfileResponse } from '../../api/client
 import { cn } from '../../lib/cn'
 import { downloadText, safeName, toCsv } from '../../lib/exportFiles'
 import { setPref, usePref } from '../../lib/prefs'
+import { buildTracks, parseTracks, TRACK_H, TRACK_KINDS, tracksHeight, type TrackKind } from '../../lib/profileTracks'
 import { useResolvedTheme } from '../../lib/theme'
 import { MapContextMenu, type MenuItem } from '../map/MapContextMenu'
 import { Button, Dialog, DialogContent, Tooltip } from '../ui'
@@ -98,6 +99,12 @@ const DARK: Palette = {
   bg: '#0F171D', grid: '#1A252C', axis: '#33424B', text: '#E3E9EC', muted: '#8C9BA3', soil: '#1D1F1E', soilLine: '#26282A',
   ground: '#B9AC97', interior: '#0F171D', outline: '#9DAEB7', water: '#3D8FE0', hgl: '#A9D4FF', egl: '#5EEAD4', surcharge: '#EF6B5B',
   maxHgl: '#7E8E97', flood: '#F0A030', hover: '#A9D4FF', receiving: '#3D8FE0', compare: '#B794F6',
+}
+const TRACK_STRIP_LABEL: Record<TrackKind, string> = {
+  flow: 'Flow in each pipe',
+  velocity: 'Velocity in each pipe',
+  capacity: 'How full each pipe is',
+  depth: 'Water depth at each node',
 }
 const FONT = 'Inter, ui-sans-serif, system-ui, sans-serif'
 
@@ -186,6 +193,12 @@ export function ProfileViewer({
   const [showTable, setShowTable] = useState(false)
   const [show, setShow] = useState({ max: true, egl: false, compare: true })
   const [band, setBand] = useState(fill)
+  const tracksRaw = usePref('profile-tracks', '')
+  const trackKinds = useMemo(() => parseTracks(tracksRaw), [tracksRaw])
+  const toggleTrack = (k: TrackKind) => {
+    const on = trackKinds.includes(k)
+    setPref('profile-tracks', TRACK_KINDS.map((t) => t.kind).filter((x) => (x === k ? !on : trackKinds.includes(x))).join(','))
+  }
   const rowRefs = useRef(new Map<number, HTMLTableRowElement>())
   const [xDomain, setXDomain] = useState<[number, number] | null>(null)
   const [drag, setDrag] = useState<[number, number] | null>(null)
@@ -297,7 +310,8 @@ export function ProfileViewer({
       : null
     const hasDelta = Boolean(deltas?.some((x) => x.d != null || x.dm != null))
     const stripH = hasDelta ? 64 : 0
-    const ih = Math.max(height - PAD.top - PAD.bottom - bandH - (stripH ? stripH + 10 : 0), 60)
+    const tracksH = tracksHeight(trackKinds.length)
+    const ih = Math.max(height - PAD.top - PAD.bottom - bandH - (stripH ? stripH + 10 : 0) - tracksH, 60)
     const sx = (d: number) => PAD.left + ((d - x0) / Math.max(x1 - x0, 1e-9)) * iw
     const sy = (e: number) => PAD.top + ((yMax - e) / (yMax - yMin || 1)) * ih
     const path = (pts: [number, number][]) => pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ')
@@ -400,7 +414,10 @@ export function ProfileViewer({
       hasResults: withHgl.length > 0,
       // Horizontal units per pixel over vertical units per pixel.
       ve: ((x1 - x0) / iw) / ((yMax - yMin) / ih),
-      bandTop: PAD.top + ih + 40 + (stripH ? stripH + 10 : 0),
+      bandTop: PAD.top + ih + 40 + (stripH ? stripH + 10 : 0) + tracksH,
+      tracks: profile.nodes.length && trackKinds.length
+        ? buildTracks(profile, trackKinds, { x0, x1, sx, top: PAD.top + ih + 44 + (stripH ? stripH + 10 : 0), lengthUnit: unit, flowUnit: profile.flow_unit ?? '' })
+        : [],
       strip: (() => {
         if (!hasDelta || !deltas) return null
         const top = PAD.top + ih + 44
@@ -430,7 +447,7 @@ export function ProfileViewer({
       anySurcharge: pipes.some((p) => p.surcharged),
       anyFlood: manholes.some((m) => m.flooded),
     }
-  }, [profile, drawW, height, x0, x1, unit, compare, comparing, show.max, show.egl, g, band])
+  }, [profile, drawW, height, x0, x1, unit, compare, comparing, show.max, show.egl, g, band, trackKinds])
   const LOWER = '#16a34a'
 
   const distAt = useCallback(
@@ -631,6 +648,15 @@ export function ProfileViewer({
     }
     if (xDomain) items.push({ label: 'Show the whole length', icon: <RotateCcw className="h-3.5 w-3.5" />, onSelect: () => setXDomain(null) })
     items.push({ label: showTable ? 'Hide the table' : 'Show the table', icon: <Table2 className="h-3.5 w-3.5" />, onSelect: () => setShowTable((s) => !s) })
+    items.push({ kind: 'separator' })
+    items.push({ kind: 'header', label: 'Strips under the profile' })
+    for (const t of TRACK_KINDS)
+      items.push({
+        label: `${trackKinds.includes(t.kind) ? '✓ ' : ''}${TRACK_STRIP_LABEL[t.kind]}`,
+        icon: <Rows3 className="h-3.5 w-3.5" />,
+        onSelect: () => toggleTrack(t.kind),
+      })
+    items.push({ kind: 'separator' })
     items.push({ label: 'Download CSV', icon: <Download className="h-3.5 w-3.5" />, onSelect: exportCsv })
     items.push({ label: 'Download PNG', icon: <Download className="h-3.5 w-3.5" />, onSelect: exportPng })
     items.push({ label: 'Export figure…', icon: <ImageDown className="h-3.5 w-3.5" />, onSelect: () => setFigOpen(true) })
@@ -1052,6 +1078,32 @@ export function ProfileViewer({
               </g>
             )
           })()}
+          {plot.tracks.map((tr) => {
+            const r = cursor != null ? tr.at(cursor) : null
+            const fmt = (v: number) => (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2))
+            return (
+              <g key={tr.kind} pointerEvents="none" fontSize="9.5">
+                <clipPath id={`${uid}-tr-${tr.kind}`}>
+                  <rect x={PAD.left} y={tr.top - 1} width={plot.iw} height={TRACK_H + 2} />
+                </clipPath>
+                <rect x={PAD.left} y={tr.top} width={plot.iw} height={TRACK_H} fill="none" stroke={C.grid} />
+                <text x={PAD.left - 7} y={tr.top + 6} textAnchor="end" dominantBaseline="middle" fill={C.muted}>{fmt(tr.max)}</text>
+                <text x={PAD.left - 7} y={tr.top + TRACK_H / 2} textAnchor="end" dominantBaseline="middle" fill={C.text}>{tr.label}</text>
+                <text x={PAD.left - 7} y={tr.top + TRACK_H - 5} textAnchor="end" dominantBaseline="middle" fill={C.muted}>0</text>
+                <g clipPath={`url(#${uid}-tr-${tr.kind})`}>
+                  {show.max && tr.peak && <path d={tr.peak} stroke={C.maxHgl} strokeWidth="1.2" strokeDasharray="3 2" fill="none" />}
+                  <path d={tr.now} stroke={C.hgl} strokeWidth="2" fill="none" strokeLinecap="round" />
+                  {tr.kind === 'capacity' && tr.max > 100 && (
+                    <line x1={PAD.left} x2={PAD.left + plot.iw} y1={tr.top + TRACK_H - (100 / tr.max) * TRACK_H} y2={tr.top + TRACK_H - (100 / tr.max) * TRACK_H} stroke={C.muted} strokeDasharray="2 3" />
+                  )}
+                  {cursor != null && <line x1={plot.sx(cursor)} x2={plot.sx(cursor)} y1={tr.top} y2={tr.top + TRACK_H} stroke={C.hover} strokeDasharray="3 3" />}
+                </g>
+                <text x={PAD.left + plot.iw - 5} y={tr.top + 10} textAnchor="end" fill={C.muted} stroke={C.bg} strokeWidth="3" paintOrder="stroke">
+                  {r && r.now != null ? `${fmt(r.now)}${r.peak != null && show.max ? ` (max ${fmt(r.peak)})` : ''} ${tr.unit}` : tr.unit}
+                </text>
+              </g>
+            )
+          })}
           {band && plot.bandH > 0 && (() => {
             const top = plot.bandTop
             const rows = [...NODE_ROWS, ...plot.pipeRows]

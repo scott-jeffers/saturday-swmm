@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Strips under the profile**
+- Right-click a profile and pick strips under **Strips under the profile**: flow in each pipe, velocity, how full each pipe is (%) and the water depth at each node. Each strip shares the profile's distance axis and zoom, follows the time slider, shows the run's highest value as a dashed line, and reads out the value under the pointer. Your choice is remembered.
+- After the OpenSWMM GUI's (SWMMVis) profile attribute tracks.
+
 **Water in an area over time**
 - Right-click the map after a 2D run and pick **Track the water in an area**, then click around a parking lot, a block or a basin (double-click to finish). A card shows how much water is stored there (ft³ or m³), how much ground is flooded (acres or hectares) and the deepest water, at the time on the slider and at their peaks, with a chart of each over the run. Click a chart to jump to that time.
 - After the OpenSWMM GUI's (SWMMVis) 2D region aggregates.
