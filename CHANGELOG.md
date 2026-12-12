@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Measured data from USGS stream gauges**
+- **Results → Calibration → From a USGS stream gauge**: **Find gauges near** the chosen pipe, node or subcatchment lists the USGS gauges within 15 km, nearest first. **Load** fetches that gauge's readings for the run's dates (flow in the model's flow unit, or gage height in ft or m) straight into the measured data, ready for the fit numbers and **Save with project**. Works in the web viewer too.
+- After the OpenSWMM GUI's (SWMMVis) USGS gauge download.
+
 **All rain gages on one chart**
 - **Model setup → Rainfall → Rain gages → All gages on one chart** (when the model has two or more) draws every gage's rain together, lined up on real time, with each gage's peak and total in a table. Click a gage in the table to hide or show it. Reads time series and rain files, as each gage reads them.
 - After the OpenSWMM GUI's (SWMMVis) rain gage overlay.
