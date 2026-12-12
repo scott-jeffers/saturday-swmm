@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**All rain gages on one chart**
+- **Model setup → Rainfall → Rain gages → All gages on one chart** (when the model has two or more) draws every gage's rain together, lined up on real time, with each gage's peak and total in a table. Click a gage in the table to hide or show it. Reads time series and rain files, as each gage reads them.
+- After the OpenSWMM GUI's (SWMMVis) rain gage overlay.
+
 **Lasso select**
 - Shift+Alt-drag on the map, or right-click and pick **Select with a lasso**, then drag a loop around what you want. Nodes inside it, pipes whose middle is inside, and subcatchments whose centre is inside are selected, ready for **Change all at once**. Hold Ctrl to add to what's already selected.
 - After the OpenSWMM GUI's (SWMMVis) lasso and polygon select.
