@@ -152,6 +152,7 @@ import { useResultsPlayback } from '../hooks/useResultsPlayback'
 import { AlertDialog, Button, Dialog, DialogContent, Tooltip, useToast } from '../components/ui'
 import { wgs84ToProject, ensureCrs, DEFAULT_CRS, projectToWgs84 } from '../lib/projection'
 import { meshResponseToCompactWgs, meshResponseToWgsGeoJson } from '../lib/meshGeoJson'
+import { contourLevels, meshContours, velocityArrows } from '../lib/meshOverlays'
 import {
   clearMeshAoi,
   getMeshSettings,
@@ -1414,6 +1415,53 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
         : null,
     [surfaceFlowWanted, velocity.data, displayTwodBinary],
   )
+
+  // Depth contours and velocity arrows over the 2D surface, for the shown time (contours
+  // also for the peaks view).
+  const showContours = usePref('mesh-contours', '0') === '1'
+  const showArrows = usePref('mesh-arrows', '0') === '1'
+  const overlayPeriod = showAllPeaks ? -1 : (displayTwodBinary?.period ?? displayTwodSnapshot?.period ?? null)
+  const overlayWanted = Boolean((showContours || (showArrows && hasVelocity)) && show2dDepthActive && !liveActive && overlayPeriod != null)
+  const overlayMesh = useMemo(
+    () => (overlayWanted ? (compactMeshWgs ?? meshResponseToCompactWgs(activeMesh, projectCrs)) : null),
+    [overlayWanted, compactMeshWgs, activeMesh, projectCrs],
+  )
+  const depthPeak = useQuery({
+    queryKey: ['2d-depth-peak', projectPath, project.data?.inp_path, runStatus?.status],
+    queryFn: async () => (await api.fetchTwoDEnvelopeBinary('depth')).value_max,
+    enabled: overlayWanted && showContours,
+    staleTime: Infinity,
+    retry: false,
+  })
+  const wantVel = showArrows && hasVelocity && overlayPeriod != null && overlayPeriod >= 0
+  const overlayData = useQuery({
+    queryKey: ['2d-overlay', projectPath, project.data?.inp_path, runStatus?.status, overlayPeriod, wantVel],
+    queryFn: async () => {
+      const p = overlayPeriod!
+      const [depth, vel] = await Promise.all([
+        p < 0 ? api.fetchTwoDEnvelopeBinary('depth') : api.fetchTwoDSnapshotBinary(p, 'depth'),
+        wantVel ? Promise.all([api.fetchTwoDSnapshotBinary(p, 'vx'), api.fetchTwoDSnapshotBinary(p, 'vy')]) : Promise.resolve(null),
+      ])
+      return { depth: depth.values, vx: vel?.[0].values ?? null, vy: vel?.[1].values ?? null }
+    },
+    enabled: overlayWanted,
+    staleTime: Infinity,
+    retry: false,
+    placeholderData: (prev) => prev,
+  })
+  const twodContours = useMemo(() => {
+    if (!overlayWanted || !showContours || !overlayMesh || !overlayData.data || depthPeak.data == null) return null
+    const k = usUnits ? 1 / 0.3048 : 1
+    const levels = contourLevels(depthPeak.data * k, usUnits)
+    return { lines: meshContours(overlayMesh, overlayData.data.depth, levels, k), unit: usUnits ? 'ft' : 'm' }
+  }, [overlayWanted, showContours, overlayMesh, overlayData.data, depthPeak.data, usUnits])
+  const twodArrows = useMemo(() => {
+    const d = overlayData.data
+    if (!overlayWanted || !showArrows || !overlayMesh || !d?.vx || !d.vy) return null
+    const points = velocityArrows(overlayMesh, d.vx, d.vy, d.depth, { scale: usUnits ? 1 / 0.3048 : 1 })
+    const speeds = points.features.map((f) => f.properties.speed).sort((a, b) => a - b)
+    return { points, max: speeds[Math.floor(speeds.length * 0.95)] ?? 1 }
+  }, [overlayWanted, showArrows, overlayMesh, overlayData.data, usUnits])
 
   const profile = useQuery({
     queryKey: ['profile', profileStart, profileEnd, profileVia.join(','), queryPeriod, snapshot.data?.period],
@@ -2705,6 +2753,10 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             if (!v) setSelectedBoundaryId(null)
           },
           onOpacity: (v) => setPref('mesh-opacity', String(v)),
+          contours: showContours,
+          onContours: (v: boolean) => setPref('mesh-contours', v ? '1' : '0'),
+          arrows: hasVelocity ? showArrows : undefined,
+          onArrows: hasVelocity ? (v: boolean) => setPref('mesh-arrows', v ? '1' : '0') : undefined,
         }
       : null,
     floodplain: IS_VIEWER
@@ -3117,6 +3169,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 surfaceFlow={surfaceFlow}
                 spill={spillDisplay}
                 flowShare={flowShareDisplay}
+                twodContours={twodContours}
+                twodArrows={twodArrows}
                 twodWaterLook={waterLook && !showAllPeaks}
                 twodWaterStrength={waterStrength}
                 twodVelocity={waterVelWanted && velocity.data && displayTwodBinary?.values && velocity.data.vx.length === displayTwodBinary.values.length ? velocity.data : null}
@@ -3543,7 +3597,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
               twodLegend={
                 twodVariable === 'depth'
                   ? undefined
-                  : { label: twodVariableInfo.label, unit: twodVariableUnit, gradient: surfaceCssGradient(twodVariable), zeroLabel: twodVariableInfo.zeroLabel }
+                  : { label: twodVariableInfo.label, unit: twodVariableUnit, gradient: surfaceCssGradient(twodVariable), zeroLabel: twodVariableInfo.zeroLabel, classes: twodVariableInfo.classes }
               }
               autoDepthMax={autoSymbology.depthMax}
               autoFlowMax={autoSymbology.flowMax}

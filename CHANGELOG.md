@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**2D flood hazard, water speed, contours and arrows**
+- After a 2D run, **Layers → 2D surface → Colour by** now offers **Flood hazard (H1–H6)**, **Water speed** and **Depth × velocity**. The hazard classes are the Australian AIDR curves, from "generally safe" (H1) to "buildings can fail" (H6), worked out from depth and speed together; the legend names each class. **Peak** shows each cell's worst over the run. Works in the web viewer too.
+- New switches under the 2D surface: **Depth contours** (lines of equal flood depth, in ft or m, labelled when zoomed in) and **Velocity arrows** (which way the water runs over the ground; bigger is faster). Both follow the time slider.
+- After the OpenSWMM GUI's (SWMMVis) 2D contour and vector layers; the hazard map is our own addition.
+
 **Strips under the profile**
 - Right-click a profile and pick strips under **Strips under the profile**: flow in each pipe, velocity, how full each pipe is (%) and the water depth at each node. Each strip shares the profile's distance axis and zoom, follows the time slider, shows the run's highest value as a dashed line, and reads out the value under the pointer. Your choice is remembered.
 - After the OpenSWMM GUI's (SWMMVis) profile attribute tracks.

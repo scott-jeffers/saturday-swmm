@@ -16,6 +16,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import { SPILL_AGE_RAMP } from '../../lib/spill'
 import { FLOW_SHARE_RAMP, FLOW_TIME_RAMP } from './FlowSharePanel'
 import { flowShareFeatures, type FlowShareLink } from '../../lib/flowShare'
+import { GLYPHS_URL } from '../../lib/gisSources'
 import type { Feature, FeatureCollection, Position } from 'geojson'
 import type {
   ModelNetwork,
@@ -205,6 +206,9 @@ interface NetworkMapProps {
   spill?: { particles: GeoJSON.FeatureCollection; paths: GeoJSON.FeatureCollection; release: [number, number][]; color?: 'where' | 'age' } | null
   /** Flow share and travel time: links drawn by their share of the flow, coloured by time or share, and the node it's for. */
   flowShare?: { links: Map<string, FlowShareLink>; node: string; colour: 'time' | 'share'; maxMinutes: number } | null
+  /** 2D depth contours (lines with a `level`) and velocity arrows (points with `speed`, `bearing`). */
+  twodContours?: { lines: GeoJSON.FeatureCollection; unit: string } | null
+  twodArrows?: { points: GeoJSON.FeatureCollection; max: number } | null
   /** Draw 2D flood depths as water (ripples, foam, caustics) rather than a colour ramp. */
   twodWaterLook?: boolean
   /** Water look strength: 0 is the default see-through water, 1 nearly opaque. */
@@ -1434,6 +1438,8 @@ export function NetworkMap({
   surfaceFlow = null,
   spill = null,
   flowShare = null,
+  twodContours = null,
+  twodArrows = null,
   twodWaterLook = false,
   twodWaterStrength = 0,
   twodVelocity = null,
@@ -3838,6 +3844,96 @@ export function NetworkMap({
       if (map.getLayer('flow-share-node')) map.setFilter('flow-share-node', ['==', 'id', flowShare?.node ?? ''])
     })
   }, [flowShare, links])
+
+  // 2D depth contours and velocity arrows, over the surface colours.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    return whenMapStyleReady(map, () => {
+      const empty: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+      const light = isLightBasemap(basemap)
+      if (!map.getSource('twod-contours')) map.addSource('twod-contours', { type: 'geojson', data: empty })
+      if (!map.getSource('twod-arrows')) map.addSource('twod-arrows', { type: 'geojson', data: empty })
+      if (!map.hasImage('twod-arrow')) {
+        // A white arrow pointing up (north); SDF so the layer can colour it.
+        const n = 32
+        const c = document.createElement('canvas')
+        c.width = c.height = n
+        const g = c.getContext('2d')
+        if (g) {
+          g.fillStyle = '#fff'
+          g.beginPath()
+          g.moveTo(16, 2)
+          g.lineTo(26, 14)
+          g.lineTo(19, 14)
+          g.lineTo(19, 30)
+          g.lineTo(13, 30)
+          g.lineTo(13, 14)
+          g.lineTo(6, 14)
+          g.closePath()
+          g.fill()
+          map.addImage('twod-arrow', g.getImageData(0, 0, n, n), { sdf: true })
+        }
+      }
+      if (!map.getLayer('twod-contours')) {
+        map.addLayer({
+          id: 'twod-contours',
+          type: 'line',
+          source: 'twod-contours',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': light ? '#0c4a6e' : '#e0f2fe', 'line-width': 1.1, 'line-opacity': 0.85 },
+        })
+        if (!map.getStyle()?.glyphs) map.setGlyphs(GLYPHS_URL)
+        map.addLayer({
+          id: 'twod-contours-label',
+          type: 'symbol',
+          source: 'twod-contours',
+          minzoom: 15,
+          layout: {
+            'symbol-placement': 'line',
+            'text-field': ['get', 'label'],
+            'text-font': ['Noto Sans Regular'],
+            'text-size': 10.5,
+            'symbol-spacing': 260,
+          },
+          paint: { 'text-color': light ? '#0c4a6e' : '#e0f2fe', 'text-halo-color': light ? '#ffffff' : '#0f172a', 'text-halo-width': 1.4 },
+        })
+      }
+      if (!map.getLayer('twod-arrows')) {
+        map.addLayer({
+          id: 'twod-arrows',
+          type: 'symbol',
+          source: 'twod-arrows',
+          layout: {
+            'icon-image': 'twod-arrow',
+            'icon-rotate': ['get', 'bearing'],
+            'icon-rotation-alignment': 'map',
+            'icon-allow-overlap': false,
+            'icon-padding': 1,
+            'icon-size': ['interpolate', ['linear'], ['get', 'rel'], 0, 0.32, 1, 0.8],
+          },
+          paint: {
+            'icon-color': light ? '#0f172a' : '#f8fafc',
+            'icon-halo-color': light ? 'rgba(255,255,255,0.85)' : 'rgba(15,23,42,0.85)',
+            'icon-halo-width': 1,
+            'icon-opacity': ['interpolate', ['linear'], ['get', 'rel'], 0, 0.55, 0.3, 0.95],
+          },
+        })
+      }
+      if (twodContours || twodArrows) for (const id of ['twod-contours', 'twod-contours-label', 'twod-arrows']) if (map.getLayer(id)) map.moveLayer(id)
+      ;(map.getSource('twod-contours') as GeoJSONSource).setData(
+        twodContours
+          ? { type: 'FeatureCollection', features: twodContours.lines.features.map((f) => ({ ...f, properties: { ...f.properties, label: `${f.properties?.level} ${twodContours.unit}` } })) }
+          : empty,
+      )
+      const top = Math.max(twodArrows?.max ?? 0, 1e-6)
+      ;(map.getSource('twod-arrows') as GeoJSONSource).setData(
+        twodArrows
+          ? { type: 'FeatureCollection', features: twodArrows.points.features.map((f) => ({ ...f, properties: { ...f.properties, rel: Math.min(1, Number(f.properties?.speed ?? 0) / top) } })) }
+          : empty,
+      )
+    })
+  }, [twodContours, twodArrows, basemap])
 
   // The stretch the profile is zoomed to: bright and thick, with the rest of
   // the route dimmed, so it is clear what the profile is showing.

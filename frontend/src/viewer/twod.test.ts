@@ -69,6 +69,15 @@ describe('2D package', () => {
     expect(Array.from(p3.extraValues('gw_depth', null))).toEqual([0.5])
     expect(Array.from(p3.extraValues('gw_depth', 1))).toEqual([1.5])
     expect(p3.faceSeriesResponse(0, 'gw_depth').values).toEqual([3, 1.5, 0.5])
-    expect(p3.metadata('x').variables.map((v) => v.id)).toEqual(['depth', 'vx', 'vy', 'gw_depth'])
+    expect(p3.metadata('x').variables.map((v) => v.id)).toEqual(['depth', 'vx', 'vy', 'gw_depth', 'speed', 'dv', 'hazard'])
+  })
+})
+
+describe('2D hazard classes', () => {
+  it('follow the AIDR curves, as the desktop app does', async () => {
+    const { hazardClass } = await import('./twod')
+    const d = [0.2, 0.4, 1.0, 0.25, 1.5, 3.0, 5.0]
+    const v = [1.0, 1.0, 0.3, 2.5, 0.6, 1.0, 0.0]
+    expect(d.map((x, i) => hazardClass(x, v[i]))).toEqual([1, 2, 3, 5, 4, 5, 6])
   })
 })
