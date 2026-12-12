@@ -549,6 +549,25 @@ export interface OutPeriodsResponse {
   peak_runoff_max?: number | null
 }
 
+/** Run-averaged hydraulics (GET /api/out/averages), for flow share and travel time. */
+export type OutAverages = {
+  link_ids: string[]
+  node_ids: string[]
+  /** Mean net flow, + from the link's first node to its second. */
+  link_mean_flow: number[]
+  link_mean_abs_flow: number[]
+  /** Flow-weighted mean |velocity| (ft/s or m/s). */
+  link_mean_speed: number[]
+  /** Share of the run the flow ran backwards. */
+  link_reversed_share: number[]
+  node_mean_lateral: number[]
+  node_mean_overflow: number[]
+  node_mean_volume: number[]
+  duration_hours: number
+  period_count: number
+  flow_units: string
+}
+
 export interface OutSnapshotResponse {
   period: number
   time?: string | null
@@ -1428,6 +1447,7 @@ export const api = {
   getOutSnapshot: (period: number) =>
     request<OutSnapshotResponse>(`/api/out/snapshot?period=${period}`),
   getOutEnvelope: () => request<OutSnapshotResponse>('/api/out/envelope'),
+  getOutAverages: () => request<OutAverages>('/api/out/averages'),
   getTwoDInfo: () => request<TwoDInfo>('/api/2d/info'),
   getTwoDMesh: (crs?: string) =>
     request<TwoDMeshResponse>(

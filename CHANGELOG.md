@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Where does the flow come from, and how long does it take?**
+- Right-click a node after a run and pick **Where does the flow here come from?** The pipes upstream that feed it light up, as wide as their share of its flow and coloured by how long the water takes to get there (blue quick, red slow). A card lists the biggest sources (the nodes where runoff and inflows enter) with their share and travel time. **Where does the flow from here go?** does the same downstream and lists the outfalls and flooded nodes it leaves through. Switch the colour to **Share** on the card, or flip between the two directions there.
+- These are averages over the whole run, not one moment: each pipe's mean net flow, and its length over its flow-weighted mean speed (so dry spells don't slow it down). Storage units add their mean volume over their mean outflow. Widths add up at confluences like the flow does. Pipes that ran backwards for part of the run are counted, and the card says so.
+- Works in Saturday-SWMM Online too. The idea is the OpenSWMM GUI's (SWMMVis) Flow Balance and Travel Time tools by Caleb Buahin.
+
 **Right-click menu**
 - "Add junction / outfall / storage unit here" now only shows with **Edit** on.
 

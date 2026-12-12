@@ -14,6 +14,8 @@ import { api } from '../../api/client'
 import maplibregl, { type GeoJSONSource, type Map as MapLibreMap } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { SPILL_AGE_RAMP } from '../../lib/spill'
+import { FLOW_SHARE_RAMP, FLOW_TIME_RAMP } from './FlowSharePanel'
+import { flowShareFeatures, type FlowShareLink } from '../../lib/flowShare'
 import type { Feature, FeatureCollection, Position } from 'geojson'
 import type {
   ModelNetwork,
@@ -201,6 +203,8 @@ interface NetworkMapProps {
   surfaceFlow?: SurfaceField | null
   /** A spill tracked on the 2D mesh: its particles now, the paths they took, and where it started. */
   spill?: { particles: GeoJSON.FeatureCollection; paths: GeoJSON.FeatureCollection; release: [number, number][]; color?: 'where' | 'age' } | null
+  /** Flow share and travel time: links drawn by their share of the flow, coloured by time or share, and the node it's for. */
+  flowShare?: { links: Map<string, FlowShareLink>; node: string; colour: 'time' | 'share'; maxMinutes: number } | null
   /** Draw 2D flood depths as water (ripples, foam, caustics) rather than a colour ramp. */
   twodWaterLook?: boolean
   /** Water look strength: 0 is the default see-through water, 1 nearly opaque. */
@@ -1429,6 +1433,7 @@ export function NetworkMap({
   meshOpacity = 1,
   surfaceFlow = null,
   spill = null,
+  flowShare = null,
   twodWaterLook = false,
   twodWaterStrength = 0,
   twodVelocity = null,
@@ -3776,6 +3781,63 @@ export function NetworkMap({
       )
     })
   }, [spill])
+
+  // Flow share: the links that carry the flow, as wide as their share, coloured
+  // by travel time (blue quick → red slow) or by share, and a ring on the node.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    return whenMapStyleReady(map, () => {
+      const empty: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+      if (!map.getSource('flow-share')) map.addSource('flow-share', { type: 'geojson', data: empty })
+      if (!map.getLayer('flow-share-casing')) {
+        // Width grows with the square root of the share, so small branches still show.
+        const width = (extra: number) =>
+          ['interpolate', ['linear'], ['zoom'], 10, ['+', 1 + extra, ['*', 6, ['sqrt', ['get', 'share']]]], 16, ['+', 2 + extra, ['*', 16, ['sqrt', ['get', 'share']]]]] as unknown as maplibregl.ExpressionSpecification
+        map.addLayer({
+          id: 'flow-share-casing',
+          type: 'line',
+          source: 'flow-share',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#0f172a', 'line-width': width(2), 'line-opacity': 0.45 },
+        })
+        map.addLayer({
+          id: 'flow-share',
+          type: 'line',
+          source: 'flow-share',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#2563eb', 'line-width': width(0), 'line-opacity': 0.95 },
+        })
+      }
+      if (map.getSource('nodes') && !map.getLayer('flow-share-node')) {
+        map.addLayer({
+          id: 'flow-share-node',
+          type: 'circle',
+          source: 'nodes',
+          filter: ['==', 'id', ''],
+          paint: {
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 8, 16, 14],
+            'circle-color': 'transparent',
+            'circle-stroke-width': 3,
+            'circle-stroke-color': '#0ea5e9',
+          },
+        })
+      }
+      if (flowShare) {
+        for (const id of ['flow-share-casing', 'flow-share', 'flow-share-node']) if (map.getLayer(id)) map.moveLayer(id)
+        const maxT = Math.max(flowShare.maxMinutes, 1e-6)
+        const timeRamp = FLOW_TIME_RAMP.flatMap((c, i) => [(i / (FLOW_TIME_RAMP.length - 1)) * maxT, c])
+        const shareRamp = FLOW_SHARE_RAMP.flatMap((c, i) => [i / (FLOW_SHARE_RAMP.length - 1), c])
+        const colour =
+          flowShare.colour === 'time'
+            ? ['case', ['<', ['get', 'minutes'], 0], '#9ca3af', ['interpolate', ['linear'], ['get', 'minutes'], ...timeRamp]]
+            : ['interpolate', ['linear'], ['get', 'share'], ...shareRamp]
+        map.setPaintProperty('flow-share', 'line-color', colour as maplibregl.ExpressionSpecification)
+      }
+      ;(map.getSource('flow-share') as GeoJSONSource).setData(flowShare ? flowShareFeatures(flowShare.links, links) : empty)
+      if (map.getLayer('flow-share-node')) map.setFilter('flow-share-node', ['==', 'id', flowShare?.node ?? ''])
+    })
+  }, [flowShare, links])
 
   // The stretch the profile is zoomed to: bright and thick, with the rest of
   // the route dimmed, so it is clear what the profile is showing.

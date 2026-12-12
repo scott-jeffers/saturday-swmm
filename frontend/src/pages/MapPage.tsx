@@ -38,8 +38,12 @@ import {
   Unplug,
   Waypoints,
   Droplets,
+  GitMerge,
+  GitFork,
 } from 'lucide-react'
 import { SpillPanel, type SpillSettings } from '../components/map/SpillPanel'
+import { FlowSharePanel, type FlowShareColour } from '../components/map/FlowSharePanel'
+import { flowShare } from '../lib/flowShare'
 import { decodeSpillFrames, projectSpillPipes, releaseFrames, spillFeatures, type SpillFrames, type SpillGroup } from '../lib/spill'
 import type { SavedSpill, SpillTraceSummary } from '../api/client'
 import {
@@ -1444,6 +1448,42 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile.data?.path_link_ids.join(','), profile.data?.total_length, profileZoom, linkFeatureById, showProfile])
 
+  // Flow share and travel time (right-click a node): run-averaged, so one fetch per run.
+  const [flowShareReq, setFlowShareReq] = useState<{ node: string; dir: 'up' | 'down' } | null>(null)
+  const [flowShareColour, setFlowShareColour] = useState<FlowShareColour>(() => (getPref('flow-share-colour') === 'share' ? 'share' : 'time'))
+  const outAverages = useQuery({
+    queryKey: ['out-averages', project.data?.inp_path, runStatus?.status],
+    queryFn: api.getOutAverages,
+    enabled: Boolean(flowShareReq && project.data?.has_out),
+    staleTime: Infinity,
+    retry: false,
+  })
+  const flowShareResult = useMemo(() => {
+    if (!flowShareReq || !outAverages.data || !network.data) return null
+    const linkEnds = new Map<string, [string, string]>()
+    const lengths = new Map<string, number>()
+    const nodeKind = new Map<string, string>()
+    for (const f of network.data.geojson.features) {
+      const p = f.properties ?? {}
+      if (p.object_type === 'node') nodeKind.set(String(p.id), String(p.node_kind ?? 'junction'))
+      else if (p.object_type === 'link' && p.from_node != null && p.to_node != null) {
+        linkEnds.set(String(p.id), [String(p.from_node), String(p.to_node)])
+        const L = Number(p.length)
+        if ((p.link_kind === 'conduit' || !p.link_kind) && Number.isFinite(L) && L > 0) lengths.set(String(p.id), L)
+      }
+    }
+    return flowShare({ linkEnds, lengths, nodeKind, averages: outAverages.data }, flowShareReq.node, flowShareReq.dir)
+  }, [flowShareReq, outAverages.data, network.data])
+  const flowShareDisplay = useMemo(() => {
+    if (!flowShareResult) return null
+    return {
+      links: flowShareResult.links,
+      node: flowShareResult.node,
+      colour: flowShareColour,
+      maxMinutes: flowShareResult.scaleMinutes,
+    }
+  }, [flowShareResult, flowShareColour])
+
   // The compared run's water levels along the profile: invert + its depth.
   const profileCompare = useMemo(() => {
     if (!comparing || !profile.data || !cmp.target) return null
@@ -2246,6 +2286,20 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
         items.push({ kind: 'separator' })
         items.push({ label: 'Select everything upstream', icon: <ArrowUpFromLine className="h-3.5 w-3.5" />, onSelect: () => traceSelect(t.id, 'up') })
         items.push({ label: 'Select everything downstream', icon: <ArrowDownToLine className="h-3.5 w-3.5" />, onSelect: () => traceSelect(t.id, 'down') })
+        items.push({
+          label: 'Where does the flow here come from?',
+          hint: hasOut ? 'run average' : 'run first',
+          icon: <GitMerge className="h-3.5 w-3.5" />,
+          disabled: !hasOut,
+          onSelect: () => setFlowShareReq({ node: t.id, dir: 'up' }),
+        })
+        items.push({
+          label: 'Where does the flow from here go?',
+          hint: hasOut ? 'run average' : 'run first',
+          icon: <GitFork className="h-3.5 w-3.5" />,
+          disabled: !hasOut,
+          onSelect: () => setFlowShareReq({ node: t.id, dir: 'down' }),
+        })
         items.push({ kind: 'separator' })
         items.push({
           label: 'Draw a link from here',
@@ -2971,6 +3025,25 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 <ProjectCrsControls projectPath={projectPath} className="border-0 bg-transparent p-0 shadow-none" />
               </DialogContent>
             </Dialog>
+            {flowShareReq && (
+              <FlowSharePanel
+                result={flowShareResult}
+                loading={outAverages.isLoading}
+                error={outAverages.error ? (outAverages.error instanceof Error ? outAverages.error.message : String(outAverages.error)) : null}
+                flowUnit={(outAverages.data?.flow_units || 'CFS').toLowerCase()}
+                colour={flowShareColour}
+                onColour={(c) => {
+                  setFlowShareColour(c)
+                  setPref('flow-share-colour', c)
+                }}
+                onDirection={(d) => setFlowShareReq((r) => (r ? { ...r, dir: d } : r))}
+                onPickNode={(id) => {
+                  setSelection({ object_type: 'node', id })
+                  setZoomNonce((n) => n + 1)
+                }}
+                onClose={() => setFlowShareReq(null)}
+              />
+            )}
             {spill && !spillHidden && (
               <SpillPanel
                 startLabel={spill.startLabel}
@@ -3010,6 +3083,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 meshOpacity={meshOpacity}
                 surfaceFlow={surfaceFlow}
                 spill={spillDisplay}
+                flowShare={flowShareDisplay}
                 twodWaterLook={waterLook && !showAllPeaks}
                 twodWaterStrength={waterStrength}
                 twodVelocity={waterVelWanted && velocity.data && displayTwodBinary?.values && velocity.data.vx.length === displayTwodBinary.values.length ? velocity.data : null}

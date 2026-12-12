@@ -335,6 +335,51 @@ export class SwmmOut {
     return (this.envelopeCache ??= this.computeEnvelope())
   }
 
+  /** Run-averaged hydraulics for flow share and travel time (same as GET /api/out/averages). */
+  averages() {
+    if (this.periods < 1) throw new OutError(400, 'Output has no reporting periods')
+    const n = this.periods
+    const w = new Array<number>(n).fill(n > 1 ? 1 / (n - 1) : 1)
+    if (n > 1) w[0] = w[n - 1] = 0.5 / (n - 1)
+    const nl = this.nLink
+    const nn = this.nNode
+    const qNet = new Array<number>(nl).fill(0)
+    const qAbs = new Array<number>(nl).fill(0)
+    const qv = new Array<number>(nl).fill(0)
+    const rev = new Array<number>(nl).fill(0)
+    const lat = new Array<number>(nn).fill(0)
+    const over = new Array<number>(nn).fill(0)
+    const vol = new Array<number>(nn).fill(0)
+    for (let p = 0; p < n; p++) {
+      const q = this.result('link', p, 0)
+      const v = this.result('link', p, 2)
+      for (let i = 0; i < nl; i++) {
+        const a = Math.abs(q[i])
+        qNet[i] += w[p] * q[i]
+        qAbs[i] += w[p] * a
+        qv[i] += w[p] * a * Math.abs(v[i])
+        if (q[i] < 0) rev[i] += w[p]
+      }
+      const la = this.result('node', p, 3)
+      const ov = this.result('node', p, 5)
+      const vo = this.result('node', p, 2)
+      for (let i = 0; i < nn; i++) {
+        lat[i] += w[p] * la[i]
+        over[i] += w[p] * ov[i]
+        vol[i] += w[p] * vo[i]
+      }
+    }
+    const r6 = (a: number[]) => a.map((x) => Number(x.toPrecision(6)))
+    return {
+      link_ids: this.linkIds, node_ids: this.nodeIds,
+      link_mean_flow: r6(qNet), link_mean_abs_flow: r6(qAbs),
+      link_mean_speed: r6(qAbs.map((a, i) => (a > 0 ? qv[i] / a : 0))),
+      link_reversed_share: r6(rev),
+      node_mean_lateral: r6(lat), node_mean_overflow: r6(over), node_mean_volume: r6(vol),
+      duration_hours: ((n - 1) * this.stepSec) / 3600, period_count: n, flow_units: this.flowUnits,
+    }
+  }
+
   /** Results for profiles: values at one period plus run maxima. */
   profileResults(period: number | null) {
     const depths = new Map<string, number>()

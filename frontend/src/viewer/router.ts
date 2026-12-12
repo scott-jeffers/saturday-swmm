@@ -651,6 +651,8 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
           return ok(requireOut(current()).snapshot(Number(q.get('period') ?? 0)))
         case '/api/out/envelope':
           return ok(requireOut(current()).envelope())
+        case '/api/out/averages':
+          return ok(requireOut(current()).averages())
       }
       // 2D mesh and results (from a .ss2d package)
       if (seg[0] === '2d') {
