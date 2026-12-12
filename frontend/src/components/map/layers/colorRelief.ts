@@ -13,6 +13,7 @@
  */
 
 import { addProtocol, type Map as MapLibreMap, type RasterTileSource } from 'maplibre-gl'
+import { fetchTilePixels } from './terrariumPixels'
 
 export type ReliefRampId = 'grey' | 'terrain' | 'earth' | 'viridis' | 'spectral'
 
@@ -104,15 +105,10 @@ export function heightRange(heights: ArrayLike<number>): [number, number] | null
 }
 
 async function tilePixels(url: string, signal?: AbortSignal): Promise<{ img: ImageData; px: Uint8ClampedArray; w: number; h: number }> {
-  const r = await fetch(url, { signal })
-  if (!r.ok) throw new Error(`Elevation tile ${r.status}`)
-  const bmp = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
-  const canvas = new OffscreenCanvas(bmp.width, bmp.height)
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-  ctx.drawImage(bmp, 0, 0)
-  bmp.close()
-  const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
-  return { img, px: img.data, w: canvas.width, h: canvas.height }
+  // Not via canvas readback: Safari's fingerprinting noise there throws heights off by hundreds of metres.
+  const { data, width, height } = await fetchTilePixels(url, { signal })
+  const img = new ImageData(data as Uint8ClampedArray<ArrayBuffer>, width, height)
+  return { img, px: img.data, w: width, h: height }
 }
 
 // ---------------------------------------------------------------- protocol
