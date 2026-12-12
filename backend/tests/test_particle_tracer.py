@@ -355,3 +355,29 @@ def test_a_2d_run_asks_for_the_coupling_flows_unless_the_model_chose():
     assert with_coupling_output(chose) == (chose, False)
     assert with_coupling_output(text.replace("REPORT_2D YES", "REPORT_2D NO"))[1] is False
     assert with_coupling_output("[OPTIONS]\n")[1] is False
+
+
+def test_the_tide_carries_a_spill_at_an_outfall_up_the_pipe():
+    m = strip_mesh()
+    net = chain()
+    times = np.arange(0, 301, 100.0)
+    # Flow runs inland, outfall → N0: a spill at the outfall rides up the pipes instead of leaving.
+    pf = PipeFrame(flow=np.array([-1.0, -1.0]), speed=np.array([1.0, 1.0]), volume=np.zeros(3))
+    res = run_trace(
+        m, times, still_surface(m, len(times)),
+        Release(points=np.zeros((0, 2)), node=2, particles=5),
+        TraceSettings(dispersion=Dispersion(kind="none")),
+        network=net, pipe_frame=lambda k: pf,
+    )
+    assert (res.state[1] == IN_PIPES).all()
+    np.testing.assert_allclose(res.pipe_pos[1, :, 0], 110.0)  # 100 m up from the outfall at x = 210
+    assert res.outfall_exits == {}
+    # With the flow going out to sea it leaves at once.
+    pf_out = PipeFrame(flow=np.array([1.0, 1.0]), speed=np.array([1.0, 1.0]), volume=np.zeros(3))
+    res = run_trace(
+        m, times, still_surface(m, len(times)),
+        Release(points=np.zeros((0, 2)), node=2, particles=5),
+        TraceSettings(dispersion=Dispersion(kind="none")),
+        network=net, pipe_frame=lambda k: pf_out,
+    )
+    assert res.outfall_exits == {2: 5}

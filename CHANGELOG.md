@@ -5,12 +5,17 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Right-click menu**
+- "Add junction / outfall / storage unit here" now only shows with **Edit** on.
+
 **Spill tracking on the 2D surface**
 - Right-click anywhere on a 2D model's surface (on open ground, a subcatchment, a pipe or a manhole) after a run and pick **Release a spill here**. Choose how many particles (500 to 5,000), whether they go in all at once or over 10 minutes to an hour, and whether turbulence spreads them, then **Track the spill**. The particles and the paths they took show on the map and move with the time slider, so you can play the spill like the flood.
 - The card says where the spill is at the time on the slider: on the water, stranded on dry ground or gone out of the model edge, and how long after release the first particles left. The spill is released at the time on the slider when you right-click.
 - The particles ride the flow the run saved across each cell edge, so they can't cross a wall, and they follow the water both ways: on the Norfolk king-tide example a spill drifts north-east, then comes back past where it started when the tide turns. Spreading is a random walk scaled by depth, speed and roughness (Elder).
 - This is Caleb Buahin's Particle Tracking from the OpenSWMM GUI (SWMMVis), ported to the app's backend. On Exton, 2,000 particles take about 4 seconds.
 - Particles go into the pipes where an inlet drains the surface and ride the pipe flow to the outfall, or come back up where a manhole overflows onto the street. In the pipes they show violet, and the card adds **In the pipes**, **Left through an outfall** and which outfalls they reached. Right-click a manhole, inlet or other node and pick **Release a spill into this node** to start a spill in the pipes. In a pipe a particle moves at the saved velocity and, with spreading on, spreads along it by Taylor dispersion; at a junction it takes a way out in proportion to the flow leaving; a storage unit or flooded node holds it as a mixed tank.
+- Saturday-SWMM Online plays a spill tracked on the desktop: the Norfolk example opens with **King tide up the storm drain**, seawater pushing in at outfall E143250 that rides the pipes inland, bubbles out of the inlets onto the street and drains back as the tide falls. Close the card to hide it; right-click the map and pick **Show the tracked spill** to bring it back. Other examples get one with `scripts/build_viewer_spill.py`.
+- A spill that reaches an outfall from the street, or starts there, now follows the flow: up the pipe when the tide is pushing in, out to sea otherwise. Only a particle that comes down a pipe to the outfall leaves at once.
 - To follow water between the pipes and the surface, a 2D run now also saves the flow between each cell and the pipes (OpenSWMM's COUPLING output, unless the model picks its own 2D outputs) and which node each mesh point is tied to. Run a 2D model again to track spills through its pipes; older results keep the spill on the surface and the card says why.
 
 **Colour for terrain shading**

@@ -41,7 +41,7 @@ import {
 } from 'lucide-react'
 import { SpillPanel, type SpillSettings } from '../components/map/SpillPanel'
 import { decodeSpillFrames, projectSpillPipes, spillFeatures, type SpillFrames } from '../lib/spill'
-import type { SpillTraceSummary } from '../api/client'
+import type { SavedSpill, SpillTraceSummary } from '../api/client'
 import {
   useMutation,
   useQuery,
@@ -1198,6 +1198,55 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     setSpillFrames(null)
     setSpillSummary(null)
   }, [runStatus?.status, project.data?.inp_path])
+  // The web viewer can't track a spill, but plays one tracked on the desktop and shipped with the example.
+  const [spillSaved, setSpillSaved] = useState<{ title: string; note?: string } | null>(null)
+  const spillDismissed = useRef<string | null>(null)
+  const savedSpill = useQuery({
+    queryKey: ['saved-spill', twodInfo.data?.output_file, project.data?.inp_path, runStatus?.status],
+    queryFn: api.savedSpill,
+    enabled: IS_VIEWER && hasTwoDResults,
+    retry: false,
+    staleTime: Infinity,
+  })
+  const loadSpillFrames = async (summary: SpillTraceSummary) => {
+    const buf = await api.fetchSpillFrames()
+    const frames = decodeSpillFrames(buf, summary.frame_count, summary.particle_count)
+    setSpillFrames(
+      summary.tracks_pipes
+        ? projectSpillPipes(frames, summary.pipe_origin ?? [0, 0], (x, y) => projectToWgs84(x, y, projectCrs) as [number, number])
+        : frames,
+    )
+    setSpillSummary(summary)
+  }
+  const showSavedSpill = async (s: SavedSpill) => {
+    const xy = s.release.xy
+    setSpill({ xy, lngLat: projectToWgs84(xy[0], xy[1], projectCrs) as [number, number], startSec: s.release.start_sec, startLabel: s.release.start_label, node: s.release.node ?? undefined })
+    setSpillSaved({ title: s.title, note: s.note })
+    setSpillFrames(null)
+    setSpillSummary(null)
+    setSpillError(null)
+    try {
+      await loadSpillFrames(s.summary)
+    } catch (e) {
+      setSpillError(e instanceof Error ? e.message : String(e))
+    }
+  }
+  useEffect(() => {
+    const s = savedSpill.data
+    if (!IS_VIEWER) return
+    if (!s) {
+      // Another run, without one: put the old one away.
+      if (spillSaved) {
+        setSpill(null)
+        setSpillSaved(null)
+        setSpillFrames(null)
+        setSpillSummary(null)
+      }
+      return
+    }
+    if (spillDismissed.current !== s.title) void showSavedSpill(s)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedSpill.data])
   const runSpill = async (o: SpillSettings) => {
     if (!spill) return
     setSpillRunning(true)
@@ -1211,14 +1260,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
         particles: o.particles,
         dispersion: o.spread ? 'elder' : 'none',
       })
-      const buf = await api.fetchSpillFrames()
-      const frames = decodeSpillFrames(buf, summary.frame_count, summary.particle_count)
-      setSpillFrames(
-        summary.tracks_pipes
-          ? projectSpillPipes(frames, summary.pipe_origin ?? [0, 0], (x, y) => projectToWgs84(x, y, projectCrs) as [number, number])
-          : frames,
-      )
-      setSpillSummary(summary)
+      await loadSpillFrames(summary)
       setShowAllPeaks(false)
     } catch (e) {
       setSpillError(e instanceof Error ? e.message : String(e))
@@ -1227,6 +1269,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     }
   }
   const closeSpill = () => {
+    if (spillSaved) spillDismissed.current = spillSaved.title
+    setSpillSaved(null)
     setSpill(null)
     setSpillFrames(null)
     setSpillSummary(null)
@@ -2052,7 +2096,9 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     const spillItem: MenuItem | null =
       !IS_VIEWER && hasTwoDResults
         ? { label: 'Release a spill here', hint: '2D', icon: <Droplets className="h-3.5 w-3.5" />, onSelect: () => startSpill() }
-        : null
+        : IS_VIEWER && savedSpill.data && !spill
+          ? { label: 'Show the tracked spill', icon: <Droplets className="h-3.5 w-3.5" />, onSelect: () => void showSavedSpill(savedSpill.data!) }
+          : null
     // Into a manhole or inlet: followed through the pipes, and back onto the surface where they overflow.
     const nodeSpillItem = (id: string): MenuItem | null =>
       !IS_VIEWER && hasTwoDResults
@@ -2272,7 +2318,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       ['outfall', 'Add outfall here', <Triangle key="o" className="h-3.5 w-3.5" />],
       ['storage', 'Add storage unit here', <Hexagon key="s" className="h-3.5 w-3.5" />],
     ] as const)
-      items.push({ label, icon, onSelect: () => createNode.mutate({ node_kind: k, x, y, elevation: 0, max_depth: 0 }) })
+      // Adding objects is editing: only offered with Edit on.
+      if (mapMode === 'edit') items.push({ label, icon, onSelect: () => createNode.mutate({ node_kind: k, x, y, elevation: 0, max_depth: 0 }) })
     if (spillItem) items.push({ kind: 'separator' }, spillItem)
     if (!IS_VIEWER) {
       items.push({ kind: 'separator' })
@@ -2902,6 +2949,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
               <SpillPanel
                 startLabel={spill.startLabel}
                 nodeId={spill.node}
+                saved={spillSaved}
                 running={spillRunning}
                 error={spillError}
                 summary={spillSummary}

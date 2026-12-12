@@ -109,6 +109,10 @@ class PipeWalker:
         self.link = np.full(n, -1, dtype=np.int64)
         self.node = np.full(n, -1, dtype=np.int64)
         self.s = np.zeros(n)
+        # Whether the particle reached its node down a link: only then does an outfall take it out
+        # of the model. One put at an outfall (released there, or drained in from the surface)
+        # follows the flow, inland when the tide pushes back up the pipe.
+        self.arrived = np.zeros(n, dtype=bool)
         self.outfall_counts: dict[int, int] = {}
         self._mesh_xy: Optional[np.ndarray] = None  # (nt, 3, 2) for placing surfaced particles
 
@@ -118,11 +122,13 @@ class PipeWalker:
     # ---- placing ----
 
     def place_at_node(self, idx: np.ndarray, node: int) -> None:
+        self.arrived[idx] = False
         self.link[idx] = -1
         self.node[idx] = node
         self.s[idx] = 0.0
 
     def place_at_nodes(self, idx: np.ndarray, nodes: np.ndarray) -> None:
+        self.arrived[idx] = False
         self.link[idx] = -1
         self.node[idx] = nodes
         self.s[idx] = 0.0
@@ -176,7 +182,7 @@ class PipeWalker:
                 sigma = np.sqrt(2.0 * TAYLOR * float(net.depth[li0]) * a * rem)  # type: ignore[index]
                 rem = max(0.0, rem + float(self.rng.standard_normal()) * sigma / a)
             for _ in range(10_000):
-                if self.link[i] < 0 and net.outfall[self.node[i]]:
+                if self.link[i] < 0 and net.outfall[self.node[i]] and self.arrived[i]:
                     nd = int(self.node[i])
                     outfall.append(i)
                     self.outfall_counts[nd] = self.outfall_counts.get(nd, 0) + 1
@@ -193,6 +199,7 @@ class PipeWalker:
                             break
                         self.node[i] = net.link_to[li] if q[li] > 0 else net.link_from[li]
                         self.link[i] = -1
+                        self.arrived[i] = True
                         continue
                     if vi == 0:
                         rem = 0.0
@@ -206,6 +213,7 @@ class PipeWalker:
                     rem -= (end - self.s[i]) / vi
                     self.node[i] = net.link_to[li] if vi > 0 else net.link_from[li]
                     self.link[i] = -1
+                    self.arrived[i] = True
                     continue
                 # At a node.
                 nd = int(self.node[i])
@@ -216,6 +224,9 @@ class PipeWalker:
                 up_q = np.maximum(up[deliver], 0.0) if deliver is not None and len(deliver) else np.zeros(0)
                 total = float(leaving.sum() + up_q.sum())
                 if total <= 1e-9:
+                    if net.outfall[nd]:  # nothing goes inland: out to sea
+                        self.arrived[i] = True
+                        continue
                     rem = 0.0  # nothing leaves: it waits here
                     break
                 vol = float(pf.volume[nd])
