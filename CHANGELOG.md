@@ -5,8 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**3D pipes show how full they are**
+- With **3D pipes** on, the water inside each pipe is now cut flat at its level, so a half-full pipe shows a half-circle of water, and the surface slopes from one end to the other as the depths at the two manholes differ. Before, every wet pipe was drawn full with a fainter colour for less water.
+- After the OpenSWMM GUI's (SWMMVis) 3D pipe fullness.
+
 **Measured data from USGS stream gauges**
-- **Results → Calibration → From a USGS stream gauge**: **Find gauges near** the chosen pipe, node or subcatchment lists the USGS gauges within 15 km, nearest first. **Load** fetches that gauge's readings for the run's dates (flow in the model's flow unit, or gage height in ft or m) straight into the measured data, ready for the fit numbers and **Save with project**. Works in the web viewer too.
+- **Results → Calibration → From a USGS stream gauge**: **Find gauges near** the chosen pipe, node or subcatchment lists the USGS gauges within 15 km, nearest first. **Load** fetches that gauge's readings for the run's dates (flow in the model's flow unit, or gage height in ft or m) straight into the measured data, ready for the fit numbers and **Save with project**.
 - After the OpenSWMM GUI's (SWMMVis) USGS gauge download.
 
 **All rain gages on one chart**
