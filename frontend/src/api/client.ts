@@ -670,6 +670,46 @@ export interface TwoDPeriodsResponse {
   peak_flooded_area?: number | null
 }
 
+/** A spill released on the 2D mesh and tracked through the saved run (POST /api/2d/spill). */
+export interface SpillTraceRequest {
+  /** Release points in the model's coordinates. */
+  points: [number, number][]
+  /** Seconds after the first saved 2D frame. */
+  start_sec: number
+  /** Seconds the release lasts; 0 = all at once. */
+  duration_sec: number
+  particles: number
+  dispersion: 'none' | 'elder'
+  seed?: number
+  /** Release into this node (manhole, inlet) instead, and follow it through the pipes. */
+  node?: string
+}
+
+export interface SpillTraceSummary {
+  particle_count: number
+  frame_count: number
+  times_sec: number[]
+  /** Particles in each state at each frame. */
+  counts: Record<
+    'pending' | 'active' | 'stranded' | 'exited_edge' | 'exited_pipes' | 'unplaced' | 'in_pipes' | 'exited_outfall',
+    number[]
+  >
+  first_exit_sec: number | null
+  median_exit_sec: number | null
+  dispersion: string
+  tracks_pipes: boolean
+  held_warnings: number
+  unplaced: number
+  elapsed_sec: number
+  triangle_count: number
+  /** Pipe positions in the frames are model units relative to this point. */
+  pipe_origin?: [number, number]
+  /** Why particles aren't followed through the pipes (null when they are). */
+  pipes_note?: string | null
+  /** Outfalls particles left through, most first. */
+  outfalls?: { id: string; particles: number }[]
+}
+
 export interface TwoDMetadata {
   path: string
   period_count: number
@@ -1418,6 +1458,24 @@ export const api = {
     ),
   getTwoDFaceInfo: (faceIndex: number) =>
     request<TwoDFaceInfo>(`/api/2d/faces/${faceIndex}`),
+  runSpill: (body: SpillTraceRequest) =>
+    request<SpillTraceSummary>('/api/2d/spill', { method: 'POST', body: JSON.stringify(body) }),
+  /** The last spill: int32 triangle[F·N] | float32 (w1, w2)[F·N] | uint8 state[F·N]. */
+  fetchSpillFrames: async (signal?: AbortSignal): Promise<ArrayBuffer> => {
+    const res = await fetch('/api/2d/spill/frames', { signal })
+    if (!res.ok) {
+      let message = res.statusText
+      try {
+        const body = (await res.json()) as { detail?: unknown }
+        if (typeof body.detail === 'string') message = body.detail
+      } catch {
+        /* ignore */
+      }
+      throw new ApiError(res.status, message, message)
+    }
+    return res.arrayBuffer()
+  },
+  clearSpill: () => request<{ ok: boolean }>('/api/2d/spill', { method: 'DELETE' }),
   fetchTwoDSnapshotBinary: (period: number, variable = 'depth', signal?: AbortSignal) =>
     requestBinarySnapshot(
       `/api/2d/snapshot/binary?period=${period}&variable=${encodeURIComponent(variable)}`,

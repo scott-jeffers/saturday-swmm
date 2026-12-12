@@ -198,6 +198,8 @@ interface NetworkMapProps {
   meshOpacity?: number
   /** 2D velocity + depth for the current period: animates surface flow. */
   surfaceFlow?: SurfaceField | null
+  /** A spill tracked on the 2D mesh: its particles now, the paths they took, and where it started. */
+  spill?: { particles: GeoJSON.FeatureCollection; paths: GeoJSON.FeatureCollection; release: [number, number][] } | null
   /** Draw 2D flood depths as water (ripples, foam, caustics) rather than a colour ramp. */
   twodWaterLook?: boolean
   /** Water look strength: 0 is the default see-through water, 1 nearly opaque. */
@@ -1425,6 +1427,7 @@ export function NetworkMap({
   showLabels = false,
   meshOpacity = 1,
   surfaceFlow = null,
+  spill = null,
   twodWaterLook = false,
   twodWaterStrength = 0,
   twodVelocity = null,
@@ -3711,6 +3714,63 @@ export function NetworkMap({
       profileLinkIds.length ? ['in', 'id', ...profileLinkIds] : ['==', 'id', ''],
     )
   }, [profileNodeIds, profileLinkIds])
+
+  // A spill on the 2D mesh: the paths drawn faint, the particles on top, and a
+  // ring where it was released.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    return whenMapStyleReady(map, () => {
+      const empty: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+      for (const id of ['spill-paths', 'spill-particles', 'spill-release'])
+        if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: empty })
+      if (!map.getLayer('spill-paths')) {
+        map.addLayer({
+          id: 'spill-paths',
+          type: 'line',
+          source: 'spill-paths',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#f97316', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.6, 17, 1.6], 'line-opacity': 0.28 },
+        })
+        map.addLayer({
+          id: 'spill-particles',
+          type: 'circle',
+          source: 'spill-particles',
+          paint: {
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 1.8, 17, 4],
+            // On the water: bright orange. Stranded on dry ground: brown. In the pipes: violet.
+            'circle-color': ['match', ['get', 'state'], 2, '#92400e', 6, '#8b5cf6', '#f97316'],
+            'circle-stroke-color': '#1f2937',
+            'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, 0.3, 17, 0.8],
+            'circle-opacity': 0.95,
+          },
+        })
+        map.addLayer({
+          id: 'spill-release',
+          type: 'circle',
+          source: 'spill-release',
+          paint: {
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 6, 17, 11],
+            'circle-color': 'transparent',
+            'circle-stroke-color': '#dc2626',
+            'circle-stroke-width': 2.5,
+          },
+        })
+      }
+      // Above the node icons, so particles in the pipes and at manholes show.
+      if (spill) {
+        const ids = map.getStyle().layers.map((l) => l.id)
+        if (ids[ids.length - 1] !== 'spill-release') for (const id of ['spill-particles', 'spill-release']) map.moveLayer(id)
+      }
+      ;(map.getSource('spill-paths') as GeoJSONSource).setData(spill?.paths ?? empty)
+      ;(map.getSource('spill-particles') as GeoJSONSource).setData(spill?.particles ?? empty)
+      ;(map.getSource('spill-release') as GeoJSONSource).setData(
+        spill
+          ? { type: 'FeatureCollection', features: spill.release.map((c) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: c } })) }
+          : empty,
+      )
+    })
+  }, [spill])
 
   // The stretch the profile is zoomed to: bright and thick, with the rest of
   // the route dimmed, so it is clear what the profile is showing.
