@@ -1,0 +1,96 @@
+[TITLE]
+;;Converted from a SWMM 4.4 EXTRAN deck by Saturday-SWMM tools/swmm4-convert
+T6 swmm4-lean test bank
+swmm4-lean engine/extran
+
+[OPTIONS]
+FLOW_UNITS           CFS
+INFILTRATION         HORTON
+FLOW_ROUTING         DYNWAVE
+LINK_OFFSETS         DEPTH
+MIN_SLOPE            0
+ALLOW_PONDING        NO
+SKIP_STEADY_STATE    NO
+START_DATE           01/01/1994
+START_TIME           00:00:00
+REPORT_START_DATE    01/01/1994
+REPORT_START_TIME    00:00:00
+END_DATE             01/01/1994
+END_TIME             12:00:00
+SWEEP_START          01/01
+SWEEP_END            12/31
+DRY_DAYS             0
+REPORT_STEP          00:05:00
+WET_STEP             00:05:00
+DRY_STEP             01:00:00
+ROUTING_STEP         10
+INERTIAL_DAMPING     PARTIAL
+NORMAL_FLOW_LIMITED  BOTH
+FORCE_MAIN_EQUATION  H-W
+VARIABLE_STEP        0.75
+LENGTHENING_STEP     0
+MIN_SURFAREA         12.57
+MAX_TRIALS           8
+HEAD_TOLERANCE       0.005
+SYS_FLOW_TOL         5
+LAT_FLOW_TOL         5
+
+[JUNCTIONS]
+;;Name           Elevation  MaxDepth   InitDepth  SurDepth   Aponded
+69               102        13         0          0          0
+71               115        7          0          0          0
+
+[OUTFALLS]
+;;Name           Elevation  Type       Stage Data       Gated    Route To
+72               113        FREE                        NO      
+
+[STORAGE]
+;;Name           Elev.      MaxDepth   InitDepth  Shape      Curve/Params
+70               100        15         0          FUNCTIONAL 0          0          150
+
+[CONDUITS]
+;;Name           From Node        To Node          Length     Roughness  InOffset   OutOffset  InitFlow   MaxFlow
+690              69               70               400        0.013      0          0          0          0
+710              71               72               400        0.013      0          0          0          0
+
+[PUMPS]
+;;Name           From Node        To Node          Pump Curve       Status   Sartup Shutoff
+P1               70               71               PC1              ON       0      0
+
+[XSECTIONS]
+;;Link           Shape        Geom1      Geom2      Geom3      Geom4      Barrels
+690              CIRCULAR     2          0          0          0          1
+710              CIRCULAR     2          0          0          0          1
+
+[INFLOWS]
+;;Node           Constituent      Time Series      Type     Mfactor  Sfactor  Baseline Pattern
+69               FLOW             K3_69            FLOW     1.0      1.0      0
+
+[TIMESERIES]
+;;Name           Time       Value
+K3_69            0          0
+K3_69            0.5        0
+K3_69            2          5
+K3_69            6.5        0
+K3_69            12         0
+
+[CURVES]
+;;Name           Type      X-Value    Y-Value
+PC1              Pump2     2          1
+PC1                        4          3
+PC1                        15         6
+
+[REPORT]
+INPUT      NO
+CONTROLS   NO
+SUBCATCHMENTS ALL
+NODES ALL
+LINKS ALL
+
+[COORDINATES]
+;;Node           X-Coord            Y-Coord
+69               0                  0
+70               100                0
+71               200                0
+72               300                0
+

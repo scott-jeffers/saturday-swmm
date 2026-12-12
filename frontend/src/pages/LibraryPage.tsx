@@ -386,11 +386,13 @@ function ModelCard({ m, repo, branch, busy, disabled, onOpen }: { m: LibraryMode
       {facts.length > 0 && <p className="m-0 mt-2 text-[11px] text-muted">{facts.join(' · ')}</p>}
       {(m.g?.length || m.out || m.rpt || m.rz) && (
         <div className="mt-2 flex flex-wrap gap-1">
-          {m.rz && (
+          {m.s4 ? (
+            <Tag strong title={swmm4Title(m.s4, m.u)}>From SWMM 4</Tag>
+          ) : m.rz ? (
             <Tag strong title="The library’s .inp of this XPSWMM model is empty. This copy was converted again from the .xp and runs in SWMM 5.">
               Rescued
             </Tag>
-          )}
+          ) : null}
           {m.rzPartial ? <Tag title="XP-RAFTS hydrology model: the network layout came over, pipe sizes and inflows are placeholders.">Layout only</Tag> : m.rzDry ? <Tag title="The .xp file has no inflow SWMM can read, so the run is dry.">Network only</Tag> : null}
           {m.out ? <Tag strong>Results</Tag> : m.rpt ? <Tag>Report</Tag> : null}
           {(m.g ?? []).slice(0, 5).map((t) => (
@@ -406,9 +408,9 @@ function ModelCard({ m, repo, branch, busy, disabled, onOpen }: { m: LibraryMode
         {m.rz && (
           <a
             href={rescueUrl(m.rz, '.zip')}
-            download={`${m.rz}.zip`}
+            download={`${m.rz.split('/').pop()}.zip`}
             className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-muted hover:bg-fg/[0.06] hover:text-fg"
-            title="Download a package: the original .xp, the converted .inp and report, and notes on every repair"
+            title={m.s4 ? 'Download a package: the original SWMM 4 deck, the converted .inp and report, the SWMM 4.4H output and notes on every approximation' : 'Download a package: the original .xp, the converted .inp and report, and notes on every repair'}
           >
             <Download className="h-3.5 w-3.5" /> Package
           </a>
@@ -418,13 +420,20 @@ function ModelCard({ m, repo, branch, busy, disabled, onOpen }: { m: LibraryMode
             <BookOpen className="h-3.5 w-3.5" /> Summary
           </a>
         )}
-        <a href={githubUrl(repo, branch, m.p)} target="_blank" rel="noreferrer" className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-muted hover:bg-fg/[0.06] hover:text-fg" title="View on GitHub">
+        <a href={githubUrl(repo, branch, m.s4?.sp ?? m.p)} target="_blank" rel="noreferrer" className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-muted hover:bg-fg/[0.06] hover:text-fg" title="View on GitHub">
           <ExternalLink className="h-3.5 w-3.5" />
         </a>
       </div>
     </li>
   )
   return blocked ? <Tooltip content={blocked} side="top">{card}</Tooltip> : card
+}
+
+function swmm4Title(s4: NonNullable<LibraryModel['s4']>, u?: string): string {
+  const unit = u === 'CMS' ? 'm' : 'ft'
+  const base = `Converted to SWMM 5 from the SWMM 4 EXTRAN deck ${s4.sp.split('/').pop()}.`
+  if (s4.dh == null) return base
+  return `${base} Against a SWMM 4.4H run, 9 in 10 junction peaks are within ${s4.dh} ${unit}${s4.dq != null ? `; peak flows differ by ${s4.dq}% (median)` : ''}.`
 }
 
 function Tag({ children, strong, title }: { children: React.ReactNode; strong?: boolean; title?: string }) {

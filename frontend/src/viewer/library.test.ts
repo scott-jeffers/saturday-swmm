@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyRescue, BUILTIN_LIBRARY, EMPTY_FILTER, matches, parseRepo, rawUrl, unopenableReason, type LibraryModel } from './library'
+import { applyRescue, BUILTIN_LIBRARY, EMPTY_FILTER, folderOf, matches, parseRepo, rawUrl, rescueUrl, unopenableReason, type LibraryModel } from './library'
 
 const lid: LibraryModel = { p: 'LID/lid2_evap timeseries.inp', t: 'LID with evaporation', u: 'CFS', r: 'DYNWAVE', n: 1, s: 2, st: 'ok', g: ['lid'], rpt: '.rpt', out: '.out', md: 1 }
 const big: LibraryModel = { p: 'SWMM5_NCIMM/12350_H_Elements.inp', u: 'CMS', r: 'DYNWAVE', n: 6153, l: 6239, st: 'warn', g: ['pumps', 'storage'] }
@@ -50,5 +50,24 @@ describe('XPSWMM rescue', () => {
     const [chute, forbob] = applyRescue(cat('someone/else')).models
     expect(chute.rz).toBeUndefined()
     expect(unopenableReason(forbob)).toBeNull()
+  })
+})
+
+describe('SWMM 4 decks', () => {
+  const cat = (repo: string) => ({ repo, branch: 'master', title: '', count: 1, models: [{ p: 'XPSWMM/0308.inp' }] })
+  it('adds the converted EXTRAN decks to the built-in library', () => {
+    const out = applyRescue(cat(BUILTIN_LIBRARY.repo))
+    const exam1 = out.models.find((m) => m.p === 'SWMM4_january/EXAM1.inp')!
+    expect(out.count).toBe(out.models.length)
+    expect(exam1.s4?.sp).toBe('SWMM4_january/EXAM1.DAT')
+    expect(exam1.rz).toBe('SWMM4/SWMM4_january/EXAM1')
+    expect(exam1.out).toBe('.out')
+    expect(folderOf(exam1)).toBe('SWMM4_january')
+    expect(unopenableReason(exam1)).toBeNull()
+    expect(rescueUrl(exam1.rz!, '.zip')).toMatch(/library\/rescued\/SWMM4\/SWMM4_january\/EXAM1\.zip$/)
+    expect(rescueUrl('CHUTE2', '.inp')).toMatch(/library\/rescued\/XPSWMM\/CHUTE2\.inp$/)
+  })
+  it('only in the built-in library', () => {
+    expect(applyRescue(cat('someone/else')).models).toHaveLength(1)
   })
 })

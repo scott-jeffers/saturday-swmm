@@ -1,0 +1,105 @@
+[TITLE]
+;;Converted from a SWMM 4.4 EXTRAN deck by Saturday-SWMM tools/swmm4-convert
+SWMM QA Input file-dw_3_pipe.inp
+Three pipes with one steep slope.
+
+[OPTIONS]
+FLOW_UNITS           CFS
+INFILTRATION         HORTON
+FLOW_ROUTING         DYNWAVE
+LINK_OFFSETS         DEPTH
+MIN_SLOPE            0
+ALLOW_PONDING        NO
+SKIP_STEADY_STATE    NO
+START_DATE           01/01/1990
+START_TIME           00:00:00
+REPORT_START_DATE    01/01/1990
+REPORT_START_TIME    00:00:00
+END_DATE             01/01/1990
+END_TIME             10:00:00
+SWEEP_START          01/01
+SWEEP_END            12/31
+DRY_DAYS             0
+REPORT_STEP          00:05:00
+WET_STEP             00:05:00
+DRY_STEP             01:00:00
+ROUTING_STEP         10
+INERTIAL_DAMPING     PARTIAL
+NORMAL_FLOW_LIMITED  BOTH
+FORCE_MAIN_EQUATION  H-W
+VARIABLE_STEP        0.75
+LENGTHENING_STEP     0
+MIN_SURFAREA         7.06
+MAX_TRIALS           8
+HEAD_TOLERANCE       0.005
+SYS_FLOW_TOL         5
+LAT_FLOW_TOL         5
+
+[JUNCTIONS]
+;;Name           Elevation  MaxDepth   InitDepth  SurDepth   Aponded
+j1               1000       5          0          0          0
+j3               995        5          0          0          0
+j4               1010       5          0          0          0
+j5               1005       5          0          0          0
+j6               990        5          0          0          0
+
+[OUTFALLS]
+;;Name           Elevation  Type       Stage Data       Gated    Route To
+j2               987        FREE                        NO      
+
+[CONDUITS]
+;;Name           From Node        To Node          Length     Roughness  InOffset   OutOffset  InitFlow   MaxFlow
+c1               j1               j3               400        0.01       0          0          0          0
+c3               j4               j5               200        0.01       0          0          0          0
+c2               j3               j6               400        0.01       0          0          0          0
+c4               j5               j6               200        0.01       0          0          0          0
+c5               j6               j2               150        0.01       0          0          0          0
+
+[XSECTIONS]
+;;Link           Shape        Geom1      Geom2      Geom3      Geom4      Barrels
+c1               CIRCULAR     2          0          0          0          1
+c3               CIRCULAR     2          0          0          0          1
+c2               CIRCULAR     2          0          0          0          1
+c4               CIRCULAR     2          0          0          0          1
+c5               CIRCULAR     4          0          0          0          1
+
+[INFLOWS]
+;;Node           Constituent      Time Series      Type     Mfactor  Sfactor  Baseline Pattern
+j1               FLOW             K3_j1            FLOW     1.0      1.0      0
+j4               FLOW             K3_j4            FLOW     1.0      1.0      0
+
+[TIMESERIES]
+;;Name           Time       Value
+K3_j1            0          0
+K3_j1            1          0
+K3_j1            3.5        6.6667
+K3_j1            4          8
+K3_j1            5          4.75
+K3_j1            6          1.5
+K3_j1            7          1.15
+K3_j1            10         0.1
+K3_j4            0          0
+K3_j4            1          0
+K3_j4            3.5        3.2
+K3_j4            4          3.2
+K3_j4            5          1.6
+K3_j4            6          0.8
+K3_j4            7          0
+K3_j4            10         0
+
+[REPORT]
+INPUT      NO
+CONTROLS   NO
+SUBCATCHMENTS ALL
+NODES ALL
+LINKS ALL
+
+[COORDINATES]
+;;Node           X-Coord            Y-Coord
+j1               7                  5
+j2               7                  5
+j3               7                  5
+j4               7                  5
+j5               7                  5
+j6               7                  5
+

@@ -1,0 +1,107 @@
+[TITLE]
+;;Converted from a SWMM 4.4 EXTRAN deck by Saturday-SWMM tools/swmm4-convert
+EXTRAN EXAMPLE 17. FLOW ROUTING THROUGH A DETENTION POND.
+  USE BEDIENT-HUBER EXAMPLE 6.10, PAGE 378.
+
+[OPTIONS]
+FLOW_UNITS           CMS
+INFILTRATION         HORTON
+FLOW_ROUTING         DYNWAVE
+LINK_OFFSETS         DEPTH
+MIN_SLOPE            0
+ALLOW_PONDING        NO
+SKIP_STEADY_STATE    NO
+START_DATE           08/02/1941
+START_TIME           00:00:00
+REPORT_START_DATE    08/02/1941
+REPORT_START_TIME    00:00:00
+END_DATE             08/02/1941
+END_TIME             05:00:00
+SWEEP_START          01/01
+SWEEP_END            12/31
+DRY_DAYS             0
+REPORT_STEP          00:05:00
+WET_STEP             00:05:00
+DRY_STEP             01:00:00
+ROUTING_STEP         10
+INERTIAL_DAMPING     PARTIAL
+NORMAL_FLOW_LIMITED  BOTH
+FORCE_MAIN_EQUATION  H-W
+VARIABLE_STEP        0.75
+LENGTHENING_STEP     0
+MIN_SURFAREA         100
+MAX_TRIALS           8
+HEAD_TOLERANCE       0.005
+SYS_FLOW_TOL         5
+LAT_FLOW_TOL         5
+
+[JUNCTIONS]
+;;Name           Elevation  MaxDepth   InitDepth  SurDepth   Aponded
+
+[OUTFALLS]
+;;Name           Elevation  Type       Stage Data       Gated    Route To
+30002            -1         FREE                        NO      
+
+[STORAGE]
+;;Name           Elev.      MaxDepth   InitDepth  Shape      Curve/Params
+30001            0          10         0          TABULAR    ST_30001
+
+[CONDUITS]
+;;Name           From Node        To Node          Length     Roughness  InOffset   OutOffset  InitFlow   MaxFlow
+
+[ORIFICES]
+;;Name           From Node        To Node          Type         Offset     Qcoeff     Gated    CloseTime
+OR1              30001            30002            SIDE         0          0.9        NO       0
+
+[XSECTIONS]
+;;Link           Shape        Geom1      Geom2      Geom3      Geom4      Barrels
+OR1              CIRCULAR     0.225      0          0          0
+
+[INFLOWS]
+;;Node           Constituent      Time Series      Type     Mfactor  Sfactor  Baseline Pattern
+30001            FLOW             K3_30001         FLOW     1.0      1.0      0
+
+[TIMESERIES]
+;;Name           Time       Value
+K3_30001         0          0
+K3_30001         2          1.2
+K3_30001         5          0
+
+[CURVES]
+;;Name           Type      X-Value    Y-Value
+ST_30001         Storage   0          130
+ST_30001                   0.2        246
+ST_30001                   0.5        340
+ST_30001                   0.8        400
+ST_30001                   1          530
+ST_30001                   1.5        650
+ST_30001                   2          760
+ST_30001                   2.5        860
+ST_30001                   3          960
+ST_30001                   3.5        1060
+ST_30001                   4          1146.33
+ST_30001                   4.5        1234.07
+ST_30001                   5          1319.21
+ST_30001                   5.5        1400
+ST_30001                   6          1480
+ST_30001                   6.5        1560
+ST_30001                   7          1640
+ST_30001                   7.5        1710
+ST_30001                   8          1790
+ST_30001                   8.5        1860
+ST_30001                   9          1930
+ST_30001                   9.5        2000
+ST_30001                   10         2000
+
+[REPORT]
+INPUT      NO
+CONTROLS   NO
+SUBCATCHMENTS ALL
+NODES ALL
+LINKS ALL
+
+[COORDINATES]
+;;Node           X-Coord            Y-Coord
+30001            0                  0
+30002            100                0
+

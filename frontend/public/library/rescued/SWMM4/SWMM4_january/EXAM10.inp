@@ -1,0 +1,107 @@
+[TITLE]
+;;Converted from a SWMM 4.4 EXTRAN deck by Saturday-SWMM tools/swmm4-convert
+EXTRAN USER'S MANUAL EXAMPLE PROBLEM 10. ISOL = 0 SOLUTION.
+PUMP OVER A HILL EXAMPLE FOR TYPE 3 DYNAMIC HEAD PUMPS
+
+[OPTIONS]
+FLOW_UNITS           CFS
+INFILTRATION         HORTON
+FLOW_ROUTING         DYNWAVE
+LINK_OFFSETS         DEPTH
+MIN_SLOPE            0
+ALLOW_PONDING        NO
+SKIP_STEADY_STATE    NO
+START_DATE           08/02/1941
+START_TIME           00:00:00
+REPORT_START_DATE    08/02/1941
+REPORT_START_TIME    00:00:00
+END_DATE             08/02/1941
+END_TIME             05:00:00
+SWEEP_START          01/01
+SWEEP_END            12/31
+DRY_DAYS             0
+REPORT_STEP          00:05:00
+WET_STEP             00:05:00
+DRY_STEP             01:00:00
+ROUTING_STEP         30
+INERTIAL_DAMPING     PARTIAL
+NORMAL_FLOW_LIMITED  BOTH
+FORCE_MAIN_EQUATION  H-W
+VARIABLE_STEP        0.75
+LENGTHENING_STEP     0
+MIN_SURFAREA         12.566
+MAX_TRIALS           8
+HEAD_TOLERANCE       0.005
+SYS_FLOW_TOL         5
+LAT_FLOW_TOL         5
+
+[JUNCTIONS]
+;;Name           Elevation  MaxDepth   InitDepth  SurDepth   Aponded
+
+[OUTFALLS]
+;;Name           Elevation  Type       Stage Data       Gated    Route To
+201              119.9      FREE                        NO      
+
+[STORAGE]
+;;Name           Elev.      MaxDepth   InitDepth  Shape      Curve/Params
+401              50         50         1          FUNCTIONAL 0          0          2000
+301              100        50         1          FUNCTIONAL 0          0          2000
+
+[CONDUITS]
+;;Name           From Node        To Node          Length     Roughness  InOffset   OutOffset  InitFlow   MaxFlow
+100              301              201              1000       0.015      20         0          0          0
+
+[PUMPS]
+;;Name           From Node        To Node          Pump Curve       Status   Sartup Shutoff
+P1               401              301              PC1              ON       6      2
+P2               401              301              PC2              ON       7      3
+P3               401              301              PC3              ON       8      4
+P4               401              301              PC4              ON       9      5
+P5               401              301              PC5              ON       10     6
+
+[XSECTIONS]
+;;Link           Shape        Geom1      Geom2      Geom3      Geom4      Barrels
+100              CIRCULAR     4          0          0          0          1
+
+[INFLOWS]
+;;Node           Constituent      Time Series      Type     Mfactor  Sfactor  Baseline Pattern
+401              FLOW             K3_401           FLOW     1.0      1.0      0
+
+[TIMESERIES]
+;;Name           Time       Value
+K3_401           0          0
+K3_401           0.5        50
+K3_401           1          100
+K3_401           15         100
+
+[CURVES]
+;;Name           Type      X-Value    Y-Value
+PC1              Pump3     50         100
+PC1                        60         50
+PC1                        70         10
+PC2              Pump3     50         100
+PC2                        60         50
+PC2                        70         10
+PC3              Pump3     50         100
+PC3                        60         50
+PC3                        70         10
+PC4              Pump3     50         100
+PC4                        60         50
+PC4                        70         10
+PC5              Pump3     50         100
+PC5                        60         50
+PC5                        70         10
+
+[REPORT]
+INPUT      NO
+CONTROLS   NO
+SUBCATCHMENTS ALL
+NODES ALL
+LINKS ALL
+
+[COORDINATES]
+;;Node           X-Coord            Y-Coord
+401              0                  0
+301              100                0
+201              200                0
+

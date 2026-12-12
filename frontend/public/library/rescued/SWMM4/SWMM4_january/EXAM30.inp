@@ -1,0 +1,112 @@
+[TITLE]
+;;Converted from a SWMM 4.4 EXTRAN deck by Saturday-SWMM tools/swmm4-convert
+EXTRAN USER'S MANUAL EXAMPLE PROBLEM 30
+SIMULATION OF A 30000 FOOT CONDUIT
+
+[OPTIONS]
+FLOW_UNITS           CFS
+INFILTRATION         HORTON
+FLOW_ROUTING         DYNWAVE
+LINK_OFFSETS         DEPTH
+MIN_SLOPE            0
+ALLOW_PONDING        NO
+SKIP_STEADY_STATE    NO
+START_DATE           08/02/1941
+START_TIME           00:00:00
+REPORT_START_DATE    08/02/1941
+REPORT_START_TIME    00:00:00
+END_DATE             08/02/1941
+END_TIME             04:00:00
+SWEEP_START          01/01
+SWEEP_END            12/31
+DRY_DAYS             0
+REPORT_STEP          00:05:00
+WET_STEP             00:05:00
+DRY_STEP             01:00:00
+ROUTING_STEP         30
+INERTIAL_DAMPING     PARTIAL
+NORMAL_FLOW_LIMITED  BOTH
+FORCE_MAIN_EQUATION  H-W
+VARIABLE_STEP        0.75
+LENGTHENING_STEP     0
+MIN_SURFAREA         12.566
+MAX_TRIALS           8
+HEAD_TOLERANCE       0.005
+SYS_FLOW_TOL         5
+LAT_FLOW_TOL         5
+
+[JUNCTIONS]
+;;Name           Elevation  MaxDepth   InitDepth  SurDepth   Aponded
+1                50         10         0          0          0
+2                47         13         0          0          0
+3                44         16         0          0          0
+4                41         19         0          0          0
+5                38         22         0          0          0
+6                35         30         0          0          0
+7                32         28         0          0          0
+8                29         31         0          0          0
+9                26         34         0          0          0
+10               23         37         0          0          0
+
+[OUTFALLS]
+;;Name           Elevation  Type       Stage Data       Gated    Route To
+11               20         FREE                        NO      
+
+[CONDUITS]
+;;Name           From Node        To Node          Length     Roughness  InOffset   OutOffset  InitFlow   MaxFlow
+1                1                2                3000       0.012      0          0          0          0
+2                2                3                3000       0.012      0          0          0          0
+3                3                4                3000       0.012      0          0          0          0
+4                4                5                3000       0.012      0          0          0          0
+5                5                6                3000       0.012      0          0          0          0
+6                6                7                3000       0.012      0          0          0          0
+7                7                8                3000       0.012      0          0          0          0
+8                8                9                3000       0.012      0          0          0          0
+9                9                10               3000       0.012      0          0          0          0
+10               10               11               3000       0.012      0          0          0          0
+
+[XSECTIONS]
+;;Link           Shape        Geom1      Geom2      Geom3      Geom4      Barrels
+1                CIRCULAR     6          0          0          0          1
+2                CIRCULAR     6          0          0          0          1
+3                CIRCULAR     6          0          0          0          1
+4                CIRCULAR     6          0          0          0          1
+5                CIRCULAR     6          0          0          0          1
+6                CIRCULAR     6          0          0          0          1
+7                CIRCULAR     6          0          0          0          1
+8                CIRCULAR     6          0          0          0          1
+9                CIRCULAR     6          0          0          0          1
+10               CIRCULAR     6          0          0          0          1
+
+[INFLOWS]
+;;Node           Constituent      Time Series      Type     Mfactor  Sfactor  Baseline Pattern
+1                FLOW             K3_1             FLOW     1.0      1.0      0
+
+[TIMESERIES]
+;;Name           Time       Value
+K3_1             0          28
+K3_1             0.6667     108
+K3_1             1.3333     28
+K3_1             5          28
+
+[REPORT]
+INPUT      NO
+CONTROLS   NO
+SUBCATCHMENTS ALL
+NODES ALL
+LINKS ALL
+
+[COORDINATES]
+;;Node           X-Coord            Y-Coord
+1                10000              10000
+2                13000              10000
+3                16000              10000
+4                19000              10000
+5                22000              10000
+6                25000              10000
+7                28000              10000
+8                31000              10000
+9                34000              10000
+10               37000              10000
+11               40000              10000
+
