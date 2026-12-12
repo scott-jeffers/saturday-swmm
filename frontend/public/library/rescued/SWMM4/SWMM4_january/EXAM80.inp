@@ -1,0 +1,92 @@
+[TITLE]
+;;Converted from a SWMM 4.4 EXTRAN deck by Saturday-SWMM tools/swmm4-convert
+EXTRAN USER'S MANUAL EXAMPLE PROBLEM 80 ISOL = 1 SOLUTION
+Flow thru a constricting pipe in the center 
+
+[OPTIONS]
+FLOW_UNITS           CFS
+INFILTRATION         HORTON
+FLOW_ROUTING         DYNWAVE
+LINK_OFFSETS         DEPTH
+MIN_SLOPE            0
+ALLOW_PONDING        NO
+SKIP_STEADY_STATE    NO
+START_DATE           08/02/1941
+START_TIME           00:00:00
+REPORT_START_DATE    08/02/1941
+REPORT_START_TIME    00:00:00
+END_DATE             08/02/1941
+END_TIME             06:00:00
+SWEEP_START          01/01
+SWEEP_END            12/31
+DRY_DAYS             0
+REPORT_STEP          00:05:00
+WET_STEP             00:05:00
+DRY_STEP             01:00:00
+ROUTING_STEP         10
+INERTIAL_DAMPING     PARTIAL
+NORMAL_FLOW_LIMITED  BOTH
+FORCE_MAIN_EQUATION  H-W
+VARIABLE_STEP        0.75
+LENGTHENING_STEP     0
+MIN_SURFAREA         12
+MAX_TRIALS           8
+HEAD_TOLERANCE       0.005
+SYS_FLOW_TOL         5
+LAT_FLOW_TOL         5
+
+[JUNCTIONS]
+;;Name           Elevation  MaxDepth   InitDepth  SurDepth   Aponded
+1                175        65         0          0          0
+2                174.5      65.5       0          0          0
+3                174        64         0          0          0
+4                173.5      44.5       0          0          0
+5                173        13         0          0          0
+
+[OUTFALLS]
+;;Name           Elevation  Type       Stage Data       Gated    Route To
+6                172.5      FREE                        NO      
+
+[CONDUITS]
+;;Name           From Node        To Node          Length     Roughness  InOffset   OutOffset  InitFlow   MaxFlow
+1                1                2                1000       0.02       0          0          0          0
+2                2                3                1000       0.02       0          0          0          0
+3                3                4                1000       0.02       0          0          0          0
+4                4                5                1000       0.02       0          0          0          0
+5                5                6                1000       0.02       0          0          0          0
+
+[XSECTIONS]
+;;Link           Shape        Geom1      Geom2      Geom3      Geom4      Barrels
+1                CIRCULAR     12         0          0          0          1
+2                CIRCULAR     3          0          0          0          1
+3                CIRCULAR     12         0          0          0          1
+4                CIRCULAR     3          0          0          0          1
+5                CIRCULAR     12         0          0          0          1
+
+[INFLOWS]
+;;Node           Constituent      Time Series      Type     Mfactor  Sfactor  Baseline Pattern
+1                FLOW             K3_1             FLOW     1.0      1.0      0
+
+[TIMESERIES]
+;;Name           Time       Value
+K3_1             0          0
+K3_1             0.25       40
+K3_1             3          40
+K3_1             6          40
+
+[REPORT]
+INPUT      NO
+CONTROLS   NO
+SUBCATCHMENTS ALL
+NODES ALL
+LINKS ALL
+
+[COORDINATES]
+;;Node           X-Coord            Y-Coord
+1                1000               1000
+2                2000               1000
+3                3000               1000
+4                4000               1000
+5                5000               1000
+6                6000               1000
+

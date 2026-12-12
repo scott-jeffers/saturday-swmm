@@ -7,10 +7,13 @@
  * through GitHub's public API. Models are fetched from raw.githubusercontent.com
  * only when opened, so nothing ships with the site. The exception is the handful of
  * XPSWMM models whose library .inp is empty: tools/xp-rescue/build.py converts those
- * again and ships them under public/library/rescued/ (see libraryRescue.ts).
+ * again and ships them under public/library/rescued/ (see libraryRescue.ts), and the
+ * SWMM 4 EXTRAN decks, which tools/swmm4-convert/build.py converts to SWMM 5 and ships
+ * next to them (see librarySwmm4.ts).
  */
 
 import { XP_RESCUE } from './libraryRescue'
+import { SWMM4_MODELS } from './librarySwmm4'
 
 export type LibraryModel = {
   /** Path of the .inp in the repository. */
@@ -44,6 +47,9 @@ export type LibraryModel = {
   /** Rescued from XP-RAFTS hydrology: layout only. Rescued with no inflow: network only. */
   rzPartial?: true
   rzDry?: true
+  /** Converted from a SWMM 4 EXTRAN deck: the original deck's path, and how far its peak
+   *  heads (90th percentile, ft or m) and flows (median %) are from a SWMM 4.4H run. */
+  s4?: { sp: string; dh?: number; dq?: number }
 }
 
 export type LibraryCatalog = {
@@ -96,18 +102,25 @@ export function unopenableReason(m: LibraryModel): string | null {
   return `Can’t open: the results file (.out) stored with this model is from a run that failed with SWMM error ${m.xe}${what ? `, because ${what}` : ''}. Saturday-SWMM Online can’t read results from a failed run.`
 }
 
-/** Rescued copies of the built-in library's empty XPSWMM models, served with the site. */
+/** Converted models shipped with the site. `stem` is the path under library/rescued/,
+ *  without extension (e.g. "SWMM4/SWMM4_january/EXAM1"); a bare name is an XPSWMM rescue. */
 export function rescueUrl(stem: string, ext: string): string {
-  return `${import.meta.env.BASE_URL}library/rescued/XPSWMM/${encodeURIComponent(stem)}${ext}`
+  const path = stem.includes('/') ? stem : `XPSWMM/${stem}`
+  return `${import.meta.env.BASE_URL}library/rescued/${path.split('/').map(encodeURIComponent).join('/')}${ext}`
 }
 
-function rescueOf(repo: string, path: string) {
-  const r = repo.toLowerCase() === BUILTIN_LIBRARY.repo.toLowerCase() ? XP_RESCUE[path] : undefined
-  return r && 'rescued' in r ? r : undefined
+const SWMM4_BY_PATH = new Map(SWMM4_MODELS.map((m) => [m.p, m]))
+
+function rescueOf(repo: string, path: string): { stem: string; wet: boolean } | undefined {
+  if (repo.toLowerCase() !== BUILTIN_LIBRARY.repo.toLowerCase()) return undefined
+  const s4 = SWMM4_BY_PATH.get(path)
+  if (s4) return { stem: s4.rz, wet: s4.wet }
+  const r = XP_RESCUE[path]
+  return r && 'rescued' in r ? { stem: r.rescued, wet: r.wet } : undefined
 }
 
 /** Mark the built-in catalog's empty XPSWMM models: rescued (open the copy shipped with the
- *  site) or not a model (greyed out with the reason). */
+ *  site) or not a model (greyed out with the reason). Add the converted SWMM 4 decks. */
 export function applyRescue(cat: LibraryCatalog): LibraryCatalog {
   if (cat.repo.toLowerCase() !== BUILTIN_LIBRARY.repo.toLowerCase()) return cat
   const models = cat.models.map((m) => {
@@ -116,7 +129,23 @@ export function applyRescue(cat: LibraryCatalog): LibraryCatalog {
     if ('skip' in r) return { ...m, nm: r.skip }
     return { ...m, rz: r.rescued, n: r.n, l: r.l, st: 'ok' as const, rpt: '.rpt', out: r.wet ? '.out' : undefined, ...(r.partial ? { rzPartial: true as const } : {}), ...(r.wet ? {} : { rzDry: true as const }) }
   })
-  return { ...cat, models }
+  const have = new Set(models.map((m) => m.p))
+  const s4: LibraryModel[] = SWMM4_MODELS.filter((m) => !have.has(m.p)).map((m) => ({
+    p: m.p,
+    t: m.t || undefined,
+    u: m.u,
+    r: 'DYNWAVE',
+    n: m.n,
+    l: m.l,
+    s: 0,
+    st: m.err ? ('err' as const) : ('ok' as const),
+    rpt: '.rpt',
+    out: m.wet ? '.out' : undefined,
+    rz: m.rz,
+    ...(m.wet ? {} : { rzDry: true as const }),
+    s4: { sp: m.sp, dh: m.dh, dq: m.dq },
+  }))
+  return { ...cat, models: [...models, ...s4], count: cat.count + s4.length }
 }
 
 export const ROUTING_LABEL: Record<string, string> = { DYNWAVE: 'Dynamic wave', KINWAVE: 'Kinematic wave', STEADY: 'Steady' }
@@ -141,13 +170,14 @@ export async function fetchLibraryFiles(repo: string, branch: string, m: Pick<Li
   const name = (p: string) => p.split('/').pop()!
   const rescued = rescueOf(repo, m.p)
   if (rescued) {
-    // The library's own .inp is empty: open the copy converted again and shipped with the site.
+    // Converted again (an empty XPSWMM .inp) or from SWMM 4: open the copy shipped with the site.
+    const base = rescued.stem.split('/').pop()!
     const exts = ['.inp', '.rpt', ...(rescued.wet ? ['.out'] : [])]
     return Promise.all(
       exts.map(async (ext) => {
-        const r = await fetch(rescueUrl(rescued.rescued, ext))
-        if (!r.ok) throw new Error(`${rescued.rescued}${ext}: not found (${r.status})`)
-        return new File([await r.blob()], rescued.rescued + ext)
+        const r = await fetch(rescueUrl(rescued.stem, ext))
+        if (!r.ok) throw new Error(`${base}${ext}: not found (${r.status})`)
+        return new File([await r.blob()], base + ext)
       }),
     )
   }

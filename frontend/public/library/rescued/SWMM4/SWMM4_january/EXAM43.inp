@@ -1,0 +1,220 @@
+[TITLE]
+;;Converted from a SWMM 4.4 EXTRAN deck by Saturday-SWMM tools/swmm4-convert
+EXTRAN USER'S MANUAL EXAMPLE PROBLEM 43.
+SPIDER-LIKE NETWORK CONFIGURATION THAT USES SEVEN BC'S.
+
+[OPTIONS]
+FLOW_UNITS           CFS
+INFILTRATION         HORTON
+FLOW_ROUTING         DYNWAVE
+LINK_OFFSETS         DEPTH
+MIN_SLOPE            0
+ALLOW_PONDING        NO
+SKIP_STEADY_STATE    NO
+START_DATE           08/02/1941
+START_TIME           00:00:00
+REPORT_START_DATE    08/02/1941
+REPORT_START_TIME    00:00:00
+END_DATE             08/02/1941
+END_TIME             12:00:00
+SWEEP_START          01/01
+SWEEP_END            12/31
+DRY_DAYS             0
+REPORT_STEP          00:05:00
+WET_STEP             00:05:00
+DRY_STEP             01:00:00
+ROUTING_STEP         30
+INERTIAL_DAMPING     PARTIAL
+NORMAL_FLOW_LIMITED  BOTH
+FORCE_MAIN_EQUATION  H-W
+VARIABLE_STEP        0.75
+LENGTHENING_STEP     0
+MIN_SURFAREA         12.566
+MAX_TRIALS           8
+HEAD_TOLERANCE       0.005
+SYS_FLOW_TOL         5
+LAT_FLOW_TOL         5
+
+[JUNCTIONS]
+;;Name           Elevation  MaxDepth   InitDepth  SurDepth   Aponded
+100              190        10         1          0          0
+
+[OUTFALLS]
+;;Name           Elevation  Type       Stage Data       Gated    Route To
+1                185        FREE                        NO      
+2                185        FIXED      186              NO      
+3                185        TIMESERIES TIDE_3           NO      
+4                185        TIMESERIES TIDE_4           NO      
+5                185        TIMESERIES TIDE_5           NO      
+6                185        TIMESERIES TIDE_6           NO      
+7                185        TIMESERIES TIDE_7           NO      
+
+[CONDUITS]
+;;Name           From Node        To Node          Length     Roughness  InOffset   OutOffset  InitFlow   MaxFlow
+1000             100              1                1000       0.03       0          0          0          0
+2000             100              2                1000       0.03       0          0          0          0
+3000             100              3                1000       0.03       0          0          0          0
+4000             100              4                1000       0.03       0          0          0          0
+5000             100              5                1000       0.03       0          0          0          0
+6000             100              6                1000       0.03       0          0          0          0
+7000             100              7                1000       0.03       0          0          0          0
+
+[XSECTIONS]
+;;Link           Shape        Geom1      Geom2      Geom3      Geom4      Barrels
+1000             CIRCULAR     6          0          0          0          1
+2000             CIRCULAR     6          0          0          0          1
+3000             CIRCULAR     6          0          0          0          1
+4000             CIRCULAR     6          0          0          0          1
+5000             CIRCULAR     6          0          0          0          1
+6000             CIRCULAR     6          0          0          0          1
+7000             CIRCULAR     6          0          0          0          1
+
+[INFLOWS]
+;;Node           Constituent      Time Series      Type     Mfactor  Sfactor  Baseline Pattern
+100              FLOW             K3_100           FLOW     1.0      1.0      0
+
+[TIMESERIES]
+;;Name           Time       Value
+TIDE_3           0          188.03
+TIDE_3           0.25       187.8739
+TIDE_3           0.5        187.6174
+TIDE_3           0.75       187.2743
+TIDE_3           1          186.8654
+TIDE_3           1.25       186.4163
+TIDE_3           1.5        185.9544
+TIDE_3           1.75       185.5063
+TIDE_3           2          185.0941
+TIDE_3           2.25       184.7338
+TIDE_3           2.5        184.433
+TIDE_3           2.75       184.1912
+TIDE_3           3          184
+TIDE_3           3.25       183.8454
+TIDE_3           3.5        183.71
+TIDE_3           3.75       183.576
+TIDE_3           4          183.4284
+TIDE_3           4.25       183.2571
+TIDE_3           4.5        183.0589
+TIDE_3           4.75       182.8377
+TIDE_3           5          182.6046
+TIDE_3           5.25       182.3758
+TIDE_3           5.5        182.1709
+TIDE_3           5.75       182.0097
+TIDE_3           6          181.91
+TIDE_3           6.25       181.8848
+TIDE_3           6.5        181.941
+TIDE_3           6.75       182.0784
+TIDE_3           7          182.2903
+TIDE_3           7.25       182.5646
+TIDE_3           7.5        182.8856
+TIDE_3           7.75       183.2365
+TIDE_3           8          183.6016
+TIDE_3           8.25       183.9684
+TIDE_3           8.5        184.3286
+TIDE_3           8.75       184.6789
+TIDE_3           9          185.02
+TIDE_3           9.25       185.3559
+TIDE_3           9.5        185.6917
+TIDE_3           9.75       186.0313
+TIDE_3           10         186.3759
+TIDE_3           10.25      186.722
+TIDE_3           10.5       187.0611
+TIDE_3           10.75      187.3795
+TIDE_3           11         187.6597
+TIDE_3           11.25      187.882
+TIDE_3           11.5       188.0275
+TIDE_3           11.75      188.0803
+TIDE_3           12         188.03
+TIDE_4           0          188
+TIDE_4           3          187
+TIDE_4           6          186
+TIDE_4           9          187
+TIDE_4           12         188
+TIDE_4           15         187
+TIDE_4           18         186
+TIDE_4           21         187
+TIDE_4           24         188
+TIDE_4           27         187
+TIDE_4           30         186
+TIDE_4           33         187
+TIDE_5           0          188
+TIDE_5           3          187
+TIDE_5           6          186
+TIDE_5           9          187
+TIDE_5           12         188
+TIDE_5           15         187
+TIDE_5           18         186
+TIDE_5           21         187
+TIDE_5           24         188
+TIDE_5           27         187
+TIDE_5           30         186
+TIDE_5           33         187
+TIDE_6           0          188
+TIDE_6           1.5        188
+TIDE_6           2.25       187.8535
+TIDE_6           3          187
+TIDE_6           3.75       187.1465
+TIDE_6           4.5        187
+TIDE_6           5.25       186.8535
+TIDE_6           6          186
+TIDE_6           6.75       186.1465
+TIDE_6           9          187
+TIDE_6           9.75       186.8535
+TIDE_6           10.875     187.1465
+TIDE_6           11.25      187.5
+TIDE_6           11.625     187.8535
+TIDE_6           12         188
+TIDE_6           13.5       188
+TIDE_6           14.25      187.8535
+TIDE_6           15         187
+TIDE_6           15.75      187.1465
+TIDE_6           16.5       187
+TIDE_6           17.25      186.8535
+TIDE_6           18         186
+TIDE_6           18.75      186.1465
+TIDE_6           21         187
+TIDE_6           21.75      186.8535
+TIDE_6           22.875     187.1465
+TIDE_6           23.25      187.5
+TIDE_6           23.625     187.8535
+TIDE_6           24         188
+TIDE_6           25.5       188
+TIDE_6           26.25      187.8535
+TIDE_6           27         187
+TIDE_6           27.75      187.1465
+TIDE_6           28.5       187
+TIDE_6           29.25      186.8535
+TIDE_6           30         186
+TIDE_6           30.75      186.1465
+TIDE_6           33         187
+TIDE_6           33.75      186.8535
+TIDE_6           34.875     187.1465
+TIDE_6           35.25      187.5
+TIDE_6           35.625     187.8535
+TIDE_7           0          188
+TIDE_7           3          187
+TIDE_7           6          186
+TIDE_7           9          187
+TIDE_7           12         188
+K3_100           0          0
+K3_100           1          25
+K3_100           11         25
+K3_100           12         0
+
+[REPORT]
+INPUT      NO
+CONTROLS   NO
+SUBCATCHMENTS ALL
+NODES ALL
+LINKS ALL
+
+[COORDINATES]
+;;Node           X-Coord            Y-Coord
+1                100                100
+2                1000               500
+3                1200               900
+4                1500               100
+5                500                600
+6                600                800
+7                700                900
+100              1000               1000
+
