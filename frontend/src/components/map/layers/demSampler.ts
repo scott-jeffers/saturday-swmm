@@ -5,6 +5,7 @@
  */
 
 import { TERRAIN_TILES } from './terrain'
+import { fetchTilePixels } from './terrariumPixels'
 
 const Z = 14
 const SIZE = 256
@@ -28,15 +29,10 @@ export function decodeTerrarium(rgba: Uint8ClampedArray): Float32Array {
 async function loadTile(x: number, y: number): Promise<Float32Array | null> {
   try {
     const url = TERRAIN_TILES.replace('{z}', String(Z)).replace('{x}', String(x)).replace('{y}', String(y))
-    const r = await fetch(url)
-    if (!r.ok) return null
-    const bmp = await createImageBitmap(await r.blob())
-    const canvas: OffscreenCanvas | HTMLCanvasElement =
-      typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(SIZE, SIZE) : Object.assign(document.createElement('canvas'), { width: SIZE, height: SIZE })
-    const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null
-    if (!ctx) return null
-    ctx.drawImage(bmp, 0, 0)
-    return decodeTerrarium(ctx.getImageData(0, 0, SIZE, SIZE).data)
+    // Not via a canvas: Safari's fingerprinting noise on canvas readback throws heights off by hundreds of metres.
+    const { data, width, height } = await fetchTilePixels(url)
+    if (width !== SIZE || height !== SIZE) return null
+    return decodeTerrarium(data)
   } catch {
     return null
   }
