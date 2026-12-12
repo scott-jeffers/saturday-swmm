@@ -180,7 +180,7 @@ def test_service_runs_and_packs_frames(mini_results: Path):
         assert s["first_exit_sec"] == pytest.approx(1500.0)
         body = svc.frames_binary(mini_results)
         F, N = 7, 25
-        assert len(body) == F * N * (4 + 8 + 1)
+        assert len(body) == F * N * (4 + 8 + 1 + 8)
         tri = np.frombuffer(body[: F * N * 4], dtype="<i4").reshape(F, N)
         w = np.frombuffer(body[F * N * 4 : F * N * 12], dtype="<f4").reshape(F, N, 2)
         assert (tri[0] >= 0).all() and (tri[-1] == -1).all()
@@ -205,3 +205,153 @@ def test_service_refuses_results_without_edge_flows(mini_results: Path):
         assert "REPORT_2D_VARIABLES" in e.value.detail
     finally:
         twod_output_service.invalidate()
+
+
+# ---------------------------------------------------------------------------
+# The pipes
+# ---------------------------------------------------------------------------
+
+from app.services.particle_tracer import EXITED_OUTFALL, IN_PIPES  # noqa: E402
+from app.services.pipe_tracer import PipeFrame, PipeNetwork  # noqa: E402
+
+
+def chain(lengths=(100.0, 100.0), cells=None) -> PipeNetwork:
+    """A → B → … → O (an outfall), along y = 20 on the strip mesh."""
+    k = len(lengths)
+    xs = np.concatenate([[10.0], 10.0 + np.cumsum(lengths)])
+    xy = np.stack([xs, np.full(k + 1, 20.0)], axis=1)
+    return PipeNetwork(
+        node_ids=[f"N{i}" for i in range(k + 1)],
+        link_ids=[f"L{i}" for i in range(k)],
+        link_from=np.arange(k),
+        link_to=np.arange(1, k + 1),
+        length=np.array(lengths),
+        outfall=np.array([False] * k + [True]),
+        node_xy=xy,
+        link_paths=[xy[i : i + 2] for i in range(k)],
+        node_cells=cells or {},
+        cell_nodes={},
+    )
+
+
+def still_surface(m: TracerMesh, n_frames: int):
+    zero = np.zeros((m.triangle_count, 3))
+    d = np.ones(m.triangle_count)
+    return lambda k: (d, zero, None)
+
+
+def test_a_spill_in_a_manhole_rides_the_pipes_to_the_outfall():
+    m = strip_mesh()
+    net = chain()
+    times = np.arange(0, 601, 100.0)
+    pf = PipeFrame(flow=np.array([1.0, 1.0]), speed=np.array([0.5, 0.5]), volume=np.zeros(3))
+    res = run_trace(
+        m, times, still_surface(m, len(times)),
+        Release(points=np.zeros((0, 2)), node=0, particles=10),
+        TraceSettings(dispersion=Dispersion(kind="none")),
+        network=net, pipe_frame=lambda k: pf,
+    )
+    # 100 m at 0.5 m/s: halfway down the first pipe at 100 s, at the outfall after 400 s.
+    assert (res.state[1] == IN_PIPES).all()
+    np.testing.assert_allclose(res.pipe_pos[1, :, 0], 60.0)
+    assert (res.state[3] == IN_PIPES).all() and (res.state[4] == EXITED_OUTFALL).all()
+    assert res.outfall_exits == {2: 10}
+
+
+def test_flow_splits_at_a_junction_in_proportion():
+    m = strip_mesh()
+    xy = np.array([[10.0, 20.0], [60.0, 10.0], [60.0, 30.0]])
+    net = PipeNetwork(
+        node_ids=["A", "O1", "O2"], link_ids=["a", "b"],
+        link_from=np.array([0, 0]), link_to=np.array([1, 2]), length=np.array([50.0, 50.0]),
+        outfall=np.array([False, True, True]), node_xy=xy, link_paths=[xy[[0, 1]], xy[[0, 2]]],
+    )
+    pf = PipeFrame(flow=np.array([3.0, 1.0]), speed=np.array([1.0, 1.0]), volume=np.zeros(3))
+    times = np.array([0.0, 300.0])
+    res = run_trace(
+        m, times, still_surface(m, 2), Release(points=np.zeros((0, 2)), node=0, particles=2000),
+        TraceSettings(dispersion=Dispersion(kind="none"), seed=5), network=net, pipe_frame=lambda k: pf,
+    )
+    assert (res.state[-1] == EXITED_OUTFALL).all()
+    assert res.outfall_exits[1] / 2000 == pytest.approx(0.75, abs=0.03)
+
+
+def test_a_full_storage_unit_holds_particles_for_volume_over_outflow():
+    m = strip_mesh()
+    net = chain(lengths=(1e-3, 1e-3))  # all the time is spent mixing in N0
+    vol = np.array([600.0, 0.0, 0.0])  # 600 m³ draining at 1 m³/s: mean stay 600 s
+    pf = PipeFrame(flow=np.array([1.0, 1.0]), speed=np.array([1.0, 1.0]), volume=vol)
+    times = np.arange(0, 3001, 600.0)
+    res = run_trace(
+        m, times, still_surface(m, len(times)), Release(points=np.zeros((0, 2)), node=0, particles=4000),
+        TraceSettings(dispersion=Dispersion(kind="none"), seed=2), network=net, pipe_frame=lambda k: pf,
+    )
+    left = (res.state == EXITED_OUTFALL).mean(axis=1)
+    np.testing.assert_allclose(left, 1 - np.exp(-times / 600.0), atol=0.03)
+
+
+def test_a_surcharged_manhole_puts_the_spill_on_the_street():
+    m = strip_mesh()
+    cell = int(m.locate(np.array([[110.0, 20.0]]))[0])
+    net = chain(cells={1: np.array([cell])})
+    zero = np.zeros((m.triangle_count, 3))
+    d = np.ones(m.triangle_count)
+    up = np.zeros(m.triangle_count)
+    up[cell] = 1.0 / m.area[cell]  # 1 m³/s out of N1 onto its cell
+    pf = PipeFrame(flow=np.array([1.0, 0.0]), speed=np.array([1.0, 0.0]), volume=np.zeros(3))
+    times = np.arange(0, 301, 100.0)
+    res = run_trace(
+        m, times, lambda k: (d, zero, up), Release(points=np.zeros((0, 2)), node=0, particles=20),
+        TraceSettings(dispersion=Dispersion(kind="none")), network=net, pipe_frame=lambda k: pf,
+    )
+    assert (res.state[-1] == ACTIVE).all()
+    assert (res.tri[-1] == cell).all()
+
+
+def test_an_inlet_takes_surface_water_into_the_pipes():
+    m = strip_mesh()
+    cell = int(m.locate(np.array([[10.0, 20.0]]))[0])
+    net = chain()
+    net.cell_nodes = {cell: np.array([0])}
+    zero = np.zeros((m.triangle_count, 3))
+    d = np.full(m.triangle_count, 0.1)
+    sink = np.zeros(m.triangle_count)
+    sink[cell] = -0.01  # m/s: drains a 0.1 m film in about 10 s
+    pf = PipeFrame(flow=np.array([1.0, 1.0]), speed=np.array([1.0, 1.0]), volume=np.zeros(3))
+    times = np.arange(0, 601, 100.0)
+    res = run_trace(
+        m, times, lambda k: (d, zero, sink), Release(points=np.array([[10.0, 20.0]]), particles=50),
+        TraceSettings(dispersion=Dispersion(kind="none"), seed=4), network=net, pipe_frame=lambda k: pf,
+    )
+    assert (res.state[-1] == EXITED_OUTFALL).all()
+
+
+def test_spreading_in_a_pipe_follows_taylor_dispersion():
+    m = strip_mesh()
+    net = chain(lengths=(1000.0,))
+    net.depth = np.array([1.0])
+    times = np.arange(0, 401, 100.0)
+    pf = PipeFrame(flow=np.array([1.0]), speed=np.array([1.0]), volume=np.zeros(2))
+    res = run_trace(
+        m, times, still_surface(m, len(times)),
+        Release(points=np.zeros((0, 2)), node=0, particles=4000),
+        TraceSettings(dispersion=Dispersion(kind="elder"), seed=3),
+        network=net, pipe_frame=lambda k: pf,
+    )
+    x = res.pipe_pos[-1, :, 0]
+    # D = 0.25 · 1 m · 1 m/s; after 400 s the cloud is centred 400 m on with σ = √(2·D·t) ≈ 14 m.
+    assert x.mean() == pytest.approx(410.0, abs=1.5)
+    assert x.std() == pytest.approx(np.sqrt(2 * 0.25 * 400), rel=0.1)
+
+
+def test_a_2d_run_asks_for_the_coupling_flows_unless_the_model_chose():
+    from app.services.twod_coupling import with_coupling_output
+
+    text = "[OPTIONS]\nFLOW_UNITS CFS\n\n[2D_OPTIONS]\nMESH_FILE a.2dm\nREPORT_2D YES\n\n[JUNCTIONS]\n"
+    out, changed = with_coupling_output(text)
+    assert changed and "REPORT_2D_VARIABLES    DEFAULT COUPLING\n" in out
+    assert out.index("COUPLING") < out.index("[JUNCTIONS]")
+    chose = text.replace("REPORT_2D YES", "REPORT_2D YES\nREPORT_2D_VARIABLES DEPTH")
+    assert with_coupling_output(chose) == (chose, False)
+    assert with_coupling_output(text.replace("REPORT_2D YES", "REPORT_2D NO"))[1] is False
+    assert with_coupling_output("[OPTIONS]\n")[1] is False

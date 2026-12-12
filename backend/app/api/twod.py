@@ -162,13 +162,23 @@ def twod_spill(body: SpillTraceRequest) -> SpillTraceSummary:
             particles=body.particles,
             dispersion=body.dispersion,
             seed=body.seed,
+            node=body.node,
+            inp_path=_optional(project_service.require_inp),
+            out_path=_optional(project_service.out_path),
         )
     )
 
 
+def _optional(get):
+    try:
+        return get()
+    except Exception:
+        return None
+
+
 @router.get("/spill/frames")
 def twod_spill_frames() -> Response:
-    """The last spill trace: int32 triangle[F*N], float32 (w1, w2)[F*N], uint8 state[F*N]."""
+    """The last spill trace: int32 triangle, float32 (w1, w2), uint8 state, float32 pipe (x, y), each [F*N]."""
     h5 = project_service.twod_h5_path()
     return Response(content=particle_trace_service.frames_binary(h5), media_type="application/octet-stream")
 

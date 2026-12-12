@@ -40,7 +40,7 @@ import {
   Droplets,
 } from 'lucide-react'
 import { SpillPanel, type SpillSettings } from '../components/map/SpillPanel'
-import { decodeSpillFrames, spillFeatures, type SpillFrames } from '../lib/spill'
+import { decodeSpillFrames, projectSpillPipes, spillFeatures, type SpillFrames } from '../lib/spill'
 import type { SpillTraceSummary } from '../api/client'
 import {
   useMutation,
@@ -464,7 +464,14 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [quickProfile, setQuickProfile] = useState<{ x: number; y: number; start: string; end: string; via: string[] } | null>(null)
   const [pathSel, setPathSel] = useState<{ start: string; via: string[]; end: string; nodes: string[]; links: string[] } | null>(null)
   // Spill tracking: where it's released (model and map coordinates) and when.
-  const [spill, setSpill] = useState<{ xy: [number, number]; lngLat: [number, number]; startSec: number; startLabel: string } | null>(null)
+  const [spill, setSpill] = useState<{
+    xy: [number, number]
+    lngLat: [number, number]
+    startSec: number
+    startLabel: string
+    /** Released into this manhole or inlet instead of onto the surface. */
+    node?: string
+  } | null>(null)
   const [spillSummary, setSpillSummary] = useState<SpillTraceSummary | null>(null)
   const [spillFrames, setSpillFrames] = useState<SpillFrames | null>(null)
   const [spillRunning, setSpillRunning] = useState(false)
@@ -1197,14 +1204,20 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     setSpillError(null)
     try {
       const summary = await api.runSpill({
-        points: [spill.xy],
+        points: spill.node ? [] : [spill.xy],
+        node: spill.node,
         start_sec: spill.startSec,
         duration_sec: o.durationSec,
         particles: o.particles,
         dispersion: o.spread ? 'elder' : 'none',
       })
       const buf = await api.fetchSpillFrames()
-      setSpillFrames(decodeSpillFrames(buf, summary.frame_count, summary.particle_count))
+      const frames = decodeSpillFrames(buf, summary.frame_count, summary.particle_count)
+      setSpillFrames(
+        summary.tracks_pipes
+          ? projectSpillPipes(frames, summary.pipe_origin ?? [0, 0], (x, y) => projectToWgs84(x, y, projectCrs) as [number, number])
+          : frames,
+      )
       setSpillSummary(summary)
       setShowAllPeaks(false)
     } catch (e) {
@@ -2029,20 +2042,21 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     }
     const pt = ctxMenu.point
     // A spill can start anywhere on the 2D surface, also under a subcatchment, pipe or manhole.
+    const startSpill = (node?: string) => {
+      const f = twodFrameCount > 0 ? Math.min(period, twodFrameCount - 1) : 0
+      setSpill({ xy: ctxMenu.xy, lngLat: ctxMenu.lngLat, startSec: twodPeriods.data?.times_sec?.[f] ?? 0, startLabel: fmtClock(timeLabel) || 'the start', node })
+      setSpillFrames(null)
+      setSpillSummary(null)
+      setSpillError(null)
+    }
     const spillItem: MenuItem | null =
       !IS_VIEWER && hasTwoDResults
-        ? {
-            label: 'Release a spill here',
-            hint: '2D',
-            icon: <Droplets className="h-3.5 w-3.5" />,
-            onSelect: () => {
-              const f = twodFrameCount > 0 ? Math.min(period, twodFrameCount - 1) : 0
-              setSpill({ xy: ctxMenu.xy, lngLat: ctxMenu.lngLat, startSec: twodPeriods.data?.times_sec?.[f] ?? 0, startLabel: fmtClock(timeLabel) || 'the start' })
-              setSpillFrames(null)
-              setSpillSummary(null)
-              setSpillError(null)
-            },
-          }
+        ? { label: 'Release a spill here', hint: '2D', icon: <Droplets className="h-3.5 w-3.5" />, onSelect: () => startSpill() }
+        : null
+    // Into a manhole or inlet: followed through the pipes, and back onto the surface where they overflow.
+    const nodeSpillItem = (id: string): MenuItem | null =>
+      !IS_VIEWER && hasTwoDResults
+        ? { label: 'Release a spill into this node', hint: 'pipes', icon: <Droplets className="h-3.5 w-3.5" />, onSelect: () => startSpill(id) }
         : null
     const hasOut = Boolean(project.data?.has_out)
     const quickGraphItem = (keys: string[]): MenuItem => ({
@@ -2243,6 +2257,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
         items.push({ label: `Go to outlet ${out}`, onSelect: () => zoomTo({ object_type: isSub ? 'subcatchment' : 'node', id: out }) })
       }
       if (spillItem) items.push({ kind: 'separator' }, spillItem)
+      const intoNode = t.object_type === 'node' ? nodeSpillItem(t.id) : null
+      if (intoNode) items.push(intoNode)
       items.push({ kind: 'separator' })
       items.push({ label: 'Copy ID', icon: <Copy className="h-3.5 w-3.5" />, hint: 'Ctrl+C', onSelect: () => copy(t.id, t.id) })
       items.push({ label: 'Delete', icon: <Trash2 className="h-3.5 w-3.5" />, hint: 'Del', danger: true, onSelect: () => requestDelete(t) })
@@ -2885,6 +2901,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             {spill && (
               <SpillPanel
                 startLabel={spill.startLabel}
+                nodeId={spill.node}
                 running={spillRunning}
                 error={spillError}
                 summary={spillSummary}

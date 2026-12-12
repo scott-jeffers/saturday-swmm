@@ -864,7 +864,9 @@ class SpillTraceRequest(BaseModel):
     """Release particles on the 2D mesh and follow them through the saved run."""
 
     # Release points in the model's coordinates (project CRS units).
-    points: list[tuple[float, float]] = Field(min_length=1, max_length=50)
+    points: list[tuple[float, float]] = Field(default_factory=list, max_length=50)
+    # Or release into this node (manhole, inlet) and follow the pipes.
+    node: Optional[str] = None
     start_sec: float = 0.0  # seconds after the first saved 2D frame
     duration_sec: float = 0.0  # 0 = all at once
     particles: int = Field(default=1000, ge=1, le=5000)
@@ -887,6 +889,12 @@ class SpillTraceSummary(BaseModel):
     unplaced: int = 0
     elapsed_sec: float = 0.0
     triangle_count: int = 0
+    # Pipe positions in the frames are model units relative to this point.
+    pipe_origin: list[float] = Field(default_factory=lambda: [0.0, 0.0])
+    # Why pipes aren't tracked (None when they are).
+    pipes_note: Optional[str] = None
+    # Outfalls particles left through, most first: {"id", "particles"}.
+    outfalls: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class TwoDPeriodsResponse(BaseModel):

@@ -681,6 +681,8 @@ export interface SpillTraceRequest {
   particles: number
   dispersion: 'none' | 'elder'
   seed?: number
+  /** Release into this node (manhole, inlet) instead, and follow it through the pipes. */
+  node?: string
 }
 
 export interface SpillTraceSummary {
@@ -688,7 +690,10 @@ export interface SpillTraceSummary {
   frame_count: number
   times_sec: number[]
   /** Particles in each state at each frame. */
-  counts: Record<'pending' | 'active' | 'stranded' | 'exited_edge' | 'exited_pipes' | 'unplaced', number[]>
+  counts: Record<
+    'pending' | 'active' | 'stranded' | 'exited_edge' | 'exited_pipes' | 'unplaced' | 'in_pipes' | 'exited_outfall',
+    number[]
+  >
   first_exit_sec: number | null
   median_exit_sec: number | null
   dispersion: string
@@ -697,6 +702,12 @@ export interface SpillTraceSummary {
   unplaced: number
   elapsed_sec: number
   triangle_count: number
+  /** Pipe positions in the frames are model units relative to this point. */
+  pipe_origin?: [number, number]
+  /** Why particles aren't followed through the pipes (null when they are). */
+  pipes_note?: string | null
+  /** Outfalls particles left through, most first. */
+  outfalls?: { id: string; particles: number }[]
 }
 
 export interface TwoDMetadata {

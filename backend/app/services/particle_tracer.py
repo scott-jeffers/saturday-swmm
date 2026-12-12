@@ -45,6 +45,8 @@ STRANDED = 2  # on a dry cell; waits there until it rewets
 EXITED_EDGE = 3  # left through an open boundary edge with outflow
 EXITED_1D = 4  # drained into the coupled pipe network
 UNPLACED = 5  # released off the mesh
+IN_PIPES = 6  # in the pipe network (a link or a node)
+EXITED_OUTFALL = 7  # left the pipes through an outfall
 
 
 # ---------------------------------------------------------------------------
@@ -449,10 +451,11 @@ def transport(
 class Release:
     """Where and when the spill goes in. Points are released evenly, in turn."""
 
-    points: np.ndarray  # (k, 2) m
+    points: np.ndarray  # (k, 2) m; ignored when ``node`` is set
     start: float = 0.0  # s after the first results frame
     duration: float = 0.0  # s; 0 = all at once
     particles: int = 1000
+    node: Optional[int] = None  # release into this pipe-network node instead of on the surface
 
 
 @dataclass
@@ -473,6 +476,8 @@ class TraceResult:
     held_warnings: int = 0
     unplaced: int = 0
     edge_exits: dict = field(default_factory=dict)  # (tri, edge) -> particles
+    pipe_pos: Optional[np.ndarray] = None  # (F, N, 2) m along the pipes, NaN elsewhere
+    outfall_exits: dict = field(default_factory=dict)  # node -> particles
 
 
 FrameReader = Callable[[int], tuple[np.ndarray, np.ndarray, Optional[np.ndarray]]]
@@ -485,57 +490,94 @@ def run_trace(
     release: Release,
     settings: TraceSettings,
     progress: Optional[Callable[[float], None]] = None,
+    network: Optional["PipeNetwork"] = None,
+    pipe_frame: Optional[Callable[[int], "PipeFrame"]] = None,
 ) -> TraceResult:
     """Track particles through the saved frames.
 
-    ``frame(k)`` returns (depth (nt,), edge flux (nt, 3) outward m³/s, coupling (nt,) m/s or None)."""
+    ``frame(k)`` returns (depth (nt,), edge flux (nt, 3) outward m³/s, coupling (nt,) m/s or None).
+    With a ``network`` and ``pipe_frame(k)``, particles that drain off the surface go into the
+    pipes, ride them, and come back up where manholes overflow onto the mesh."""
+    from app.services.pipe_tracer import PipeWalker
+
     times = np.asarray(times, dtype=np.float64)
     if len(times) < 2:
         raise ValueError("particle tracking needs at least two saved 2D frames")
     pts = np.atleast_2d(np.asarray(release.points, dtype=np.float64))
     n = int(release.particles)
-    if n <= 0 or not len(pts):
+    if n <= 0 or (release.node is None and not len(pts)):
         raise ValueError("nothing to release")
+    if release.node is not None and network is None:
+        raise ValueError("releasing into a manhole needs the pipe results")
     rng = np.random.default_rng(settings.seed)
     k = np.arange(n)
     release_time = release.start + (
         release.duration * (k + 0.5) / n if release.duration > 0 else np.zeros(n)
     )
-    home = mesh.locate(pts)
-    src = k % len(pts)
     state = np.full(n, PENDING, dtype=np.uint8)
     tri = np.full(n, -1, dtype=np.int64)
-    pos = pts[src].copy()
-    unplaced = home[src] < 0
-    state[unplaced] = UNPLACED
+    if release.node is None:
+        home = mesh.locate(pts)
+        src = k % len(pts)
+        pos = pts[src].copy()
+        unplaced = home[src] < 0
+        state[unplaced] = UNPLACED
+    else:
+        home = np.zeros(0, dtype=np.int64)
+        src = np.zeros(n, dtype=np.int64)
+        pos = np.full((n, 2), np.nan)
+        unplaced = np.zeros(n, dtype=bool)
+    pipes = PipeWalker(network, n, rng, disperse=settings.dispersion.kind != "none") if network is not None else None
+    if pipes is not None:
+        pipes.attach_mesh(mesh.xy[mesh.tri])
+    use_pipes = pipes is not None and pipe_frame is not None
 
     F = len(times)
     out_tri = np.full((F, n), -1, dtype=np.int32)
     out_pos = np.full((F, n, 2), np.nan, dtype=np.float64)
     out_state = np.zeros((F, n), dtype=np.uint8)
+    out_pipe = np.full((F, n, 2), np.nan, dtype=np.float64) if use_pipes else None
     fld = TracerField(mesh, settings.dry_depth, settings.dispersion)
     held_warnings = 0
     edge_exits: dict[tuple[int, int], int] = {}
+    cell_area = mesh.area
 
     def record(fi: int) -> None:
         on = (state == ACTIVE) | (state == STRANDED)
         out_tri[fi, on] = tri[on]
         out_pos[fi, on] = pos[on]
         out_state[fi] = state
+        if out_pipe is not None and pipes is not None:
+            ip = np.flatnonzero(state == IN_PIPES)
+            if len(ip):
+                out_pipe[fi, ip] = pipes.positions(ip)
 
     def births(t0: float, t1: float) -> None:
         due = (state == PENDING) & (release_time < t1)
         if not np.any(due):
             return
+        if release.node is not None and pipes is not None:
+            idx = np.flatnonzero(due)
+            pipes.place_at_node(idx, int(release.node))
+            state[idx] = IN_PIPES
+            return
         tri[due] = home[src[due]]
         state[due] = np.where(fld.wet[tri[due]], ACTIVE, STRANDED)
 
+    def surface(idx: np.ndarray, cells: np.ndarray, where: np.ndarray) -> None:
+        """Particles coming up out of the pipes onto these cells at these points."""
+        tri[idx] = cells
+        pos[idx] = where
+        state[idx] = np.where(fld.wet[cells], ACTIVE, STRANDED)
+
     da, fa, ca = frame(0)
+    pa = pipe_frame(0) if use_pipes else None
     fld.set(da, da, fa, fa, 0.0, ca, ca)
     births(0.0, 1e-9)  # released at the very start
     record(0)
     for fi in range(F - 1):
         db, fb, cb = frame(fi + 1)
+        pb = pipe_frame(fi + 1) if use_pipes else None
         t_a, t_b = times[fi] - times[0], times[fi + 1] - times[0]
         span = t_b - t_a
         steps = max(1, int(np.ceil(span / settings.max_step))) if settings.max_step > 0 else 1
@@ -570,8 +612,28 @@ def run_trace(
                     h = np.maximum(fld.depth[tri[di]], settings.dry_depth)
                     lived = t1 - np.maximum(t0, release_time[di])
                     p_remove = 1 - np.exp(-(-sink[draining]) * lived / h)
-                    state[di[rng.random(len(di)) < p_remove]] = EXITED_1D
+                    taken = di[rng.random(len(di)) < p_remove]
+                    if use_pipes and pipes is not None and len(taken):
+                        inlet = pipes.node_for_cells(tri[taken])
+                        known = inlet >= 0
+                        pipes.place_at_nodes(taken[known], inlet[known])
+                        state[taken[known]] = IN_PIPES
+                        state[taken[~known]] = EXITED_1D
+                    else:
+                        state[taken] = EXITED_1D
+            # The pipes, on this step's blend of the saved pipe results.
+            if use_pipes and pipes is not None and pa is not None and pb is not None:
+                ip = np.flatnonzero(state == IN_PIPES)
+                if len(ip):
+                    pf = pa.blend(pb, theta)
+                    up = np.maximum(fld.coupling, 0.0) * cell_area  # m³/s out of manholes onto each cell
+                    dur = t1 - np.maximum(t0, release_time[ip])
+                    out = pipes.advance(ip, dur, pf, up)
+                    state[out.outfall] = EXITED_OUTFALL
+                    if len(out.surfaced):
+                        surface(out.surfaced, out.cells, out.where)
         da, fa, ca = db, fb, cb
+        pa = pb
         record(fi + 1)
         if progress:
             progress((fi + 1) / (F - 1))
@@ -584,4 +646,6 @@ def run_trace(
         held_warnings=held_warnings,
         unplaced=int(unplaced.sum()),
         edge_exits=edge_exits,
+        pipe_pos=out_pipe,
+        outfall_exits=pipes.outfall_counts if pipes is not None else {},
     )

@@ -3738,8 +3738,8 @@ export function NetworkMap({
           source: 'spill-particles',
           paint: {
             'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 1.8, 17, 4],
-            // On the water: bright orange. Stranded on dry ground: brown.
-            'circle-color': ['match', ['get', 'state'], 2, '#92400e', '#f97316'],
+            // On the water: bright orange. Stranded on dry ground: brown. In the pipes: violet.
+            'circle-color': ['match', ['get', 'state'], 2, '#92400e', 6, '#8b5cf6', '#f97316'],
             'circle-stroke-color': '#1f2937',
             'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, 0.3, 17, 0.8],
             'circle-opacity': 0.95,
@@ -3756,6 +3756,11 @@ export function NetworkMap({
             'circle-stroke-width': 2.5,
           },
         })
+      }
+      // Above the node icons, so particles in the pipes and at manholes show.
+      if (spill) {
+        const ids = map.getStyle().layers.map((l) => l.id)
+        if (ids[ids.length - 1] !== 'spill-release') for (const id of ['spill-particles', 'spill-release']) map.moveLayer(id)
       }
       ;(map.getSource('spill-paths') as GeoJSONSource).setData(spill?.paths ?? empty)
       ;(map.getSource('spill-particles') as GeoJSONSource).setData(spill?.particles ?? empty)

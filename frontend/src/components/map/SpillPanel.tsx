@@ -25,6 +25,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`
 
 export function SpillPanel({
   startLabel,
+  nodeId,
   running,
   error,
   summary,
@@ -35,6 +36,8 @@ export function SpillPanel({
 }: {
   /** Time on the slider when the spill was set up: when it's released. */
   startLabel: string
+  /** Released into this manhole or inlet instead of onto the surface. */
+  nodeId?: string | null
   running: boolean
   error: string | null
   summary: SpillTraceSummary | null
@@ -60,7 +63,16 @@ export function SpillPanel({
         </button>
       </div>
       <p className="mb-3 text-xs text-muted">
-        Released at the red ring at <span className="text-fg-soft">{startLabel}</span>, then carried by the saved 2D flow.
+        {nodeId ? (
+          <>
+            Released into <span className="text-fg-soft">{nodeId}</span> at <span className="text-fg-soft">{startLabel}</span>, then carried
+            by the saved pipe and 2D flows.
+          </>
+        ) : (
+          <>
+            Released at the red ring at <span className="text-fg-soft">{startLabel}</span>, then carried by the saved 2D flow.
+          </>
+        )}
       </p>
       <div className="grid grid-cols-2 gap-2">
         <label className="text-[11px] text-muted">
@@ -97,7 +109,9 @@ export function SpillPanel({
         Spread with turbulence
       </label>
       <p className="mb-0 mt-1 text-[11px] text-muted">
-        {spread ? 'Random-walk mixing scaled by depth, speed and roughness (Elder).' : 'Particles follow the flow exactly.'}
+        {spread
+          ? 'Random-walk mixing scaled by depth, speed and roughness (Elder on the surface, Taylor in the pipes).'
+          : 'Particles follow the flow exactly.'}
       </p>
       <Button
         variant="primary"
@@ -131,7 +145,18 @@ export function SpillPanel({
               <dd className="m-0 text-right tabular-nums text-fg">{pct(shares.leftEdge)}</dd>
               {summary.tracks_pipes && (
                 <>
-                  <dt className="text-fg-soft">Drained into the pipes</dt>
+                  <dt className="flex items-center gap-1.5 text-fg-soft">
+                    <span className="inline-block h-2 w-2 rounded-full bg-violet-500" />
+                    In the pipes
+                  </dt>
+                  <dd className="m-0 text-right tabular-nums text-fg">{pct(shares.inPipes)}</dd>
+                  <dt className="text-fg-soft">Left through an outfall</dt>
+                  <dd className="m-0 text-right tabular-nums text-fg">{pct(shares.leftOutfall)}</dd>
+                </>
+              )}
+              {shares.intoPipes > 0 && (
+                <>
+                  <dt className="text-fg-soft">{summary.tracks_pipes ? 'Drained where no pipe is known' : 'Drained into the pipes'}</dt>
                   <dd className="m-0 text-right tabular-nums text-fg">{pct(shares.intoPipes)}</dd>
                 </>
               )}
@@ -139,12 +164,26 @@ export function SpillPanel({
           )}
           {summary.first_exit_sec != null && (
             <p className="mb-0 mt-2 text-[11px] text-muted">
-              First particle reached the model edge {formatDuration(summary.first_exit_sec)} after release; half of those that left took{' '}
+              First particle left the model {formatDuration(summary.first_exit_sec)} after release; half of those that left took{' '}
               {formatDuration(summary.median_exit_sec)}.
             </p>
           )}
+          {summary.tracks_pipes && (summary.outfalls?.length ?? 0) > 0 && (
+            <p className="mb-0 mt-2 text-[11px] text-muted">
+              By the end, outfalls reached:{' '}
+              {summary.outfalls!.slice(0, 3).map((o, i) => (
+                <span key={o.id}>
+                  {i > 0 ? ', ' : ''}
+                  <span className="text-fg-soft">{o.id}</span> {pct(o.particles / Math.max(1, summary.particle_count))}
+                </span>
+              ))}
+              {summary.outfalls!.length > 3 ? `, and ${summary.outfalls!.length - 3} more` : ''}.
+            </p>
+          )}
           {!summary.tracks_pipes && (
-            <p className="mb-0 mt-2 text-[11px] text-muted">Particles stay on the surface: this run didn't save the flow into the pipes.</p>
+            <p className="mb-0 mt-2 text-[11px] text-muted">
+              Particles stay on the surface: {summary.pipes_note || "this run didn't save the flow into the pipes"}.
+            </p>
           )}
           <p className="mb-0 mt-2 text-[11px] text-muted">Play or scrub the time slider to watch it move.</p>
         </div>

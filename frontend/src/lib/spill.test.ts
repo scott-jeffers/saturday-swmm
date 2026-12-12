@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decodeSpillFrames, formatDuration, spillFeatures, spillShares } from './spill'
+import { decodeSpillFrames, formatDuration, projectSpillPipes, spillFeatures, spillShares } from './spill'
 
 const mesh = {
   vertices: [
@@ -14,12 +14,14 @@ const mesh = {
   ],
 }
 
-function pack(tri: number[], w: number[], state: number[]) {
+function pack(tri: number[], w: number[], state: number[], pipe?: number[]) {
   const n = tri.length
-  const buf = new ArrayBuffer(n * 13)
+  const buf = new ArrayBuffer(n * 21)
   new Int32Array(buf, 0, n).set(tri)
   new Float32Array(buf, n * 4, n * 2).set(w)
   new Uint8Array(buf, n * 12, n).set(state)
+  const xy = new Float32Array(pipe ?? new Array(n * 2).fill(NaN))
+  new Uint8Array(buf, n * 13, n * 8).set(new Uint8Array(xy.buffer))
   return buf
 }
 
@@ -51,6 +53,17 @@ describe('spill frames', () => {
       [0.75, 0.5],
     ])
     expect(spillFeatures(s, mesh, 2, 1).paths.features[0]!.geometry.coordinates).toHaveLength(2)
+  })
+
+  it('places particles in the pipes from projected model points', () => {
+    // 2 frames, 1 particle (odd count, so the pipe block is unaligned): in a pipe, then back on the surface.
+    const b = pack([-1, 0], [0, 0, 0.5, 0.5], [6, 1], [2, 3, NaN, NaN])
+    const p = projectSpillPipes(decodeSpillFrames(b, 2, 1), [10, 20], (x, y) => [x / 100, y / 100])
+    expect(spillFeatures(p, mesh, 0).particles.features[0]!.geometry.coordinates).toEqual([0.12, 0.23])
+    expect(spillFeatures(p, mesh, 1).paths.features[0]!.geometry.coordinates).toEqual([
+      [0.12, 0.23],
+      [0.5, 0.5],
+    ])
   })
 
   it('refuses a payload of the wrong size', () => {

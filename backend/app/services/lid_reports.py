@@ -112,7 +112,10 @@ def prepare_run_inp(inp_path: Path) -> Path:
     text = inp_path.read_text(encoding="utf-8", errors="replace")
     body, changed = with_lid_reports(text, inp_path)
     body, stripped = without_engine_rejected_comments(body)
-    changed = changed or stripped
+    from app.services.twod_coupling import with_coupling_output
+
+    body, coupling = with_coupling_output(body)  # spill tracking follows particles into the pipes
+    changed = changed or stripped or coupling
     if not changed:
         return inp_path
     target = inp_path.with_name(f".{inp_path.stem}.run.inp")

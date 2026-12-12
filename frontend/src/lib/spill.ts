@@ -2,9 +2,10 @@
  * A spill tracked through the saved 2D run: decode the backend's frames and
  * turn one moment into map features (the particles and the paths they took).
  *
- * The backend sends each particle's triangle and barycentric weights, so the
- * particle is placed on the mesh the map already has in WGS84, with no
- * reprojection here.
+ * The backend sends each particle's triangle and barycentric weights, so a
+ * particle on the surface is placed on the mesh the map already has in WGS84.
+ * A particle in the pipes comes as a model-coordinate point (relative to the
+ * summary's pipe_origin), projected once with projectSpillPipes.
  */
 
 import type { Feature, FeatureCollection, LineString, Point } from 'geojson'
@@ -18,6 +19,8 @@ export const SPILL_STATE = {
   exitedEdge: 3,
   exitedPipes: 4,
   unplaced: 5,
+  inPipes: 6,
+  exitedOutfall: 7,
 } as const
 
 export type SpillFrames = {
@@ -26,25 +29,58 @@ export type SpillFrames = {
   tri: Int32Array // [frame * particles + p], -1 when not on the surface
   w: Float32Array // [(frame * particles + p) * 2 + 0|1] = w1, w2
   state: Uint8Array
+  /** [(frame * particles + p) * 2 + 0|1] = x, y in the pipes (model units from pipe_origin), NaN elsewhere. */
+  pipeXY: Float32Array
+  /** The same, projected: lng, lat (NaN off the pipes). Filled by projectSpillPipes. */
+  pipeLngLat?: Float64Array
 }
+
+const ENTRY_BYTES = 4 + 8 + 1 + 8
 
 export function decodeSpillFrames(buf: ArrayBuffer, frames: number, particles: number): SpillFrames {
   const n = frames * particles
-  if (buf.byteLength !== n * 13) throw new Error(`Spill frames are ${buf.byteLength} bytes; expected ${n * 13}`)
+  if (buf.byteLength !== n * ENTRY_BYTES)
+    throw new Error(`Spill frames are ${buf.byteLength} bytes; expected ${n * ENTRY_BYTES}`)
+  // The pipe block starts at 13·n bytes, which isn't 4-byte aligned for odd n: copy it out.
+  const pipeXY = new Float32Array(n * 2)
+  new Uint8Array(pipeXY.buffer).set(new Uint8Array(buf, n * 13, n * 8))
   return {
     frames,
     particles,
     tri: new Int32Array(buf, 0, n),
     w: new Float32Array(buf, n * 4, n * 2),
     state: new Uint8Array(buf, n * 12, n),
+    pipeXY,
   }
 }
 
-/** Longitude/latitude of particle p at frame f, or null when it isn't on the surface. */
+/** Project the pipe positions to lng/lat once, so drawing a frame stays cheap. */
+export function projectSpillPipes(
+  s: SpillFrames,
+  origin: [number, number],
+  toWgs: (x: number, y: number) => [number, number],
+): SpillFrames {
+  const n = s.frames * s.particles
+  const out = new Float64Array(n * 2).fill(NaN)
+  for (let i = 0; i < n; i++) {
+    const x = s.pipeXY[i * 2]!
+    if (Number.isNaN(x)) continue
+    const [lng, lat] = toWgs(origin[0] + x, origin[1] + s.pipeXY[i * 2 + 1]!)
+    out[i * 2] = lng
+    out[i * 2 + 1] = lat
+  }
+  return { ...s, pipeLngLat: out }
+}
+
+/** Longitude/latitude of particle p at frame f (on the surface or in a pipe), or null when it's neither. */
 export function particleLngLat(s: SpillFrames, mesh: CompactMeshWgs, f: number, p: number): [number, number] | null {
   const i = f * s.particles + p
   const t = s.tri[i]!
-  if (t < 0) return null
+  if (t < 0) {
+    const ll = s.pipeLngLat
+    if (!ll || Number.isNaN(ll[i * 2]!)) return null
+    return [ll[i * 2]!, ll[i * 2 + 1]!]
+  }
   const tri = mesh.triangles[t]
   if (!tri) return null
   const a = mesh.vertices[tri[0]!], b = mesh.vertices[tri[1]!], c = mesh.vertices[tri[2]!]
@@ -62,7 +98,8 @@ export type SpillFeatures = {
 /**
  * The particles at frame `frame`, and each one's path up to then (the last
  * `trail` frames, or the whole way with trail <= 0). A particle that has left
- * the surface keeps the path it took, ending where it left.
+ * the model keeps the path it took, ending where it left. Paths follow pipes as
+ * straight hops between saved frames.
  */
 export function spillFeatures(s: SpillFrames, mesh: CompactMeshWgs, frame: number, trail = 0): SpillFeatures {
   const f = Math.max(0, Math.min(frame, s.frames - 1))
@@ -93,6 +130,8 @@ export function spillShares(counts: Record<string, number[]>, frame: number, tot
     stranded: share('stranded'),
     leftEdge: share('exited_edge'),
     intoPipes: share('exited_pipes'),
+    inPipes: share('in_pipes'),
+    leftOutfall: share('exited_outfall'),
   }
 }
 
