@@ -12,6 +12,7 @@
 import type { FeatureCollection } from 'geojson'
 import type { CompactMeshWgs } from '../../lib/meshGeoJson'
 import { pointInTriangle } from '../../lib/pickTriangle'
+import { fetchTilePixels } from './layers/terrariumPixels'
 
 // ---------------------------------------------------------------------------
 // Ground from Terrarium tiles
@@ -34,17 +35,9 @@ function remember(key: string, t: Tile) {
 async function loadTile(z: number, x: number, y: number, key: string) {
   try {
     const url = TERRARIUM.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y))
-    const res = await fetch(url, { mode: 'cors' })
-    if (!res.ok) throw new Error(String(res.status))
-    const bmp = await createImageBitmap(await res.blob())
-    const canvas = document.createElement('canvas')
-    canvas.width = bmp.width
-    canvas.height = bmp.height
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })
-    if (!ctx) throw new Error('no 2d context')
-    ctx.drawImage(bmp, 0, 0)
-    remember(key, { data: ctx.getImageData(0, 0, bmp.width, bmp.height).data, size: bmp.width })
-    bmp.close()
+    // Not via a canvas: Safari's fingerprinting noise on canvas readback throws heights off by hundreds of metres.
+    const { data, width } = await fetchTilePixels(url, { mode: 'cors' })
+    remember(key, { data, size: width })
   } catch {
     remember(key, 'failed')
   } finally {
