@@ -44,6 +44,7 @@ import {
 import { SpillPanel, type SpillSettings } from '../components/map/SpillPanel'
 import { FlowSharePanel, type FlowShareColour } from '../components/map/FlowSharePanel'
 import { CrossSectionCard } from '../components/map/CrossSectionCard'
+import { RegionWaterCard } from '../components/map/RegionWaterCard'
 import { flowShare } from '../lib/flowShare'
 import { decodeSpillFrames, projectSpillPipes, releaseFrames, spillFeatures, type SpillFrames, type SpillGroup } from '../lib/spill'
 import type { SavedSpill, SpillTraceSummary } from '../api/client'
@@ -2174,6 +2175,18 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             },
           }
         : null
+    const regionItem: MenuItem | null =
+      !IS_VIEWER && hasTwoDResults
+        ? {
+            label: 'Track the water in an area',
+            hint: 'draw',
+            icon: <Hexagon className="h-3.5 w-3.5" />,
+            onSelect: () => {
+              setMeasure(null)
+              setMeasureMode('region')
+            },
+          }
+        : null
     const spillItem: MenuItem | null =
       !IS_VIEWER && hasTwoDResults
         ? { label: 'Release a spill here', hint: '2D', icon: <Droplets className="h-3.5 w-3.5" />, onSelect: () => startSpill() }
@@ -2398,6 +2411,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       if (spillItem || sectionItem) items.push({ kind: 'separator' })
       if (spillItem) items.push(spillItem)
       if (sectionItem) items.push(sectionItem)
+      if (regionItem) items.push(regionItem)
       const intoNode = t.object_type === 'node' ? nodeSpillItem(t.id) : null
       if (intoNode) items.push(intoNode)
       items.push({ kind: 'separator' })
@@ -2418,6 +2432,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     if (spillItem || sectionItem) items.push({ kind: 'separator' })
     if (spillItem) items.push(spillItem)
     if (sectionItem) items.push(sectionItem)
+    if (regionItem) items.push(regionItem)
     if (!IS_VIEWER) {
       items.push({ kind: 'separator' })
       items.push({
@@ -3412,7 +3427,28 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 }}
               />
             )}
-            {measureMode && measureMode !== 'transect' && measureMode !== 'section' && (
+            {measureMode === 'region' && !measure?.done && (
+              <div className="map-overlay pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 px-3 py-1.5 text-[12px]">
+                <span className="text-fg">{measure?.points ? 'Keep clicking around the area, double-click to finish' : 'Click around an area of the 2D surface'}</span>
+                <span className="hidden text-[11px] text-muted md:inline">Enter finishes · Esc clears</span>
+                <button type="button" onClick={() => setMeasureMode(null)} className="rounded px-1.5 text-muted hover:bg-fg/[0.06] hover:text-fg">
+                  Cancel
+                </button>
+              </div>
+            )}
+            {measureMode === 'region' && measure?.done && measure.coords.length >= 3 && (
+              <RegionWaterCard
+                coords={measure.coords}
+                frame={twodFrameCount > 0 ? Math.min(period, twodFrameCount - 1) : null}
+                onPickFrame={(f) => setPeriod(f)}
+                onClose={() => setMeasureMode(null)}
+                onRedraw={() => {
+                  setMeasureMode(null)
+                  requestAnimationFrame(() => (setMeasure(null), setMeasureMode('region')))
+                }}
+              />
+            )}
+            {measureMode && measureMode !== 'transect' && measureMode !== 'section' && measureMode !== 'region' && (
               <div className="map-overlay pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 px-2 py-1.5 text-[12px]">
                 <div className="flex rounded-md bg-fg/[0.06] p-0.5" role="tablist" aria-label="Measure">
                   {(['distance', 'area'] as const).map((m) => (

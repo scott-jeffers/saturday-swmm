@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Water in an area over time**
+- Right-click the map after a 2D run and pick **Track the water in an area**, then click around a parking lot, a block or a basin (double-click to finish). A card shows how much water is stored there (ft³ or m³), how much ground is flooded (acres or hectares) and the deepest water, at the time on the slider and at their peaks, with a chart of each over the run. Click a chart to jump to that time.
+- After the OpenSWMM GUI's (SWMMVis) 2D region aggregates.
+
 **2D cross-section**
 - Right-click the map on a 2D model and pick **Draw a 2D cross-section**, then click across the surface (double-click to finish). A chart under the map shows the ground along the line from the mesh, the water on it at the time on the slider, and the highest water of the run as a dashed line. It follows the slider and play, so you can watch a street or a floodplain fill and drain. Hover the chart for the ground, water level and depth at any point. **Redraw** draws another line.
 - After the OpenSWMM GUI's (SWMMVis) 2D mesh profile.

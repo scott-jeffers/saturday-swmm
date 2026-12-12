@@ -159,5 +159,93 @@ class TwoDSectionService:
             "points": [[round(p[0], 3), round(p[1], 3)] for p in pts],
         }
 
+    def region(self, inp_path: Path, ring_wgs: list[list[float]], crs: str, h5: Optional[Path], dry: float = 0.01) -> dict[str, Any]:
+        """Water in an area over the run: volume, flooded area and deepest water in a drawn polygon.
+
+        Cells count when their centre is inside the polygon. Results come back in the
+        model's units: ft³ and acres for US models, m³ and hectares otherwise. After the
+        OpenSWMM GUI's 2D region aggregates.
+        """
+        import numpy as np
+        from pyproj import Transformer
+
+        from app.services.inp_model_service import inp_model_service
+        from app.services.twod_mesh_service import twod_mesh_service
+
+        if len(ring_wgs) < 3:
+            raise HTTPException(status_code=422, detail="Draw an area with at least three points.")
+        mesh = twod_mesh_service.load(inp_path)
+        if not mesh.has_mesh:
+            raise HTTPException(status_code=404, detail="This model has no 2D mesh.")
+        if h5 is None or not h5.is_file():
+            raise HTTPException(status_code=404, detail="Run the model first: there are no 2D results yet.")
+        tr = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
+        ring = np.asarray([tr.transform(float(c[0]), float(c[1])) for c in ring_wgs], dtype="float64")
+        v = np.asarray(mesh.vertices, dtype="float64")
+        t = np.asarray([tri[:3] for tri in mesh.triangles], dtype="int64")
+        cx = v[t, 0].mean(axis=1)
+        cy = v[t, 1].mean(axis=1)
+        inside = _points_in_polygon(cx, cy, ring)
+        idx = np.nonzero(inside)[0]
+        us = (inp_model_service.get_flow_units(inp_path) or "CFS").upper() in ("CFS", "GPM", "MGD")
+        mpu = 0.3048 if us else 1.0
+        from app.services.twod_output_service import twod_output_service
+
+        handle = twod_output_service._open(h5)
+        n = int(handle["Mesh2_face_depth"].shape[0])
+        times, times_sec = twod_output_service._time_labels(handle, n)
+        if "Mesh2_face_area" in handle:
+            area_m2 = np.asarray(handle["Mesh2_face_area"][:], dtype="float64")[idx]
+        else:
+            area_m2 = np.abs((v[t[idx, 1], 0] - v[t[idx, 0], 0]) * (v[t[idx, 2], 1] - v[t[idx, 0], 1]) - (v[t[idx, 2], 0] - v[t[idx, 0], 0]) * (v[t[idx, 1], 1] - v[t[idx, 0], 1])) / 2 * mpu * mpu
+        volume: list[float] = []
+        wet_area: list[float] = []
+        deepest: list[float] = []
+        mean_depth: list[float] = []
+        ds = handle["Mesh2_face_depth"]
+        dry_m = dry * mpu
+        for p in range(n):
+            d = np.asarray(ds[p, :], dtype="float64")[idx] if len(idx) else np.zeros(0)
+            d = np.where(np.isfinite(d), np.maximum(d, 0.0), 0.0)
+            wet = d > dry_m
+            vol = float((d * area_m2).sum())
+            wa = float(area_m2[wet].sum())
+            volume.append(vol)
+            wet_area.append(wa)
+            deepest.append(float(d.max()) if d.size else 0.0)
+            mean_depth.append(vol / wa if wa > 0 else 0.0)
+        vol_f = 1 / mpu**3
+        area_f = (1 / 4046.8564224) if us else (1 / 10000.0)
+        len_f = 1 / mpu
+        r = lambda a, f: [float(f"{x * f:.6g}") for x in a]  # noqa: E731
+        peak = int(np.argmax(volume)) if volume else 0
+        return {
+            "cells": int(len(idx)),
+            "area": float(f"{float(area_m2.sum()) * area_f:.6g}"),
+            "units": {"volume": "ft³" if us else "m³", "area": "ac" if us else "ha", "depth": "ft" if us else "m"},
+            "times": times,
+            "times_sec": times_sec,
+            "volume": r(volume, vol_f),
+            "wet_area": r(wet_area, area_f),
+            "deepest": r(deepest, len_f),
+            "mean_depth": r(mean_depth, len_f),
+            "peak_period": peak,
+        }
+
+
+def _points_in_polygon(x: Any, y: Any, ring: Any) -> Any:
+    """Even-odd point-in-polygon for many points (numpy, no extra dependency)."""
+    import numpy as np
+
+    inside = np.zeros(len(x), dtype=bool)
+    xs, ys = ring[:, 0], ring[:, 1]
+    j = len(ring) - 1
+    for i in range(len(ring)):
+        xi, yi, xj, yj = xs[i], ys[i], xs[j], ys[j]
+        cross = ((yi > y) != (yj > y)) & (x < (xj - xi) * (y - yi) / np.where(yj - yi == 0, 1e-300, yj - yi) + xi)
+        inside ^= cross
+        j = i
+    return inside
+
 
 twod_section_service = TwoDSectionService()

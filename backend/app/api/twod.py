@@ -168,6 +168,22 @@ def twod_section(body: SectionBody) -> dict:
     return twod_section_service.section(inp, body.coords, project_service.get_crs(), h5)
 
 
+class RegionBody(BaseModel):
+    #: The drawn area's outline, lng/lat.
+    coords: list[list[float]]
+    #: Depth below which a cell counts as dry (model units).
+    dry: float = 0.01
+
+
+@router.post("/region")
+def twod_region(body: RegionBody) -> dict:
+    """Water stored, area flooded and deepest water inside a drawn area, at every 2D frame."""
+    from app.services.twod_section_service import twod_section_service
+
+    inp = project_service.require_inp()
+    return twod_section_service.region(inp, body.coords, project_service.get_crs(), project_service.twod_h5_path(), body.dry)
+
+
 @router.post("/spill", response_model=SpillTraceSummary)
 def twod_spill(body: SpillTraceRequest) -> SpillTraceSummary:
     """Release particles on the mesh and track them through the saved 2D results."""

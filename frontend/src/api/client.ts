@@ -684,6 +684,20 @@ export type TwoDSection = {
   points: [number, number][]
 }
 
+/** Water in a drawn area at every 2D frame (POST /api/2d/region), in the model's units. */
+export type TwoDRegion = {
+  cells: number
+  area: number
+  units: { volume: string; area: string; depth: string }
+  times: string[]
+  times_sec: number[]
+  volume: number[]
+  wet_area: number[]
+  deepest: number[]
+  mean_depth: number[]
+  peak_period: number
+}
+
 export interface TwoDBinarySnapshot {
   values: Float32Array
   period: number
@@ -1535,6 +1549,7 @@ export const api = {
     }
     return res.arrayBuffer()
   },
+  twodRegion: (coords: [number, number][]) => request<TwoDRegion>('/api/2d/region', { method: 'POST', body: JSON.stringify({ coords }) }),
   twodSection: (coords: [number, number][]) => request<TwoDSection>('/api/2d/section', { method: 'POST', body: JSON.stringify({ coords }) }),
   clearSpill: () => request<{ ok: boolean }>('/api/2d/spill', { method: 'DELETE' }),
   fetchTwoDSnapshotBinary: (period: number, variable = 'depth', signal?: AbortSignal) =>
