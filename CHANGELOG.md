@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**2D cross-section**
+- Right-click the map on a 2D model and pick **Draw a 2D cross-section**, then click across the surface (double-click to finish). A chart under the map shows the ground along the line from the mesh, the water on it at the time on the slider, and the highest water of the run as a dashed line. It follows the slider and play, so you can watch a street or a floodplain fill and drain. Hover the chart for the ground, water level and depth at any point. **Redraw** draws another line.
+- After the OpenSWMM GUI's (SWMMVis) 2D mesh profile.
+
+**Fixed**
+- Opening a project folder could open the app's hidden run copy (`.<model>.run.inp`) instead of the model, when the folder's name differed from the model's. Hidden `.inp` files are now skipped.
+
 **2D roughness from land cover**
 - New in the GIS panel's **Site data**, for models with a 2D surface: **2D roughness from land cover** downloads NLCD 2021 land cover for the mesh and sets each cell's Manning's n from the land cover under it, instead of one n for the whole surface. A table lists each class (developed, forest, wetland, open water…) with its share of the area, the cells' n now and the new n, which you can change before you press **Apply to the mesh**. Leave a box empty to keep those cells as they are.
 - The starting values treat developed land as rough (0.05 to 0.08) because buildings slow the water where the mesh doesn't draw them; the note under the table says when to use about 0.015 to 0.02 instead. **Put back the previous n** undoes the last apply, also when the mesh is in its own `.2dm` file.

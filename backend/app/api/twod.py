@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, Query
+from pydantic import BaseModel
 from fastapi.responses import Response
 
 from app.models.schemas import (
@@ -147,6 +148,24 @@ def twod_envelope_binary(variable: str = Query("depth")) -> Response:
     """Raw little-endian float32 max-over-time per face."""
     h5 = project_service.twod_h5_path()
     return _binary_response(twod_output_service.envelope_binary(h5, variable=variable))
+
+
+class SectionBody(BaseModel):
+    #: The drawn line, lng/lat.
+    coords: list[list[float]]
+
+
+@router.post("/section")
+def twod_section(body: SectionBody) -> dict:
+    """Ground, cell beds and peak depths along a line across the 2D surface."""
+    from app.services.twod_section_service import twod_section_service
+
+    inp = project_service.require_inp()
+    try:
+        h5 = project_service.twod_h5_path()
+    except Exception:
+        h5 = None
+    return twod_section_service.section(inp, body.coords, project_service.get_crs(), h5)
 
 
 @router.post("/spill", response_model=SpillTraceSummary)

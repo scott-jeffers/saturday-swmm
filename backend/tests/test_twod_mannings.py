@@ -35,3 +35,11 @@ def test_write_mannings_in_a_mesh_file(tmp_path: Path):
     assert "0.0500" in (tmp_path / "mini.2dm").read_text()
     with pytest.raises(HTTPException):
         svc.write_mannings(inp, [0.05])
+
+
+def test_opening_a_folder_skips_the_hidden_run_copy(tmp_path: Path):
+    from app.services.project_service import ProjectService
+
+    (tmp_path / "model.inp").write_text("[TITLE]\n", encoding="utf-8")
+    (tmp_path / ".model.run.inp").write_text("[TITLE]\n", encoding="utf-8")
+    assert ProjectService._find_inp(tmp_path).name == "model.inp"

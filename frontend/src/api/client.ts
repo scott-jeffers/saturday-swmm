@@ -667,6 +667,23 @@ export interface TwoDFaceInfo {
 }
 
 /** Binary 2D snapshot (float32 LE body + metadata headers). */
+/** Ground and cells along a line across the 2D surface (POST /api/2d/section). */
+export type TwoDSection = {
+  length: number
+  unit: 'ft' | 'm'
+  /** 2D depths are in metres: divide by this for the model's unit. */
+  metres_per_unit: number
+  distance: number[]
+  /** Cell under each sample, -1 off the mesh. */
+  face: number[]
+  ground: (number | null)[]
+  /** Each cell's bed (mean of its corners), by cell index. */
+  face_bed: Record<string, number>
+  /** Deepest water over the run (model units), by cell index. */
+  max_depth: Record<string, number>
+  points: [number, number][]
+}
+
 export interface TwoDBinarySnapshot {
   values: Float32Array
   period: number
@@ -1518,6 +1535,7 @@ export const api = {
     }
     return res.arrayBuffer()
   },
+  twodSection: (coords: [number, number][]) => request<TwoDSection>('/api/2d/section', { method: 'POST', body: JSON.stringify({ coords }) }),
   clearSpill: () => request<{ ok: boolean }>('/api/2d/spill', { method: 'DELETE' }),
   fetchTwoDSnapshotBinary: (period: number, variable = 'depth', signal?: AbortSignal) =>
     requestBinarySnapshot(

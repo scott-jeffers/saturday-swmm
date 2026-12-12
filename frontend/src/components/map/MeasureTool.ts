@@ -6,7 +6,7 @@ import type { GeoJSONSource, Map as MapLibreMap, MapMouseEvent } from 'maplibre-
  * Click adds a point, double-click or Enter finishes, Backspace removes the
  * last point, Escape clears.
  */
-export type MeasureMode = 'distance' | 'area' | 'transect'
+export type MeasureMode = 'distance' | 'area' | 'transect' | 'section'
 /** coords: the clicked points (lng/lat). A transect is a line across a channel: it finishes at its second point. */
 export type MeasureResult = { points: number; distance_m: number; area_m2: number; done: boolean; coords: [number, number][] }
 
@@ -49,7 +49,7 @@ export class MeasureTool {
     this.mode = mode
     this.onChange = onChange
     if (!map.getSource(SRC)) map.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
-    const color = mode === 'transect' ? '#3b8cf5' : '#f97316'
+    const color = mode === 'transect' ? '#3b8cf5' : mode === 'section' ? '#0ea5e9' : '#f97316'
     if (!map.getLayer('measure-fill'))
       map.addLayer({ id: 'measure-fill', type: 'fill', source: SRC, filter: ['==', '$type', 'Polygon'], paint: { 'fill-color': color, 'fill-opacity': 0.15 } })
     if (!map.getLayer('measure-line'))
