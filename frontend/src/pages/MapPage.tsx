@@ -40,7 +40,7 @@ import {
   Droplets,
 } from 'lucide-react'
 import { SpillPanel, type SpillSettings } from '../components/map/SpillPanel'
-import { decodeSpillFrames, projectSpillPipes, spillFeatures, type SpillFrames } from '../lib/spill'
+import { decodeSpillFrames, projectSpillPipes, releaseFrames, spillFeatures, type SpillFrames, type SpillGroup } from '../lib/spill'
 import type { SavedSpill, SpillTraceSummary } from '../api/client'
 import {
   useMutation,
@@ -1186,13 +1186,22 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   )
   const twodFrameCount = twodPeriods.data?.period_count ?? 0
   const spillFrame = twodFrameCount > 0 ? Math.min(period, twodFrameCount - 1) : 0
+  // Shown or put away (the time bar's Spill button), which groups the card hides, and how particles are coloured.
+  const [spillHidden, setSpillHidden] = useState(false)
+  const [spillGroupsHidden, setSpillGroupsHidden] = useState<ReadonlySet<SpillGroup>>(() => new Set())
+  const [spillColor, setSpillColor] = useState<'where' | 'age'>(() => (getPref('spill-color') === 'age' ? 'age' : 'where'))
+  const spillReleased = useMemo(() => (spillFrames ? releaseFrames(spillFrames) : null), [spillFrames])
   const spillDisplay = useMemo(() => {
-    if (!spill) return null
+    if (!spill || spillHidden) return null
     const empty = { type: 'FeatureCollection' as const, features: [] }
-    const base = { particles: empty, paths: empty, release: [spill.lngLat] }
+    const base = { particles: empty, paths: empty, release: [spill.lngLat], color: spillColor }
     if (!spillFrames || !spillMesh || spillMesh.triangles.length !== spillSummary?.triangle_count) return base
-    return { ...spillFeatures(spillFrames, spillMesh, spillFrame), release: [spill.lngLat] }
-  }, [spill, spillFrames, spillMesh, spillFrame, spillSummary])
+    return {
+      ...spillFeatures(spillFrames, spillMesh, spillFrame, 0, { times: spillSummary.times_sec, released: spillReleased ?? undefined, hidden: spillGroupsHidden }),
+      release: [spill.lngLat],
+      color: spillColor,
+    }
+  }, [spill, spillHidden, spillFrames, spillMesh, spillFrame, spillSummary, spillReleased, spillGroupsHidden, spillColor])
   // A new run replaces the results the spill was tracked on.
   useEffect(() => {
     setSpillFrames(null)
@@ -1222,6 +1231,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     const xy = s.release.xy
     setSpill({ xy, lngLat: projectToWgs84(xy[0], xy[1], projectCrs) as [number, number], startSec: s.release.start_sec, startLabel: s.release.start_label, node: s.release.node ?? undefined })
     setSpillSaved({ title: s.title, note: s.note })
+    setSpillHidden(false)
     setSpillFrames(null)
     setSpillSummary(null)
     setSpillError(null)
@@ -1268,8 +1278,24 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       setSpillRunning(false)
     }
   }
+  // The time bar's Spill button: put the spill away and bring it back; online, load the example's.
+  const spillButton =
+    spill || (IS_VIEWER && savedSpill.data)
+      ? {
+          on: Boolean(spill) && !spillHidden,
+          onToggle: () => {
+            if (!spill && savedSpill.data) void showSavedSpill(savedSpill.data)
+            else setSpillHidden((h) => !h)
+          },
+        }
+      : undefined
   const closeSpill = () => {
-    if (spillSaved) spillDismissed.current = spillSaved.title
+    if (spillSaved) {
+      // Online the card's × puts the example's spill away; the Spill button brings it back.
+      spillDismissed.current = spillSaved.title
+      setSpillHidden(true)
+      return
+    }
     setSpillSaved(null)
     setSpill(null)
     setSpillFrames(null)
@@ -2089,6 +2115,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     const startSpill = (node?: string) => {
       const f = twodFrameCount > 0 ? Math.min(period, twodFrameCount - 1) : 0
       setSpill({ xy: ctxMenu.xy, lngLat: ctxMenu.lngLat, startSec: twodPeriods.data?.times_sec?.[f] ?? 0, startLabel: fmtClock(timeLabel) || 'the start', node })
+      setSpillHidden(false)
       setSpillFrames(null)
       setSpillSummary(null)
       setSpillError(null)
@@ -2096,9 +2123,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     const spillItem: MenuItem | null =
       !IS_VIEWER && hasTwoDResults
         ? { label: 'Release a spill here', hint: '2D', icon: <Droplets className="h-3.5 w-3.5" />, onSelect: () => startSpill() }
-        : IS_VIEWER && savedSpill.data && !spill
-          ? { label: 'Show the tracked spill', icon: <Droplets className="h-3.5 w-3.5" />, onSelect: () => void showSavedSpill(savedSpill.data!) }
-          : null
+        : null
     // Into a manhole or inlet: followed through the pipes, and back onto the surface where they overflow.
     const nodeSpillItem = (id: string): MenuItem | null =>
       !IS_VIEWER && hasTwoDResults
@@ -2375,6 +2400,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                       onPlayingChange={setPlaying}
                       recording={recording}
                       onRecord={() => (recording ? void stopRecording() : startRecording())}
+                      spill={spillButton}
                       playIntervalMs={450}
                     />
   )
@@ -2945,11 +2971,25 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 <ProjectCrsControls projectPath={projectPath} className="border-0 bg-transparent p-0 shadow-none" />
               </DialogContent>
             </Dialog>
-            {spill && (
+            {spill && !spillHidden && (
               <SpillPanel
                 startLabel={spill.startLabel}
                 nodeId={spill.node}
                 saved={spillSaved}
+                hiddenGroups={spillGroupsHidden}
+                onToggleGroup={(g) =>
+                  setSpillGroupsHidden((prev) => {
+                    const next = new Set(prev)
+                    if (next.has(g)) next.delete(g)
+                    else next.add(g)
+                    return next
+                  })
+                }
+                color={spillColor}
+                onColorChange={(c) => {
+                  setSpillColor(c)
+                  setPref('spill-color', c)
+                }}
                 running={spillRunning}
                 error={spillError}
                 summary={spillSummary}
@@ -3440,6 +3480,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                       onPlayingChange={setPlaying}
                       recording={recording}
                       onRecord={() => (recording ? void stopRecording() : startRecording())}
+                      spill={spillButton}
                       playIntervalMs={450}
                     />
                   )}

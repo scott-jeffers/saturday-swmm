@@ -13,6 +13,7 @@ import { useLabelChoices } from '../../lib/labelPrefs'
 import { api } from '../../api/client'
 import maplibregl, { type GeoJSONSource, type Map as MapLibreMap } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
+import { SPILL_AGE_RAMP } from '../../lib/spill'
 import type { Feature, FeatureCollection, Position } from 'geojson'
 import type {
   ModelNetwork,
@@ -199,7 +200,7 @@ interface NetworkMapProps {
   /** 2D velocity + depth for the current period: animates surface flow. */
   surfaceFlow?: SurfaceField | null
   /** A spill tracked on the 2D mesh: its particles now, the paths they took, and where it started. */
-  spill?: { particles: GeoJSON.FeatureCollection; paths: GeoJSON.FeatureCollection; release: [number, number][] } | null
+  spill?: { particles: GeoJSON.FeatureCollection; paths: GeoJSON.FeatureCollection; release: [number, number][]; color?: 'where' | 'age' } | null
   /** Draw 2D flood depths as water (ripples, foam, caustics) rather than a colour ramp. */
   twodWaterLook?: boolean
   /** Water look strength: 0 is the default see-through water, 1 nearly opaque. */
@@ -3762,6 +3763,10 @@ export function NetworkMap({
         const ids = map.getStyle().layers.map((l) => l.id)
         if (ids[ids.length - 1] !== 'spill-release') for (const id of ['spill-particles', 'spill-release']) map.moveLayer(id)
       }
+      // Colour by where each particle is, or by time since release (blue just released, yellow oldest).
+      const byState = ['match', ['get', 'state'], 2, '#92400e', 6, '#8b5cf6', '#f97316']
+      const byAge = ['interpolate', ['linear'], ['get', 'age'], ...SPILL_AGE_RAMP.flatMap((c, i) => [i / (SPILL_AGE_RAMP.length - 1), c])]
+      map.setPaintProperty('spill-particles', 'circle-color', (spill?.color === 'age' ? byAge : byState) as maplibregl.ExpressionSpecification)
       ;(map.getSource('spill-paths') as GeoJSONSource).setData(spill?.paths ?? empty)
       ;(map.getSource('spill-particles') as GeoJSONSource).setData(spill?.particles ?? empty)
       ;(map.getSource('spill-release') as GeoJSONSource).setData(

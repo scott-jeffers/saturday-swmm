@@ -91,24 +91,70 @@ export function particleLngLat(s: SpillFrames, mesh: CompactMeshWgs, f: number, 
 }
 
 export type SpillFeatures = {
-  particles: FeatureCollection<Point, { state: number }>
+  /** state: SPILL_STATE code; age: 0..1, time since release over the whole trace. */
+  particles: FeatureCollection<Point, { state: number; age: number }>
   paths: FeatureCollection<LineString>
+}
+
+/** Colours for time since release, just released to oldest (the map and the card's legend). */
+export const SPILL_AGE_RAMP = ['#2563eb', '#14b8a6', '#84cc16', '#facc15'] as const
+
+/** Groups of particles the card can hide. */
+export type SpillGroup = 'water' | 'stranded' | 'pipes' | 'paths'
+
+const GROUP_OF: Partial<Record<number, SpillGroup>> = {
+  [SPILL_STATE.active]: 'water',
+  [SPILL_STATE.stranded]: 'stranded',
+  [SPILL_STATE.inPipes]: 'pipes',
+}
+
+/** The frame each particle was first released at (-1 if never). */
+export function releaseFrames(s: SpillFrames): Int32Array {
+  const out = new Int32Array(s.particles).fill(-1)
+  for (let p = 0; p < s.particles; p++)
+    for (let f = 0; f < s.frames; f++) {
+      const st = s.state[f * s.particles + p]!
+      if (st !== SPILL_STATE.pending && st !== SPILL_STATE.unplaced) {
+        out[p] = f
+        break
+      }
+    }
+  return out
 }
 
 /**
  * The particles at frame `frame`, and each one's path up to then (the last
  * `trail` frames, or the whole way with trail <= 0). A particle that has left
  * the model keeps the path it took, ending where it left. Paths follow pipes as
- * straight hops between saved frames.
+ * straight hops between saved frames. `times` (seconds per frame) gives each
+ * particle's age; `hidden` leaves out groups.
  */
-export function spillFeatures(s: SpillFrames, mesh: CompactMeshWgs, frame: number, trail = 0): SpillFeatures {
+export function spillFeatures(
+  s: SpillFrames,
+  mesh: CompactMeshWgs,
+  frame: number,
+  trail = 0,
+  opts: { times?: number[]; released?: Int32Array; hidden?: ReadonlySet<SpillGroup> } = {},
+): SpillFeatures {
   const f = Math.max(0, Math.min(frame, s.frames - 1))
   const from = trail > 0 ? Math.max(0, f - trail) : 0
-  const particles: Feature<Point, { state: number }>[] = []
+  const hidden = opts.hidden
+  const times = opts.times
+  const released = opts.released ?? (times ? releaseFrames(s) : undefined)
+  const span = times && times.length > 1 ? Math.max(1e-9, times[times.length - 1]! - times[0]!) : 1
+  const particles: Feature<Point, { state: number; age: number }>[] = []
   const paths: Feature<LineString>[] = []
+  const showPaths = !hidden?.has('paths')
   for (let p = 0; p < s.particles; p++) {
-    const here = particleLngLat(s, mesh, f, p)
-    if (here) particles.push({ type: 'Feature', properties: { state: s.state[f * s.particles + p]! }, geometry: { type: 'Point', coordinates: here } })
+    const st = s.state[f * s.particles + p]!
+    const group = GROUP_OF[st]
+    const here = group && hidden?.has(group) ? null : particleLngLat(s, mesh, f, p)
+    if (here) {
+      const r = released?.[p] ?? -1
+      const age = times && r >= 0 ? Math.min(1, Math.max(0, (times[f]! - times[r]!) / span)) : 0
+      particles.push({ type: 'Feature', properties: { state: st, age }, geometry: { type: 'Point', coordinates: here } })
+    }
+    if (!showPaths) continue
     const coords: [number, number][] = []
     for (let k = from; k <= f; k++) {
       const q = particleLngLat(s, mesh, k, p)
