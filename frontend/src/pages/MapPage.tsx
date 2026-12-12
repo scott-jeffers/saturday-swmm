@@ -17,6 +17,7 @@ import {
   Circle,
   Copy,
   Hexagon,
+  LassoSelect,
   Info,
   Maximize2,
   Spline,
@@ -552,6 +553,14 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [profileZoom, setProfileZoom] = useState<[number, number] | null>(null)
   const [showProfile, setShowProfile] = useState(false)
   const [showFlowAnim, setShowFlowAnim] = useState(false)
+  // The next drag on the map draws a selection lasso.
+  const [lassoOn, setLassoOn] = useState(false)
+  useEffect(() => {
+    if (!lassoOn) return
+    const on = (e: KeyboardEvent) => e.key === 'Escape' && setLassoOn(false)
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [lassoOn])
   // Where flow lines run on a 2D model: pipes, the surface, or both (remembered).
   const flowWhereRaw = usePref('flow-lines-where', 'both')
   const flowWhere: FlowWhere = flowWhereRaw === '1d' || flowWhereRaw === '2d' ? flowWhereRaw : 'both'
@@ -2235,6 +2244,12 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             },
           }
         : null
+    const lassoItem: MenuItem = {
+      label: 'Select with a lasso',
+      hint: 'Shift+Alt drag',
+      icon: <LassoSelect className="h-3.5 w-3.5" />,
+      onSelect: () => setLassoOn(true),
+    }
     const spillItem: MenuItem | null =
       !IS_VIEWER && hasTwoDResults
         ? { label: 'Release a spill here', hint: '2D', icon: <Droplets className="h-3.5 w-3.5" />, onSelect: () => startSpill() }
@@ -2464,6 +2479,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       if (intoNode) items.push(intoNode)
       items.push({ kind: 'separator' })
       items.push({ label: 'Copy ID', icon: <Copy className="h-3.5 w-3.5" />, hint: 'Ctrl+C', onSelect: () => copy(t.id, t.id) })
+      items.push(lassoItem)
       items.push({ label: 'Delete', icon: <Trash2 className="h-3.5 w-3.5" />, hint: 'Del', danger: true, onSelect: () => requestDelete(t) })
       return items
     }
@@ -2493,6 +2509,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     items.push({ kind: 'separator' })
     items.push({ label: 'Copy coordinates', icon: <Copy className="h-3.5 w-3.5" />, onSelect: () => copy(fmtXY, fmtXY) })
     items.push({ label: 'Zoom to model extent', icon: <Maximize2 className="h-3.5 w-3.5" />, hint: 'Home', onSelect: () => setFitExtentNonce((n) => n + 1) })
+    items.push(lassoItem)
     if (multiSel.length || selection) items.push({ label: 'Clear selection', hint: 'Esc', onSelect: () => selectItems([]) })
     if (editHistory.undo.length) {
       items.push({ kind: 'separator' })
@@ -3237,6 +3254,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                     selectItems([...base, ...items.filter((i) => !base.some((b) => sameSel(b, i)))])
                   } else selectItems(items)
                 }}
+                lasso={lassoOn}
+                onLassoEnd={() => setLassoOn(false)}
                 onContextMenu={(info) => setCtxMenu(info)}
                 snapshot={mapSnapshot}
                 resultsSymbology={resultsSymbology && canShowResults}
@@ -3480,6 +3499,15 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                   requestAnimationFrame(() => (setMeasure(null), setMeasureMode('section')))
                 }}
               />
+            )}
+            {lassoOn && (
+              <div className="map-overlay pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 px-3 py-1.5 text-[12px]">
+                <span className="text-fg">Drag a loop around what to select</span>
+                <span className="hidden text-[11px] text-muted md:inline">Ctrl adds to the selection · Shift+Alt-drag works any time</span>
+                <button type="button" onClick={() => setLassoOn(false)} className="rounded px-1.5 text-muted hover:bg-fg/[0.06] hover:text-fg">
+                  Cancel
+                </button>
+              </div>
             )}
             {measureMode === 'region' && !measure?.done && (
               <div className="map-overlay pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 px-3 py-1.5 text-[12px]">

@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Lasso select**
+- Shift+Alt-drag on the map, or right-click and pick **Select with a lasso**, then drag a loop around what you want. Nodes inside it, pipes whose middle is inside, and subcatchments whose centre is inside are selected, ready for **Change all at once**. Hold Ctrl to add to what's already selected.
+- After the OpenSWMM GUI's (SWMMVis) lasso and polygon select.
+
 **2D flood hazard, water speed, contours and arrows**
 - After a 2D run, **Layers → 2D surface → Colour by** now offers **Flood hazard (H1–H6)**, **Water speed** and **Depth × velocity**. The hazard classes are the Australian AIDR curves, from "generally safe" (H1) to "buildings can fail" (H6), worked out from depth and speed together; the legend names each class. **Peak** shows each cell's worst over the run. Works in the web viewer too.
 - New switches under the 2D surface: **Depth contours** (lines of equal flood depth, in ft or m, labelled when zoomed in) and **Velocity arrows** (which way the water runs over the ground; bigger is faster). Both follow the time slider.

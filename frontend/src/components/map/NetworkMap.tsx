@@ -17,6 +17,8 @@ import { SPILL_AGE_RAMP } from '../../lib/spill'
 import { FLOW_SHARE_RAMP, FLOW_TIME_RAMP } from './FlowSharePanel'
 import { flowShareFeatures, type FlowShareLink } from '../../lib/flowShare'
 import { GLYPHS_URL } from '../../lib/gisSources'
+
+import { pointInRing } from '../../lib/pointInRing'
 import type { Feature, FeatureCollection, Position } from 'geojson'
 import type {
   ModelNetwork,
@@ -134,8 +136,12 @@ interface NetworkMapProps {
   onSelect: (sel: Selection, opts?: { additive?: boolean; range?: boolean }) => void
   /** Everything selected (highlighted together); defaults to `selection`. */
   multiSelection?: NonNullable<Selection>[]
-  /** Shift-drag box selection. */
+  /** Shift-drag box selection, and lasso selection (Shift+Alt-drag, or a drag while `lasso`). */
   onBoxSelect?: (items: NonNullable<Selection>[], additive: boolean) => void
+  /** The next drag draws a lasso instead of panning. */
+  lasso?: boolean
+  /** A lasso finished or was abandoned. */
+  onLassoEnd?: () => void
   /** Right-click (without dragging): what's under the pointer and where. */
   onContextMenu?: (info: { target: Selection; lngLat: [number, number]; xy: [number, number]; point: { x: number; y: number } }) => void
   snapshot?: OutSnapshotResponse | null
@@ -1401,6 +1407,8 @@ export function NetworkMap({
   onSelect,
   multiSelection,
   onBoxSelect,
+  lasso = false,
+  onLassoEnd,
   onContextMenu,
   snapshot,
   resultsSymbology = false,
@@ -1585,6 +1593,8 @@ export function NetworkMap({
   const networkUpdatedAtRef = useRef(networkUpdatedAt)
   networkUpdatedAtRef.current = networkUpdatedAt
 
+  const lassoRef = useRef({ on: lasso, end: onLassoEnd })
+  lassoRef.current = { on: lasso, end: onLassoEnd }
   const handlersRef = useRef({
     onSelect,
     onBoxSelect,
@@ -2237,10 +2247,91 @@ export function NetworkMap({
       }
       handlersRef.current.onBoxSelect?.(items, b.additive)
     }
+    // ---- Lasso: a freehand loop; what falls inside is selected.
+    let loop: { pts: maplibregl.Point[]; svg: SVGSVGElement; path: SVGPathElement; additive: boolean } | null = null
+    const onLassoMove = (ev: MouseEvent) => {
+      if (!loop) return
+      const p = pos(ev)
+      const last = loop.pts[loop.pts.length - 1]
+      if (Math.hypot(p.x - last.x, p.y - last.y) < 3) return
+      loop.pts.push(p)
+      loop.path.setAttribute('d', `M${loop.pts.map((q) => `${q.x},${q.y}`).join('L')}Z`)
+    }
+    const onLassoUp = () => {
+      document.removeEventListener('mousemove', onLassoMove)
+      document.removeEventListener('mouseup', onLassoUp)
+      if (!loop) return
+      const l = loop
+      loop = null
+      l.svg.remove()
+      map.dragPan.enable()
+      lassoRef.current.end?.()
+      if (l.pts.length < 3) return
+      const ring = l.pts.map((q) => [q.x, q.y] as [number, number])
+      const xs = ring.map((q) => q[0])
+      const ys = ring.map((q) => q[1])
+      const feats = map.queryRenderedFeatures(
+        [new maplibregl.Point(Math.min(...xs), Math.min(...ys)), new maplibregl.Point(Math.max(...xs), Math.max(...ys))],
+        { layers: ['nodes', 'nodes-hit', 'links', 'links-hit', 'subs-fill'].filter((id) => Boolean(map.getLayer(id))) },
+      )
+      const inside = (c: number[]) => {
+        const q = map.project(c as [number, number])
+        return pointInRing([q.x, q.y], ring)
+      }
+      const seen = new Set<string>()
+      const items: NonNullable<Selection>[] = []
+      for (const f of feats) {
+        const ot = String(f.properties?.object_type ?? '')
+        if (ot !== 'node' && ot !== 'link' && ot !== 'subcatchment') continue
+        const key = `${ot}:${f.properties?.id}`
+        if (seen.has(key)) continue
+        const g = f.geometry
+        // Nodes by their point, pipes by their middle, areas by their centre.
+        let hit = false
+        if (g.type === 'Point') hit = inside(g.coordinates)
+        else if (g.type === 'LineString' && g.coordinates.length) {
+          const a = g.coordinates[0], b = g.coordinates[g.coordinates.length - 1]
+          hit = inside(g.coordinates.length > 2 ? g.coordinates[Math.floor(g.coordinates.length / 2)] : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])
+        } else if (g.type === 'Polygon' && g.coordinates[0]?.length) {
+          const r = g.coordinates[0]
+          hit = inside([r.reduce((t, c) => t + c[0], 0) / r.length, r.reduce((t, c) => t + c[1], 0) / r.length])
+        }
+        if (!hit) continue
+        seen.add(key)
+        items.push({ object_type: ot, id: String(f.properties?.id) } as NonNullable<Selection>)
+      }
+      handlersRef.current.onBoxSelect?.(items, l.additive)
+    }
     container.addEventListener(
       'mousedown',
       (ev: MouseEvent) => {
         const h = handlersRef.current
+        const wantLasso = lassoRef.current.on || (ev.shiftKey && ev.altKey)
+        if (!wantLasso || h.measuring || geomEditing() || ev.button !== 0 || !h.onBoxSelect || h.profilePickMode) return
+        ev.preventDefault()
+        ev.stopImmediatePropagation()
+        map.dragPan.disable()
+        const NS = 'http://www.w3.org/2000/svg'
+        const svg = document.createElementNS(NS, 'svg')
+        svg.setAttribute('class', 'pointer-events-none absolute left-0 top-0 z-10 h-full w-full')
+        const path = document.createElementNS(NS, 'path')
+        path.setAttribute('fill', 'rgba(56,189,248,0.15)')
+        path.setAttribute('stroke', '#38bdf8')
+        path.setAttribute('stroke-width', '1.5')
+        path.setAttribute('stroke-dasharray', '5 3')
+        svg.appendChild(path)
+        container.appendChild(svg)
+        loop = { pts: [pos(ev)], svg, path, additive: ev.ctrlKey || ev.metaKey }
+        document.addEventListener('mousemove', onLassoMove)
+        document.addEventListener('mouseup', onLassoUp)
+      },
+      true,
+    )
+    container.addEventListener(
+      'mousedown',
+      (ev: MouseEvent) => {
+        const h = handlersRef.current
+        if (loop) return
         if (h.measuring || geomEditing() || !ev.shiftKey || ev.button !== 0 || h.drawMode !== 'select' || !h.onBoxSelect || h.profilePickMode) return
         ev.preventDefault()
         ev.stopPropagation()
