@@ -7,7 +7,7 @@
 import { Droplets, Loader2, X } from 'lucide-react'
 import { useState } from 'react'
 import type { SpillTraceSummary } from '../../api/client'
-import { formatDuration, spillShares } from '../../lib/spill'
+import { formatDuration, SPILL_AGE_RAMP, spillShares, type SpillGroup } from '../../lib/spill'
 import { Button } from '../ui/Button'
 import { Switch } from '../ui/Switch'
 
@@ -27,6 +27,10 @@ export function SpillPanel({
   startLabel,
   nodeId,
   saved,
+  hiddenGroups,
+  onToggleGroup,
+  color = 'where',
+  onColorChange,
   running,
   error,
   summary,
@@ -41,6 +45,11 @@ export function SpillPanel({
   nodeId?: string | null
   /** A spill tracked on the desktop and shipped with a web example: shown, not re-run. */
   saved?: { title: string; note?: string } | null
+  /** Groups left off the map; clicking a legend dot toggles one. */
+  hiddenGroups?: ReadonlySet<SpillGroup>
+  onToggleGroup?: (g: SpillGroup) => void
+  color?: 'where' | 'age'
+  onColorChange?: (c: 'where' | 'age') => void
   running: boolean
   error: string | null
   summary: SpillTraceSummary | null
@@ -54,6 +63,8 @@ export function SpillPanel({
   const [durationSec, setDurationSec] = useState(0)
   const [spread, setSpread] = useState(true)
   const shares = summary ? spillShares(summary.counts, frame, summary.particle_count) : null
+  const times = summary?.times_sec ?? []
+  const span = times.length > 1 ? times[times.length - 1]! - times[0]! : 0
   const notYet = summary != null && shares != null && shares.released === 0
 
   return (
@@ -152,23 +163,20 @@ export function SpillPanel({
             <p className="m-0 text-xs text-fg-soft">Not released yet. Move the time slider past {startLabel}.</p>
           ) : (
             <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-xs">
-              <dt className="flex items-center gap-1.5 text-fg-soft">
-                <span className="inline-block h-2 w-2 rounded-full bg-orange-500" />
-                On the water
+<dt className="m-0">
+                <GroupToggle group="water" hidden={hiddenGroups} onToggle={onToggleGroup} dot="bg-orange-500" label="On the water" />
               </dt>
               <dd className="m-0 text-right tabular-nums text-fg">{pct(shares.onWater)}</dd>
-              <dt className="flex items-center gap-1.5 text-fg-soft">
-                <span className="inline-block h-2 w-2 rounded-full bg-amber-800" />
-                Stranded on dry ground
+<dt className="m-0">
+                <GroupToggle group="stranded" hidden={hiddenGroups} onToggle={onToggleGroup} dot="bg-amber-800" label="Stranded on dry ground" />
               </dt>
               <dd className="m-0 text-right tabular-nums text-fg">{pct(shares.stranded)}</dd>
               <dt className="text-fg-soft">Left the model edge</dt>
               <dd className="m-0 text-right tabular-nums text-fg">{pct(shares.leftEdge)}</dd>
               {summary.tracks_pipes && (
                 <>
-                  <dt className="flex items-center gap-1.5 text-fg-soft">
-                    <span className="inline-block h-2 w-2 rounded-full bg-violet-500" />
-                    In the pipes
+<dt className="m-0">
+                    <GroupToggle group="pipes" hidden={hiddenGroups} onToggle={onToggleGroup} dot="bg-violet-500" label="In the pipes" />
                   </dt>
                   <dd className="m-0 text-right tabular-nums text-fg">{pct(shares.inPipes)}</dd>
                   <dt className="text-fg-soft">Left through an outfall</dt>
@@ -206,9 +214,66 @@ export function SpillPanel({
               Particles stay on the surface: {summary.pipes_note || "this run didn't save the flow into the pipes"}.
             </p>
           )}
-          <p className="mb-0 mt-2 text-[11px] text-muted">Play or scrub the time slider to watch it move.</p>
+          <div className="mt-2.5 flex items-center gap-2 text-[11px] text-muted">
+            <GroupToggle group="paths" hidden={hiddenGroups} onToggle={onToggleGroup} dot="line" label="Paths" />
+            <span className="flex-1" />
+            Colour
+            <select
+              aria-label="Colour particles by"
+              className="h-6 rounded-md border border-border-strong bg-elevated px-1 text-[11px] text-fg"
+              value={color}
+              onChange={(e) => onColorChange?.(e.target.value === 'age' ? 'age' : 'where')}
+            >
+              <option value="where">by where it is</option>
+              <option value="age">by time since release</option>
+            </select>
+          </div>
+          {color === 'age' && (
+            <div className="mt-1.5 text-[11px] text-muted">
+              <div className="h-2 rounded-sm" style={{ background: `linear-gradient(to right, ${SPILL_AGE_RAMP.join(', ')})` }} />
+              <div className="mt-0.5 flex justify-between">
+                <span>Just released</span>
+                <span>{formatDuration(span)}</span>
+              </div>
+            </div>
+          )}
+          <p className="mb-0 mt-2 text-[11px] text-muted">Play or scrub the time slider to watch it move. Click a dot to hide or show that group.</p>
         </div>
       )}
     </div>
+  )
+}
+
+/** A legend row that hides or shows its group on the map. */
+function GroupToggle({
+  group,
+  hidden,
+  onToggle,
+  dot,
+  label,
+}: {
+  group: SpillGroup
+  hidden?: ReadonlySet<SpillGroup>
+  onToggle?: (g: SpillGroup) => void
+  /** A Tailwind background class for a dot, or 'line' for the paths swatch. */
+  dot: string
+  label: string
+}) {
+  const off = hidden?.has(group) ?? false
+  return (
+    <button
+      type="button"
+      aria-pressed={!off}
+      title={off ? `Show ${label.toLowerCase()}` : `Hide ${label.toLowerCase()}`}
+      onClick={() => onToggle?.(group)}
+      className={`flex items-center gap-1.5 rounded px-0.5 text-left hover:text-fg ${off ? 'text-muted line-through opacity-60' : 'text-fg-soft'}`}
+    >
+      {dot === 'line' ? (
+        <span className={`inline-block h-0.5 w-3 rounded ${off ? 'bg-muted' : 'bg-orange-400'}`} />
+      ) : (
+        <span className={`inline-block h-2 w-2 rounded-full ${off ? 'border border-muted bg-transparent' : dot}`} />
+      )}
+      {label}
+    </button>
   )
 }

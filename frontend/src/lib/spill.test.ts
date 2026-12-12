@@ -86,3 +86,25 @@ describe('spill shares', () => {
     expect(formatDuration(null)).toBe('—')
   })
 })
+
+describe('spill display options', () => {
+  // 3 frames, 2 particles: particle 1 is released a frame later and is stranded at the end.
+  const n = 6
+  const buf = new ArrayBuffer(n * 21)
+  new Int32Array(buf, 0, n).set([0, 0, 0, 0, 1, 1])
+  new Float32Array(buf, n * 4, n * 2).fill(0.25)
+  new Uint8Array(buf, n * 12, n).set([1, 0, 1, 1, 1, 2])
+  new Uint8Array(buf, n * 13, n * 8).set(new Uint8Array(new Float32Array(n * 2).fill(NaN).buffer))
+  const s = decodeSpillFrames(buf, 3, 2)
+
+  it('ages particles from their own release', () => {
+    const f = spillFeatures(s, mesh, 2, 0, { times: [0, 100, 200] })
+    expect(f.particles.features.map((p) => p.properties.age)).toEqual([1, 0.5])
+  })
+
+  it('hides groups and paths', () => {
+    const f = spillFeatures(s, mesh, 2, 0, { hidden: new Set(['stranded', 'paths'] as const) })
+    expect(f.particles.features).toHaveLength(1)
+    expect(f.paths.features).toHaveLength(0)
+  })
+})

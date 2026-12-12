@@ -1,13 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  ChevronLeft,
-  ChevronRight,
-  Layers2,
-  Mountain,
-  Pause,
-  Play,
-  Video,
-} from 'lucide-react'
+import { ChevronLeft, ChevronRight, Droplets, Layers2, Mountain, Pause, Play, Video } from 'lucide-react'
 import { Button } from '../ui'
 import { cn } from '../../lib/cn'
 
@@ -58,6 +50,8 @@ export function nextSpeed(s: number, back = false): number {
 const speedLabel = (s: number) => `${s === 0.5 ? '½' : s}×`
 
 interface TimeSliderProps {
+  /** A spill to show or put away (spill tracking), when there is one. */
+  spill?: { on: boolean; onToggle: () => void }
   period: number
   periodCount: number
   timeLabel?: string | null
@@ -106,6 +100,7 @@ export function TimeSlider({
   playIntervalMs = 450,
   recording = false,
   onRecord,
+  spill,
 }: TimeSliderProps) {
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
@@ -297,6 +292,19 @@ export function TimeSlider({
           <Layers2 className="h-3.5 w-3.5" />
           All peaks
         </Button>
+        {spill && (
+          <Button
+            size="sm"
+            variant="ghost"
+            active={spill.on}
+            aria-pressed={spill.on}
+            title={spill.on ? 'Hide the spill' : 'Show the spill'}
+            onClick={spill.onToggle}
+          >
+            <Droplets className="h-3.5 w-3.5" />
+            Spill
+          </Button>
+        )}
         {onRecord && (
           <Button
             size="sm"
