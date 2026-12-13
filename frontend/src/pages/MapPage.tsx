@@ -3943,7 +3943,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 />
               )}
               {!phone ? (
-                dockHeader
+                // Graphs has its own title and tools; the Map tab goes back to the map.
+                view === 'charts' ? null : dockHeader
               ) : (
                 <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-elevated pl-1 pr-2">{viewSwitcher}</div>
               )}

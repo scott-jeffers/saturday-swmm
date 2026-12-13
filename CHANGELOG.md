@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Graphs: runoff on its own scale, a line-style key, less chrome**
+- System flows draws runoff in its own panel (“Runoff into the system”) above outfall flow and flooding, so the smaller flows are no longer squashed flat under the runoff peak.
+- When runs are told apart by line style, the Runs button shows which is solid and which is dashed.
+- The extra “Graphs” bar above the page is gone (the Map tab goes back to the map), and the text size picker lives only in Format.
+- The quick graph is named “Flooded manholes”.
+
 **A compact start page, and a tidier Profile band**
 - Saturday-SWMM Online's examples are a three-column gallery with filter chips (2D flooding, Pipe networks, Tides and coasts, Green infrastructure); each card keeps a short description and its first three tags. The intro now says 1D models run with EPA SWMM 5.2 in the browser and 2D results come from OpenSWMM 6.
 - Profile: zoomed out, when the pipes are too narrow for the numbers under the profile, the band keeps one row of pipe names instead of rows of empty cells.

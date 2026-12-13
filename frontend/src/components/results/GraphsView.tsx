@@ -64,7 +64,6 @@ import {
   referenceLines,
   sameSeries,
   styleFor,
-  TEXT_SIZES,
   textScale,
   uniqueKeys,
   unitText,
@@ -271,7 +270,7 @@ export function GraphsView({
   const quick = [
     hasResults && { id: 'system', label: 'System flows', icon: Waves, count: null, keys: ['system:rainfall', 'system:runoff', 'system:outflow', 'system:flooding'].filter((k) => sysVars.some((v) => `system:${v.id}` === k)), description: 'Rainfall, runoff, outfall outflow and flooding for the whole model.' },
     hasResults && outfalls.length > 0 && { id: 'outfalls', label: 'Outfall inflows', icon: Droplets, count: outfalls.length, keys: [...rainKey, ...outfalls.slice(0, QUICK_MAX).map((id) => `node:${id}|total_inflow`)], description: outfalls.length > QUICK_MAX ? `The first ${QUICK_MAX} of ${outfalls.length} outfalls.` : 'What reaches each outfall.' },
-    hasResults && { id: 'flooded', label: 'Flooded nodes', icon: Droplets, count: flooded.length, keys: flooded.length ? [...rainKey, ...flooded.slice(0, QUICK_MAX).map((p) => `node:${p.id}|overflow`)] : [], description: flooded.length > QUICK_MAX ? `The ${QUICK_MAX} worst of ${flooded.length} flooded nodes, by flood volume.` : 'Flooding at each node that flooded, worst first.', empty: 'No node flooded in this run.' },
+    hasResults && { id: 'flooded', label: 'Flooded manholes', icon: Droplets, count: flooded.length, keys: flooded.length ? [...rainKey, ...flooded.slice(0, QUICK_MAX).map((p) => `node:${p.id}|overflow`)] : [], description: flooded.length > QUICK_MAX ? `The ${QUICK_MAX} worst of ${flooded.length} flooded manholes, by flood volume.` : 'Flooding at each node that flooded, worst first.', empty: 'No manhole flooded in this run.' },
     hasResults && { id: 'surcharged', label: 'Surcharged pipes', icon: Gauge, count: surcharged.length, keys: surcharged.slice(0, QUICK_MAX).map((p) => `link:${p.id}|capacity`), description: surcharged.length > QUICK_MAX ? `The ${QUICK_MAX} pipes full longest, of ${surcharged.length}.` : 'How full each pipe that ran full was, longest first.', empty: 'No pipe ran full in this run.' },
     hasResults && lidReports.length > 0 && { id: 'lid', label: 'LID units', icon: Leaf, count: lidReports.length, keys: lidReports.slice(0, QUICK_MAX).map((r) => `lid:${r.key}`), description: 'Inflow to each LID unit.' },
     selKeys.length > 0 && { id: 'selection', label: 'Map selection', icon: MousePointerClick, count: selKeys.length, keys: selKeys, description: 'What is selected on the map.' },
@@ -724,6 +723,12 @@ export function GraphsView({
                     {runs.slice(0, 3).map((r, j) => (
                       <span key={r.id} className="inline-flex items-center gap-1">
                         {colourBy === 'run' && <span className="h-2 w-2 rounded-full" style={{ background: colorOf(`@${r.id}`, styleFor(0, j, 'run').color) }} aria-hidden />}
+                        {colourBy !== 'run' && (
+                          // Runs are told apart by line style: the key shows which is which.
+                          <svg width="18" height="6" aria-hidden className="shrink-0 text-fg-soft">
+                            <line x1="0" x2="18" y1="3" y2="3" stroke="currentColor" strokeWidth="1.8" strokeDasharray={styleFor(0, j, 'element').dash || undefined} />
+                          </svg>
+                        )}
                         <span className="max-w-[10rem] truncate">{runName(r)}</span>
                       </span>
                     ))}
@@ -911,25 +916,6 @@ export function GraphsView({
                         </button>
                       )}
                       {built.some((b) => b.error === 'Too many lines: left off.') && <span>Drawing the first {MAX_LINES} lines.</span>}
-                      <span className="flex-1" />
-                      <span className="inline-flex items-center gap-1" role="radiogroup" aria-label="Text size">
-                        Text
-                        {TEXT_SIZES.map((t) => (
-                          <button
-                            key={t.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={(graph.textSize ?? 'm') === t.id}
-                            title={`${t.label} text`}
-                            aria-label={`${t.label} text`}
-                            onClick={() => update({ textSize: t.id })}
-                            className={cn('h-6 min-w-6 rounded px-1 font-medium leading-none', (graph.textSize ?? 'm') === t.id ? 'bg-fg/[0.1] text-fg' : 'text-muted hover:bg-fg/[0.05] hover:text-fg')}
-                            style={{ fontSize: 10.5 * t.scale }}
-                          >
-                            A
-                          </button>
-                        ))}
-                      </span>
                     </div>
                   </>
                 ) : anyLoading ? (

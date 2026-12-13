@@ -286,14 +286,17 @@ export type Pane = { key: string; unit: string; title: string; rain: boolean; se
 export function groupPanes(series: PaneSeries[]): Pane[] {
   const byUnit = new Map<string, PaneSeries[]>()
   for (const s of series) {
-    const k = s.own ? `own:${s.key}` : `${s.rain ? 'rain:' : ''}${s.unit}`
+    // System runoff is often ten times the outfall flow and flooding: on one scale it flattens them,
+    // so it gets a pane of its own when it shares one with other flows.
+    const runoff = String(s.key).split('|')[0] === 'system:runoff' && series.some((o) => o !== s && o.unit === s.unit && !o.rain && !o.own)
+    const k = s.own ? `own:${s.key}` : runoff ? `runoff:${s.unit}` : `${s.rain ? 'rain:' : ''}${s.unit}`
     byUnit.set(k, [...(byUnit.get(k) ?? []), s])
   }
   const panes = [...byUnit].map(([key, list]) => {
     const unit = list[0]!.unit
     const rain = Boolean(list[0]!.rain)
     const labels = [...new Set(list.map((s) => s.label))]
-    const title = labels.length === 1 ? labels[0]! : rain ? 'Rainfall' : unitTitle(unit)
+    const title = key.startsWith('runoff:') ? 'Runoff into the system' : labels.length === 1 ? labels[0]! : rain ? 'Rainfall' : key === unit && series.some((o) => String(o.key).split('|')[0] === 'system:runoff') ? 'Outfall flow and flooding' : unitTitle(unit)
     const own = list[0]!.own ? `${list[0]!.ref.kind === 'system' ? 'System' : list[0]!.ref.id} ` : ''
     return { key, unit, title: unit && unit !== 'fraction' ? `${own}${own ? title.toLowerCase() : title} (${showUnit(unit)})` : `${own}${title}`, rain, series: list }
   })
