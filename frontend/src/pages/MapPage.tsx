@@ -2232,18 +2232,15 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       setSpillError(null)
     }
     // A cross-section across the 2D surface: draw a line, see ground and water along it.
-    const sectionItem: MenuItem | null =
-      !IS_VIEWER && twodInfo.data?.has_mesh
-        ? {
-            label: 'Draw a 2D cross-section',
-            hint: 'line',
-            icon: <Spline className="h-3.5 w-3.5" />,
-            onSelect: () => {
-              setMeasure(null)
-              setMeasureMode('section')
-            },
-          }
-        : null
+    const sectionItem: MenuItem = {
+      label: 'Draw a cross-section',
+      hint: 'line',
+      icon: <Spline className="h-3.5 w-3.5" />,
+      onSelect: () => {
+        setMeasure(null)
+        setMeasureMode('section')
+      },
+    }
     const regionItem: MenuItem | null =
       !IS_VIEWER && hasTwoDResults
         ? {
@@ -3091,7 +3088,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 icon={<Ruler className="h-3.5 w-3.5" />}
                 label="Measure"
                 compact
-                title="Measure distance or area"
+                title="Measure distance or area, or draw a cross-section"
                 onClick={() => {
                   setMeasure(null)
                   setMeasureMode((m) => (m ? null : 'distance'))
@@ -3629,8 +3626,25 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
               />
             )}
             {measureMode === 'section' && !measure?.done && (
-              <div className="map-overlay pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 px-3 py-1.5 text-[12px]">
-                <span className="text-fg">{measure?.points ? 'Keep clicking, double-click to finish' : 'Click across the 2D surface to draw the cross-section'}</span>
+              <div className="map-overlay pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 px-2 py-1.5 text-[12px]">
+                <div className="flex rounded-md bg-fg/[0.06] p-0.5" role="tablist" aria-label="Measure">
+                  {(['distance', 'area', 'section'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      role="tab"
+                      aria-selected={measureMode === m}
+                      onClick={() => {
+                        setMeasure(null)
+                        setMeasureMode(m)
+                      }}
+                      className={cn('rounded px-2 py-0.5 capitalize', measureMode === m ? 'bg-elevated font-medium text-fg shadow-sm' : 'text-muted hover:text-fg')}
+                    >
+                      {m === 'section' ? 'Cross-section' : m}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-fg">{measure?.points ? 'Keep clicking, double-click to finish' : 'Click along the line for the cross-section'}</span>
                 <span className="hidden text-[11px] text-muted md:inline">Enter finishes · Backspace removes a point · Esc clears</span>
                 <button type="button" onClick={() => setMeasureMode(null)} className="rounded px-1.5 text-muted hover:bg-fg/[0.06] hover:text-fg">
                   Cancel
@@ -3640,6 +3654,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             {measureMode === 'section' && measure?.done && measure.coords.length >= 2 && (
               <CrossSectionCard
                 coords={measure.coords}
+                hasMesh={!IS_VIEWER && Boolean(twodInfo.data?.has_mesh)}
+                us={usUnits}
                 frame={hasTwoDResults && twodFrameCount > 0 ? Math.min(period, twodFrameCount - 1) : null}
                 frameLabel={fmtClock(timeLabel) || 'this time'}
                 onClose={() => setMeasureMode(null)}
@@ -3682,7 +3698,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             {measureMode && measureMode !== 'transect' && measureMode !== 'section' && measureMode !== 'region' && (
               <div className="map-overlay pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 px-2 py-1.5 text-[12px]">
                 <div className="flex rounded-md bg-fg/[0.06] p-0.5" role="tablist" aria-label="Measure">
-                  {(['distance', 'area'] as const).map((m) => (
+                  {(['distance', 'area', 'section'] as const).map((m) => (
                     <button
                       key={m}
                       type="button"
@@ -3694,7 +3710,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                       }}
                       className={cn('rounded px-2 py-0.5 capitalize', measureMode === m ? 'bg-elevated font-medium text-fg shadow-sm' : 'text-muted hover:text-fg')}
                     >
-                      {m}
+                      {m === 'section' ? 'Cross-section' : m}
                     </button>
                   ))}
                 </div>

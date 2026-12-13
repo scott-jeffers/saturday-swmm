@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Cross-section on any model**
+- Draw a cross-section on any model, not only after a 2D run: right-click the map and pick "Draw a cross-section", or use the new Cross-section tab in the Measure tool. It always shows the ground from the elevation tiles (DEM). On a model with a 2D mesh it also shows the mesh's own ground, so you can see where the mesh smooths or misses the terrain, and after a 2D run the water now and the highest water of the run.
+
+**Lighter 3D pipes**
+- 3D pipes draw in a handful of calls instead of one per pipe, shaft and water column (Exton: 7,147 draw calls down to 6, frame time about 48 ms to 1 ms in software rendering). Stepping through time only reshapes the water in place (about 40 ms to 3 ms a step), and zooming no longer re-reads the network.
+
 **The map stays put when the inspector opens**
 - Clicking a junction, conduit or other element no longer slides the map left. The inspector now floats over the map's right edge instead of taking width from it, and the map controls on that edge (Edit, Legend, readouts) step aside. If what you clicked ends up under the panel, the map pans just far enough to show it. Pin the inspector to dock it beside the map as before. Phones keep the bottom sheet.
 
