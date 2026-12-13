@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Spill trails are easier to read**
+- Spill paths are drawn thin and see-through, so where many particles went the trails add up to a strong line and a lone straggler stays faint (they used to merge into one solid orange band that hid the particles and the creek). Each stretch is coloured by time since release, light where the spill had just been released to dark red where it got to last, with a legend on the spill card.
+- The spill card's Paths menu can show only the recent part of each path while it plays, like a comet tail; at the last time step the whole paths come back. The choice is remembered. Works the same in the desktop app and on the saved spills in Saturday-SWMM Online.
+
 **A new example: a tanker spill on Valley Creek; spills now pass through culverts**
 - Saturday-SWMM Online and the desktop library have **Valley Creek tanker spill**: a made-up accident on the Valley Creek 1D-2D model, run on to 17:00. A quarter of an hour into the 100-year cloudburst a tanker's load pours into the creek at Lincoln Highway in downtown Exton, and the example opens over Exton on the aerial photo with 1,000 tracked particles ready to play. The start page has a Spills filter (this example and Piney Point).
 - Spill tracking passes through culverts and other nodes tied to a single mesh vertex. OpenSWMM leaves their exchange with the mesh out of the saved coupling flows, so particles used to pile up at the first road: the tracker now takes those flows from the 1D results (a culvert inlet drains the cells around it at the node's inflow from outside the pipes, and an outfall onto the mesh pours its inflow back onto them).

@@ -48,7 +48,7 @@ import { FlowSharePanel, type FlowShareColour } from '../components/map/FlowShar
 import { CrossSectionCard } from '../components/map/CrossSectionCard'
 import { RegionWaterCard } from '../components/map/RegionWaterCard'
 import { flowShare } from '../lib/flowShare'
-import { decodeSpillFrames, projectSpillPipes, releaseFrames, spillFeatures, type SpillFrames, type SpillGroup } from '../lib/spill'
+import { decodeSpillFrames, projectSpillPipes, releaseFrames, spillFeatures, spillTailFrames, spillTrailOpacity, type SpillFrames, type SpillGroup } from '../lib/spill'
 import type { SavedSpill, SpillTraceSummary } from '../api/client'
 import {
   useMutation,
@@ -1235,18 +1235,22 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [spillHidden, setSpillHidden] = useState(false)
   const [spillGroupsHidden, setSpillGroupsHidden] = useState<ReadonlySet<SpillGroup>>(() => new Set())
   const [spillColor, setSpillColor] = useState<'where' | 'age'>(() => (getPref('spill-color') === 'age' ? 'age' : 'where'))
+  // Trails: the whole way, or only the recent part while it plays (a comet tail; the whole way at the end).
+  const [spillTrail, setSpillTrail] = useState<'full' | 'recent'>(() => (getPref('spill-trail') === 'recent' ? 'recent' : 'full'))
   const spillReleased = useMemo(() => (spillFrames ? releaseFrames(spillFrames) : null), [spillFrames])
   const spillDisplay = useMemo(() => {
     if (!spill || spillHidden) return null
     const empty = { type: 'FeatureCollection' as const, features: [] }
     const base = { particles: empty, paths: empty, release: [spill.lngLat], color: spillColor }
     if (!spillFrames || !spillMesh || spillMesh.triangles.length !== spillSummary?.triangle_count) return base
+    const tail = spillTrail === 'recent' && spillFrame < spillFrames.frames - 1 ? spillTailFrames(spillFrames.frames) : 0
     return {
-      ...spillFeatures(spillFrames, spillMesh, spillFrame, 0, { times: spillSummary.times_sec, released: spillReleased ?? undefined, hidden: spillGroupsHidden }),
+      ...spillFeatures(spillFrames, spillMesh, spillFrame, tail, { times: spillSummary.times_sec, released: spillReleased ?? undefined, hidden: spillGroupsHidden }),
       release: [spill.lngLat],
       color: spillColor,
+      pathOpacity: spillTrailOpacity(spillFrames.particles),
     }
-  }, [spill, spillHidden, spillFrames, spillMesh, spillFrame, spillSummary, spillReleased, spillGroupsHidden, spillColor])
+  }, [spill, spillHidden, spillFrames, spillMesh, spillFrame, spillSummary, spillReleased, spillGroupsHidden, spillColor, spillTrail])
   // A new run replaces the results the spill was tracked on.
   useEffect(() => {
     setSpillFrames(null)
@@ -3332,6 +3336,11 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 onColorChange={(c) => {
                   setSpillColor(c)
                   setPref('spill-color', c)
+                }}
+                trail={spillTrail}
+                onTrailChange={(t) => {
+                  setSpillTrail(t)
+                  setPref('spill-trail', t)
                 }}
                 running={spillRunning}
                 error={spillError}

@@ -13,7 +13,7 @@ import { useLabelChoices } from '../../lib/labelPrefs'
 import { api } from '../../api/client'
 import maplibregl, { type GeoJSONSource, type Map as MapLibreMap } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { SPILL_AGE_RAMP } from '../../lib/spill'
+import { SPILL_AGE_RAMP, SPILL_TRAIL_RAMP } from '../../lib/spill'
 import { FLOW_SHARE_RAMP, FLOW_TIME_RAMP } from './FlowSharePanel'
 import { flowShareFeatures, type FlowShareLink } from '../../lib/flowShare'
 import { GLYPHS_URL } from '../../lib/gisSources'
@@ -215,7 +215,15 @@ interface NetworkMapProps {
   /** 2D velocity + depth for the current period: animates surface flow. */
   surfaceFlow?: SurfaceField | null
   /** A spill tracked on the 2D mesh: its particles now, the paths they took, and where it started. */
-  spill?: { particles: GeoJSON.FeatureCollection; paths: GeoJSON.FeatureCollection; release: [number, number][]; color?: 'where' | 'age' } | null
+  spill?: {
+    particles: GeoJSON.FeatureCollection
+    /** Bands of trail, each with `age` (0..1, time since release). */
+    paths: GeoJSON.FeatureCollection
+    release: [number, number][]
+    color?: 'where' | 'age'
+    /** How see-through each trail is (overlaps add up). */
+    pathOpacity?: number
+  } | null
   /** Flow share and travel time: links drawn by their share of the flow, coloured by time or share, and the node it's for. */
   flowShare?: { links: Map<string, FlowShareLink>; node: string; colour: 'time' | 'share'; maxMinutes: number } | null
   /** 2D depth contours (lines with a `level`) and velocity arrows (points with `speed`, `bearing`). */
@@ -3828,8 +3836,9 @@ export function NetworkMap({
     )
   }, [profileNodeIds, profileLinkIds])
 
-  // A spill on the 2D mesh: the paths drawn faint, the particles on top, and a
-  // ring where it was released.
+  // A spill on the 2D mesh: the paths drawn thin and see-through (so overlaps
+  // build up where most of it went), light to dark by time since release, the
+  // particles on top, and a ring where it was released.
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
@@ -3843,7 +3852,11 @@ export function NetworkMap({
           type: 'line',
           source: 'spill-paths',
           layout: { 'line-cap': 'round', 'line-join': 'round' },
-          paint: { 'line-color': '#f97316', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.6, 17, 1.6], 'line-opacity': 0.28 },
+          paint: {
+            'line-color': ['interpolate', ['linear'], ['get', 'age'], ...SPILL_TRAIL_RAMP.flatMap((c, i) => [i / (SPILL_TRAIL_RAMP.length - 1), c])] as maplibregl.ExpressionSpecification,
+            'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.5, 17, 1.4],
+            'line-opacity': 0.15,
+          },
         })
         map.addLayer({
           id: 'spill-particles',
@@ -3879,6 +3892,7 @@ export function NetworkMap({
       const byState = ['match', ['get', 'state'], 2, '#92400e', 6, '#8b5cf6', '#f97316']
       const byAge = ['interpolate', ['linear'], ['get', 'age'], ...SPILL_AGE_RAMP.flatMap((c, i) => [i / (SPILL_AGE_RAMP.length - 1), c])]
       map.setPaintProperty('spill-particles', 'circle-color', (spill?.color === 'age' ? byAge : byState) as maplibregl.ExpressionSpecification)
+      map.setPaintProperty('spill-paths', 'line-opacity', spill?.pathOpacity ?? 0.15)
       ;(map.getSource('spill-paths') as GeoJSONSource).setData(spill?.paths ?? empty)
       ;(map.getSource('spill-particles') as GeoJSONSource).setData(spill?.particles ?? empty)
       ;(map.getSource('spill-release') as GeoJSONSource).setData(

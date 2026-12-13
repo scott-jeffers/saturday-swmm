@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decodeSpillFrames, formatDuration, projectSpillPipes, spillFeatures, spillShares } from './spill'
+import { decodeSpillFrames, formatDuration, projectSpillPipes, spillFeatures, spillShares, spillTailFrames, spillTrailOpacity } from './spill'
 
 const mesh = {
   vertices: [
@@ -46,13 +46,39 @@ describe('spill frames', () => {
   })
 
   it('keeps the path of a particle that left', () => {
+    // Without times every stretch is in the first band: one feature, a line per particle.
     const f2 = spillFeatures(s, mesh, 2)
-    expect(f2.paths.features).toHaveLength(2)
-    expect(f2.paths.features[1]!.geometry.coordinates).toEqual([
+    expect(f2.paths.features).toHaveLength(1)
+    const lines = f2.paths.features[0]!.geometry.coordinates
+    expect(lines).toHaveLength(2)
+    expect(lines[1]).toEqual([
       [0.5, 0.5],
       [0.75, 0.5],
     ])
-    expect(spillFeatures(s, mesh, 2, 1).paths.features[0]!.geometry.coordinates).toHaveLength(2)
+    expect(spillFeatures(s, mesh, 2, 1).paths.features[0]!.geometry.coordinates[0]).toHaveLength(2)
+  })
+
+  it('cuts paths into bands of time since release, joined end to end', () => {
+    const f2 = spillFeatures(s, mesh, 2, 0, { times: [0, 100, 200] })
+    // Particle 0: hop 0->1 is age 0, hop 1->2 is age 0.5. Particle 1: one hop at age 0.
+    expect(f2.paths.features.map((p) => p.properties.age)).toEqual([0.5 / 16, 8.5 / 16])
+    const [young, old] = f2.paths.features
+    expect(young!.geometry.coordinates).toEqual([
+      [
+        [0, 0],
+        [1, 0.5],
+      ],
+      [
+        [0.5, 0.5],
+        [0.75, 0.5],
+      ],
+    ])
+    expect(old!.geometry.coordinates).toEqual([
+      [
+        [1, 0.5],
+        [1, 1],
+      ],
+    ])
   })
 
   it('places particles in the pipes from projected model points', () => {
@@ -61,8 +87,10 @@ describe('spill frames', () => {
     const p = projectSpillPipes(decodeSpillFrames(b, 2, 1), [10, 20], (x, y) => [x / 100, y / 100])
     expect(spillFeatures(p, mesh, 0).particles.features[0]!.geometry.coordinates).toEqual([0.12, 0.23])
     expect(spillFeatures(p, mesh, 1).paths.features[0]!.geometry.coordinates).toEqual([
-      [0.12, 0.23],
-      [0.5, 0.5],
+      [
+        [0.12, 0.23],
+        [0.5, 0.5],
+      ],
     ])
   })
 
@@ -100,6 +128,14 @@ describe('spill display options', () => {
   it('ages particles from their own release', () => {
     const f = spillFeatures(s, mesh, 2, 0, { times: [0, 100, 200] })
     expect(f.particles.features.map((p) => p.properties.age)).toEqual([1, 0.5])
+  })
+
+  it('makes trails fainter the more particles there are, and tails a share of the trace', () => {
+    expect(spillTrailOpacity(1000)).toBeCloseTo(0.15)
+    expect(spillTrailOpacity(10)).toBe(0.35)
+    expect(spillTrailOpacity(100000)).toBe(0.05)
+    expect(spillTailFrames(72)).toBe(11)
+    expect(spillTailFrames(5)).toBe(3)
   })
 
   it('hides groups and paths', () => {
