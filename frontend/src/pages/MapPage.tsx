@@ -1303,9 +1303,15 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       }
       return
     }
-    if (spillDismissed.current !== s.title) void showSavedSpill(s)
+    if (spillDismissed.current === s.title) return
+    // Already showing this one, with its frames: leave it as the user left it.
+    if (spillSaved?.title === s.title && spillFrames && !spillError) return
+    void showSavedSpill(s)
+    // Keyed on the fetch time too: a share link reopened over the last session's copy of the same
+    // example fetches the frames while the example is still loading, so they fail once; the refetch
+    // when it has loaded returns the same summary, and this tries the frames again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [savedSpill.data])
+  }, [savedSpill.data, savedSpill.dataUpdatedAt])
   const runSpill = async (o: SpillSettings) => {
     if (!spill) return
     setSpillRunning(true)
@@ -3296,7 +3302,13 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             />
             <Dialog open={crsDialogOpen} onOpenChange={setCrsDialogOpen}>
               <DialogContent title="Coordinate system" description="Pick the coordinate system the model's X/Y coordinates are in, e.g. a State Plane or UTM zone.">
-                <ProjectCrsControls projectPath={projectPath} className="border-0 bg-transparent p-0 shadow-none" />
+                <ProjectCrsControls
+                  projectPath={projectPath}
+                  className="border-0 bg-transparent p-0 shadow-none"
+                  // Close on Apply: left open, its backdrop ate the next click on the map or Layers
+                  // (Terrain shading wouldn't tick, the first click only closed the dialog).
+                  onApplied={() => setCrsDialogOpen(false)}
+                />
               </DialogContent>
             </Dialog>
             {flowShareReq && (

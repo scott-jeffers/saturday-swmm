@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Fixes: choosing a coordinate system, and reopening an example with a saved spill**
+- On the map, Apply in the Coordinate system dialog now closes it. It used to stay open, so the next click (often Terrain shading in Layers) only closed the dialog and the box didn't tick.
+- Online, reopening a share link to an example with a saved spill (Norfolk's "King tide up the storm drain") over the last visit's copy of that example showed "No 2D mesh or results in this browser" on the spill card and no particles. The spill now loads once the example has finished opening.
+
 **Spill trails are easier to read**
 - Spill paths are drawn thin and see-through, so where many particles went the trails add up to a strong line and a lone straggler stays faint (they used to merge into one solid orange band that hid the particles and the creek). Each stretch is coloured by time since release, light where the spill had just been released to dark red where it got to last, with a legend on the spill card.
 - The spill card's Paths menu can show only the recent part of each path while it plays, like a comet tail; at the last time step the whole paths come back. The choice is remembered. Works the same in the desktop app and on the saved spills in Saturday-SWMM Online.

@@ -11,10 +11,12 @@ import { cn } from '../lib/cn'
 type ProjectCrsControlsProps = {
   projectPath: string
   className?: string
+  /** Called once the new CRS is saved, e.g. to close the dialog it sits in. */
+  onApplied?: () => void
 }
 
 /** Compact Project CRS editor for the app header (opened from the rail). */
-export function ProjectCrsControls({ projectPath, className }: ProjectCrsControlsProps) {
+export function ProjectCrsControls({ projectPath, className, onApplied }: ProjectCrsControlsProps) {
   const queryClient = useQueryClient()
   const { toast } = useToast()
   const project = useQuery({
@@ -45,6 +47,7 @@ export function ProjectCrsControls({ projectPath, className }: ProjectCrsControl
         description: info.crs,
         tone: 'success',
       })
+      onApplied?.()
     },
     onError: (err) =>
       toast({
