@@ -168,8 +168,9 @@ export function CrossSectionCard({ coords, hasMesh, us, frame, frameLabel, onRed
     flush()
     const groundPath = path(s.ground)
     const demPath = demGround ? path(demGround) : ''
-    // Soil under the DEM ground where there is one (the mesh's otherwise).
-    const base = demGround && demGround.some((v) => v != null) ? demGround : s.ground
+    // Soil under the ground line drawn: the DEM's when shown, else the mesh's; none with both hidden.
+    const hasDem = Boolean(demGround && demGround.some((v) => v != null))
+    const base = show.dem && hasDem ? demGround! : show.mesh ? s.ground : []
     const soilTop = base.map((v, i) => (v == null ? null : `${x(s.distance[i]!).toFixed(1)},${y(v).toFixed(1)}`)).filter(Boolean)
     const soil = soilTop.length > 1 ? `M${soilTop.join('L')}L${x(s.length).toFixed(1)},${H - PAD.b}L${x(0).toFixed(1)},${H - PAD.b}Z` : ''
     return { now, peak, bottom, empty: false as const, lo, hi, x, y, groundPath, demPath, soil, fills, nowPath: path(now), peakPath: path(peak) }

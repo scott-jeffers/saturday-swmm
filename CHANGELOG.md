@@ -7,7 +7,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 **Zoom and layer toggles in the cross-section**
 - Scroll on the cross-section to zoom in around the pointer, drag to move along the line, and double-click (or Show all) to see the whole line again. The height scale fits what is in view.
-- Click a legend entry to hide or show it: the water now, the highest water of the run, the DEM ground and the 2D mesh ground.
+- Click a legend entry to hide or show it: the water now, the highest water of the run, the DEM ground and the 2D mesh ground. The ground fill follows the ground line shown: the DEM's, or the mesh's when the DEM is hidden, and none with both hidden.
 - The new Bigger button widens the card across the map for a close look. Smaller puts it back.
 
 **Cross-section on Saturday-SWMM Online shows the 2D mesh and water**
