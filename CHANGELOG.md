@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Model setup in one sidebar; plainer Results tables and Runs**
+- Model setup has one sidebar in three groups: Simulation (Options, which opens to General, Dates, Time steps and the rest, then Rainfall, Groundwater and Water quality), Model data (Scenarios, LID controls, Transects, Control rules, Series and curves, INP text) and Runs. The Options page no longer has a second list of its own on desktop, and its forms keep to a readable width.
+- Results tables use the whole page width. Table and column names read in sentence case (“Node depth”, “Max HGL”), numbers line up on the right, units sit on a second header line, volumes are in ft³, element types read “Junction”, and an all-zero Days column is left out.
+- Runs: each run has a coloured bar down its left edge (green with no flooding, amber to red as it gets worse) instead of a tinted background, and a scenario shows how it compares with the one it was copied from (“−44% vs Existing creek”).
+- Section headings across the app are in sentence case instead of capitals.
+
 **The inspector leads with how the element did**
 - After a run, the inspector opens with a one-line verdict (“Floods ≈802 ft³, for 0.50 h, peak 4 cfs”, “Stays below the rim (12% of its depth at most)”, “Flows at most 70% full”), coloured by how serious it is, then the numbers behind it: max depth against the manhole's depth, max water level, peak inflow and inflow volume in ft³; peak flow, velocity and how full for pipes; peak and total runoff for subcatchments.
 - Graph, Profile (to the outfall) and Trace buttons sit right under it, with All results for the full report rows.

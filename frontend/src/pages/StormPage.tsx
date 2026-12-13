@@ -1458,7 +1458,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
 }
 
 const labelCls = 'block text-[12px] font-medium text-fg-soft'
-const subHeadCls = 'm-0 mb-2.5 text-[12px] font-semibold uppercase tracking-wide text-muted'
+const subHeadCls = 'm-0 mb-2.5 text-[12px] font-semibold text-muted'
 const fieldCls = 'field mt-1 block h-8 w-full py-0 text-[12.5px]'
 
 /** A closed-by-default panel for the less common way to do something. */

@@ -72,7 +72,7 @@ export function SectionNav({
       <nav aria-label={label} className="print-hidden hidden w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border bg-elevated px-2 py-3 md:flex">
         {groups.map((g, i) => (
           <div key={g} className="flex flex-col gap-0.5">
-            <div className={cn('px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted', i > 0 && 'pt-4')}>{g}</div>
+            <div className={cn('px-2.5 pb-1 text-[11px] font-medium text-muted', i > 0 && 'pt-4')}>{g}</div>
             {items.filter((x) => x.group === g).map((x) => item(x))}
           </div>
         ))}

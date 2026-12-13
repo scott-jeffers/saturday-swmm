@@ -211,7 +211,7 @@ export function StorageLid({ id, us, maxDepth, invert }: { id: string; us: boole
               <NodeLidSection design={design} us={us} active={null} onPick={() => undefined} outlets={marks} caption="Links at their heights; ringed ones are anchored to a layer" />
               <LidNodeOverRun node={id} />
               <section>
-                <h4 className="m-0 mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">Links at this node</h4>
+                <h4 className="m-0 mb-1 text-[11px] font-semibold text-muted">Links at this node</h4>
                 {conns.length === 0 && <p className="m-0 text-muted">No links connect here yet.</p>}
                 <ul className="m-0 list-none space-y-1.5 p-0">
                   {conns.map((c) => {

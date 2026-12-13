@@ -57,7 +57,7 @@ function unitText(u: string | undefined): string | undefined {
 }
 
 /** "Max Pcnt Full" → "Max % full", as the other column headers are written. */
-function sentence(c: string): string {
+export function sentence(c: string): string {
   const s = c.replace(/Pcnt/g, '%').replace(/Dnstream/, 'Downstream').replace(/^Maximum /, 'Max ').replace(/^Average /, 'Avg ')
   return (s.charAt(0) + s.slice(1).toLowerCase()).replace(/\bhgl\b/g, 'HGL').replace(/start-ups/, 'start-ups')
 }

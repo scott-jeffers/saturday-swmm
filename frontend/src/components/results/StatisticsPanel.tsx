@@ -341,9 +341,9 @@ function ScatterView({ network }: { network: ModelNetwork | undefined }) {
     <div className="grid gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
       <Panel title="Series">
         <div className="space-y-3">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Across (x)</div>
+          <div className="text-[11px] font-semibold text-muted">Across (x)</div>
           {x.picker}
-          <div className="border-t border-border pt-3 text-[11px] font-semibold uppercase tracking-wide text-muted">Up (y)</div>
+          <div className="border-t border-border pt-3 text-[11px] font-semibold text-muted">Up (y)</div>
           {y.picker}
           {fit ? (
             <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-border pt-3 text-[12px]">

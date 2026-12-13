@@ -30,7 +30,7 @@ import { Activity, Check, History, FlaskConical, Layers,
   Sprout,
   ChartSpline,
   BookOpen,
-  Workflow, Menu, X as XIcon, FolderOpen, LayoutGrid, Power, GitBranch, Mountain, ChartLine } from 'lucide-react'
+  Workflow, Menu, X as XIcon, FolderOpen, LayoutGrid, Power, GitBranch, Mountain, ChartLine, ChevronDown } from 'lucide-react'
 import { KeyboardShortcuts } from '../KeyboardShortcuts'
 import { ModelCheckDialog } from '../ModelCheckDialog'
 import { UndoRedoControls } from '../UndoRedo'
@@ -46,6 +46,7 @@ import { Tooltip, TooltipProvider } from '../ui/Tooltip'
 import { cn } from '../../lib/cn'
 import { HeaderRunControls } from '../HeaderRunControls'
 import { SaveButton } from '../SaveButton'
+import { SETTINGS_SECTIONS, setSettingsSection, useSettingsSection } from '../../lib/settingsSection'
 import { ShareButton } from '../ShareButton'
 import { fingerprint } from '../../lib/fingerprint'
 import { getProject as getViewerProject, subscribe as subscribeViewer } from '../../viewer/store'
@@ -99,21 +100,21 @@ const NAV_GROUPS: { label: string; items: NavDef[] }[] = [
  * Model setup holds several existing pages (Rainfall and Scenarios too), listed in a sub-nav
  * on the left of the page. Every page keeps its URL.
  */
-type Section = { label: string; items: NavDef[] }
+type Section = { label: string; items: (NavDef & { group?: string })[] }
 const SETUP: Section = {
   label: 'Model setup',
   items: [
-    { to: '/settings', label: 'Simulation options', icon: Settings2, tone: 'text-ic-tools' },
-    { to: '/scenarios', label: 'Scenarios', icon: GitBranch, tone: 'text-ic-scen' },
-    { to: '/storm', label: 'Rainfall', icon: CloudRain, tone: 'text-ic-rain' },
-    { to: '/groundwater', label: 'Groundwater', icon: Layers, tone: 'text-ic-water' },
-    { to: '/lid', label: 'LID controls', icon: Sprout, tone: 'text-ic-land' },
-    { to: '/quality', label: 'Water quality', icon: FlaskConical, tone: 'text-ic-water' },
-    { to: '/transects', label: 'Transects', icon: Activity, tone: 'text-ic-water' },
-    { to: '/controls', label: 'Control rules', icon: Workflow, tone: 'text-ic-scen' },
-    { to: '/series', label: 'Series & curves', icon: ChartSpline, tone: 'text-ic-data' },
-    { to: '/runs', label: 'Runs', icon: LayoutGrid, tone: 'text-ic-scen' },
-    { to: '/data', label: 'INP text', icon: Code2, tone: 'text-ic-code' },
+    { to: '/settings', label: 'Options', icon: Settings2, group: 'Simulation' },
+    { to: '/storm', label: 'Rainfall', icon: CloudRain, group: 'Simulation' },
+    { to: '/groundwater', label: 'Groundwater', icon: Layers, group: 'Simulation' },
+    { to: '/quality', label: 'Water quality', icon: FlaskConical, group: 'Simulation' },
+    { to: '/scenarios', label: 'Scenarios', icon: GitBranch, group: 'Model data' },
+    { to: '/lid', label: 'LID controls', icon: Sprout, group: 'Model data' },
+    { to: '/transects', label: 'Transects', icon: Activity, group: 'Model data' },
+    { to: '/controls', label: 'Control rules', icon: Workflow, group: 'Model data' },
+    { to: '/series', label: 'Series and curves', icon: ChartSpline, group: 'Model data' },
+    { to: '/data', label: 'INP text', icon: Code2, group: 'Model data' },
+    { to: '/runs', label: 'Runs and comparisons', icon: LayoutGrid, group: 'Runs' },
   ],
 }
 type TabDef = { to: string; label: string; icon: typeof MapIcon; tone: string; section?: Section; match?: string[] }
@@ -162,23 +163,52 @@ function TopTab({ tab, active, badge, badgeTitle }: { tab: TabDef; active: boole
   )
 }
 
-/** The pages under one tab, as a short list down the left of the page. */
+/** The pages under one tab, as a short list down the left of the page, in groups. Options opens to its parts. */
 function SectionNav({ section, pathname }: { section: Section; pathname: string }) {
   const t = useT()
+  const settingsPart = useSettingsSection()
+  const groups = [...new Set(section.items.map((i) => i.group ?? ''))]
+  const parts = SETTINGS_SECTIONS.filter((x) => !(IS_VIEWER && x.desktop))
   return (
-    <nav aria-label={t(section.label)} className="print-hidden flex w-48 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border bg-elevated px-2 py-3">
-      <div className="px-2.5 pb-1 text-[12px] font-semibold text-muted">{t(section.label)}</div>
-      {section.items.map((item) => {
-        const Icon = item.icon
-        const active = onPath(pathname, item.to)
-        return (
-          <Link key={item.to} to={item.to} aria-current={active ? 'page' : undefined} className={sideItemClass(true, active)}>
-            {active && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent" aria-hidden />}
-            <Icon aria-hidden className={cn('h-4 w-4 shrink-0', active ? 'text-accent' : 'text-muted')} strokeWidth={active ? 2.2 : 1.9} />
-            <span className="truncate">{t(item.label)}</span>
-          </Link>
-        )
-      })}
+    <nav aria-label={t(section.label)} className="print-hidden flex w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border bg-elevated px-2 py-3">
+      {groups.map((g, gi) => (
+        <div key={g} className="flex flex-col gap-0.5">
+          {g && <div className={cn('px-2.5 pb-1 text-[12px] font-semibold text-muted', gi > 0 && 'pt-3')}>{t(g)}</div>}
+          {section.items
+            .filter((i) => (i.group ?? '') === g)
+            .map((item) => {
+              const Icon = item.icon
+              const active = onPath(pathname, item.to)
+              const open = item.to === '/settings' && active
+              return (
+                <div key={item.to} className="flex flex-col gap-0.5">
+                  <Link to={item.to} aria-current={active && !open ? 'page' : undefined} className={sideItemClass(true, active && !open)}>
+                    {active && !open && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent" aria-hidden />}
+                    <Icon aria-hidden className={cn('h-4 w-4 shrink-0', active ? 'text-accent' : 'text-muted')} strokeWidth={active ? 2.2 : 1.9} />
+                    <span className="truncate">{t(item.label)}</span>
+                    {item.to === '/settings' && <ChevronDown aria-hidden className={cn('ml-auto h-3.5 w-3.5 shrink-0 text-muted transition-transform', !open && '-rotate-90')} />}
+                  </Link>
+                  {open &&
+                    parts.map((x) => {
+                      const on = (settingsPart || 's-general') === x.id
+                      return (
+                        <button
+                          key={x.id}
+                          type="button"
+                          aria-current={on ? 'page' : undefined}
+                          onClick={() => setSettingsSection(x.id)}
+                          className={cn(sideItemClass(true, on), 'h-7 pl-9 text-[12.5px]')}
+                        >
+                          {on && <span className="absolute left-0 top-1 bottom-1 w-[3px] rounded-r bg-accent" aria-hidden />}
+                          <span className="truncate">{t(x.label)}</span>
+                        </button>
+                      )
+                    })}
+                </div>
+              )
+            })}
+        </div>
+      ))}
     </nav>
   )
 }

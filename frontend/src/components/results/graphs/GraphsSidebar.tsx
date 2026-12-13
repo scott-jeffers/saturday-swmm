@@ -60,7 +60,7 @@ export function GraphsSidebar({
     <aside aria-label="Graphs" className="print-hidden hidden w-60 shrink-0 flex-col overflow-y-auto border-r border-border bg-elevated px-2 py-3 md:flex">
       {navGroups.map((g, i) => (
         <nav key={g} aria-label={g} className="flex flex-col gap-0.5">
-          <div className={cn('px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted', i > 0 && 'pt-3')}>{g}</div>
+          <div className={cn('px-2.5 pb-1 text-[11px] font-medium text-muted', i > 0 && 'pt-3')}>{g}</div>
           {items
             .filter((x) => x.group === g)
             .map((x) => {
@@ -78,7 +78,7 @@ export function GraphsSidebar({
         </nav>
       ))}
 
-      <div className="px-2.5 pb-1 pt-4 text-[11px] font-medium uppercase tracking-wide text-muted">Model elements</div>
+      <div className="px-2.5 pb-1 pt-4 text-[11px] font-medium text-muted">Model elements</div>
       <label className="relative mx-1 mb-1 block">
         <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" aria-hidden />
         <input

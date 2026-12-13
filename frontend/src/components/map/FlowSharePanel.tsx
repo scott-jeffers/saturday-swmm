@@ -81,7 +81,7 @@ export function FlowSharePanel({
               </button>
             ))}
           </div>
-          <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">{up ? 'Biggest sources' : 'Where it leaves'}</div>
+          <div className="mb-1 text-[11px] font-medium text-muted">{up ? 'Biggest sources' : 'Where it leaves'}</div>
           {result.ends.length ? (
             <ul className="mb-3 max-h-40 space-y-0.5 overflow-y-auto">
               {result.ends.slice(0, 12).map((e) => (

@@ -92,7 +92,7 @@ export function ResultsPage() {
 
   return (
     <div className="h-full overflow-auto print:overflow-visible">
-      <div className="mx-auto max-w-6xl px-6 py-5 print:max-w-none print:p-0">
+      <div className="mx-auto max-w-[96rem] px-6 py-5 print:max-w-none print:p-0">
         <PageHeader
           className="print-hidden"
           title="Results"

@@ -625,7 +625,7 @@ function FlowCheck({ g, aquifer, node, area, us, problems }: { g: Groundwater; a
   return (
     <section className="mt-4 rounded-[var(--radius-panel)] border border-border bg-elevated px-4 py-3">
       <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="m-0 text-[12px] font-semibold uppercase tracking-wide text-muted">
+        <h2 className="m-0 text-[12px] font-semibold text-muted">
           {g.sub} at the start of a run
         </h2>
         <code className="text-[11.5px] text-muted">Q = A1 (Hgw − Hcb)^B1 − A2 (Hsw − Hcb)^B2 + A3 · Hgw · Hsw</code>

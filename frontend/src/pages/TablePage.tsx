@@ -842,7 +842,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                           checked={shown === gcols.length ? true : shown === 0 ? false : 'indeterminate'}
                           onSelect={(e) => e.preventDefault()}
                           onCheckedChange={() => setShown(gcols.map((c) => c.key), shown !== gcols.length)}
-                          className="mt-1 flex h-7 cursor-default items-center gap-2 rounded-md px-2 text-[11.5px] font-semibold uppercase tracking-wide text-muted outline-none data-[highlighted]:bg-fg/[0.06]"
+                          className="mt-1 flex h-7 cursor-default items-center gap-2 rounded-md px-2 text-[11.5px] font-semibold text-muted outline-none data-[highlighted]:bg-fg/[0.06]"
                         >
                           <span className={cn('flex h-3.5 w-3.5 items-center justify-center rounded border text-[10px]', shown ? 'border-accent bg-accent text-white' : 'border-border-strong')}>
                             {shown === gcols.length ? '✓' : shown ? '–' : ''}
@@ -1108,7 +1108,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                   <table className={cn('w-full min-w-[720px] border-separate border-spacing-0 text-left', compact ? 'text-[12px]' : 'text-[13px]')}>
                     <thead className="sticky top-0 z-30 bg-elevated">
                       {showGroups && (
-                        <tr className="text-[11px] uppercase tracking-wide text-muted">
+                        <tr className="text-[11px] text-muted">
                           <th className="sticky left-0 z-20 w-8 min-w-8 max-w-8 border-b border-border bg-elevated" />
                           <th className="sticky left-8 z-20 border-b border-border bg-elevated" />
                           {groupSpans.map((g, i) => (
