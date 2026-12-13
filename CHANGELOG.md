@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**A compact start page, and a tidier Profile band**
+- Saturday-SWMM Online's examples are a three-column gallery with filter chips (2D flooding, Pipe networks, Tides and coasts, Green infrastructure); each card keeps a short description and its first three tags. The intro now says 1D models run with EPA SWMM 5.2 in the browser and 2D results come from OpenSWMM 6.
+- Profile: zoomed out, when the pipes are too narrow for the numbers under the profile, the band keeps one row of pipe names instead of rows of empty cells.
+
 **Model setup in one sidebar; plainer Results tables and Runs**
 - Model setup has one sidebar in three groups: Simulation (Options, which opens to General, Dates, Time steps and the rest, then Rainfall, Groundwater and Water quality), Model data (Scenarios, LID controls, Transects, Control rules, Series and curves, INP text) and Runs. The Options page no longer has a second list of its own on desktop, and its forms keep to a readable width.
 - Results tables use the whole page width. Table and column names read in sentence case (“Node depth”, “Max HGL”), numbers line up on the right, units sit on a second header line, volumes are in ft³, element types read “Junction”, and an all-zero Days column is left out.

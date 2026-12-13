@@ -7,6 +7,7 @@ import { openNewModel } from '../lib/newModel'
 import { useQueryClient } from '@tanstack/react-query'
 import { Plus, FileText, FolderOpen, LibraryBig, Upload, X } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
+import { cn } from '../lib/cn'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Button, useToast } from '../components/ui'
 import { DOWNLOAD_URL } from '../lib/mode'
@@ -109,6 +110,15 @@ const EXAMPLE_CARDS: { key: ExampleKey; thumb: string; title: string; place: str
 ]
 
 
+/** Chips over the examples: what kind of model to show. */
+const EXAMPLE_FILTERS: { id: string; label: string; test: (tags: string[]) => boolean }[] = [
+  { id: 'all', label: 'All', test: () => true },
+  { id: '2d', label: '2D flooding', test: (t) => t.some((x) => /2D/.test(x)) },
+  { id: '1d', label: 'Pipe networks', test: (t) => !t.some((x) => /2D/.test(x)) },
+  { id: 'coast', label: 'Tides and coasts', test: (t) => t.some((x) => /Tidal|Sea level/.test(x)) },
+  { id: 'lid', label: 'Green infrastructure', test: (t) => t.some((x) => /LID|roof/i.test(x)) },
+]
+
 function fmtSize(n: number) {
   return n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`
 }
@@ -122,6 +132,7 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
   const [over, setOver] = useState(false)
   const [busy, setBusy] = useState(false)
   const [opening, setOpening] = useState<ExampleKey | null>(null)
+  const [filter, setFilter] = useState('all')
   const input = useRef<HTMLInputElement>(null)
 
   // A model kept from an earlier visit counts as open, so the map and every page work straight away.
@@ -176,11 +187,11 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
       }}
       onDrop={onDrop}
     >
-      <div className="mx-auto max-w-4xl px-5 py-10 sm:px-6 sm:py-12">
+      <div className="mx-auto max-w-6xl px-5 py-10 sm:px-6 sm:py-12">
         <h1 className="m-0 text-2xl font-semibold tracking-[-0.01em] text-fg">Edit and run a SWMM model in your browser</h1>
         <p className="mb-7 mt-2 max-w-2xl text-[13.5px] leading-relaxed text-fg-soft">
-          Draw a model on a map or open your own, run it with EPA SWMM 5.2, and review the results. Your files stay in this
-          browser and are never uploaded.
+          Draw a model on a map or open your own, run 1D models with EPA SWMM 5.2 right here, and review the results,
+          including 2D flooding from OpenSWMM 6. Your files stay in this browser and are never uploaded.
         </p>
 
         <div className="grid gap-3 sm:grid-cols-2">
@@ -291,8 +302,24 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
             <h2 id="examples-h" className="m-0 text-[15px] font-semibold text-fg">Examples</h2>
             {project && <span className="text-[11.5px] text-muted">Opening one replaces the model open now</span>}
           </div>
-          <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2">
-            {EXAMPLE_CARDS.map((x) => (
+          <div role="group" aria-label="Filter the examples" className="mb-3 flex flex-wrap gap-1.5">
+            {EXAMPLE_FILTERS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                aria-pressed={filter === f.id}
+                onClick={() => setFilter(f.id)}
+                className={cn(
+                  'h-7 rounded-full border px-3 text-[12px] transition-colors',
+                  filter === f.id ? 'border-accent bg-accent/10 font-medium text-accent-soft' : 'border-border bg-elevated text-fg-soft hover:border-border-strong hover:text-fg',
+                )}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
+            {EXAMPLE_CARDS.filter((x) => EXAMPLE_FILTERS.find((f) => f.id === filter)!.test(x.tags)).map((x) => (
               <li key={x.key}>
                 <button
                   type="button"
@@ -300,7 +327,7 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
                   onClick={() => startExample(x.key)}
                   className="group flex h-full w-full flex-col overflow-hidden rounded-xl border border-border bg-elevated text-left transition-[border-color,box-shadow] hover:border-accent/60 hover:shadow-[var(--shadow-panel)] disabled:opacity-60"
                 >
-                  <span className="relative block aspect-[2/1] w-full overflow-hidden border-b border-border bg-[#eef2f5]">
+                  <span className="relative block aspect-[5/2] w-full overflow-hidden border-b border-border bg-[#eef2f5]">
                     <img src={`${import.meta.env.BASE_URL}examples/thumbs/${x.thumb}.svg`} alt="" className="example-thumb h-full w-full object-cover" loading="lazy" />
                     {opening === x.key && (
                       <span className="absolute inset-0 flex items-center justify-center bg-elevated/70 text-[12.5px] font-medium text-fg">Opening…</span>
@@ -312,9 +339,9 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
                       <span className="shrink-0 text-[11.5px] text-muted">{x.size}</span>
                     </span>
                     <span className="text-[11.5px] text-muted">{x.place}</span>
-                    <span className="mt-1.5 text-[12.5px] leading-relaxed text-fg-soft">{x.about}</span>
-                    <span className="mt-2.5 flex flex-wrap gap-1.5">
-                      {x.tags.map((t) => (
+                    <span className="mt-1.5 line-clamp-3 text-[12.5px] leading-relaxed text-fg-soft" title={x.about}>{x.about}</span>
+                    <span className="mt-auto flex flex-wrap gap-1.5 pt-2.5">
+                      {x.tags.slice(0, 3).map((t) => (
                         <span key={t} className="rounded-full bg-fg/[0.06] px-2 py-0.5 text-[11px] text-fg-soft">{t}</span>
                       ))}
                     </span>
