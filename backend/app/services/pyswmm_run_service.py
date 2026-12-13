@@ -25,9 +25,6 @@ from app.services.run_service import _minmax, _release_output_files
 ENGINE = "pyswmm"
 MIN_UPDATE_INTERVAL_S = 0.25
 MIN_LIVE_INTERVAL_S = 0.5
-# Python-side stride: advance the engine this many simulated seconds per loop.
-# Keeps per-step Python overhead low on long continuous simulations.
-MAX_ADVANCE_S = 300.0
 
 
 def pyswmm_info() -> dict[str, Any]:
@@ -216,10 +213,10 @@ class PySwmmRunService:
             from pyswmm import Links, Nodes, Simulation, Subcatchments  # type: ignore
 
             with Simulation(str(epa_inp), str(rpt_path), str(out_path)) as sim:
-                # ~2000 progress updates per run, between 10 s and 5 min of sim time
-                total_s = max((sim.end_time - sim.start_time).total_seconds(), 1.0)
-                advance = min(MAX_ADVANCE_S, max(10.0, total_s / 2000.0))
-                sim.step_advance(int(advance))
+                # One loop per routing step, as swmm5 runs it. No step_advance:
+                # SWMM's stride shortens the routing step to land on each
+                # boundary, which changes results wherever the hydraulics
+                # oscillate. Progress updates are throttled by wall time below.
 
                 nodes: list = []
                 links: list = []
