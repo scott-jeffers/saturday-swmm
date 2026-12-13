@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, Query
+from pydantic import BaseModel
 from fastapi.responses import Response
 
 from app.models.schemas import (
@@ -147,6 +148,40 @@ def twod_envelope_binary(variable: str = Query("depth")) -> Response:
     """Raw little-endian float32 max-over-time per face."""
     h5 = project_service.twod_h5_path()
     return _binary_response(twod_output_service.envelope_binary(h5, variable=variable))
+
+
+class SectionBody(BaseModel):
+    #: The drawn line, lng/lat.
+    coords: list[list[float]]
+
+
+@router.post("/section")
+def twod_section(body: SectionBody) -> dict:
+    """Ground, cell beds and peak depths along a line across the 2D surface."""
+    from app.services.twod_section_service import twod_section_service
+
+    inp = project_service.require_inp()
+    try:
+        h5 = project_service.twod_h5_path()
+    except Exception:
+        h5 = None
+    return twod_section_service.section(inp, body.coords, project_service.get_crs(), h5)
+
+
+class RegionBody(BaseModel):
+    #: The drawn area's outline, lng/lat.
+    coords: list[list[float]]
+    #: Depth below which a cell counts as dry (model units).
+    dry: float = 0.01
+
+
+@router.post("/region")
+def twod_region(body: RegionBody) -> dict:
+    """Water stored, area flooded and deepest water inside a drawn area, at every 2D frame."""
+    from app.services.twod_section_service import twod_section_service
+
+    inp = project_service.require_inp()
+    return twod_section_service.region(inp, body.coords, project_service.get_crs(), project_service.twod_h5_path(), body.dry)
 
 
 @router.post("/spill", response_model=SpillTraceSummary)

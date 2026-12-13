@@ -2,11 +2,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { Upload } from 'lucide-react'
+import { Upload, Waves } from 'lucide-react'
 import { api, type ModelNetwork } from '../../api/client'
 import { useObjectSeries, type SeriesKind } from '../../hooks/useObjectSeries'
 import { fitStats, parseObserved, sampleAt, type Point } from '../../lib/calibration'
 import { Button, Panel, useToast } from '../ui'
+import { projectToWgs84 } from '../../lib/projection'
+import { fetchGauge, findGauges, type UsgsParam, type UsgsSite } from '../../lib/usgs'
 
 const isoMs = (s: string) => {
   const m = s.match(/^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::(\d\d))?/)
@@ -71,6 +73,60 @@ export function CalibrationPanel() {
     }
     return [...rows.values()].sort((a, b) => a.h - b.h)
   }, [modelled, observed, t0])
+
+  // ---- Measured data from a USGS stream gauge near the element.
+  const project = useQuery({ queryKey: ['project'], queryFn: api.currentProject, retry: false })
+  const flowUnits = String(project.data?.flow_units ?? 'CFS').toUpperCase()
+  const param: UsgsParam = /flow|runoff|inflow/i.test(s.variable) ? '00060' : '00065'
+  const where = useMemo(() => {
+    const f = (network.data?.geojson.features ?? []).find((x) => x.properties?.object_type === kind && String(x.properties?.id) === elementId)
+    const g = f?.geometry
+    let xy: number[] | null = null
+    if (g?.type === 'Point') xy = g.coordinates
+    else if (g?.type === 'LineString' && g.coordinates.length) xy = g.coordinates[Math.floor(g.coordinates.length / 2)]
+    else if (g?.type === 'Polygon' && g.coordinates[0]?.length) {
+      const r0 = g.coordinates[0]
+      xy = [r0.reduce((t, c) => t + c[0], 0) / r0.length, r0.reduce((t, c) => t + c[1], 0) / r0.length]
+    }
+    if (!xy || !network.data) return null
+    const [lng, lat] = projectToWgs84(xy[0], xy[1], network.data.crs)
+    return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null
+  }, [network.data, kind, elementId])
+  const [gauges, setGauges] = useState<UsgsSite[] | null>(null)
+  const [gauge, setGauge] = useState('')
+  const [usgsBusy, setUsgsBusy] = useState(false)
+  useEffect(() => setGauges(null), [elementId, param])
+  const searchGauges = async () => {
+    if (!where) return
+    setUsgsBusy(true)
+    try {
+      const list = await findGauges(where.lat, where.lng, param)
+      setGauges(list)
+      setGauge(list[0]?.id ?? '')
+    } catch (e) {
+      toast({ title: 'Couldn’t reach USGS', description: (e as Error).message, tone: 'danger' })
+    } finally {
+      setUsgsBusy(false)
+    }
+  }
+  const loadGauge = async () => {
+    if (!gauge || !modelled.length) return
+    setUsgsBusy(true)
+    try {
+      const iso = (t: number) => new Date(t).toISOString().slice(0, 16)
+      const got = await fetchGauge(gauge, param, iso(modelled[0].t), iso(modelled[modelled.length - 1].t), flowUnits)
+      if (!got.count) {
+        toast({ title: `USGS ${gauge} has no ${param === '00060' ? 'flow' : 'gage height'} readings for this run’s dates`, tone: 'default' })
+        return
+      }
+      setText(`# USGS ${gauge} ${param === '00060' ? 'flow' : 'gage height'} (${got.unit}), gauge's local time\n${got.text}`)
+      toast({ title: `Loaded ${got.count.toLocaleString()} readings from USGS ${gauge}`, description: 'Save with project to keep them.', tone: 'success' })
+    } catch (e) {
+      toast({ title: 'Couldn’t get the gauge data', description: (e as Error).message, tone: 'danger' })
+    } finally {
+      setUsgsBusy(false)
+    }
+  }
 
   const unit = s.series.data?.unit ?? ''
   const r = rating(fit?.nse ?? null)
@@ -149,6 +205,34 @@ export function CalibrationPanel() {
                 Save with project
               </Button>
             )}
+          </div>
+          <div className="space-y-1.5 rounded-lg bg-fg/[0.035] p-2.5">
+            <div className="flex items-center gap-1.5 text-[12px] font-medium text-fg-soft">
+              <Waves className="h-3.5 w-3.5 text-ic-water" /> From a USGS stream gauge
+            </div>
+            {gauges == null ? (
+              <Button size="sm" variant="outline" disabled={!where || usgsBusy} onClick={() => void searchGauges()}>
+                {usgsBusy ? 'Looking…' : `Find gauges near ${elementId || 'the element'}`}
+              </Button>
+            ) : gauges.length ? (
+              <div className="flex items-center gap-2">
+                <select className="field h-7 min-w-0 flex-1 py-0 text-[12px]" value={gauge} onChange={(e) => setGauge(e.target.value)} aria-label="USGS gauge">
+                  {gauges.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.id} · {g.name} · {g.km.toFixed(1)} km
+                    </option>
+                  ))}
+                </select>
+                <Button size="sm" variant="outline" disabled={usgsBusy || !modelled.length} onClick={() => void loadGauge()}>
+                  {usgsBusy ? 'Loading…' : 'Load'}
+                </Button>
+              </div>
+            ) : (
+              <p className="m-0 text-[11px] text-muted">No USGS gauges with {param === '00060' ? 'flow' : 'gage height'} records within 15 km.</p>
+            )}
+            <p className="m-0 text-[11px] text-muted">
+              {param === '00060' ? `Flow, in ${flowUnits}.` : 'Gage height, which is above the gauge’s own datum: compare it with depth, or add the datum for a water level.'} Readings for the run’s dates, on the gauge’s local clock.
+            </p>
           </div>
           <p className="m-0 text-[11px] text-muted">
             {observed.length} measured points{skipped ? `, ${skipped} lines skipped` : ''}. Times are read as the model’s clock; a number on its own is hours from the start.

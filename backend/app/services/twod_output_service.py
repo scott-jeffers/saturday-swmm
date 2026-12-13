@@ -58,6 +58,11 @@ _GW_VARS: dict[str, tuple[tuple[str, ...], str, str]] = {
     "gw_infil": (("Mesh2_face_gw_infil_in",), "Soaking into the ground", "rate"),
     "gw_dunne": (("Mesh2_face_gw_dunne", "Mesh2_face_area"), "Groundwater surfacing", "rate_vol"),
     "gw_node": (("Mesh2_face_gw_node_exchange",), "Seepage into creeks and pipes", "flow"),
+    # Derived from depth and velocity (after the OpenSWMM GUI's hazard ideas): water
+    # speed, depth × velocity, and the AIDR flood hazard class H1–H6 (0 = dry).
+    "speed": (("Mesh2_face_vx", "Mesh2_face_vy", "Mesh2_face_depth"), "Water speed", "vel"),
+    "dv": (("Mesh2_face_vx", "Mesh2_face_vy", "Mesh2_face_depth"), "Depth × velocity", "dv"),
+    "hazard": (("Mesh2_face_vx", "Mesh2_face_vy", "Mesh2_face_depth"), "Flood hazard", "class"),
 }
 # Water quality on the surface (OpenSWMM 6 2D transport: [POLLUTANTS] with
 # [2D_BOUNDARY_QUALITY] / [2D_INITIAL_QUALITY]). The map offers the first species
@@ -65,6 +70,27 @@ _GW_VARS: dict[str, tuple[tuple[str, ...], str, str]] = {
 _WQ_PATH = "Mesh2_face_species_conc"
 WQ_VAR = "wq"
 
+
+
+#: Below this depth (m) a cell is dry for speed, depth × velocity and hazard.
+HAZARD_DRY_M = 0.01
+#: AIDR (2017) Guideline 7-3 flood hazard vulnerability curves: class upper limits as
+#: (depth m, velocity m/s, depth × velocity m²/s); past H5 is H6.
+HAZARD_LIMITS = ((0.3, 2.0, 0.3), (0.5, 2.0, 0.6), (1.2, 2.0, 0.6), (2.0, 2.0, 1.0), (4.0, 4.0, 4.0))
+
+
+def hazard_class(depth, speed):
+    """AIDR flood hazard class per cell: 0 dry, 1 (H1) … 6 (H6)."""
+    import numpy as np
+
+    d = np.asarray(depth, dtype=np.float64)
+    v = np.asarray(speed, dtype=np.float64)
+    dv = d * v
+    out = np.full(d.shape, 6.0)
+    for k in range(len(HAZARD_LIMITS) - 1, -1, -1):
+        dm, vm, dvm = HAZARD_LIMITS[k]
+        out = np.where((d <= dm) & (v <= vm) & (dv <= dvm), k + 1.0, out)
+    return np.where(d > HAZARD_DRY_M, out, 0.0)
 #: The map's colours read low → high; for depth to water table the shallow end matters,
 #: so its peak view is the shallowest it got.
 _GW_ENVELOPE_MIN = {"gw_depth"}
@@ -81,6 +107,9 @@ def _gw_unit(kind: str, us: bool) -> str:
         "rate": "in/hr" if us else "mm/hr",
         "rate_vol": "in/hr" if us else "mm/hr",
         "flow": "ft³/s" if us else "m³/s",
+        "vel": "ft/s" if us else "m/s",
+        "dv": "ft²/s" if us else "m²/s",
+        "class": "",
     }[kind]
 
 
@@ -90,6 +119,12 @@ def _gw_factor(kind: str, us: bool) -> float:
         return 1 / 0.3048 if us else 1.0
     if kind in ("rate", "rate_vol"):  # m/s
         return 3600 / 0.0254 if us else 3600 * 1000.0
+    if kind == "vel":
+        return 1 / 0.3048 if us else 1.0
+    if kind == "dv":
+        return 1 / 0.3048**2 if us else 1.0
+    if kind == "class":
+        return 1.0
     return 1 / 0.3048**3 if us else 1.0  # m³/s
 
 
@@ -227,7 +262,18 @@ class TwoDOutputService:
         else:
             a = np.asarray(ds[rows, :], dtype=np.float64)
             face = slice(None)
-        if var_key == "gw_depth":
+        if kind in ("vel", "dv", "class"):
+            sel = rows if isinstance(rows, tuple) else (rows, slice(None))
+            vy = np.asarray(handle[paths[1]][sel], dtype=np.float64)
+            dep = np.asarray(handle[paths[2]][sel], dtype=np.float64)
+            speed = np.where(dep > HAZARD_DRY_M, np.hypot(a, vy), 0.0)
+            if kind == "vel":
+                a = speed
+            elif kind == "dv":
+                a = dep * speed
+            else:
+                a = hazard_class(dep, speed)
+        elif var_key == "gw_depth":
             a = np.asarray(handle[paths[1]][face], dtype=np.float64) - a
         elif var_key == "gw_rise":
             a = a - np.asarray(ds[0, face], dtype=np.float64)

@@ -11,6 +11,52 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 **New example: Piney Point release in Tampa Bay**
 - The whole of Tampa Bay and about 30 km of the Gulf on the real tides of April 2021, from NOAA topobathy, a 48,000-cell MeshKit surface and the Clearwater Beach tide. The wastewater pumped from the Piney Point stacks into Port Manatee from 30 March to 9 April (about 30 million ft³ in the model, close to the reported 28.7 million) rides the tides as a pollutant, so the map shows how much of the water anywhere came from Piney Point. It opens over the aerial photo, coloured by the release. The model's tide is within a few tenths of a foot of NOAA's gauges at Port Manatee, St. Petersburg, Old Port Tampa and East Bay. Built by `scripts/build_tampa_bay_piney_point_example.py`; the run takes about two hours on four cores, reporting hourly; Saturday-SWMM Online shows every third hour.
 
+**3D pipes show how full they are**
+- With **3D pipes** on, the water inside each pipe is now cut flat at its level, so a half-full pipe shows a half-circle of water, and the surface slopes from one end to the other as the depths at the two manholes differ. Before, every wet pipe was drawn full with a fainter colour for less water.
+- After the OpenSWMM GUI's (SWMMVis) 3D pipe fullness.
+
+**Measured data from USGS stream gauges**
+- **Results → Calibration → From a USGS stream gauge**: **Find gauges near** the chosen pipe, node or subcatchment lists the USGS gauges within 15 km, nearest first. **Load** fetches that gauge's readings for the run's dates (flow in the model's flow unit, or gage height in ft or m) straight into the measured data, ready for the fit numbers and **Save with project**.
+- After the OpenSWMM GUI's (SWMMVis) USGS gauge download.
+
+**All rain gages on one chart**
+- **Model setup → Rainfall → Rain gages → All gages on one chart** (when the model has two or more) draws every gage's rain together, lined up on real time, with each gage's peak and total in a table. Click a gage in the table to hide or show it. Reads time series and rain files, as each gage reads them.
+- After the OpenSWMM GUI's (SWMMVis) rain gage overlay.
+
+**Lasso select**
+- Shift+Alt-drag on the map, or right-click and pick **Select with a lasso**, then drag a loop around what you want. Nodes inside it, pipes whose middle is inside, and subcatchments whose centre is inside are selected, ready for **Change all at once**. Hold Ctrl to add to what's already selected.
+- After the OpenSWMM GUI's (SWMMVis) lasso and polygon select.
+
+**2D flood hazard, water speed, contours and arrows**
+- After a 2D run, **Layers → 2D surface → Colour by** now offers **Flood hazard (H1–H6)**, **Water speed** and **Depth × velocity**. The hazard classes are the Australian AIDR curves, from "generally safe" (H1) to "buildings can fail" (H6), worked out from depth and speed together; the legend names each class. **Peak** shows each cell's worst over the run. Works in the web viewer too.
+- New switches under the 2D surface: **Depth contours** (lines of equal flood depth, in ft or m, labelled when zoomed in) and **Velocity arrows** (which way the water runs over the ground; bigger is faster). Both follow the time slider.
+- After the OpenSWMM GUI's (SWMMVis) 2D contour and vector layers; the hazard map is our own addition.
+
+**Strips under the profile**
+- Right-click a profile and pick strips under **Strips under the profile**: flow in each pipe, velocity, how full each pipe is (%) and the water depth at each node. Each strip shares the profile's distance axis and zoom, follows the time slider, shows the run's highest value as a dashed line, and reads out the value under the pointer. Your choice is remembered.
+- After the OpenSWMM GUI's (SWMMVis) profile attribute tracks.
+
+**Water in an area over time**
+- Right-click the map after a 2D run and pick **Track the water in an area**, then click around a parking lot, a block or a basin (double-click to finish). A card shows how much water is stored there (ft³ or m³), how much ground is flooded (acres or hectares) and the deepest water, at the time on the slider and at their peaks, with a chart of each over the run. Click a chart to jump to that time.
+- After the OpenSWMM GUI's (SWMMVis) 2D region aggregates.
+
+**2D cross-section**
+- Right-click the map on a 2D model and pick **Draw a 2D cross-section**, then click across the surface (double-click to finish). A chart under the map shows the ground along the line from the mesh, the water on it at the time on the slider, and the highest water of the run as a dashed line. It follows the slider and play, so you can watch a street or a floodplain fill and drain. Hover the chart for the ground, water level and depth at any point. **Redraw** draws another line.
+- After the OpenSWMM GUI's (SWMMVis) 2D mesh profile.
+
+**Fixed**
+- Opening a project folder could open the app's hidden run copy (`.<model>.run.inp`) instead of the model, when the folder's name differed from the model's. Hidden `.inp` files are now skipped.
+
+**2D roughness from land cover**
+- New in the GIS panel's **Site data**, for models with a 2D surface: **2D roughness from land cover** downloads NLCD 2021 land cover for the mesh and sets each cell's Manning's n from the land cover under it, instead of one n for the whole surface. A table lists each class (developed, forest, wetland, open water…) with its share of the area, the cells' n now and the new n, which you can change before you press **Apply to the mesh**. Leave a box empty to keep those cells as they are.
+- The starting values treat developed land as rough (0.05 to 0.08) because buildings slow the water where the mesh doesn't draw them; the note under the table says when to use about 0.015 to 0.02 instead. **Put back the previous n** undoes the last apply, also when the mesh is in its own `.2dm` file.
+- After the HydroCouple GUI's **Assign 2D Cell Data from a raster**.
+
+**Where does the flow come from, and how long does it take?**
+- Right-click a node after a run and pick **Where does the flow here come from?** The pipes upstream that feed it light up, as wide as their share of its flow and coloured by how long the water takes to get there (blue quick, red slow). A card lists the biggest sources (the nodes where runoff and inflows enter) with their share and travel time. **Where does the flow from here go?** does the same downstream and lists the outfalls and flooded nodes it leaves through. Switch the colour to **Share** on the card, or flip between the two directions there.
+- These are averages over the whole run, not one moment: each pipe's mean net flow, and its length over its flow-weighted mean speed (so dry spells don't slow it down). Storage units add their mean volume over their mean outflow. Widths add up at confluences like the flow does. Pipes that ran backwards for part of the run are counted, and the card says so.
+- Works in Saturday-SWMM Online too. The idea is the OpenSWMM GUI's (SWMMVis) Flow Balance and Travel Time tools by Caleb Buahin.
+
 **Right-click menu**
 - "Add junction / outfall / storage unit here" now only shows with **Edit** on.
 

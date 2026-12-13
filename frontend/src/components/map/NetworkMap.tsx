@@ -14,6 +14,11 @@ import { api } from '../../api/client'
 import maplibregl, { type GeoJSONSource, type Map as MapLibreMap } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { SPILL_AGE_RAMP } from '../../lib/spill'
+import { FLOW_SHARE_RAMP, FLOW_TIME_RAMP } from './FlowSharePanel'
+import { flowShareFeatures, type FlowShareLink } from '../../lib/flowShare'
+import { GLYPHS_URL } from '../../lib/gisSources'
+
+import { pointInRing } from '../../lib/pointInRing'
 import type { Feature, FeatureCollection, Position } from 'geojson'
 import type {
   ModelNetwork,
@@ -131,8 +136,12 @@ interface NetworkMapProps {
   onSelect: (sel: Selection, opts?: { additive?: boolean; range?: boolean }) => void
   /** Everything selected (highlighted together); defaults to `selection`. */
   multiSelection?: NonNullable<Selection>[]
-  /** Shift-drag box selection. */
+  /** Shift-drag box selection, and lasso selection (Shift+Alt-drag, or a drag while `lasso`). */
   onBoxSelect?: (items: NonNullable<Selection>[], additive: boolean) => void
+  /** The next drag draws a lasso instead of panning. */
+  lasso?: boolean
+  /** A lasso finished or was abandoned. */
+  onLassoEnd?: () => void
   /** Right-click (without dragging): what's under the pointer and where. */
   onContextMenu?: (info: { target: Selection; lngLat: [number, number]; xy: [number, number]; point: { x: number; y: number } }) => void
   snapshot?: OutSnapshotResponse | null
@@ -201,6 +210,11 @@ interface NetworkMapProps {
   surfaceFlow?: SurfaceField | null
   /** A spill tracked on the 2D mesh: its particles now, the paths they took, and where it started. */
   spill?: { particles: GeoJSON.FeatureCollection; paths: GeoJSON.FeatureCollection; release: [number, number][]; color?: 'where' | 'age' } | null
+  /** Flow share and travel time: links drawn by their share of the flow, coloured by time or share, and the node it's for. */
+  flowShare?: { links: Map<string, FlowShareLink>; node: string; colour: 'time' | 'share'; maxMinutes: number } | null
+  /** 2D depth contours (lines with a `level`) and velocity arrows (points with `speed`, `bearing`). */
+  twodContours?: { lines: GeoJSON.FeatureCollection; unit: string } | null
+  twodArrows?: { points: GeoJSON.FeatureCollection; max: number } | null
   /** Draw 2D flood depths as water (ripples, foam, caustics) rather than a colour ramp. */
   twodWaterLook?: boolean
   /** Water look strength: 0 is the default see-through water, 1 nearly opaque. */
@@ -1393,6 +1407,8 @@ export function NetworkMap({
   onSelect,
   multiSelection,
   onBoxSelect,
+  lasso = false,
+  onLassoEnd,
   onContextMenu,
   snapshot,
   resultsSymbology = false,
@@ -1429,6 +1445,9 @@ export function NetworkMap({
   meshOpacity = 1,
   surfaceFlow = null,
   spill = null,
+  flowShare = null,
+  twodContours = null,
+  twodArrows = null,
   twodWaterLook = false,
   twodWaterStrength = 0,
   twodVelocity = null,
@@ -1574,6 +1593,8 @@ export function NetworkMap({
   const networkUpdatedAtRef = useRef(networkUpdatedAt)
   networkUpdatedAtRef.current = networkUpdatedAt
 
+  const lassoRef = useRef({ on: lasso, end: onLassoEnd })
+  lassoRef.current = { on: lasso, end: onLassoEnd }
   const handlersRef = useRef({
     onSelect,
     onBoxSelect,
@@ -2226,10 +2247,91 @@ export function NetworkMap({
       }
       handlersRef.current.onBoxSelect?.(items, b.additive)
     }
+    // ---- Lasso: a freehand loop; what falls inside is selected.
+    let loop: { pts: maplibregl.Point[]; svg: SVGSVGElement; path: SVGPathElement; additive: boolean } | null = null
+    const onLassoMove = (ev: MouseEvent) => {
+      if (!loop) return
+      const p = pos(ev)
+      const last = loop.pts[loop.pts.length - 1]
+      if (Math.hypot(p.x - last.x, p.y - last.y) < 3) return
+      loop.pts.push(p)
+      loop.path.setAttribute('d', `M${loop.pts.map((q) => `${q.x},${q.y}`).join('L')}Z`)
+    }
+    const onLassoUp = () => {
+      document.removeEventListener('mousemove', onLassoMove)
+      document.removeEventListener('mouseup', onLassoUp)
+      if (!loop) return
+      const l = loop
+      loop = null
+      l.svg.remove()
+      map.dragPan.enable()
+      lassoRef.current.end?.()
+      if (l.pts.length < 3) return
+      const ring = l.pts.map((q) => [q.x, q.y] as [number, number])
+      const xs = ring.map((q) => q[0])
+      const ys = ring.map((q) => q[1])
+      const feats = map.queryRenderedFeatures(
+        [new maplibregl.Point(Math.min(...xs), Math.min(...ys)), new maplibregl.Point(Math.max(...xs), Math.max(...ys))],
+        { layers: ['nodes', 'nodes-hit', 'links', 'links-hit', 'subs-fill'].filter((id) => Boolean(map.getLayer(id))) },
+      )
+      const inside = (c: number[]) => {
+        const q = map.project(c as [number, number])
+        return pointInRing([q.x, q.y], ring)
+      }
+      const seen = new Set<string>()
+      const items: NonNullable<Selection>[] = []
+      for (const f of feats) {
+        const ot = String(f.properties?.object_type ?? '')
+        if (ot !== 'node' && ot !== 'link' && ot !== 'subcatchment') continue
+        const key = `${ot}:${f.properties?.id}`
+        if (seen.has(key)) continue
+        const g = f.geometry
+        // Nodes by their point, pipes by their middle, areas by their centre.
+        let hit = false
+        if (g.type === 'Point') hit = inside(g.coordinates)
+        else if (g.type === 'LineString' && g.coordinates.length) {
+          const a = g.coordinates[0], b = g.coordinates[g.coordinates.length - 1]
+          hit = inside(g.coordinates.length > 2 ? g.coordinates[Math.floor(g.coordinates.length / 2)] : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])
+        } else if (g.type === 'Polygon' && g.coordinates[0]?.length) {
+          const r = g.coordinates[0]
+          hit = inside([r.reduce((t, c) => t + c[0], 0) / r.length, r.reduce((t, c) => t + c[1], 0) / r.length])
+        }
+        if (!hit) continue
+        seen.add(key)
+        items.push({ object_type: ot, id: String(f.properties?.id) } as NonNullable<Selection>)
+      }
+      handlersRef.current.onBoxSelect?.(items, l.additive)
+    }
     container.addEventListener(
       'mousedown',
       (ev: MouseEvent) => {
         const h = handlersRef.current
+        const wantLasso = lassoRef.current.on || (ev.shiftKey && ev.altKey)
+        if (!wantLasso || h.measuring || geomEditing() || ev.button !== 0 || !h.onBoxSelect || h.profilePickMode) return
+        ev.preventDefault()
+        ev.stopImmediatePropagation()
+        map.dragPan.disable()
+        const NS = 'http://www.w3.org/2000/svg'
+        const svg = document.createElementNS(NS, 'svg')
+        svg.setAttribute('class', 'pointer-events-none absolute left-0 top-0 z-10 h-full w-full')
+        const path = document.createElementNS(NS, 'path')
+        path.setAttribute('fill', 'rgba(56,189,248,0.15)')
+        path.setAttribute('stroke', '#38bdf8')
+        path.setAttribute('stroke-width', '1.5')
+        path.setAttribute('stroke-dasharray', '5 3')
+        svg.appendChild(path)
+        container.appendChild(svg)
+        loop = { pts: [pos(ev)], svg, path, additive: ev.ctrlKey || ev.metaKey }
+        document.addEventListener('mousemove', onLassoMove)
+        document.addEventListener('mouseup', onLassoUp)
+      },
+      true,
+    )
+    container.addEventListener(
+      'mousedown',
+      (ev: MouseEvent) => {
+        const h = handlersRef.current
+        if (loop) return
         if (h.measuring || geomEditing() || !ev.shiftKey || ev.button !== 0 || h.drawMode !== 'select' || !h.onBoxSelect || h.profilePickMode) return
         ev.preventDefault()
         ev.stopPropagation()
@@ -3776,6 +3878,153 @@ export function NetworkMap({
       )
     })
   }, [spill])
+
+  // Flow share: the links that carry the flow, as wide as their share, coloured
+  // by travel time (blue quick → red slow) or by share, and a ring on the node.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    return whenMapStyleReady(map, () => {
+      const empty: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+      if (!map.getSource('flow-share')) map.addSource('flow-share', { type: 'geojson', data: empty })
+      if (!map.getLayer('flow-share-casing')) {
+        // Width grows with the square root of the share, so small branches still show.
+        const width = (extra: number) =>
+          ['interpolate', ['linear'], ['zoom'], 10, ['+', 1 + extra, ['*', 6, ['sqrt', ['get', 'share']]]], 16, ['+', 2 + extra, ['*', 16, ['sqrt', ['get', 'share']]]]] as unknown as maplibregl.ExpressionSpecification
+        map.addLayer({
+          id: 'flow-share-casing',
+          type: 'line',
+          source: 'flow-share',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#0f172a', 'line-width': width(2), 'line-opacity': 0.45 },
+        })
+        map.addLayer({
+          id: 'flow-share',
+          type: 'line',
+          source: 'flow-share',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#2563eb', 'line-width': width(0), 'line-opacity': 0.95 },
+        })
+      }
+      if (map.getSource('nodes') && !map.getLayer('flow-share-node')) {
+        map.addLayer({
+          id: 'flow-share-node',
+          type: 'circle',
+          source: 'nodes',
+          filter: ['==', 'id', ''],
+          paint: {
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 8, 16, 14],
+            'circle-color': 'transparent',
+            'circle-stroke-width': 3,
+            'circle-stroke-color': '#0ea5e9',
+          },
+        })
+      }
+      if (flowShare) {
+        for (const id of ['flow-share-casing', 'flow-share', 'flow-share-node']) if (map.getLayer(id)) map.moveLayer(id)
+        const maxT = Math.max(flowShare.maxMinutes, 1e-6)
+        const timeRamp = FLOW_TIME_RAMP.flatMap((c, i) => [(i / (FLOW_TIME_RAMP.length - 1)) * maxT, c])
+        const shareRamp = FLOW_SHARE_RAMP.flatMap((c, i) => [i / (FLOW_SHARE_RAMP.length - 1), c])
+        const colour =
+          flowShare.colour === 'time'
+            ? ['case', ['<', ['get', 'minutes'], 0], '#9ca3af', ['interpolate', ['linear'], ['get', 'minutes'], ...timeRamp]]
+            : ['interpolate', ['linear'], ['get', 'share'], ...shareRamp]
+        map.setPaintProperty('flow-share', 'line-color', colour as maplibregl.ExpressionSpecification)
+      }
+      ;(map.getSource('flow-share') as GeoJSONSource).setData(flowShare ? flowShareFeatures(flowShare.links, links) : empty)
+      if (map.getLayer('flow-share-node')) map.setFilter('flow-share-node', ['==', 'id', flowShare?.node ?? ''])
+    })
+  }, [flowShare, links])
+
+  // 2D depth contours and velocity arrows, over the surface colours.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    return whenMapStyleReady(map, () => {
+      const empty: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+      const light = isLightBasemap(basemap)
+      if (!map.getSource('twod-contours')) map.addSource('twod-contours', { type: 'geojson', data: empty })
+      if (!map.getSource('twod-arrows')) map.addSource('twod-arrows', { type: 'geojson', data: empty })
+      if (!map.hasImage('twod-arrow')) {
+        // A white arrow pointing up (north); SDF so the layer can colour it.
+        const n = 32
+        const c = document.createElement('canvas')
+        c.width = c.height = n
+        const g = c.getContext('2d')
+        if (g) {
+          g.fillStyle = '#fff'
+          g.beginPath()
+          g.moveTo(16, 2)
+          g.lineTo(26, 14)
+          g.lineTo(19, 14)
+          g.lineTo(19, 30)
+          g.lineTo(13, 30)
+          g.lineTo(13, 14)
+          g.lineTo(6, 14)
+          g.closePath()
+          g.fill()
+          map.addImage('twod-arrow', g.getImageData(0, 0, n, n), { sdf: true })
+        }
+      }
+      if (!map.getLayer('twod-contours')) {
+        map.addLayer({
+          id: 'twod-contours',
+          type: 'line',
+          source: 'twod-contours',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': light ? '#0c4a6e' : '#e0f2fe', 'line-width': 1.1, 'line-opacity': 0.85 },
+        })
+        if (!map.getStyle()?.glyphs) map.setGlyphs(GLYPHS_URL)
+        map.addLayer({
+          id: 'twod-contours-label',
+          type: 'symbol',
+          source: 'twod-contours',
+          minzoom: 15,
+          layout: {
+            'symbol-placement': 'line',
+            'text-field': ['get', 'label'],
+            'text-font': ['Noto Sans Regular'],
+            'text-size': 10.5,
+            'symbol-spacing': 260,
+          },
+          paint: { 'text-color': light ? '#0c4a6e' : '#e0f2fe', 'text-halo-color': light ? '#ffffff' : '#0f172a', 'text-halo-width': 1.4 },
+        })
+      }
+      if (!map.getLayer('twod-arrows')) {
+        map.addLayer({
+          id: 'twod-arrows',
+          type: 'symbol',
+          source: 'twod-arrows',
+          layout: {
+            'icon-image': 'twod-arrow',
+            'icon-rotate': ['get', 'bearing'],
+            'icon-rotation-alignment': 'map',
+            'icon-allow-overlap': false,
+            'icon-padding': 1,
+            'icon-size': ['interpolate', ['linear'], ['get', 'rel'], 0, 0.32, 1, 0.8],
+          },
+          paint: {
+            'icon-color': light ? '#0f172a' : '#f8fafc',
+            'icon-halo-color': light ? 'rgba(255,255,255,0.85)' : 'rgba(15,23,42,0.85)',
+            'icon-halo-width': 1,
+            'icon-opacity': ['interpolate', ['linear'], ['get', 'rel'], 0, 0.55, 0.3, 0.95],
+          },
+        })
+      }
+      if (twodContours || twodArrows) for (const id of ['twod-contours', 'twod-contours-label', 'twod-arrows']) if (map.getLayer(id)) map.moveLayer(id)
+      ;(map.getSource('twod-contours') as GeoJSONSource).setData(
+        twodContours
+          ? { type: 'FeatureCollection', features: twodContours.lines.features.map((f) => ({ ...f, properties: { ...f.properties, label: `${f.properties?.level} ${twodContours.unit}` } })) }
+          : empty,
+      )
+      const top = Math.max(twodArrows?.max ?? 0, 1e-6)
+      ;(map.getSource('twod-arrows') as GeoJSONSource).setData(
+        twodArrows
+          ? { type: 'FeatureCollection', features: twodArrows.points.features.map((f) => ({ ...f, properties: { ...f.properties, rel: Math.min(1, Number(f.properties?.speed ?? 0) / top) } })) }
+          : empty,
+      )
+    })
+  }, [twodContours, twodArrows, basemap])
 
   // The stretch the profile is zoomed to: bright and thick, with the rest of
   // the route dimmed, so it is clear what the profile is showing.

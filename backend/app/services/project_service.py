@@ -101,7 +101,8 @@ class ProjectService:
                 status_code=404, detail=f"INP file not found: {candidate}"
             )
 
-        inps = sorted(folder.glob("*.inp"))
+        # Hidden .inp files are the app's own run copies (.<model>.run.inp), never the model.
+        inps = sorted(p for p in folder.glob("*.inp") if not p.name.startswith("."))
         if not inps:
             raise HTTPException(
                 status_code=400, detail=f"No .inp file found in {folder}"

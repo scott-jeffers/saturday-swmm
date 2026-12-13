@@ -215,7 +215,7 @@ export function MapLegend({
   twodDepthMax?: number
   show2dDepth?: boolean
   /** The 2D surface shows a groundwater variable instead of flood depth. */
-  twodLegend?: { label: string; unit: string; gradient: string; zeroLabel?: string }
+  twodLegend?: { label: string; unit: string; gradient: string; zeroLabel?: string; classes?: { label: string; hint: string; color: string }[] }
   autoDepthMax?: number
   autoFlowMax?: number
   autoRunoffMax?: number
@@ -282,6 +282,17 @@ export function MapLegend({
           <div className="mb-1 text-muted">
             {twodLegend ? `${twodLegend.label}${twodLegend.unit ? ` (${twodLegend.unit})` : ''}` : `2D depth${units ? ` (${units.len})` : ''}`}
           </div>
+          {twodLegend?.classes ? (
+            <ul className="mb-3 space-y-0.5 text-[10px] text-muted">
+              {twodLegend.classes.map((c) => (
+                <li key={c.label} className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-3 shrink-0 rounded-[2px]" style={{ background: c.color }} />
+                  <span className="text-fg-soft">{c.label}</span>
+                  <span className="truncate" title={c.hint}>{c.hint}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (<>
           <div
             className="mb-2 h-2 rounded-full"
             style={{ background: twodLegend?.gradient ?? meshDepthCssGradient() }}
@@ -297,6 +308,7 @@ export function MapLegend({
               onReset={() => setMax('twodDepthMax', null)}
             />
           </div>
+          </>)}
         </>
       )}
       <div className="mb-1 text-muted">Node depth{units ? ` (${units.len})` : ''}</div>

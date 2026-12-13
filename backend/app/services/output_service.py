@@ -171,6 +171,7 @@ class OutputService:
         self._peaks: Optional[dict[str, Any]] = None
         self._envelope_key: Optional[tuple[str, float]] = None
         self._envelope: Optional[dict[str, Any]] = None
+        self._averages: Optional[tuple[tuple[str, float], dict[str, Any]]] = None
 
     def invalidate(self) -> None:
         if self._cache_handle is not None:
@@ -191,6 +192,7 @@ class OutputService:
         self._peaks = None
         self._envelope_key = None
         self._envelope = None
+        self._averages = None
 
     def _require_out(self, out_path: Path):
         """Return OutputReader class (kept for profile_service / tests)."""
@@ -617,6 +619,73 @@ class OutputService:
         }
         self._envelope_key = key
         self._envelope = result
+        return result
+
+    def averages(self, out_path: Path) -> dict:
+        """Run-averaged hydraulics for the flow-share and travel-time analysis.
+
+        Duration-weighted (trapezoidal) means over every saved report step, as in
+        the OpenSWMM GUI's flow balance: each link's mean net flow (signed, + from
+        its first node to its second), mean |flow|, and flow-weighted mean speed
+        (sum |q|·|v| / sum |q|, so dry periods don't slow it down); each node's mean
+        lateral inflow, overflow and volume.
+        """
+        import numpy as np
+        from openswmm.engine import OutLinkVar, OutNodeVar
+
+        self._require_out(out_path)
+        key = self._mtime_key(out_path)
+        cached = self._averages
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        out = self._open(out_path)
+        n = int(out.period_count)
+        if n < 1:
+            raise HTTPException(status_code=400, detail="Output has no reporting periods")
+        node_ids = [str(x) for x in out.node_ids]
+        link_ids = [str(x) for x in out.link_ids]
+        w = np.full(n, 1.0) if n == 1 else np.concatenate(([0.5], np.ones(n - 2), [0.5])) if n > 2 else np.array([0.5, 0.5])
+        w = w / w.sum()
+        nl, nn = len(link_ids), len(node_ids)
+        q_net = np.zeros(nl)
+        q_abs = np.zeros(nl)
+        qv = np.zeros(nl)
+        lat = np.zeros(nn)
+        over = np.zeros(nn)
+        vol = np.zeros(nn)
+        reversals = np.zeros(nl)
+        for p in range(n):
+            q = np.asarray(out.link_result(p, OutLinkVar.FLOW), dtype=float)[:nl]
+            v = np.abs(np.asarray(out.link_result(p, OutLinkVar.VELOCITY), dtype=float)[:nl])
+            aq = np.abs(q)
+            q_net += w[p] * q
+            q_abs += w[p] * aq
+            qv += w[p] * aq * v
+            reversals += w[p] * (q < 0)
+            lat += w[p] * np.asarray(out.node_result(p, OutNodeVar.LATERAL_INFLOW), dtype=float)[:nn]
+            over += w[p] * np.asarray(out.node_result(p, OutNodeVar.OVERFLOW), dtype=float)[:nn]
+            vol += w[p] * np.asarray(out.node_result(p, OutNodeVar.VOLUME), dtype=float)[:nn]
+        speed = np.where(q_abs > 0, qv / np.where(q_abs > 0, q_abs, 1), 0.0)
+        try:
+            step = float(_timedelta_to_seconds(out.report_step))
+        except Exception:
+            step = 0.0
+        r6 = lambda a: [float(f"{x:.6g}") for x in a]  # noqa: E731
+        result = {
+            "link_ids": link_ids,
+            "node_ids": node_ids,
+            "link_mean_flow": r6(q_net),
+            "link_mean_abs_flow": r6(q_abs),
+            "link_mean_speed": r6(speed),
+            "link_reversed_share": r6(reversals),
+            "node_mean_lateral": r6(lat),
+            "node_mean_overflow": r6(over),
+            "node_mean_volume": r6(vol),
+            "duration_hours": (n - 1) * step / 3600.0,
+            "period_count": n,
+            "flow_units": str(getattr(getattr(out, "flow_units", ""), "name", getattr(out, "flow_units", "")) or ""),
+        }
+        self._averages = (key, result)
         return result
 
     def snapshot(self, out_path: Path, period: int) -> dict:

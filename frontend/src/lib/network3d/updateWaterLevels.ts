@@ -60,6 +60,9 @@ export type LinkWaterState = {
   id: string
   /** Mean fill fraction 0..1 from endpoint water surfaces. */
   fill: number
+  /** Fill fraction 0..1 at the upstream and downstream ends (the water surface runs between them). */
+  fillUs?: number
+  fillDs?: number
   /** Water above the crown at either end. */
   surcharged: boolean
 }
@@ -95,8 +98,9 @@ export function computeLinkWaterStates(
     // Depth of water above local invert at each end (can be > diameter when surcharged).
     const depthUs = Math.max(0, wsFrom - L.invertUs)
     const depthDs = Math.max(0, wsTo - L.invertDs)
-    const fill =
-      (linkFillRatio(depthUs, L.diameter) + linkFillRatio(depthDs, L.diameter)) / 2
-    return { id: L.id, fill, surcharged: depthUs > L.diameter + 1e-3 || depthDs > L.diameter + 1e-3 }
+    const fillUs = linkFillRatio(depthUs, L.diameter)
+    const fillDs = linkFillRatio(depthDs, L.diameter)
+    const fill = (fillUs + fillDs) / 2
+    return { id: L.id, fill, fillUs, fillDs, surcharged: depthUs > L.diameter + 1e-3 || depthDs > L.diameter + 1e-3 }
   })
 }

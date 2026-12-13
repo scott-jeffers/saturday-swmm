@@ -6,6 +6,8 @@ import { ChevronDown, ChevronLeft, CloudRain, CloudSun, Droplets, Gauge, LayoutG
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { gageTotals, mergeGageRain, type GageRain } from '../../lib/gageRain'
+import { PALETTE } from '../../lib/graphs'
 import { api, type Storm } from '../../api/client'
 import { cn } from '../../lib/cn'
 import { sideItemClass } from '../AppLifecycle'
@@ -504,5 +506,82 @@ function AfterHours({ value, onSave }: { value: number; onSave: (h: number) => v
       />
       hours
     </label>
+  )
+}
+
+/** Every rain gage's rain on one chart (step lines, one colour per gage) with each gage's peak and total.
+ *  After the OpenSWMM GUI's (SWMMVis) rain gage overlay. */
+export function GagesChart({ gages, rateUnit, depthUnit, height = 280 }: { gages: GageRain[]; rateUnit: string; depthUnit: string; height?: number }) {
+  const { rows, names } = useMemo(() => mergeGageRain(gages), [gages])
+  const [hidden, setHidden] = useState<Set<string>>(new Set())
+  if (!rows.length) return <p className="m-0 text-[12px] text-muted">No rain values found to plot.</p>
+  const colour = (i: number) => PALETTE[i % PALETTE.length]
+  return (
+    <div>
+      <ResponsiveContainer width="100%" height={height}>
+        <ComposedChart data={rows} margin={{ top: 6, right: 12, bottom: 14, left: 4 }}>
+          <CartesianGrid strokeDasharray="2 4" stroke="var(--color-border)" vertical={false} />
+          <XAxis
+            dataKey="timeHr"
+            type="number"
+            domain={['dataMin', 'dataMax']}
+            tickCount={8}
+            tick={{ fontSize: 10.5, fill: 'var(--color-muted)' }}
+            stroke="var(--color-border)"
+            tickFormatter={(v) => `${Number(Number(v).toFixed(1))}`}
+            label={{ value: 'Time from the first rain (hr)', position: 'insideBottom', offset: -10, fontSize: 11, fill: 'var(--color-muted)' }}
+          />
+          <YAxis
+            width={48}
+            tick={{ fontSize: 10.5, fill: 'var(--color-muted)' }}
+            stroke="var(--color-border)"
+            label={{ value: `Intensity (${rateUnit})`, angle: -90, position: 'insideLeft', fontSize: 11, fill: 'var(--color-muted)', style: { textAnchor: 'middle' } }}
+          />
+          <Tooltip
+            contentStyle={{ background: 'var(--color-elevated)', border: '1px solid var(--color-border)', borderRadius: 8, fontSize: 11 }}
+            labelFormatter={(h) => `${Number(h).toFixed(2)} h`}
+            formatter={(v, n) => [`${Number(v).toFixed(3)} ${rateUnit}`, String(n)]}
+          />
+          {names.map((n, i) =>
+            hidden.has(n) ? null : (
+              <Line key={n} type="stepAfter" dataKey={n} name={n} stroke={colour(i)} strokeWidth={1.6} dot={false} connectNulls isAnimationActive={false} />
+            ),
+          )}
+        </ComposedChart>
+      </ResponsiveContainer>
+      <table className="mt-2 w-full text-[12px] tabular-nums">
+        <thead className="text-left text-[11px] text-muted">
+          <tr>
+            <th className="py-1 font-medium">Gage</th>
+            <th className="py-1 text-right font-medium">Peak ({rateUnit})</th>
+            <th className="py-1 text-right font-medium">Total ({depthUnit})</th>
+          </tr>
+        </thead>
+        <tbody>
+          {names.map((n, i) => {
+            const g = gages.find((x) => x.name === n)!
+            const t = gageTotals(g.pts)
+            const off = hidden.has(n)
+            return (
+              <tr key={n} className="border-t border-border">
+                <td className="py-1">
+                  <button
+                    type="button"
+                    className={cn('inline-flex items-center gap-2 text-left hover:text-fg', off ? 'text-muted line-through' : 'text-fg-soft')}
+                    title={off ? 'Show on the chart' : 'Hide from the chart'}
+                    onClick={() => setHidden((s) => { const x = new Set(s); if (x.has(n)) x.delete(n); else x.add(n); return x })}
+                  >
+                    <span className="h-0.5 w-4 rounded" style={{ background: colour(i) }} />
+                    {n}
+                  </button>
+                </td>
+                <td className="py-1 text-right">{t.peak.toFixed(3)}</td>
+                <td className="py-1 text-right">{t.total.toFixed(2)}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
   )
 }
