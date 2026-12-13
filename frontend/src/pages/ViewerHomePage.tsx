@@ -62,6 +62,11 @@ const EXAMPLE_CARDS: { key: ExampleKey; thumb: string; title: string; place: str
     tags: ['Whole city', 'Sewers under every street', 'Creeks and streams in 2D', 'Pumps and control rules', 'Storage-node LIDs', 'OpenSWMM 6'],
   },
   {
+    key: 'tpa', thumb: 'tampa-bay-piney-point', title: 'Piney Point release in Tampa Bay', place: 'Tampa Bay, Florida, United States', size: 'About 27 MB',
+    about: 'In spring 2021, 28 million ft³ of wastewater from the Piney Point phosphate stacks were pumped into Tampa Bay at Port Manatee. Here the whole bay and 30 km of the Gulf run on the real April tides, a 48,000-cell surface from NOAA topobathy, carrying the release as a pollutant. Press play to watch it spread up the bay and out past the Skyway on every ebb, on a log scale from undiluted down to one part in a million.',
+    tags: ['2D surface mesh', 'Water quality on the mesh', 'Tidal boundary', 'Whole bay', 'OpenSWMM 6'],
+  },
+  {
     key: 'nfk', thumb: 'norfolk-coastal', title: 'Norfolk coastal flooding', place: 'Norfolk, Virginia, United States', size: 'About 16 MB',
     about: 'The Hague and Ghent on a 24,000-cell lidar surface, with the city’s real storm sewers and the Sewells Point tide. Watch the 2024 king tide push up through the drains, Ophelia’s surge meet 4 inches of rain, and what check valves, a tide gate and 2050 and 2100 sea levels change.',
     tags: ['2D surface mesh', 'Tidal boundary', 'Sea level rise', '6 runs to compare', 'OpenSWMM 6'],

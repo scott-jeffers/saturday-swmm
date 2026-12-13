@@ -89,6 +89,7 @@ function ProjectItems({ project }: { project: ProjectInfo }) {
         ['nfk', 'Norfolk coastal flooding'],
         ['phr', 'Philadelphia’s two rivers (2D)'],
         ['phc', 'All of Philadelphia (1D-2D)'],
+        ['tpa', 'Piney Point release in Tampa Bay (2D)'],
         ['gw', 'Valley Creek groundwater'],
         ['1d', 'Bellinge'],
         ['2d', 'Bellinge 2D flood'],

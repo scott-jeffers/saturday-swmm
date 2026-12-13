@@ -172,7 +172,7 @@ import {
 } from '../lib/editUndo'
 import type { FeatureCollection, Position } from 'geojson'
 import { cn } from '../lib/cn'
-import { SURFACE_VARIABLES, surfaceCssGradient, surfaceVariableInfo, type SurfaceVariable } from '../lib/surfaceVariables'
+import { SURFACE_VARIABLES, formatPowerOfTen, surfaceCssGradient, surfaceVariableInfo, type SurfaceVariable } from '../lib/surfaceVariables'
 import { profileWindowGeo } from '../lib/profileWindow'
 import {
   defaultVisibleLinkKinds,
@@ -998,11 +998,16 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     staleTime: 60_000,
   })
   const surfaceChoices = useMemo(() => {
-    const have = new Map((twodVariables.data ?? []).map((v) => [v.id, v.unit]))
-    return SURFACE_VARIABLES.filter((v) => v.id === 'depth' || have.has(v.id)).map((v) => ({ ...v, unit: have.get(v.id) ?? '' }))
+    const have = new Map((twodVariables.data ?? []).map((v) => [v.id, v]))
+    // Water quality goes by the pollutant's own name (e.g. Piney_Point), not a generic one.
+    return SURFACE_VARIABLES.filter((v) => v.id === 'depth' || have.has(v.id)).map((v) => ({
+      ...v,
+      label: v.id === 'wq' ? have.get(v.id)?.label || v.label : v.label,
+      unit: have.get(v.id)?.unit ?? '',
+    }))
   }, [twodVariables.data])
   const twodVariable: SurfaceVariable = surfaceChoices.some((v) => v.id === twodVariablePick) ? twodVariablePick : 'depth'
-  const twodVariableInfo = surfaceVariableInfo(twodVariable)
+  const twodVariableInfo = surfaceChoices.find((v) => v.id === twodVariable) ?? surfaceVariableInfo(twodVariable)
   const twodVariableUnit = surfaceChoices.find((v) => v.id === twodVariable)?.unit ?? ''
 
   const {
@@ -3625,7 +3630,14 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
               twodLegend={
                 twodVariable === 'depth'
                   ? undefined
-                  : { label: twodVariableInfo.label, unit: twodVariableUnit, gradient: surfaceCssGradient(twodVariable), zeroLabel: twodVariableInfo.zeroLabel, classes: twodVariableInfo.classes }
+                  : twodVariableInfo.logDecades
+                    ? {
+                        label: `${twodVariableInfo.label}, log scale`,
+                        unit: twodVariableUnit,
+                        gradient: surfaceCssGradient(twodVariable),
+                        zeroLabel: formatPowerOfTen(symbology.twodDepthMax * 10 ** -twodVariableInfo.logDecades),
+                      }
+                    : { label: twodVariableInfo.label, unit: twodVariableUnit, gradient: surfaceCssGradient(twodVariable), zeroLabel: twodVariableInfo.zeroLabel, classes: twodVariableInfo.classes }
               }
               autoDepthMax={autoSymbology.depthMax}
               autoFlowMax={autoSymbology.flowMax}

@@ -1,12 +1,13 @@
 /**
  * What the 2D surface colours show. Flood depth is the default; the groundwater
- * variables come from OpenSWMM 6's aquifer under the mesh ([2D_AQUIFER]) and are
- * only offered when the run wrote them.
+ * variables come from OpenSWMM 6's aquifer under the mesh ([2D_AQUIFER]), and water
+ * quality from its 2D transport ([POLLUTANTS] carried on the mesh). Each is only
+ * offered when the run wrote it.
  */
 
 import { MESH_DEPTH_COLORS } from './resultsSymbology'
 
-export type SurfaceVariable = 'depth' | 'speed' | 'dv' | 'hazard' | 'gw_depth' | 'gw_rise' | 'gw_dunne' | 'gw_infil'
+export type SurfaceVariable = 'depth' | 'speed' | 'dv' | 'hazard' | 'gw_depth' | 'gw_rise' | 'gw_dunne' | 'gw_infil' | 'wq'
 
 export type PaletteStop = { t: number; c: string }
 
@@ -24,6 +25,12 @@ export type SurfaceVariableInfo = {
   fixedMax?: number
   /** Named classes for the legend, value 1, 2, … in order. */
   classes?: { label: string; hint: string; color: string }[]
+  /**
+   * Coloured on a log scale over this many powers of ten below the legend max: the stops
+   * sit at max x 10^-n ... max (linear within each decade), and the legend max snaps up to
+   * a power of ten.
+   */
+  logDecades?: number
 }
 
 /** AIDR (2017) flood hazard classes: who and what the water is unsafe for. */
@@ -35,6 +42,15 @@ export const HAZARD_CLASSES = [
   { label: 'H5', hint: 'Unsafe for people; buildings can be damaged', color: '#b91c1c' },
   { label: 'H6', hint: 'Unsafe for people; buildings can fail', color: '#581c87' },
 ]
+
+/** Stops at max x 10^-n ... max for a log-scaled variable, transparent below the lowest. */
+function logStops(colors: string[]): PaletteStop[] {
+  const n = colors.length - 1
+  return [{ t: 0, c: 'rgba(0,0,144,0)' }, ...colors.map((c, i) => ({ t: Number(`1e${i - n}`), c }))]
+}
+
+/** Six decades in a blue-to-red rainbow, as dye and tracer maps usually show them. */
+const WQ_COLORS = ['#000090', '#0030ff', '#00b0ff', '#30e8b0', '#d8f030', '#ff9000', '#b00000']
 
 const DEPTH_STOPS: PaletteStop[] = [
   { t: 0, c: MESH_DEPTH_COLORS.zero },
@@ -127,6 +143,13 @@ export const SURFACE_VARIABLES: SurfaceVariableInfo[] = [
       { t: 1, c: '#14532d' },
     ],
   },
+  {
+    id: 'wq',
+    label: 'Water quality',
+    hint: 'The pollutant the run carried across the surface, on a log scale.',
+    stops: logStops(WQ_COLORS),
+    logDecades: WQ_COLORS.length - 1,
+  },
 ]
 
 export const surfaceVariableInfo = (id: string | null | undefined): SurfaceVariableInfo =>
@@ -139,4 +162,16 @@ export function surfaceCssGradient(id: SurfaceVariable): string {
   // The transparent zero stop reads as a gap in a legend bar; start it at the first colour.
   const shown = stops[0].c.startsWith('rgba') && stops[0].c.endsWith(',0)') ? stops.slice(1) : stops
   return `linear-gradient(90deg,${shown.map((s) => s.c).join(',')})`
+}
+
+/** The legend max for a log-scaled variable: its largest value, rounded up to a power of ten. */
+export function logScaleMax(max: number): number {
+  return max > 0 && Number.isFinite(max) ? 10 ** Math.ceil(Math.log10(max) - 1e-9) : 1
+}
+
+/** A power of ten for a legend end, such as 1e-6 or 0.01. */
+export function formatPowerOfTen(v: number): string {
+  if (!(v > 0)) return '0'
+  const e = Math.round(Math.log10(v))
+  return e >= -2 && e <= 3 ? String(10 ** e) : `1e${e}`
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { depthToRgba } from './meshDepthColors'
 import { meshDepthColorExpr } from './resultsSymbology'
-import { SURFACE_VARIABLES, surfaceCssGradient, surfaceVariableInfo } from './surfaceVariables'
+import { SURFACE_VARIABLES, formatPowerOfTen, logScaleMax, surfaceCssGradient, surfaceVariableInfo } from './surfaceVariables'
 
 describe('surface variables', () => {
   it('falls back to flood depth', () => {
@@ -33,6 +33,29 @@ describe('surface variables', () => {
     // The transparent zero stop is left out of the legend bar.
     expect(surfaceCssGradient('gw_rise')).not.toContain('rgba(45,212,191,0)')
     expect(surfaceCssGradient('gw_depth')).toContain('#1e3a8a')
+  })
+})
+
+describe('water quality on a log scale', () => {
+  it('puts one colour at each power of ten below the max, transparent below the lowest', () => {
+    const info = surfaceVariableInfo('wq')
+    expect(info.logDecades).toBe(6)
+    expect(info.stops.map((s) => s.t)).toEqual([0, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1])
+    expect(depthToRgba(0, 1, info.stops)[3]).toBe(0)
+    // A thousandth of the max sits on the middle (green) stop, fully opaque.
+    expect(depthToRgba(1e-3, 1, info.stops)).toEqual([0x30 / 255, 0xe8 / 255, 0xb0 / 255, 1])
+    // The legend bar spaces the decades evenly.
+    expect(surfaceCssGradient('wq')).toBe('linear-gradient(90deg,#000090,#0030ff,#00b0ff,#30e8b0,#d8f030,#ff9000,#b00000)')
+  })
+
+  it('snaps the legend max up to a power of ten and labels the ends', () => {
+    expect(logScaleMax(0.43)).toBe(1)
+    expect(logScaleMax(1)).toBe(1)
+    expect(logScaleMax(1.2)).toBe(10)
+    expect(logScaleMax(0)).toBe(1)
+    expect(formatPowerOfTen(1e-6)).toBe('1e-6')
+    expect(formatPowerOfTen(0.01)).toBe('0.01')
+    expect(formatPowerOfTen(1)).toBe('1')
   })
 })
 

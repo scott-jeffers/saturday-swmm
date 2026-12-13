@@ -64,6 +64,13 @@ _GW_VARS: dict[str, tuple[tuple[str, ...], str, str]] = {
     "dv": (("Mesh2_face_vx", "Mesh2_face_vy", "Mesh2_face_depth"), "Depth × velocity", "dv"),
     "hazard": (("Mesh2_face_vx", "Mesh2_face_vy", "Mesh2_face_depth"), "Flood hazard", "class"),
 }
+# Water quality on the surface (OpenSWMM 6 2D transport: [POLLUTANTS] with
+# [2D_BOUNDARY_QUALITY] / [2D_INITIAL_QUALITY]). The map offers the first species
+# reported, in its own units; the map colours it on a log scale.
+_WQ_PATH = "Mesh2_face_species_conc"
+WQ_VAR = "wq"
+
+
 
 #: Below this depth (m) a cell is dry for speed, depth × velocity and hazard.
 HAZARD_DRY_M = 0.01
@@ -150,6 +157,14 @@ def _dataset_size_bytes(ds: Any) -> int:
             return 0
 
 
+def _json_values(arr: Any, variable: str) -> list[float]:
+    """Values for a JSON response: mm-scale for depths and the like (shrinks JSON and improves
+    gzip), significant figures for concentrations, which span many decades."""
+    if variable == WQ_VAR:
+        return [float(f"{v:.4g}") for v in arr]
+    return [round(float(v), 4) for v in arr]
+
+
 class TwoDOutputService:
     def __init__(self) -> None:
         self._cache_path: Optional[Path] = None
@@ -214,6 +229,9 @@ class TwoDOutputService:
         for vid, (path, label, unit) in _VARS.items():
             if path in handle:
                 out.append(OutVariableInfo(id=vid, label=label, unit=unit))
+        wq = self._wq_info(handle)
+        if wq:
+            out.append(OutVariableInfo(id=WQ_VAR, label=wq[0], unit=wq[1]))
         us = self._is_us(handle)
         for vid, (paths, label, kind) in _GW_VARS.items():
             if all(p in handle for p in paths):
@@ -263,6 +281,36 @@ class TwoDOutputService:
             area = np.asarray(handle[paths[1]][face], dtype=np.float64)
             a = a / np.where(area > 0, area, np.inf)
         return a * _gw_factor(kind, us)
+
+    @staticmethod
+    def _wq_info(handle) -> Optional[tuple[str, str]]:
+        """(name, unit) of the first species on the surface, when the run reported any."""
+        if _WQ_PATH not in handle:
+            return None
+        ds = handle[_WQ_PATH]
+        if len(getattr(ds, "shape", ())) != 3 or ds.shape[1] < 1:
+            return None
+
+        def first(key: str, default: str) -> str:
+            v = ds.attrs.get(key)
+            if isinstance(v, bytes):
+                v = v.decode("utf-8", "replace")
+            if v is None:
+                return default
+            if not isinstance(v, str):
+                v = str(v[0] if len(v) else default)
+            return (v.split(",")[0].strip() or default)
+
+        return first("species_names", "Water quality"), first("species_units", "")
+
+    def _wq_rows(self, handle, rows: Any) -> Any:
+        """The first species' concentration for ``rows`` (int, slice, or (slice, face))."""
+        import numpy as np
+
+        ds = handle[_WQ_PATH]
+        if isinstance(rows, tuple):
+            return np.asarray(ds[rows[0], 0, rows[1]], dtype=np.float64)
+        return np.asarray(ds[rows, 0, :], dtype=np.float64)
 
     def _period_count(self, handle) -> int:
         return int(handle["Mesh2_face_depth"].shape[0])
@@ -456,7 +504,7 @@ class TwoDOutputService:
         import numpy as np
 
         arr = np.frombuffer(binary.body, dtype=np.float32)
-        values = [round(float(v), 4) for v in arr]
+        values = _json_values(arr, binary.variable)
         return TwoDSnapshotResponse(
             period=binary.period,
             time=binary.time or "max envelope",
@@ -480,7 +528,15 @@ class TwoDOutputService:
         import numpy as np
 
         gw = self._gw_var(handle, variable)
-        if gw:
+        wq = self._wq_info(handle) if var_key == WQ_VAR else None
+        if wq:
+            unit = wq[1]
+            n_periods = int(handle[_WQ_PATH].shape[0])
+            acc = np.zeros(int(handle[_WQ_PATH].shape[2]))
+            for start in range(0, n_periods, _ENVELOPE_CHUNK_PERIODS):
+                acc = np.maximum(acc, self._wq_rows(handle, slice(start, min(start + _ENVELOPE_CHUNK_PERIODS, n_periods))).max(axis=0))
+            arr = acc.astype(np.float32)
+        elif gw:
             var_key, unit = gw, _gw_unit(_GW_VARS[gw][2], self._is_us(handle))
             n_periods = int(handle[_GW_VARS[gw][0][0]].shape[0])
             pick = np.min if gw in _GW_ENVELOPE_MIN else np.max
@@ -532,8 +588,7 @@ class TwoDOutputService:
         import numpy as np
 
         arr = np.frombuffer(binary.body, dtype=np.float32)
-        # Round to mm-scale depth precision — shrinks JSON and improves gzip ratio.
-        values = [round(float(v), 4) for v in arr]
+        values = _json_values(arr, binary.variable)
         return TwoDSnapshotResponse(
             period=binary.period,
             time=binary.time,
@@ -554,7 +609,11 @@ class TwoDOutputService:
     ) -> BinarySnapshot:
         handle = self._open(h5_path)
         gw = self._gw_var(handle, variable)
-        if gw:
+        wq = self._wq_info(handle) if (variable or "").lower() == WQ_VAR else None
+        if wq:
+            var_key, unit = WQ_VAR, wq[1]
+            n_periods = int(handle[_WQ_PATH].shape[0])
+        elif gw:
             var_key, unit = gw, _gw_unit(_GW_VARS[gw][2], self._is_us(handle))
             n_periods = int(handle[_GW_VARS[gw][0][0]].shape[0])
         else:
@@ -566,7 +625,13 @@ class TwoDOutputService:
                 status_code=400,
                 detail=f"Period {period} out of range (0..{n_periods - 1})",
             )
-        arr, vmin, vmax = self._row_to_f32(self._gw_rows(handle, gw, period) if gw else ds[period, :])
+        if wq:
+            row = self._wq_rows(handle, period)
+        elif gw:
+            row = self._gw_rows(handle, gw, period)
+        else:
+            row = ds[period, :]
+        arr, vmin, vmax = self._row_to_f32(row)
         time_label: Optional[str] = None
         times, _ = self._time_labels(handle, n_periods)
         if period < len(times):
@@ -592,7 +657,12 @@ class TwoDOutputService:
         """Time series for one mesh face (triangle), matching 1D TimeSeriesResponse."""
         handle = self._open(h5_path)
         gw = self._gw_var(handle, variable)
-        if gw:
+        wq = self._wq_info(handle) if (variable or "").lower() == WQ_VAR else None
+        if wq:
+            var_key, (label, unit) = WQ_VAR, wq
+            full = handle[_WQ_PATH]
+            n_periods, n_faces = int(full.shape[0]), int(full.shape[2])
+        elif gw:
             var_key, label = gw, _GW_VARS[gw][1]
             unit = _gw_unit(_GW_VARS[gw][2], self._is_us(handle))
             ds = handle[_GW_VARS[gw][0][0]]
@@ -600,8 +670,9 @@ class TwoDOutputService:
             var_key, path, unit = self._resolve_var(handle, variable)
             label = _VARS[var_key][1]
             ds = handle[path]
-        n_periods = int(ds.shape[0])
-        n_faces = int(ds.shape[1])
+        if not wq:
+            n_periods = int(ds.shape[0])
+            n_faces = int(ds.shape[1])
         if face_index < 0 or face_index >= n_faces:
             raise HTTPException(
                 status_code=404,
@@ -612,12 +683,14 @@ class TwoDOutputService:
 
         import numpy as np
 
-        col = (
-            self._gw_rows(handle, gw, (slice(None), face_index))
-            if gw
-            else np.asarray(ds[:, face_index], dtype=np.float64)
-        )
-        values = [round(float(v), 6) for v in col]
+        if wq:
+            col = self._wq_rows(handle, (slice(None), face_index))
+        elif gw:
+            col = self._gw_rows(handle, gw, (slice(None), face_index))
+        else:
+            col = np.asarray(ds[:, face_index], dtype=np.float64)
+        # Concentrations span many decades: keep significant figures, not decimals.
+        values = [float(f"{v:.4g}") for v in col] if wq else [round(float(v), 6) for v in col]
         times, times_sec = self._time_labels(handle, n_periods)
         report_step = 0.0
         if len(times_sec) >= 2:

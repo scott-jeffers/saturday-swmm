@@ -8,8 +8,9 @@ values line up exactly as on the desktop map) and writes, into <outdir>:
     <name>.inp, <name>.rpt, <name>.out   the model and its 1D results
     <name>.ss2d.gz                       mesh + depth per report period (see
                                          frontend/src/viewer/twod.ts), and any
-                                         groundwater surface variables the run
-                                         wrote (OpenSWMM 6 [2D_AQUIFER])
+                                         groundwater or water-quality surface
+                                         variables the run wrote (OpenSWMM 6
+                                         [2D_AQUIFER], 2D pollutant transport)
 
 With ``--scenario ID`` it packages that scenario's run instead and writes only
 ``<name>.rpt``, ``<name>.out`` and ``<name>.ss2d.gz`` (the viewer rebuilds the
@@ -97,9 +98,9 @@ def main() -> int:
             u[v < 0.005] = 0.0
             vel[p, k] = np.rint(np.clip(u, -327.0, 327.0) / VEL_SCALE).astype(np.int16)
 
-    # Other surface variables (groundwater under the mesh), kept as float32 in the API's units.
+    # Other surface variables (groundwater under the mesh, water quality), kept as float32 in the API's units.
     meta = c.get("/api/2d/metadata").json()
-    extra = [v for v in meta.get("variables") or [] if str(v.get("id", "")).startswith("gw_")]
+    extra = [v for v in meta.get("variables") or [] if str(v.get("id", "")).startswith("gw_") or v.get("id") == "wq"]
     extra_blocks: list[bytes] = []
 
     def values(path: str) -> np.ndarray:
@@ -111,11 +112,22 @@ def main() -> int:
             raise SystemExit(f"{path}: {arr.size} values for {n_t} triangles")
         return np.nan_to_num(arr)
 
+    def log_steps(a: np.ndarray, top: float) -> np.ndarray:
+        """Concentrations on a log grid (20 steps a decade, about 12 %), nothing below a
+        ten-millionth of the run's peak: the map shows six decades, and gzip packs it far smaller."""
+        if top <= 0:
+            return np.zeros_like(a)
+        k = np.round(np.log10(np.clip(a, top * 1e-7, None)) * 20) / 20
+        return np.where(a >= top * 1e-7, 10.0**k, 0.0)
+
     for v in extra:
         vid = v["id"]
-        e = values(f"/api/2d/envelope?variable={vid}").astype("<f4")
-        rows = np.stack([values(f"/api/2d/snapshot?period={p}&variable={vid}") for p in range(n_p)]).astype("<f4")
-        extra_blocks += [e.tobytes(), rows.tobytes()]
+        e = values(f"/api/2d/envelope?variable={vid}")
+        rows = np.stack([values(f"/api/2d/snapshot?period={p}&variable={vid}") for p in range(n_p)])
+        if vid == "wq":
+            top = float(e.max())
+            e, rows = log_steps(e, top), log_steps(rows, top)
+        extra_blocks += [e.astype("<f4").tobytes(), rows.astype("<f4").tobytes()]
 
     times_sec = periods.get("times_sec") or [float(i) for i in range(n_p)]
     step = float(times_sec[1] - times_sec[0]) if len(times_sec) > 1 else 0.0
