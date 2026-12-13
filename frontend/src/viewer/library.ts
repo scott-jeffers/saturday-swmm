@@ -171,15 +171,21 @@ export async function fetchLibraryFiles(repo: string, branch: string, m: Pick<Li
   const rescued = rescueOf(repo, m.p)
   if (rescued) {
     // Converted again (an empty XPSWMM .inp) or from SWMM 4: open the copy shipped with the site.
+    // Only the .inp is required: the site ships the .inp and a .zip package, and a report or
+    // results file that isn't there (they are not published) just leaves the model to be run.
     const base = rescued.stem.split('/').pop()!
     const exts = ['.inp', '.rpt', ...(rescued.wet ? ['.out'] : [])]
-    return Promise.all(
+    const files = await Promise.all(
       exts.map(async (ext) => {
-        const r = await fetch(rescueUrl(rescued.stem, ext))
-        if (!r.ok) throw new Error(`${base}${ext}: not found (${r.status})`)
+        const r = await fetch(rescueUrl(rescued.stem, ext)).catch(() => null)
+        if (!r?.ok) {
+          if (ext === '.inp') throw new Error(`${base}${ext}: not found (${r?.status ?? 'network error'})`)
+          return null
+        }
         return new File([await r.blob()], base + ext)
       }),
     )
+    return files.filter((f): f is File => f != null)
   }
   const get = async (path: string) => {
     const r = await fetch(rawUrl(repo, branch, path))
