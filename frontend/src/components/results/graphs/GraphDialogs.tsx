@@ -239,7 +239,7 @@ export function RunsDialog({
         )}
         {listed.length > 0 && (
           <ul className={cn('m-0 list-none p-0', grid && 'mt-3 border-t border-border pt-2')}>
-            {grid && <li className="pb-1 text-[11px] uppercase tracking-wide text-muted">Other results</li>}
+            {grid && <li className="pb-1 text-[11px] text-muted">Other results</li>}
             {listed.map((r) => (
               <li key={r.id}>
                 <label className="flex cursor-pointer items-center gap-2 py-1 text-[12.5px] text-fg">

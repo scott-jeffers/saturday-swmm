@@ -18,6 +18,7 @@ import { cn } from '../lib/cn'
 import { useCompare } from '../lib/compare'
 import { MANUAL } from '../lib/manual'
 import { invalidateProjectQueries } from '../lib/projectQueries'
+import { formatVolume } from '../lib/units'
 
 type Metric = 'flooded_nodes' | 'flood_volume' | 'surcharged_nodes' | 'surcharged_conduits'
 const METRICS: { k: Metric; label: string; short: string }[] = [
@@ -142,7 +143,7 @@ export function RunsPage() {
   const failed = new Map((batch.data?.items ?? []).filter((i) => i.state === 'failed').map((i) => [key(i.scenario, i.storm), i.note ?? 'The run failed']))
   const max = Math.max(0, ...(m?.cells ?? []).map((c) => Number(c.summary?.[metric] ?? 0)))
   const rawUnits = m?.cells.find((c) => c.summary?.flood_volume_units)?.summary?.flood_volume_units ?? ''
-  const units = rawUnits.replace(/^10\^6\s*gal$/i, 'Mgal').replace(/^10\^6\s*(ltr|liters?)$/i, 'ML')
+  const units = rawUnits.replace(/^10\^6\s*gal$/i, 'ft³ flooded').replace(/^10\^6\s*(ltr|liters?)$/i, 'ML')
 
   const open = useMutation({
     mutationFn: async ({ c }: { c: RunCell; to: string }) => {
@@ -191,12 +192,26 @@ export function RunsPage() {
       else n.add(k)
       return n
     })
-  const shade = (c: RunCell) => {
+  /** A bar down the cell's left edge: green with no flooding, amber to red as it gets worse. */
+  const severity = (c: RunCell) => {
     const v = Number(c.summary?.[metric] ?? 0)
     if (!c.has_results) return undefined
-    if (v <= 0) return 'color-mix(in srgb, var(--color-success) 10%, transparent)'
+    if (v <= 0) return 'var(--color-success)'
     const t = max > 0 ? v / max : 0
-    return `color-mix(in srgb, var(--color-danger) ${Math.round(6 + t * 18)}%, transparent)`
+    return t < 0.34 ? '#f0a13a' : t < 0.67 ? '#e2672b' : '#d4361f'
+  }
+  /** Against the scenario it was copied from, under the same storm: "−44% vs Base". */
+  const vsParent = (c: RunCell): string | null => {
+    const parent = m.scenarios.find((x) => x.id === c.scenario)?.parent
+    if (!parent || !c.has_results) return null
+    const pc = cellOf.get(key(parent, c.storm))
+    if (!pc?.has_results) return null
+    const v = Number(c.summary?.[metric] ?? 0)
+    const pv = Number(pc.summary?.[metric] ?? 0)
+    const name = m.scenarios.find((x) => x.id === parent)?.name ?? 'parent'
+    if (pv === 0) return v === 0 ? `same as ${name}` : `new vs ${name}`
+    const pct = Math.round(((v - pv) / pv) * 100)
+    return pct === 0 ? `same as ${name}` : `${pct > 0 ? '+' : '−'}${Math.abs(pct)}% vs ${name}`
   }
   const actions = (c: RunCell): MenuAction[] => {
     const isActive = m.active.scenario === c.scenario && m.active.storm === c.storm
@@ -211,7 +226,12 @@ export function RunsPage() {
   const fmt = (c: RunCell, k: Metric) => {
     const v = c.summary?.[k]
     if (v == null) return '—'
-    if (k === 'flood_volume') return Number(v) === 0 ? 'No flooding' : `${Number(v).toFixed(Number(v) < 1 ? 3 : 2)}`
+    if (k === 'flood_volume') {
+      if (Number(v) === 0) return 'No flooding'
+      // US volumes in ft³ ("1.05 million"); the unit sits beside the number.
+      if (/^10\^6\s*gal$/i.test(rawUnits)) return formatVolume(Number(v), rawUnits).replace(/ ft³$/, '')
+      return `${Number(v).toFixed(Number(v) < 1 ? 3 : 2)}`
+    }
     return String(v)
   }
 
@@ -474,11 +494,11 @@ export function RunsPage() {
                             setMenu({ c, x: e.clientX, y: e.clientY })
                           }}
                           className={cn(
-                            'group relative rounded-lg border px-2.5 py-2 transition-colors',
+                            'group relative overflow-hidden rounded-lg border bg-panel py-2 pl-3.5 pr-2.5 transition-colors',
                             isActive ? 'border-accent ring-1 ring-accent' : isTarget ? 'border-dashed border-accent-soft' : 'border-border',
                           )}
-                          style={{ background: shade(c) }}
                         >
+                          {severity(c) && <span aria-hidden className="absolute bottom-0 left-0 top-0 w-1" style={{ background: severity(c) }} />}
                           <div className="flex items-start gap-2">
                             <input
                               type="checkbox"
@@ -508,10 +528,11 @@ export function RunsPage() {
                                     {metric === 'flood_volume' && units && Number(c.summary?.flood_volume) !== 0 ? <span className="ml-1 text-[11px] font-normal text-muted">{units}</span> : null}
                                   </span>
                                   <span className="block truncate text-[11px] text-muted">
-                                    {METRICS.filter((x) => x.k !== metric)
-                                      .slice(0, 2)
-                                      .map((x) => `${fmt(c, x.k)} ${x.short}`)
-                                      .join(' · ')}
+                                    {vsParent(c) ??
+                                      METRICS.filter((x) => x.k !== metric)
+                                        .slice(0, 2)
+                                        .map((x) => `${fmt(c, x.k)} ${x.short}`)
+                                        .join(', ')}
                                   </span>
                                 </>
                               ) : failNote ? (

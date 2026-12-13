@@ -280,7 +280,7 @@ function SectionGrid({ name, data, onSaved }: { name: string; data: SectionData;
   )
 }
 
-const GROUP_LABEL = 'px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted'
+const GROUP_LABEL = 'px-2.5 pb-1 text-[11px] font-medium text-muted'
 
 type View = 'sections' | 'text' | 'report'
 const VIEWS: [View, string, string][] = [

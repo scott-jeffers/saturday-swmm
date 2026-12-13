@@ -323,7 +323,7 @@ function Group({ title, open, onToggle, action, children }: { title: string; ope
   return (
     <section className="mb-1">
       <div className="flex h-8 items-center gap-1 pr-1">
-        <button type="button" onClick={onToggle} aria-expanded={open} className="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-md px-1 text-left text-[11px] font-semibold uppercase tracking-wide text-muted hover:text-fg">
+        <button type="button" onClick={onToggle} aria-expanded={open} className="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-md px-1 text-left text-[11px] font-semibold text-muted hover:text-fg">
           <ChevronRight className={cn('h-3.5 w-3.5 shrink-0 transition-transform', open && 'rotate-90')} aria-hidden />
           {title}
         </button>
@@ -377,7 +377,7 @@ function LayersBody(p: LayersButtonProps) {
         onKeyDown={(e) => e.key === 'Escape' && setExpanded(null)}
       >
         <div className="-mb-1 flex items-center justify-between">
-          <span className="text-[11px] font-medium uppercase tracking-wide text-muted">Style</span>
+          <span className="text-[11px] font-medium text-muted">Style</span>
           <button type="button" aria-label={`Close the ${r.label.toLowerCase()} style`} title="Close (Esc)" onClick={() => setExpanded(null)} className="inline-flex h-5 w-5 items-center justify-center rounded text-muted hover:bg-fg/[0.08] hover:text-fg">
             <X className="h-3.5 w-3.5" />
           </button>

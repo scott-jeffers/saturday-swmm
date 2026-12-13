@@ -17,6 +17,7 @@ import {
   Circle,
   Copy,
   Hexagon,
+  Pentagon,
   LassoSelect,
   Info,
   Maximize2,
@@ -124,7 +125,7 @@ import { BackgroundLayersPanel } from '../components/map/BackgroundLayersPanel'
 import { ObjectInspector } from '../components/inspector/ObjectInspector'
 import { BoundaryInspector } from '../components/inspector/BoundaryInspector'
 import { TriangleInspector } from '../components/inspector/TriangleInspector'
-import { TimeSlider } from '../components/results/TimeSlider'
+import { TimeSlider, formatSimTime } from '../components/results/TimeSlider'
 import { TimeSeriesChart } from '../components/TimeSeriesChart'
 import { ProfileViewer } from '../components/profile/ProfileViewer'
 import { GraphsView } from '../components/results/GraphsView'
@@ -172,6 +173,8 @@ import {
 } from '../lib/editUndo'
 import type { FeatureCollection, Position } from 'geojson'
 import { cn } from '../lib/cn'
+import { sig3, showUnit } from '../lib/units'
+import { MapToolsMenu, type MapTool } from '../components/map/MapToolsMenu'
 import { SURFACE_VARIABLES, formatPowerOfTen, surfaceCssGradient, surfaceVariableInfo, type SurfaceVariable } from '../lib/surfaceVariables'
 import { profileWindowGeo } from '../lib/profileWindow'
 import {
@@ -555,6 +558,21 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [showFlowAnim, setShowFlowAnim] = useState(false)
   // The next drag on the map draws a selection lasso.
   const [lassoOn, setLassoOn] = useState(false)
+  // The Tools menu's entries, also run from Ctrl+K (CommandPalette sends saturday-swmm-map-tool).
+  const mapToolsRef = useRef<MapTool[]>([])
+  const mapActionsRef = useRef<Partial<Record<'profile' | 'trace', (node: string) => void>>>({})
+  useEffect(() => {
+    const on = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail
+      // "profile:<node>" and "trace:<node>" come from the inspector's buttons.
+      const [verb, target] = id.split(/:(.*)/s)
+      if (target && (verb === 'profile' || verb === 'trace')) return mapActionsRef.current[verb]?.(target)
+      mapToolsRef.current.find((t) => t.id === id && !t.disabled)?.onSelect()
+    }
+    window.addEventListener('saturday-swmm-map-tool', on)
+    return () => window.removeEventListener('saturday-swmm-map-tool', on)
+  }, [])
+
   useEffect(() => {
     if (!lassoOn) return
     const on = (e: KeyboardEvent) => e.key === 'Escape' && setLassoOn(false)
@@ -2231,34 +2249,6 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       setSpillSummary(null)
       setSpillError(null)
     }
-    // A cross-section across the 2D surface: draw a line, see ground and water along it.
-    const sectionItem: MenuItem = {
-      label: 'Draw a cross-section',
-      hint: 'line',
-      icon: <Spline className="h-3.5 w-3.5" />,
-      onSelect: () => {
-        setMeasure(null)
-        setMeasureMode('section')
-      },
-    }
-    const regionItem: MenuItem | null =
-      !IS_VIEWER && hasTwoDResults
-        ? {
-            label: 'Track the water in an area',
-            hint: 'draw',
-            icon: <Hexagon className="h-3.5 w-3.5" />,
-            onSelect: () => {
-              setMeasure(null)
-              setMeasureMode('region')
-            },
-          }
-        : null
-    const lassoItem: MenuItem = {
-      label: 'Select with a lasso',
-      hint: 'Shift+Alt drag',
-      icon: <LassoSelect className="h-3.5 w-3.5" />,
-      onSelect: () => setLassoOn(true),
-    }
     const spillItem: MenuItem | null =
       !IS_VIEWER && hasTwoDResults
         ? { label: 'Release a spill here', hint: '2D', icon: <Droplets className="h-3.5 w-3.5" />, onSelect: () => startSpill() }
@@ -2315,9 +2305,19 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     if (t) {
       const props = network.data?.geojson.features.find((f) => f.properties?.object_type === t.object_type && String(f.properties?.id) === t.id)?.properties ?? {}
       const kind = String(props.node_kind ?? props.link_kind ?? t.object_type)
-      items.push({ kind: 'header', label: `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${t.id}` })
+      // The header says what is under the pointer and, with results, how it is doing now.
+      const snap = canShowResults ? displaySnapshot : null
+      let detail: string | undefined
+      if (snap && t.object_type === 'node') {
+        const k = snap.node_ids.indexOf(t.id)
+        if (k >= 0) detail = `${sig3(snap.node_depths[k] ?? 0)} ${usUnits ? 'ft' : 'm'} deep ${showAllPeaks ? 'at its highest' : 'now'}`
+      } else if (snap && t.object_type === 'link') {
+        const k = snap.link_ids.indexOf(t.id)
+        if (k >= 0) detail = `${sig3(snap.link_flows[k] ?? 0)} ${showUnit(String(project.data?.flow_units ?? 'CFS'))} ${showAllPeaks ? 'at its peak' : 'now'}`
+      }
+      items.push({ kind: 'header', label: `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ${t.id}`, detail })
       items.push({
-        label: canShowResults ? 'Properties and results chart' : 'Properties',
+        label: canShowResults ? 'Properties and results' : 'Properties',
         icon: <Info className="h-3.5 w-3.5" />,
         onSelect: () => {
           setSelection(t)
@@ -2332,125 +2332,110 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
         const keys = group
           .filter((g) => g.object_type === 'node' || g.object_type === 'link' || g.object_type === 'subcatchment')
           .map((g) => `${g.object_type}:${g.id}`)
-        items.push(quickGraphItem(keys))
-        items.push({
-          label: keys.length > 1 ? `Show ${keys.length} in Graphs` : 'Show in Graphs',
-          icon: <ChartLine className="h-3.5 w-3.5" />,
-          onSelect: () => showInGraphs(keys),
-        })
+        const graphItems: MenuItem[] = [
+          quickGraphItem(keys),
+          { label: keys.length > 1 ? `Show ${keys.length} in Graphs` : 'Show in Graphs', icon: <ChartLine className="h-3.5 w-3.5" />, onSelect: () => showInGraphs(keys) },
+        ]
         if (graphChecked.length && keys.some((k) => !graphChecked.includes(k)))
-          items.push({
-            label: 'Add to the current graph',
-            icon: <ChartLine className="h-3.5 w-3.5" />,
-            onSelect: () => showInGraphs(keys, true),
-          })
+          graphItems.push({ label: 'Add to the current graph', icon: <ChartLine className="h-3.5 w-3.5" />, onSelect: () => showInGraphs(keys, true) })
+        items.push({ kind: 'sub', label: 'Graph', icon: <ChartLine className="h-3.5 w-3.5" />, items: graphItems })
       }
-      if (mapMode === 'edit') {
-        const anchor = ctxMenu.lngLat
-        items.push({ kind: 'separator' })
-        if (t.object_type === 'node' || t.object_type === 'subcatchment')
-          items.push({ label: 'Move', hint: 'click to place', icon: <Move className="h-3.5 w-3.5" />, onSelect: () => void startGeomEdit(t, 'move', { anchor }) })
-        if (t.object_type === 'link' || t.object_type === 'subcatchment')
-          items.push({ label: 'Edit vertices', icon: <Waypoints className="h-3.5 w-3.5" />, onSelect: () => void startGeomEdit(t, 'vertices') })
-        if (t.object_type === 'link') {
-          const from = String(props.from_node ?? '')
-          const to = String(props.to_node ?? '')
-          items.push({ label: `Reconnect upstream end${from ? ` (${from})` : ''}`, icon: <Unplug className="h-3.5 w-3.5" />, onSelect: () => void startGeomEdit(t, 'reconnect', { end: 'from' }) })
-          items.push({ label: `Reconnect downstream end${to ? ` (${to})` : ''}`, icon: <Unplug className="h-3.5 w-3.5" />, onSelect: () => void startGeomEdit(t, 'reconnect', { end: 'to' }) })
-          if (!graph) items.push({ label: 'Reverse direction', icon: <ArrowLeftRight className="h-3.5 w-3.5" />, onSelect: () => void runTool('reverse', { links: [t.id] }, () => `Reversed ${t.id}`) })
-        }
-      }
+      const edit: MenuItem[] = []
       if (t.object_type === 'node' && graph) {
         const route = routeToOutfall(graph, t.id)
-        items.push({ kind: 'separator' })
         items.push({
-          label: route ? `Profile to outfall ${route.outfall}` : 'Profile to outfall',
+          kind: 'sub',
+          label: 'Profile',
           icon: <Mountain className="h-3.5 w-3.5" />,
-          disabled: !route,
-          onSelect: () => route && showProfileBetween(t.id, route.outfall),
+          items: [
+            { label: route ? `To outfall ${route.outfall}` : 'To the outfall', icon: <Mountain className="h-3.5 w-3.5" />, disabled: !route, onSelect: () => route && showProfileBetween(t.id, route.outfall) },
+            { label: 'From the top of the branch', icon: <Mountain className="h-3.5 w-3.5" />, onSelect: () => showProfileBetween(topOfBranch(graph, t.id), t.id) },
+            {
+              label: 'From here to…',
+              hint: 'pick end',
+              icon: <Mountain className="h-3.5 w-3.5" />,
+              onSelect: () => {
+                setProfileStart(t.id)
+                setProfileEnd('')
+                setShowProfile(true)
+                setBottomCollapsed(false)
+                setPickMode('end')
+              },
+            },
+          ],
         })
-        items.push({ label: 'Profile from top of branch', icon: <Mountain className="h-3.5 w-3.5" />, onSelect: () => showProfileBetween(topOfBranch(graph, t.id), t.id) })
         items.push({
-          label: 'Profile from here to…',
-          hint: 'pick end',
-          icon: <Mountain className="h-3.5 w-3.5" />,
-          onSelect: () => {
-            setProfileStart(t.id)
-            setProfileEnd('')
-            setShowProfile(true)
-            setBottomCollapsed(false)
-            setPickMode('end')
-          },
-        })
-        items.push({ kind: 'separator' })
-        items.push({ label: 'Select everything upstream', icon: <ArrowUpFromLine className="h-3.5 w-3.5" />, onSelect: () => traceSelect(t.id, 'up') })
-        items.push({ label: 'Select everything downstream', icon: <ArrowDownToLine className="h-3.5 w-3.5" />, onSelect: () => traceSelect(t.id, 'down') })
-        items.push({
-          label: 'Where does the flow here come from?',
-          hint: hasOut ? 'run average' : 'run first',
+          kind: 'sub',
+          label: 'Trace',
           icon: <GitMerge className="h-3.5 w-3.5" />,
-          disabled: !hasOut,
-          onSelect: () => setFlowShareReq({ node: t.id, dir: 'up' }),
+          items: [
+            { label: 'Select everything upstream', icon: <ArrowUpFromLine className="h-3.5 w-3.5" />, onSelect: () => traceSelect(t.id, 'up') },
+            { label: 'Select everything downstream', icon: <ArrowDownToLine className="h-3.5 w-3.5" />, onSelect: () => traceSelect(t.id, 'down') },
+            { kind: 'separator' },
+            { label: 'Where the flow here comes from', hint: hasOut ? 'run average' : 'run first', icon: <GitMerge className="h-3.5 w-3.5" />, disabled: !hasOut, onSelect: () => setFlowShareReq({ node: t.id, dir: 'up' }) },
+            { label: 'Where the flow from here goes', hint: hasOut ? 'run average' : 'run first', icon: <GitFork className="h-3.5 w-3.5" />, disabled: !hasOut, onSelect: () => setFlowShareReq({ node: t.id, dir: 'down' }) },
+          ],
         })
-        items.push({
-          label: 'Where does the flow from here go?',
-          hint: hasOut ? 'run average' : 'run first',
-          icon: <GitFork className="h-3.5 w-3.5" />,
-          disabled: !hasOut,
-          onSelect: () => setFlowShareReq({ node: t.id, dir: 'down' }),
-        })
-        items.push({ kind: 'separator' })
-        items.push({
-          label: 'Draw a link from here',
-          icon: <Spline className="h-3.5 w-3.5" />,
-          onSelect: () => {
-            setDrawMode('add-conduit')
-            setPendingLinkFromId(t.id)
-          },
-        })
-        if (selection?.object_type === 'node' && selection.id !== t.id)
-          items.push({
-            label: `Merge ${selection.id} into ${t.id}`,
-            icon: <Merge className="h-3.5 w-3.5" />,
-            onSelect: () => void runTool('merge', { keep: t.id, remove: selection.id }, (r) => `Merged ${selection.id} into ${t.id}${(r.dropped_links as string[]).length ? `; removed ${(r.dropped_links as string[]).join(', ')}` : ''}`).then(() => setSelection({ object_type: 'node', id: t.id })),
+        if (mapMode === 'edit') {
+          edit.push({
+            label: 'Draw a link from here',
+            icon: <Spline className="h-3.5 w-3.5" />,
+            onSelect: () => {
+              setDrawMode('add-conduit')
+              setPendingLinkFromId(t.id)
+            },
           })
-        const path = profile.data
-        if (showProfile && path && path.path_node_ids.length > 2 && path.path_node_ids.includes(t.id))
-          items.push({
-            label: `Grade inverts along the profile (${path.path_node_ids[0]} → ${path.path_node_ids[path.path_node_ids.length - 1]})`,
-            icon: <TrendingDown className="h-3.5 w-3.5" />,
-            onSelect: () => void runTool('interpolate', { nodes: path.path_node_ids, links: path.path_link_ids }, (r) => `Re-graded ${(r.changed as unknown[]).length} junction inverts`),
-          })
+          if (selection?.object_type === 'node' && selection.id !== t.id)
+            edit.push({
+              label: `Merge ${selection.id} into ${t.id}`,
+              icon: <Merge className="h-3.5 w-3.5" />,
+              onSelect: () => void runTool('merge', { keep: t.id, remove: selection.id }, (r) => `Merged ${selection.id} into ${t.id}${(r.dropped_links as string[]).length ? `; removed ${(r.dropped_links as string[]).join(', ')}` : ''}`).then(() => setSelection({ object_type: 'node', id: t.id })),
+            })
+          const path = profile.data
+          if (showProfile && path && path.path_node_ids.length > 2 && path.path_node_ids.includes(t.id))
+            edit.push({
+              label: `Grade inverts along the profile (${path.path_node_ids[0]} → ${path.path_node_ids[path.path_node_ids.length - 1]})`,
+              icon: <TrendingDown className="h-3.5 w-3.5" />,
+              onSelect: () => void runTool('interpolate', { nodes: path.path_node_ids, links: path.path_link_ids }, (r) => `Re-graded ${(r.changed as unknown[]).length} junction inverts`),
+            })
+        }
       }
       if (t.object_type === 'link' && graph) {
         const ends = graph.linkEnds.get(t.id)
         if (ends) {
           const route = routeToOutfall(graph, ends[1])
-          items.push({ kind: 'separator' })
-          items.push({ label: 'Profile along this link', icon: <Mountain className="h-3.5 w-3.5" />, onSelect: () => showProfileBetween(ends[0], ends[1]) })
           items.push({
-            label: 'Profile from here to outfall',
+            kind: 'sub',
+            label: 'Profile',
             icon: <Mountain className="h-3.5 w-3.5" />,
-            disabled: !route,
-            onSelect: () => route && showProfileBetween(ends[0], route.outfall),
+            items: [
+              { label: 'Along this link', icon: <Mountain className="h-3.5 w-3.5" />, onSelect: () => showProfileBetween(ends[0], ends[1]) },
+              { label: 'From here to the outfall', icon: <Mountain className="h-3.5 w-3.5" />, disabled: !route, onSelect: () => route && showProfileBetween(ends[0], route.outfall) },
+            ],
           })
-          items.push({ kind: 'separator' })
-          items.push({ label: 'Select everything upstream', icon: <ArrowUpFromLine className="h-3.5 w-3.5" />, onSelect: () => traceSelect(ends[0], 'up') })
-          items.push({ label: 'Select everything downstream', icon: <ArrowDownToLine className="h-3.5 w-3.5" />, onSelect: () => traceSelect(ends[1], 'down') })
-          items.push({ label: `Go to upstream node ${ends[0]}`, onSelect: () => zoomTo({ object_type: 'node', id: ends[0] }) })
-          items.push({ label: `Go to downstream node ${ends[1]}`, onSelect: () => zoomTo({ object_type: 'node', id: ends[1] }) })
-          items.push({ kind: 'separator' })
-          items.push({ label: 'Reverse direction', icon: <ArrowLeftRight className="h-3.5 w-3.5" />, onSelect: () => void runTool('reverse', { links: [t.id] }, () => `Reversed ${t.id}`) })
-          if (props.link_kind === 'conduit' || !props.link_kind) {
-            items.push({
-              label: 'Split in the middle',
-              icon: <Scissors className="h-3.5 w-3.5" />,
-              onSelect: () => void runTool('split', { link: t.id, fraction: 0.5 }, (r) => `Split ${t.id}: new junction ${r.node}`).then((r) => r && setSelection({ object_type: 'node', id: String(r.node) })),
-            })
-            items.push({ label: 'Set length from the map', icon: <Ruler className="h-3.5 w-3.5" />, onSelect: () => void runTool('lengths', { links: [t.id] }, (r) => `Length of ${t.id} is now ${(r.changed as { new: number }[])[0]?.new ?? '?'}`) })
-            items.push({ kind: 'separator' })
+          items.push({
+            kind: 'sub',
+            label: 'Trace',
+            icon: <GitMerge className="h-3.5 w-3.5" />,
+            items: [
+              { label: 'Select everything upstream', icon: <ArrowUpFromLine className="h-3.5 w-3.5" />, onSelect: () => traceSelect(ends[0], 'up') },
+              { label: 'Select everything downstream', icon: <ArrowDownToLine className="h-3.5 w-3.5" />, onSelect: () => traceSelect(ends[1], 'down') },
+              { kind: 'separator' },
+              { label: `Go to upstream node ${ends[0]}`, onSelect: () => zoomTo({ object_type: 'node', id: ends[0] }) },
+              { label: `Go to downstream node ${ends[1]}`, onSelect: () => zoomTo({ object_type: 'node', id: ends[1] }) },
+            ],
+          })
+          {
+            edit.push({ label: 'Reverse direction', icon: <ArrowLeftRight className="h-3.5 w-3.5" />, onSelect: () => void runTool('reverse', { links: [t.id] }, () => `Reversed ${t.id}`) })
+            if (props.link_kind === 'conduit' || !props.link_kind) {
+              edit.push({
+                label: 'Split in the middle',
+                icon: <Scissors className="h-3.5 w-3.5" />,
+                onSelect: () => void runTool('split', { link: t.id, fraction: 0.5 }, (r) => `Split ${t.id}: new junction ${r.node}`).then((r) => r && setSelection({ object_type: 'node', id: String(r.node) })),
+              })
+              edit.push({ label: 'Set length from the map', icon: <Ruler className="h-3.5 w-3.5" />, onSelect: () => void runTool('lengths', { links: [t.id] }, (r) => `Length of ${t.id} is now ${(r.changed as { new: number }[])[0]?.new ?? '?'}`) })
             if (!IS_VIEWER)
-              items.push({
+              edit.push({
                 label: String(props.shape ?? '').toUpperCase() === 'IRREGULAR' ? 'Redraw its transect from the DEM' : 'Draw a transect from the DEM',
                 hint: 'click both banks',
                 icon: <Activity className="h-3.5 w-3.5" />,
@@ -2462,7 +2447,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                   })(),
               })
             if (String(props.shape ?? '').toUpperCase() === 'IRREGULAR')
-              items.push({
+              edit.push({
                 label: 'Edit its transect',
                 icon: <Activity className="h-3.5 w-3.5" />,
                 onSelect: () =>
@@ -2471,24 +2456,39 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                     navigate(name ? `/transects?item=${encodeURIComponent(name)}` : '/transects?section=conduits')
                   }),
               })
+            }
           }
         }
+      } else if (t.object_type === 'link' && mapMode === 'edit') {
+        edit.push({ label: 'Reverse direction', icon: <ArrowLeftRight className="h-3.5 w-3.5" />, onSelect: () => void runTool('reverse', { links: [t.id] }, () => `Reversed ${t.id}`) })
       }
       if (t.object_type === 'subcatchment' && props.outlet) {
         const out = String(props.outlet)
         const isSub = network.data?.geojson.features.some((f) => f.properties?.object_type === 'subcatchment' && String(f.properties?.id) === out)
-        items.push({ kind: 'separator' })
-        items.push({ label: `Go to outlet ${out}`, onSelect: () => zoomTo({ object_type: isSub ? 'subcatchment' : 'node', id: out }) })
+        items.push({ label: `Go to outlet ${out}`, icon: <ArrowDownToLine className="h-3.5 w-3.5" />, onSelect: () => zoomTo({ object_type: isSub ? 'subcatchment' : 'node', id: out }) })
       }
-      if (spillItem || sectionItem) items.push({ kind: 'separator' })
-      if (spillItem) items.push(spillItem)
-      if (sectionItem) items.push(sectionItem)
-      if (regionItem) items.push(regionItem)
+      if (mapMode === 'edit') {
+        const anchor = ctxMenu.lngLat
+        const geom: MenuItem[] = []
+        if (t.object_type === 'node' || t.object_type === 'subcatchment')
+          geom.push({ label: 'Move', hint: 'click to place', icon: <Move className="h-3.5 w-3.5" />, onSelect: () => void startGeomEdit(t, 'move', { anchor }) })
+        if (t.object_type === 'link' || t.object_type === 'subcatchment')
+          geom.push({ label: 'Edit vertices', icon: <Waypoints className="h-3.5 w-3.5" />, onSelect: () => void startGeomEdit(t, 'vertices') })
+        if (t.object_type === 'link') {
+          const from = String(props.from_node ?? '')
+          const to = String(props.to_node ?? '')
+          geom.push({ label: `Reconnect upstream end${from ? ` (${from})` : ''}`, icon: <Unplug className="h-3.5 w-3.5" />, onSelect: () => void startGeomEdit(t, 'reconnect', { end: 'from' }) })
+          geom.push({ label: `Reconnect downstream end${to ? ` (${to})` : ''}`, icon: <Unplug className="h-3.5 w-3.5" />, onSelect: () => void startGeomEdit(t, 'reconnect', { end: 'to' }) })
+        }
+        edit.unshift(...geom, ...(geom.length && edit.length ? [{ kind: 'separator' } as MenuItem] : []))
+      }
+      if (edit.length) items.push({ kind: 'sub', label: 'Edit', icon: <Pencil className="h-3.5 w-3.5" />, items: edit })
       const intoNode = t.object_type === 'node' ? nodeSpillItem(t.id) : null
+      if (intoNode || spillItem) items.push({ kind: 'separator' })
       if (intoNode) items.push(intoNode)
+      else if (spillItem) items.push(spillItem)
       items.push({ kind: 'separator' })
       items.push({ label: 'Copy ID', icon: <Copy className="h-3.5 w-3.5" />, hint: 'Ctrl+C', onSelect: () => copy(t.id, t.id) })
-      items.push(lassoItem)
       items.push({ label: 'Delete', icon: <Trash2 className="h-3.5 w-3.5" />, hint: 'Del', danger: true, onSelect: () => requestDelete(t) })
       return items
     }
@@ -2502,10 +2502,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     ] as const)
       // Adding objects is editing: only offered with Edit on.
       if (mapMode === 'edit') items.push({ label, icon, onSelect: () => createNode.mutate({ node_kind: k, x, y, elevation: 0, max_depth: 0 }) })
-    if (spillItem || sectionItem) items.push({ kind: 'separator' })
-    if (spillItem) items.push(spillItem)
-    if (sectionItem) items.push(sectionItem)
-    if (regionItem) items.push(regionItem)
+    if (spillItem) items.push({ kind: 'separator' }, spillItem)
     if (!IS_VIEWER) {
       items.push({ kind: 'separator' })
       items.push({
@@ -2518,13 +2515,46 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     items.push({ kind: 'separator' })
     items.push({ label: 'Copy coordinates', icon: <Copy className="h-3.5 w-3.5" />, onSelect: () => copy(fmtXY, fmtXY) })
     items.push({ label: 'Zoom to model extent', icon: <Maximize2 className="h-3.5 w-3.5" />, hint: 'Home', onSelect: () => setFitExtentNonce((n) => n + 1) })
-    items.push(lassoItem)
     if (multiSel.length || selection) items.push({ label: 'Clear selection', hint: 'Esc', onSelect: () => selectItems([]) })
     if (editHistory.undo.length) {
       items.push({ kind: 'separator' })
       items.push({ label: `Undo ${editHistory.undo[0]}`, icon: <Undo2 className="h-3.5 w-3.5" />, hint: 'Ctrl+Z', onSelect: () => void editHistory.run('undo') })
     }
     return items
+  }
+
+  // One Tools menu on the map (and the same tools in Ctrl+K): occasional tools that draw on the map.
+  const startTool = (m: 'distance' | 'area' | 'section' | 'region') => {
+    setMeasure(null)
+    setMeasureMode(m)
+  }
+  const mapTools: MapTool[] = [
+    { id: 'section', label: 'Cross-section', hint: 'draw a line', icon: <Spline className="h-4 w-4" />, active: measureMode === 'section', onSelect: () => startTool('section') },
+    { id: 'distance', label: 'Measure distance', icon: <Ruler className="h-4 w-4" />, active: measureMode === 'distance', onSelect: () => startTool('distance') },
+    { id: 'area', label: 'Measure area', icon: <Pentagon className="h-4 w-4" />, active: measureMode === 'area', onSelect: () => startTool('area') },
+    { id: 'lasso', label: 'Select with a lasso', hint: 'Shift+Alt drag', icon: <LassoSelect className="h-4 w-4" />, active: lassoOn, onSelect: () => setLassoOn(true) },
+    {
+      id: 'trace',
+      label: 'Trace flow',
+      hint: selection?.object_type === 'node' ? undefined : 'select a node',
+      icon: <GitFork className="h-4 w-4" />,
+      disabled: selection?.object_type !== 'node' || !project.data?.has_out,
+      onSelect: () => selection?.object_type === 'node' && setFlowShareReq({ node: selection.id, dir: 'down' }),
+    },
+    ...(!IS_VIEWER && hasTwoDResults
+      ? [
+          { id: 'region', label: 'Track the water in an area', hint: 'draw', icon: <Hexagon className="h-4 w-4" />, active: measureMode === 'region', onSelect: () => startTool('region') },
+          { id: 'spill', label: 'Release a spill', hint: 'right-click a spot', icon: <Droplets className="h-4 w-4" />, active: Boolean(spill), disabled: true, onSelect: () => undefined },
+        ]
+      : []),
+  ]
+  mapToolsRef.current = mapTools
+  mapActionsRef.current = {
+    profile: (node) => {
+      const route = graph ? routeToOutfall(graph, node) : null
+      if (route) showProfileBetween(node, route.outfall)
+    },
+    trace: (node) => setFlowShareReq({ node, dir: 'down' }),
   }
 
   // Under the map: only the time bar. Views live in the tabs along the top.
@@ -3083,16 +3113,9 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 title="Check the design against your rules (pipe capacity, velocity, slope, cover, flooding), fix undersized pipes and estimate cost"
                 onClick={() => (checksOpen ? closeChecks() : setChecksOpen(true))}
               />
-              <TabTool
-                active={measureMode != null}
-                icon={<Ruler className="h-3.5 w-3.5" />}
-                label="Measure"
-                compact
-                title="Measure distance or area, or draw a cross-section"
-                onClick={() => {
-                  setMeasure(null)
-                  setMeasureMode((m) => (m ? null : 'distance'))
-                }}
+              <MapToolsMenu
+                active={measureMode != null || lassoOn || Boolean(spill)}
+                tools={mapTools}
               />
               {phone && <LayersButton toolbar compact={mapMode === 'edit'} {...layerProps} />}
               <MapMoreMenu
@@ -3773,6 +3796,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
               />
             ) : (
             <MapLegend
+              when={showAllPeaks ? 'Highest of the run' : formatSimTime(timeLabel) ? `At ${formatSimTime(timeLabel)}` : undefined}
               ground={
                 showHillshade && !crsUnconfirmed && hillshadeRamp !== 'grey' && reliefRange
                   ? { gradient: rampCssGradient(hillshadeRamp), range: reliefRange, feet: usUnits, fit: hillshadeFit }
@@ -3919,7 +3943,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 />
               )}
               {!phone ? (
-                dockHeader
+                // Graphs has its own title and tools; the Map tab goes back to the map.
+                view === 'charts' ? null : dockHeader
               ) : (
                 <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-elevated pl-1 pr-2">{viewSwitcher}</div>
               )}

@@ -58,6 +58,8 @@ import {
 import { BC_TYPE_COLORS } from '../../lib/boundaryColors'
 import {
   junctionDepthColorExpr,
+  junctionDepthSizeExpr,
+  NODE_DEPTH_COLORS,
   linkFlowColorExpr,
   linkFlowWidthExpr,
   meshDepthColorExpr,
@@ -65,6 +67,10 @@ import {
   setChangeSymbology,
   isChangeSymbology,
 } from '../../lib/resultsSymbology'
+
+/** Subcatchments as pale land with white edges, so the network and the water lead. */
+const SUB_FILL = '#d6e0d2'
+const SUB_OUTLINE = '#ffffff'
 import type { DrawMode } from './MapToolbar'
 import { BLANK_DARK, BLANK_LIGHT, CANVAS_MAXZOOM, CARTO_ATTRIBUTION, CARTO_TILES, effectiveBasemap, emptyStyle, ESRI_IMAGERY, ESRI_LABELS, ESRI_ROADS, isLightBasemap, TOPO_PAPER, type BasemapMode, type MapBackground } from './MapCanvas'
 import { syncTopo, TOPO_HILLSHADE_PAINT } from './layers/topo'
@@ -992,15 +998,15 @@ function addLayers(
       type: 'fill',
       source: 'subs',
       paint: {
-        'fill-color': '#16a34a',
-        'fill-opacity': isLightBasemap(basemap) ? 0.28 : 0.4,
+        'fill-color': SUB_FILL,
+        'fill-opacity': isLightBasemap(basemap) ? 0.45 : 0.4,
       },
     })
     map.addLayer({
       id: 'subs-outline',
       type: 'line',
       source: 'subs',
-      paint: { 'line-color': '#166534', 'line-width': 1, 'line-opacity': 0.7 },
+      paint: { 'line-color': SUB_OUTLINE, 'line-width': 0.8, 'line-opacity': 0.8 },
     })
   }
   if (!map.getLayer('sub-outlets')) {
@@ -1121,9 +1127,9 @@ function addLayers(
       layout: { visibility: 'none' },
       paint: {
         'circle-radius': nodeDepthRadiusExpr(),
-        'circle-color': '#38bdf8',
+        'circle-color': NODE_DEPTH_COLORS.zero,
         'circle-stroke-width': nodeDepthStrokeWidthExpr(),
-        'circle-stroke-color': '#000000',
+        'circle-stroke-color': '#ffffff',
         'circle-opacity': 1,
       },
     })
@@ -1215,7 +1221,8 @@ function addLayers(
     if (map.getLayer('nodes-junction-depth')) {
       map.setLayoutProperty('nodes-junction-depth', 'visibility', 'visible')
       map.setPaintProperty('nodes-junction-depth', 'circle-color', junctionDepthColorExpr(depthMax))
-      map.setPaintProperty('nodes-junction-depth', 'circle-radius', nodeDepthRadiusExpr())
+      map.setPaintProperty('nodes-junction-depth', 'circle-radius', scaleExpr(nodeDepthRadiusExpr(), junctionDepthSizeExpr(depthMax)))
+      map.setLayoutProperty('nodes-junction-depth', 'circle-sort-key', ['abs', ['coalesce', ['get', 'depth'], 0]])
       map.setPaintProperty('nodes-junction-depth', 'circle-stroke-width', nodeDepthStrokeWidthExpr())
     }
     // Hide baked junction symbols while depth circles show; keep outfall/storage icons
@@ -1248,10 +1255,10 @@ function addLayers(
       map.setLayoutProperty('nodes-junction-depth', 'visibility', 'none')
     }
     map.setFilter('nodes', null)
-    map.setPaintProperty('subs-fill', 'fill-color', '#16a34a')
+    map.setPaintProperty('subs-fill', 'fill-color', SUB_FILL)
   }
 
-  map.setPaintProperty('subs-fill', 'fill-opacity', isLightBasemap(basemap) ? 0.28 : 0.45)
+  map.setPaintProperty('subs-fill', 'fill-opacity', 0.45)
   applyLinkKindFilter(map, visibleLinkKinds)
   pinJunctionDepthLayerOnTop(map)
 }
@@ -1280,7 +1287,7 @@ const linkKindMatch = (v: (k: 'conduit' | 'pump' | 'orifice' | 'weir' | 'outlet'
  * look. In results mode colours carry the results, so only size and opacity
  * apply there.
  */
-function applyMapStyle(map: MapLibreMap, style: MapStyle | undefined, results: boolean, flowMax: number, basemap: MapBackground) {
+function applyMapStyle(map: MapLibreMap, style: MapStyle | undefined, results: boolean, flowMax: number, _basemap: MapBackground) {
   const st = style ?? {}
   // Node colours are baked into the icon bitmaps: redraw an icon only when its colour changes.
   const applied = ((map as unknown as { __ssNodeFill?: Record<string, string> }).__ssNodeFill ??= {})
@@ -1312,13 +1319,13 @@ function applyMapStyle(map: MapLibreMap, style: MapStyle | undefined, results: b
   }
   if (map.getLayer('subs-fill')) {
     const op = styleOpacity(st, 'subcatchment')
-    map.setPaintProperty('subs-fill', 'fill-opacity', (isLightBasemap(basemap) ? 0.28 : 0.45) * op)
+    map.setPaintProperty('subs-fill', 'fill-opacity', 0.45 * op)
     if (!results) map.setPaintProperty('subs-fill', 'fill-color', styleColor(st, 'subcatchment'))
   }
   if (map.getLayer('subs-outline')) {
-    map.setPaintProperty('subs-outline', 'line-width', styleSize(st, 'subcatchment'))
-    map.setPaintProperty('subs-outline', 'line-opacity', zoomedOut(0.7 * styleOpacity(st, 'subcatchment'), 0.5, 11, 14.5))
-    map.setPaintProperty('subs-outline', 'line-color', st.subcatchment?.color ?? '#166534')
+    map.setPaintProperty('subs-outline', 'line-width', 0.8 * styleSize(st, 'subcatchment'))
+    map.setPaintProperty('subs-outline', 'line-opacity', zoomedOut(0.8 * styleOpacity(st, 'subcatchment'), 0.5, 11, 14.5))
+    map.setPaintProperty('subs-outline', 'line-color', st.subcatchment?.color ?? SUB_OUTLINE)
   }
 }
 

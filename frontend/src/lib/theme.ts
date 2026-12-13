@@ -5,7 +5,7 @@ export type ThemePref = 'system' | 'dark' | 'light'
 
 const media = () => window.matchMedia?.('(prefers-color-scheme: light)')
 
-export function resolvedTheme(pref = getPref('theme', 'dark') as ThemePref): 'dark' | 'light' {
+export function resolvedTheme(pref = getPref('theme', 'light') as ThemePref): 'dark' | 'light' {
   if (pref === 'system') return media()?.matches ? 'light' : 'dark'
   return pref === 'light' ? 'light' : 'dark'
 }
@@ -24,6 +24,6 @@ export function installTheme() {
 }
 
 export function useResolvedTheme(): 'dark' | 'light' {
-  const pref = usePref('theme', 'dark') as ThemePref
+  const pref = usePref('theme', 'light') as ThemePref
   return resolvedTheme(pref)
 }

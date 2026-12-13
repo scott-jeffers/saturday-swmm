@@ -26,8 +26,12 @@ describe('panes', () => {
     expect(panes.map((p) => p.unit)).toEqual(['in/hr', 'CFS', 'ft'])
     expect(panes[0]!.rain).toBe(true)
     // Two variables share the flow unit: the pane is named for the unit.
-    expect(panes[1]!.title).toBe('Flow (CFS)')
+    expect(panes[1]!.title).toBe('Flow (cfs)')
     expect(panes[2]!.title).toBe('Depth (ft)')
+  })
+  it('gives system runoff its own pane next to outfall flow and flooding', () => {
+    const panes = groupPanes([ps('system:rainfall', 'Rainfall', 'in/hr'), ps('system:runoff', 'Runoff', 'CFS'), ps('system:outflow', 'Outfall outflow', 'CFS'), ps('system:flooding', 'Flooding', 'CFS')])
+    expect(panes.map((p) => p.title)).toEqual(['Rainfall (in/hr)', 'Runoff into the system (cfs)', 'Outfall flow and flooding (cfs)'])
   })
   it('keeps rates that are not rainfall (LID inflow) out of the rain pane', () => {
     const panes = groupPanes([ps('system:rainfall', 'Rainfall', 'in/hr'), ps('lid:S1', 'Total inflow', 'in/hr')])

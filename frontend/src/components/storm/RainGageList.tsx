@@ -87,7 +87,7 @@ function body(g: GageInfo, patch: Partial<GageSave>): GageSave {
 const selectCls = 'field mt-1 block h-8 w-full min-w-0 py-0 text-[12.5px]'
 const labelCls = 'block min-w-0 text-[12px] font-medium text-fg-soft'
 const hintCls = 'mt-1 block text-[11.5px] font-normal text-muted'
-const sectionCls = 'm-0 border-t border-border pt-3 text-[12px] font-semibold uppercase tracking-wide text-muted'
+const sectionCls = 'm-0 border-t border-border pt-3 text-[12px] font-semibold text-muted'
 
 /** A text or number field that saves when you leave it. */
 function CommitInput({ label, value, onCommit, valid = () => true, clean = (v) => v, type = 'text', disabled, hint }: {
@@ -287,7 +287,7 @@ export function GageStrip({ gages, loading, onEdit }: { gages: GageInfo[]; loadi
   const one = gages.length === 1 ? gages[0] : null
   return (
     <section aria-label="Rain gage" className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[var(--radius-panel)] border border-border bg-elevated px-4 py-2.5 text-[12.5px]">
-      <span className="text-[11px] font-medium uppercase tracking-wide text-muted">{gages.length > 1 ? 'Rain gages' : 'Rain gage'}</span>
+      <span className="text-[11px] font-medium text-muted">{gages.length > 1 ? 'Rain gages' : 'Rain gage'}</span>
       {one ? (
         <>
           <span className="font-semibold text-fg">{one.name}</span>
@@ -482,7 +482,7 @@ export function RainGageList({
 
       {files.length > 0 && (
         <div className="rounded-[var(--radius-panel)] border border-border bg-elevated p-4">
-          <h3 className="m-0 mb-2 text-[12px] font-semibold uppercase tracking-wide text-muted">Rain files in the project</h3>
+          <h3 className="m-0 mb-2 text-[12px] font-semibold text-muted">Rain files in the project</h3>
           <ul className="m-0 grid list-none gap-2 p-0 [grid-template-columns:repeat(auto-fill,minmax(min(100%,21rem),1fr))]">
             {files.map((f) => {
               const by = readers(f.filename)

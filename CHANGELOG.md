@@ -5,6 +5,41 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Graphs: runoff on its own scale, a line-style key, less chrome**
+- System flows draws runoff in its own panel (“Runoff into the system”) above outfall flow and flooding, so the smaller flows are no longer squashed flat under the runoff peak.
+- When runs are told apart by line style, the Runs button shows which is solid and which is dashed.
+- The extra “Graphs” bar above the page is gone (the Map tab goes back to the map), and the text size picker lives only in Format.
+- The quick graph is named “Flooded manholes”.
+
+**A compact start page, and a tidier Profile band**
+- Saturday-SWMM Online's examples are a three-column gallery with filter chips (2D flooding, Pipe networks, Tides and coasts, Green infrastructure); each card keeps a short description and its first three tags. The intro now says 1D models run with EPA SWMM 5.2 in the browser and 2D results come from OpenSWMM 6.
+- Profile: zoomed out, when the pipes are too narrow for the numbers under the profile, the band keeps one row of pipe names instead of rows of empty cells.
+
+**Model setup in one sidebar; plainer Results tables and Runs**
+- Model setup has one sidebar in three groups: Simulation (Options, which opens to General, Dates, Time steps and the rest, then Rainfall, Groundwater and Water quality), Model data (Scenarios, LID controls, Transects, Control rules, Series and curves, INP text) and Runs. The Options page no longer has a second list of its own on desktop, and its forms keep to a readable width.
+- Results tables use the whole page width. Table and column names read in sentence case (“Node depth”, “Max HGL”), numbers line up on the right, units sit on a second header line, volumes are in ft³, element types read “Junction”, and an all-zero Days column is left out.
+- Runs: each run has a coloured bar down its left edge (green with no flooding, amber to red as it gets worse) instead of a tinted background, and a scenario shows how it compares with the one it was copied from (“−44% vs Existing creek”).
+- Section headings across the app are in sentence case instead of capitals.
+
+**The inspector leads with how the element did**
+- After a run, the inspector opens with a one-line verdict (“Floods ≈802 ft³, for 0.50 h, peak 4 cfs”, “Stays below the rim (12% of its depth at most)”, “Flows at most 70% full”), coloured by how serious it is, then the numbers behind it: max depth against the manhole's depth, max water level, peak inflow and inflow volume in ft³; peak flow, velocity and how full for pipes; peak and total runoff for subcatchments.
+- Graph, Profile (to the outfall) and Trace buttons sit right under it, with All results for the full report rows.
+- Properties are a compact two-column list: the label on the left, the value right-aligned on the right.
+
+**A quieter map, one Tools menu and a shorter right-click menu**
+- With results on the map, subcatchments are pale land with white edges, manholes are small grey dots that turn amber and then red (and grow) as they fill, and pipes use one blue that deepens and widens with flow. The fullest manholes draw on top.
+- The results legend is titled with the time it shows (or “Highest of the run”), shows manhole depth as growing dots and pipe flow as a tapering ramp.
+- The map's Measure button became a Tools menu: cross-section, measure distance or area, lasso select, trace flow, and (desktop, 2D) track the water in an area. The same tools are in search (Ctrl K) under Map tools.
+- The right-click menu is about half as long. Graph, Profile, Trace and Edit open to the side, the header shows how deep a manhole is (or the flow in a pipe) at the time shown, and the menu opens up or to the left near the edges of the screen so it never runs off.
+- The Exton examples no longer turn on the detention basins reference layer by default.
+
+**A lighter, calmer look, with cubic feet and cfs everywhere**
+- The app now opens in the light theme (the dark theme is still in the ≡ menu and in Preferences). The light palette is quieter: a soft grey-green page, white panels, one blue accent (#0A62C2) and a softer panel shadow.
+- Volumes read in cubic feet everywhere: Problems, Graphs, Runs and the worst-case summary show “1.05 million ft³” or “164,000 ft³” instead of Mgal or acre-feet. Units read as cfs, ft, ft/s, in and h instead of CFS, Feet and hours.
+- Top bar: the tab icons are grey, with blue only on the open tab. The project, scenario and storm picker is an outlined box, and a comparison (“vs Wider creek”) sits inside it instead of in a separate purple chip. Save moved into the top bar.
+- The bottom status bar is gone. Check model, the coordinate system and the engine are in the ≡ menu; “No coordinate system” and “Unsaved edits” still show in the top bar when they apply.
+- Section names in Model setup are in sentence case, and its page icons are grey.
+
 **Zoom and layer toggles in the cross-section**
 - Scroll on the cross-section to zoom in around the pointer, drag to move along the line, and double-click (or Show all) to see the whole line again. The height scale fits what is in view.
 - Click a legend entry to hide or show it: the water now, the highest water of the run, the DEM ground and the 2D mesh ground. The ground fill follows the ground line shown: the DEM's, or the mesh's when the DEM is hidden, and none with both hidden.

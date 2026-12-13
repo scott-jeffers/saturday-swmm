@@ -164,7 +164,7 @@ export function CrsPicker({
             >
               <span className="flex items-center justify-between gap-2 text-xs font-medium text-fg">
                 <span>{hit.auth_code}</span>
-                <span className="text-[10px] font-normal uppercase tracking-wide text-muted">
+                <span className="text-[10px] font-normal text-muted">
                   {hit.source === 'local' ? 'local' : 'online'}
                 </span>
               </span>

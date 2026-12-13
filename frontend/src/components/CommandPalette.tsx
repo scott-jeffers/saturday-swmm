@@ -11,6 +11,7 @@ import { setPref } from '../lib/prefs'
 import { IS_VIEWER } from '../lib/mode'
 import { cn } from '../lib/cn'
 import { MANUAL } from '../lib/manual'
+import { MAP_TOOL_COMMANDS } from './map/MapToolsMenu'
 
 type Cmd = { id: string; label: string; group: string; hint?: string; run: () => void }
 
@@ -108,6 +109,16 @@ export function CommandPalette({ enabled }: { enabled: boolean }) {
               ],
           { id: 'm-results', label: 'Map: show results', group: 'Actions', run: mode('results') },
           { id: 'm-review', label: 'Map: design checks and cost', group: 'Actions', run: mode('review') },
+          // The map's Tools menu: open the map, then start the tool there.
+          ...MAP_TOOL_COMMANDS.filter((c) => !(IS_VIEWER && c.id === 'region')).map((c) => ({
+            id: `t-${c.id}`,
+            label: c.label,
+            group: 'Map tools',
+            run: () => {
+              navigate('/map')
+              setTimeout(() => appEvent('map-tool', c.id), 300)
+            },
+          })),
         ]
       : []
     const general: Cmd[] = [

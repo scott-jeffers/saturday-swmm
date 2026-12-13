@@ -12,15 +12,32 @@ import { cn } from '../lib/cn'
 import { sideItemClass } from './AppLifecycle'
 import type { RptTable } from '../api/client'
 import { focusOnMap } from '../lib/mapFocus'
-import { convertTable, useUnitSystem } from '../lib/units'
+import { FT3_PER_MGAL, convertTable, showUnit, useUnitSystem } from '../lib/units'
+import { sentence } from '../lib/tableResults'
 import { setPref } from '../lib/prefs'
 
 function fmt(v: string | number | null, col: string) {
   if (v == null) return ''
-  if (typeof v !== 'number') return v
+  if (typeof v !== 'number') return col === 'Type' ? v.charAt(0) + v.slice(1).toLowerCase() : v
   if (col === 'Days') return String(Math.round(v))
-  return Math.abs(v) >= 1000 ? v.toLocaleString(undefined, { maximumFractionDigits: 1 }) : String(v)
+  return Math.abs(v) >= 1000 ? v.toLocaleString('en-US', { maximumFractionDigits: Math.abs(v) >= 10000 ? 0 : 1 }) : String(v)
 }
+
+/** Volumes the report prints in Mgal or thousands of ft³, shown in ft³; a Days column that is all 0 left out. */
+export function volumesInFt3(raw: RptTable): RptTable {
+  const di = raw.columns.indexOf('Days')
+  const t = di > 0 && raw.rows.every((r) => !r[di]) ? { ...raw, columns: raw.columns.filter((_, i) => i !== di), units: raw.units.filter((_, i) => i !== di), rows: raw.rows.map((r) => r.filter((_, i) => i !== di)) } : raw
+  const f = t.units.map((u) => (u === '10^6 gal' ? FT3_PER_MGAL : u === '1000 ft3' ? 1000 : 0))
+  if (!f.some(Boolean)) return t
+  return {
+    ...t,
+    units: t.units.map((u, i) => (f[i] ? 'ft³' : u)),
+    rows: t.rows.map((row) => row.map((v, i) => (f[i] && typeof v === 'number' ? Math.round(v * f[i]!) : v))),
+  }
+}
+
+/** Numbers line up on the right; names and times stay on the left. */
+const numericCol = (t: RptTable, ci: number) => ci > 0 && t.rows.some((r) => typeof r[ci] === 'number') && !/time/i.test(t.columns[ci] ?? '')
 
 /** Values a modeller should look at: flooding, surcharge, pipes over capacity. */
 function flagReason(table: string, column: string, v: string | number | null): string | null {
@@ -69,7 +86,7 @@ function Table({ t, flaggedOnly = false, tools }: { t: RptTable; flaggedOnly?: b
     <section className="rounded-[var(--radius-panel)] border border-border bg-elevated">
       <header className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-2.5">
         <h3 className="m-0 flex-1 text-sm font-semibold text-fg">
-          {t.title} <span className="font-normal text-muted">· {rows.length === t.rows.length ? t.rows.length : `${rows.length} of ${t.rows.length}`}</span>
+          {sentence(short(t.title))} <span className="font-normal text-muted">· {rows.length === t.rows.length ? t.rows.length : `${rows.length} of ${t.rows.length}`}</span>
         </h3>
         {tools}
         {t.rows.length > 8 && (
@@ -104,15 +121,22 @@ function Table({ t, flaggedOnly = false, tools }: { t: RptTable; flaggedOnly?: b
           <thead className="sticky top-0 bg-elevated">
             <tr>
               {t.columns.map((c, i) => (
-                <th key={c + i} className="whitespace-nowrap px-3 py-2 text-left font-medium text-muted" style={colCh ? { minWidth: `calc(${colCh[i]}ch + 1.5rem)` } : undefined}>
+                <th
+                  key={c + i}
+                  aria-sort={sort?.col === i ? (sort.desc ? 'descending' : 'ascending') : undefined}
+                  className={cn('whitespace-nowrap px-3 py-2 align-bottom font-medium text-fg-soft', numericCol(t, i) ? 'text-right' : 'text-left')}
+                  style={colCh ? { minWidth: `calc(${colCh[i]}ch + 1.5rem)` } : undefined}
+                >
                   <button
                     type="button"
-                    className="inline-flex items-center gap-1 hover:text-fg"
+                    className={cn('inline-flex items-end gap-1 hover:text-fg', numericCol(t, i) && 'flex-row-reverse')}
                     onClick={() => setSort((s) => (s?.col === i ? { col: i, desc: !s.desc } : { col: i, desc: i > 0 }))}
                   >
-                    {c}
-                    {t.units[i] && <span className="text-[10px] font-normal">({t.units[i]})</span>}
-                    {sort?.col === i && (sort.desc ? <ArrowDown className="h-3 w-3" /> : <ArrowUp className="h-3 w-3" />)}
+                    <span className={cn('flex flex-col', numericCol(t, i) ? 'items-end' : 'items-start')}>
+                      <span>{sentence(c)}</span>
+                      <span className="text-[10.5px] font-normal text-muted">{t.units[i] ? showUnit(t.units[i]!) : '\u00a0'}</span>
+                    </span>
+                    {sort?.col === i && (sort.desc ? <ArrowDown className="mb-0.5 h-3 w-3" /> : <ArrowUp className="mb-0.5 h-3 w-3" />)}
                   </button>
                 </th>
               ))}
@@ -130,7 +154,7 @@ function Table({ t, flaggedOnly = false, tools }: { t: RptTable; flaggedOnly?: b
                   <td
                     key={ci}
                     title={flagReason(t.title, t.columns[ci], v) ?? undefined}
-                    className={`whitespace-nowrap px-3 py-1.5 ${ci === 0 ? '' : flagReason(t.title, t.columns[ci], v) ? 'font-medium text-warning' : 'text-fg-soft'}`}
+                    className={cn('whitespace-nowrap px-3 py-1.5', numericCol(t, ci) && 'text-right', ci === 0 ? '' : flagReason(t.title, t.columns[ci], v) ? 'font-medium text-warning' : 'text-fg-soft')}
                   >
                     {ci === 0 && t.object ? (
                       <button
@@ -176,7 +200,7 @@ const short = (title: string) => title.replace(/ Summary$/, '')
 /** SWMM's summary tables, one at a time: a list of them on the left, the chosen one on the right. */
 export function ReportTables({ tables: raw }: { tables: RptTable[] }) {
   const system = useUnitSystem()
-  const tables = useMemo(() => raw.map((t) => convertTable(t, system)), [raw, system])
+  const tables = useMemo(() => raw.map((t) => volumesInFt3(convertTable(t, system))), [raw, system])
   const [params, setParams] = useSearchParams()
   const [flagged, setFlagged] = useState(false)
   // Worked out once per report, not on every render: big models have thousands of rows per table.
@@ -202,7 +226,7 @@ export function ReportTables({ tables: raw }: { tables: RptTable[] }) {
         className={cn(sideItemClass(true, on), compact && 'w-auto shrink-0')}
       >
         {on && !compact && <span className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r bg-accent" aria-hidden />}
-        <span className="min-w-0 flex-1 truncate text-left">{short(t.title)}</span>
+        <span className="min-w-0 flex-1 truncate text-left">{sentence(short(t.title))}</span>
         {hasFlags(t) && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-label="has flooding, surcharge or over-capacity rows" />}
         <span className="text-[11.5px] tabular-nums text-muted">{t.rows.length}</span>
       </button>
@@ -216,7 +240,7 @@ export function ReportTables({ tables: raw }: { tables: RptTable[] }) {
           if (!list.length) return null
           return (
             <div key={g.label} className="flex flex-col gap-0.5 pb-3 last:pb-0">
-              <div className="px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted">{g.label}</div>
+              <div className="px-2.5 pb-1 text-[11px] font-medium text-muted">{g.label}</div>
               {list.map((t) => item(t))}
             </div>
           )

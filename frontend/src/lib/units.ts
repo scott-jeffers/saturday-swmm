@@ -60,27 +60,74 @@ export function convertTable<T extends TableLike>(t: T, system: UnitSystem): T {
   }
 }
 
+/** Cubic feet in a million US gallons. */
+export const FT3_PER_MGAL = 133_680.556
+
+/** Three significant figures, thousands separated: 164,000 / 86.7 / 0.59. */
+export function sig3(v: number): string {
+  if (!Number.isFinite(v)) return '—'
+  if (v === 0) return '0'
+  const x = Number(v.toPrecision(3))
+  return Math.abs(x) >= 1000 ? Math.round(x).toLocaleString('en-US') : String(x)
+}
+
+/** ft³ the way people say it: "92,200 ft³", "1.05 million ft³". */
+export function formatFt3(ft3: number): string {
+  if (!Number.isFinite(ft3)) return '—'
+  if (Math.abs(ft3) >= 1e6) return `${(ft3 / 1e6).toFixed(2)} million ft³`
+  return `${sig3(ft3)} ft³`
+}
+
 /**
- * SWMM reports volumes as "10^6 gal" / "10^6 ltr" with three decimals, so a
- * small volume is only known to the nearest 1,000 gal (or L). Show them as
- * people say them, and say when a number is approximate: "≈4,000 gal",
- * "1.26 Mgal". A volume reported as 0.000 is "< 500 gal" when something did
- * flood (`nonZero`), since the report rounded it away.
+ * Unit tokens as SWMM writes them in report headers ("CFS", "Feet", "ft/sec"), in the
+ * short lower-case form used across the app: cfs, ft, ft/s. US volumes show in ft³
+ * (see formatVolume), so "10^6 gal" reads as ft³ wherever its values are converted.
+ */
+const UNIT_TEXT: Record<string, string> = {
+  cfs: 'cfs',
+  feet: 'ft',
+  ft: 'ft',
+  'ft/sec': 'ft/s',
+  inches: 'in',
+  'in/hr': 'in/hr',
+  acres: 'ac',
+  hours: 'h',
+  hrs: 'h',
+  percent: '%',
+  meters: 'm',
+  metres: 'm',
+  'm/sec': 'm/s',
+  cms: 'm³/s',
+  lps: 'L/s',
+  '10^6 ltr': 'ML',
+}
+export function showUnit(unit: string | null | undefined): string {
+  const u = (unit ?? '').trim()
+  return UNIT_TEXT[u.toLowerCase()] ?? u
+}
+
+/**
+ * SWMM reports volumes as "10^6 gal" / "10^6 ltr" with three decimals. US volumes show
+ * in ft³, to three significant figures: "164,000 ft³", "1.05 million ft³". A volume
+ * reported as 0.000 is "< 70 ft³" when something did flood (`nonZero`), since the report
+ * rounded it away (half of 0.001 Mgal is 67 ft³). SI volumes stay in litres: "1.26 ML".
  */
 export function formatVolume(v: number | null | undefined, units: string | null | undefined, opts: { nonZero?: boolean } = {}): string {
   if (v == null || !Number.isFinite(v)) return '—'
   const u = (units ?? '').trim().toLowerCase()
-  const big = u === '10^6 gal' ? 'Mgal' : u === '10^6 ltr' ? 'ML' : null
-  if (!big) return `${v} ${units ?? ''}`.trim()
-  const small = big === 'Mgal' ? 'gal' : 'L'
-  if (v === 0) return opts.nonZero ? `< 500 ${small}` : `0 ${small}`
+  if (u === '10^6 gal') {
+    if (v === 0) return opts.nonZero ? '< 70 ft³' : '0 ft³'
+    const ft3 = v * FT3_PER_MGAL
+    // Below 0.1 Mgal the report's last digit (±500 gal, ±67 ft³) is about the third figure.
+    return `${Math.abs(v) < 0.1 && Math.round(v * 1e6) % 1000 === 0 ? '≈' : ''}${formatFt3(ft3)}`
+  }
+  if (u !== '10^6 ltr') return `${v} ${units ?? ''}`.trim()
+  if (v === 0) return opts.nonZero ? '< 500 L' : '0 L'
   if (Math.abs(v) < 0.1) {
     const raw = Math.round(v * 1e6)
-    // Exact multiples of the report's last digit are only known to ±500.
-    const approx = raw % 1000 === 0 ? '≈' : ''
-    return `${approx}${raw.toLocaleString('en-US')} ${small}`
+    return `${raw % 1000 === 0 ? '≈' : ''}${raw.toLocaleString('en-US')} L`
   }
-  return `${v.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${big}`
+  return `${v.toLocaleString('en-US', { maximumFractionDigits: 2 })} ML`
 }
 
 /** "1 outfall", "3 outfalls"; irregular plurals passed explicitly. */

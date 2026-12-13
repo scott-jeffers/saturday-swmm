@@ -340,7 +340,7 @@ export function GraphFormatPanel({
             <Toggle label="Label the peaks" checked={format.peaks ?? true} onChange={(v) => onFormat({ peaks: v ? undefined : false })} />
 
             <div className="flex flex-col gap-3">
-              <span className="text-[11px] font-medium uppercase tracking-wide text-muted">Axes</span>
+              <span className="text-[11px] font-medium text-muted">Axes</span>
               {panes.map((p) => {
                 const a = axes[p.key] ?? {}
                 return (
@@ -360,7 +360,7 @@ export function GraphFormatPanel({
             </div>
 
             <div className="flex flex-col gap-2">
-              <span className="text-[11px] font-medium uppercase tracking-wide text-muted">Your lines</span>
+              <span className="text-[11px] font-medium text-muted">Your lines</span>
               {lines.map((l) => (
                 <div key={l.id} className="flex flex-col gap-1.5 rounded-md border border-border p-2">
                   <div className="flex items-center gap-1.5">
@@ -406,7 +406,7 @@ export function GraphFormatPanel({
             </div>
 
             <div className="flex flex-col gap-2">
-              <span className="text-[11px] font-medium uppercase tracking-wide text-muted">Export size</span>
+              <span className="text-[11px] font-medium text-muted">Export size</span>
               <div className="grid grid-cols-3 gap-1.5">
                 <label className="flex flex-col gap-0.5 text-[11px] text-muted">
                   Width (in)

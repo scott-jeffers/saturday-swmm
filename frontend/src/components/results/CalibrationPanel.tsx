@@ -9,6 +9,7 @@ import { fitStats, parseObserved, sampleAt, type Point } from '../../lib/calibra
 import { Button, Panel, useToast } from '../ui'
 import { projectToWgs84 } from '../../lib/projection'
 import { fetchGauge, findGauges, type UsgsParam, type UsgsSite } from '../../lib/usgs'
+import { showUnit } from '../../lib/units'
 
 const isoMs = (s: string) => {
   const m = s.match(/^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::(\d\d))?/)
@@ -161,7 +162,7 @@ export function CalibrationPanel() {
               {s.variables.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.label}
-                  {v.unit ? ` (${v.unit})` : ''}
+                  {v.unit ? ` (${showUnit(v.unit)})` : ''}
                 </option>
               ))}
             </select>

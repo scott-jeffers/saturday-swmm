@@ -69,7 +69,7 @@ export function SeriesNav({ view, onChange, counts }: { view: SeriesView; onChan
       <nav aria-label="Series and curves" className="print-hidden hidden w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border bg-elevated px-2 py-3 md:flex">
         {GROUPS.map((g, i) => (
           <div key={g.label} className="flex flex-col gap-0.5">
-            <div className={cn('px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted', i > 0 && 'pt-4')}>{g.label}</div>
+            <div className={cn('px-2.5 pb-1 text-[11px] font-medium text-muted', i > 0 && 'pt-4')}>{g.label}</div>
             {g.items.filter(shown).map((v) => item(v))}
           </div>
         ))}

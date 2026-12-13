@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { getPref, setPref } from './prefs'
+import { formatFt3, showUnit } from './units'
 
 export type SeriesKind = 'node' | 'link' | 'subcatchment' | 'system' | 'lid' | 'ts' | 'dwf' | 'inflow' | 'pat'
 export type MapKind = 'node' | 'link' | 'subcatchment'
@@ -285,16 +286,19 @@ export type Pane = { key: string; unit: string; title: string; rain: boolean; se
 export function groupPanes(series: PaneSeries[]): Pane[] {
   const byUnit = new Map<string, PaneSeries[]>()
   for (const s of series) {
-    const k = s.own ? `own:${s.key}` : `${s.rain ? 'rain:' : ''}${s.unit}`
+    // System runoff is often ten times the outfall flow and flooding: on one scale it flattens them,
+    // so it gets a pane of its own when it shares one with other flows.
+    const runoff = String(s.key).split('|')[0] === 'system:runoff' && series.some((o) => o !== s && o.unit === s.unit && !o.rain && !o.own)
+    const k = s.own ? `own:${s.key}` : runoff ? `runoff:${s.unit}` : `${s.rain ? 'rain:' : ''}${s.unit}`
     byUnit.set(k, [...(byUnit.get(k) ?? []), s])
   }
   const panes = [...byUnit].map(([key, list]) => {
     const unit = list[0]!.unit
     const rain = Boolean(list[0]!.rain)
     const labels = [...new Set(list.map((s) => s.label))]
-    const title = labels.length === 1 ? labels[0]! : rain ? 'Rainfall' : unitTitle(unit)
+    const title = key.startsWith('runoff:') ? 'Runoff into the system' : labels.length === 1 ? labels[0]! : rain ? 'Rainfall' : key === unit && series.some((o) => String(o.key).split('|')[0] === 'system:runoff') ? 'Outfall flow and flooding' : unitTitle(unit)
     const own = list[0]!.own ? `${list[0]!.ref.kind === 'system' ? 'System' : list[0]!.ref.id} ` : ''
-    return { key, unit, title: unit && unit !== 'fraction' ? `${own}${own ? title.toLowerCase() : title} (${unit})` : `${own}${title}`, rain, series: list }
+    return { key, unit, title: unit && unit !== 'fraction' ? `${own}${own ? title.toLowerCase() : title} (${showUnit(unit)})` : `${own}${title}`, rain, series: list }
   })
   return [...panes.filter((p) => p.rain), ...panes.filter((p) => !p.rain)]
 }
@@ -484,8 +488,8 @@ export function pctChange(a: number | null | undefined, b: number | null | undef
   return `${d > 0 ? '+' : '−'}${Math.abs(d) >= 10 ? Math.abs(d).toFixed(0) : Math.abs(d).toFixed(1)}%`
 }
 
-/** Volumes in ft³ read better as acre-feet once they are large. */
-export function readableVolume(v: number, unit: string): { v: number; unit: string } {
-  if (unit === 'ft³' && Math.abs(v) >= 43560) return { v: v / 43560, unit: 'ac-ft' }
-  return { v, unit }
+/** Volumes as people read them: ft³ stays ft³ ("1.05 million ft³"), others as they are. */
+export function readableVolume(v: number, unit: string): { v: number; unit: string; text: string } {
+  if (unit === 'ft³') return { v, unit, text: formatFt3(v) }
+  return { v, unit, text: `${fmtNum(v)} ${unit}` }
 }

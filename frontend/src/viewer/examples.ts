@@ -124,7 +124,7 @@ export const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>>
   ext: [
     { file: 'exton/gis/watershed.geojson', name: 'Valley Creek watershed (traced from USGS 3DEP)', visible: true, style: { color: '#0ea5e9', fill_opacity: 0, line_width: 2 } },
     { file: 'exton/gis/streams.geojson', name: 'Streams (USGS NHD)', visible: true, style: { color: '#38bdf8', line_width: 2.5, label_field: 'name' } },
-    { file: 'exton/gis/detention_basins.geojson', name: 'Detention basins (county inventory)', visible: true, style: { color: '#16a34a', fill_opacity: 0.25, line_width: 1 } },
+    { file: 'exton/gis/detention_basins.geojson', name: 'Detention basins (county inventory)', visible: false, style: { color: '#16a34a', fill_opacity: 0.25, line_width: 1 } },
     { file: 'exton/gis/storm_pipes.geojson', name: 'Storm pipes, as published (Chester County)', visible: false, style: { color: '#8b5cf6', line_width: 1.5 } },
     { file: 'exton/gis/storm_inlets.geojson', name: 'Inlets, as published (Chester County)', visible: false, style: { color: '#2a9d8f', point_radius: 3 } },
     { file: 'exton/gis/storm_outfalls.geojson', name: 'MS4 outfalls, as published (Chester County)', visible: false, style: { color: '#e4572e', point_radius: 4, label_field: 'id' } },
@@ -147,7 +147,7 @@ export const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>>
   ],
   ext2d: [
     { file: 'exton/gis/streams.geojson', name: 'Streams (USGS NHD)', visible: false, style: { color: '#38bdf8', line_width: 2.5, label_field: 'name' } },
-    { file: 'exton/gis/detention_basins.geojson', name: 'Detention basins (county inventory)', visible: true, style: { color: '#16a34a', fill_opacity: 0.25, line_width: 1 } },
+    { file: 'exton/gis/detention_basins.geojson', name: 'Detention basins (county inventory)', visible: false, style: { color: '#16a34a', fill_opacity: 0.25, line_width: 1 } },
     { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: true, opacity: 0.5 },
     { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
     { web: { kind: 'arcgis', url: 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:14' }, name: 'Buildings (Chester County, PASDA)', visible: false, opacity: 0.8 },

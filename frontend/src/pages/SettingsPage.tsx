@@ -3,8 +3,9 @@ import { ClimatologyPanel } from '../components/ClimatologyPanel'
 import { IS_VIEWER } from '../lib/mode'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { DesktopOnly } from '../components/DesktopOnly'
-import { CalendarDays, Cpu, FileText, Grid3x3, Map as MapIcon, Palette, Settings2, Thermometer, Timer, Waves } from 'lucide-react'
+import { Map as MapIcon } from 'lucide-react'
 import { cn } from '../lib/cn'
+import { SETTINGS_SECTIONS, getSettingsSection, setSettingsSection, useSettingsSection } from '../lib/settingsSection'
 import { sideItemClass } from '../components/AppLifecycle'
 import { ViewHeader } from '../components/storm/RainParts'
 import { api, type TwoDBoundaryItem } from '../api/client'
@@ -29,19 +30,6 @@ import {
 } from '../lib/liveRenderingStore'
 
 /** One section at a time, picked from the list on the left (like Rainfall). */
-const SETTINGS_SECTIONS: { id: string; label: string; group: string; icon: typeof Settings2; desktop?: boolean; blurb: string }[] = [
-  { id: 's-general', label: 'General', group: 'In the model', icon: Settings2, blurb: 'Units, infiltration and routing models, and which processes run.' },
-  { id: 's-dates', label: 'Dates', group: 'In the model', icon: CalendarDays, blurb: 'When the run starts, when reporting starts and when it ends.' },
-  { id: 's-steps', label: 'Time steps', group: 'In the model', icon: Timer, blurb: 'How often SWMM computes runoff and routing, and reports results.' },
-  { id: 's-dynwave', label: 'Dynamic wave', group: 'In the model', icon: Waves, blurb: 'Solver settings for Dynamic wave routing.' },
-  { id: 's-report', label: 'Reporting and files', group: 'In the model', icon: FileText, blurb: 'What the text report lists, and hotstart or interface files.' },
-  { id: 's-climate', label: 'Climate', group: 'In the model', icon: Thermometer, blurb: 'Temperature, evaporation, wind and snowmelt.' },
-  { id: 's-engine', label: 'Engine', group: 'Engine and 2D', icon: Cpu, desktop: true, blurb: 'Which engine runs the model.' },
-  { id: 's-2d', label: '2D solver', group: 'Engine and 2D', icon: Grid3x3, desktop: true, blurb: 'Written to [2D_OPTIONS]. Does not rebuild the mesh.' },
-  { id: 's-bc', label: '2D boundaries', group: 'Engine and 2D', icon: Grid3x3, desktop: true, blurb: 'Where water can leave the 2D surface.' },
-  { id: 's-mesh', label: '2D meshing', group: 'Engine and 2D', icon: Grid3x3, desktop: true, blurb: 'How the surface mesh is built, with HydroCouple MeshKit. Draw the mesh area on the Map.' },
-  { id: 's-app', label: 'Preferences', group: 'App', icon: Palette, blurb: 'Theme, language, subcatchment flow length and what the map shows while a run goes.' },
-]
 /** Old links (#s-swmm, #s-all) go to General. */
 const sectionOf = (hash: string, ids: string[]) => {
   const id = hash.replace(/^#/, '')
@@ -61,17 +49,8 @@ function SettingsNav({ sections, value, onChange }: { sections: typeof SETTINGS_
       </button>
     )
   }
-  const groups = [...new Set(sections.map((x) => x.group))]
   return (
     <>
-      <nav aria-label="Simulation options" className="print-hidden hidden w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border bg-elevated px-2 py-3 md:flex">
-        {groups.map((g, i) => (
-          <div key={g} className="flex flex-col gap-0.5">
-            <div className={cn('px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted', i > 0 && 'pt-4')}>{g}</div>
-            {sections.filter((x) => x.group === g).map((x) => item(x))}
-          </div>
-        ))}
-      </nav>
       <nav aria-label="Simulation options" className="print-hidden flex gap-1 overflow-x-auto border-b border-border bg-elevated px-3 py-1.5 md:hidden">
         {sections.map((x) => item(x, true))}
       </nav>
@@ -83,11 +62,18 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
   // /settings#s-climate (from Rainfall) opens on that section.
   const sections = SETTINGS_SECTIONS.filter((x) => !(IS_VIEWER && x.desktop))
   const ids = sections.map((x) => x.id)
-  const [sec, setSecState] = useState(() => sectionOf(window.location.hash, ids))
+  const [sec, setSecState] = useState(() => getSettingsSection() || sectionOf(window.location.hash, ids))
   const setSec = (id: string) => {
     setSecState(id)
     window.history.replaceState(window.history.state, '', `#${id}`)
   }
+  // The Model setup sidebar (desktop) shows and switches the open part.
+  const fromNav = useSettingsSection()
+  useEffect(() => {
+    if (fromNav && ids.includes(fromNav) && fromNav !== sec) setSecState(fromNav)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromNav])
+  useEffect(() => setSettingsSection(sec), [sec])
   // A link to /settings#s-climate while the page is open switches section too.
   useEffect(() => {
     const on = () => setSecState(sectionOf(window.location.hash, SETTINGS_SECTIONS.filter((x) => !(IS_VIEWER && x.desktop)).map((x) => x.id)))
@@ -98,7 +84,7 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
   const language = usePref('language', 'en')
   const queryClient = useQueryClient()
   const { toast } = useToast()
-  const themePref = usePref('theme', 'dark')
+  const themePref = usePref('theme', 'light')
   const showRadio = usePref('show-radio', '')
   const flowLength = useFlowLengthPref()
   const mesh = useSyncExternalStore(subscribeMeshSettings, getMeshSettings, getMeshSettings)
@@ -323,7 +309,7 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
       <div className="min-h-0 min-w-0 flex-1 overflow-auto" id="settings-scroll">
       {/* Only the picked section shows. */}
       <style>{`#settings-body [id^="s-"]:not(#${sec}){display:none}`}</style>
-      <div className="mx-auto max-w-6xl px-5 pb-10 pt-5 sm:px-6">
+      <div className="max-w-3xl px-5 pb-10 pt-5 sm:px-6">
         <ViewHeader title={secMeta.label} actions={<ManualLink href={MANUAL.running}>In the manual</ManualLink>}>
           {secMeta.blurb}
         </ViewHeader>

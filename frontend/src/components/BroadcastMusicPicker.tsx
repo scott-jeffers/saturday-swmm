@@ -137,7 +137,7 @@ export function BroadcastMusicPicker({
       aria-label="Broadcast music station"
     >
       <div className="mb-2 flex shrink-0 items-center justify-between gap-2 px-1.5">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+        <p className="text-[11px] font-semibold text-muted">
           Soundtrack · {stationShortLabel}
         </p>
         <button
@@ -152,7 +152,7 @@ export function BroadcastMusicPicker({
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {groups.map((group) => (
           <div key={group.category} className="mb-2 last:mb-0">
-            <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-amber-300/80">
+            <p className="px-2 py-1 text-[10px] font-semibold text-amber-300/80">
               {group.category}
             </p>
             <ul>

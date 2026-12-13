@@ -71,7 +71,7 @@ export function RainNav({ view, onChange, counts, labels = {} }: { view: RainVie
       <nav aria-label="Rainfall" className="print-hidden hidden w-52 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border bg-elevated px-2 py-3 md:flex">
         {GROUPS.map((g, i) => (
           <div key={g.id} className="flex flex-col gap-0.5">
-            {g.label && <div className={cn('px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted', i && 'pt-4')}>{g.label}</div>}
+            {g.label && <div className={cn('px-2.5 pb-1 text-[11px] font-medium text-muted', i && 'pt-4')}>{g.label}</div>}
             {shown.filter((v) => v.group === g.id).map((v) => item(v))}
           </div>
         ))}
@@ -106,7 +106,7 @@ export function FormSection({ title, children, aside, className }: { title: stri
   return (
     <section className={cn('border-t border-border px-4 py-3.5 first:border-t-0', className)}>
       <div className="mb-2.5 flex items-center justify-between gap-2">
-        <h2 className="m-0 shrink-0 whitespace-nowrap text-[12px] font-semibold uppercase tracking-wide text-muted">{title}</h2>
+        <h2 className="m-0 shrink-0 whitespace-nowrap text-[13px] font-semibold text-fg">{title}</h2>
         {aside}
       </div>
       {children}

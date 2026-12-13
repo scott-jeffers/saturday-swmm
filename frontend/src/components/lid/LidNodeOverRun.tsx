@@ -101,7 +101,7 @@ export function LidNodeOverRun({ node, run = 'current' }: { node: string; run?: 
   return (
     <section className="rounded-md border border-border p-2" aria-label="Layers through the run">
       <div className="mb-1 flex items-baseline justify-between gap-2">
-        <h4 className="m-0 text-[11px] font-semibold uppercase tracking-wide text-muted">Through the run</h4>
+        <h4 className="m-0 text-[11px] font-semibold text-muted">Through the run</h4>
         <span className="text-[11px] tabular-nums text-muted">{fmtTime(t)}</span>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label={`Water in each layer of ${node}`}>

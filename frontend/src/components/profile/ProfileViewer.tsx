@@ -299,7 +299,11 @@ export function ProfileViewer({
     const yMax = hi + pad
     const iw = Math.max(drawW - PAD.left - PAD.right, 60)
     const hasCap = links.some((l) => l.capacity != null)
-    const pipeRows = PIPE_ROWS.filter((r) => r !== 'Full (%)' || hasCap)
+    // Zoomed out, the pipes are too narrow for the band's numbers: keep only the row of names
+    // rather than rows of empty cells.
+    const pxPerUnit = iw / Math.max(x1 - x0, 1e-9)
+    const roomy = links.some((l) => (Math.min(l.end_distance, x1) - Math.max(l.start_distance, x0)) * pxPerUnit >= 30)
+    const pipeRows = PIPE_ROWS.filter((r) => (r !== 'Full (%)' || hasCap) && (roomy || r === 'Link'))
     const bandH = band ? (NODE_ROWS.length + pipeRows.length) * BAND_ROW + 6 : 0
     // Difference strip: this run's HGL minus the compared run's, per node.
     const deltas = comparing && compare
