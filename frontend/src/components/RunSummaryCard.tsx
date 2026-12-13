@@ -78,6 +78,22 @@ function IssueFold({ errors, warnings }: { errors: string[]; warnings: string[] 
   )
 }
 
+/**
+ * On a 2D model, water that leaves the pipes onto the 2D surface (the routing
+ * continuity's "2D Coupling Outflow"), in the report's volume units. Most of it
+ * never shows as node flooding, which counts only water above a manhole's rim.
+ */
+export function spilledTo2d(s: RptSummary): { v: number; units: string } | null {
+  const block = s.continuity?.find((b) => b.title === 'Flow Routing Continuity')
+  const row = block?.rows.find((r) => String(r[0]).startsWith('2D Coupling Outflow'))
+  if (!block || !row) return null
+  // Units (and names) list the value columns; each row starts with its item name.
+  const k = block.units.findIndex((u) => u === '10^6 gal' || u === '10^6 ltr')
+  const v = k >= 0 ? row[k + 1] : null
+  if (typeof v !== 'number' || v <= 0) return null
+  return { v, units: block.units[k]! }
+}
+
 export function RunSummaryBody({ s, wide = false }: { s: RptSummary; wide?: boolean }) {
   const engine = engineFromReport(s.engine)
   const pct = (v?: number | null) => (v == null ? '—' : `${v.toFixed(2)} %`)
@@ -90,10 +106,17 @@ export function RunSummaryBody({ s, wide = false }: { s: RptSummary; wide?: bool
         <Stat label="Surcharged nodes" value={String(s.surcharged_nodes ?? 0)} />
         <Stat label="Surcharged conduits" value={String(s.surcharged_conduits ?? 0)} />
         <Stat
-          label="Flood volume"
+          label={spilledTo2d(s) ? 'Flood volume above rims' : 'Flood volume'}
           value={s.flooded_nodes ? formatVolume(s.flood_volume, s.flood_volume_units, { nonZero: true }) : '0'}
           tone={s.flooded_nodes ? 'text-warning' : undefined}
         />
+        {spilledTo2d(s) && (
+          <Stat
+            label="Spilled onto the 2D surface"
+            value={formatVolume(spilledTo2d(s)!.v, spilledTo2d(s)!.units)}
+            tone="text-warning"
+          />
+        )}
       </div>
       <IssueFold errors={s.errors ?? []} warnings={s.warnings ?? []} />
       {(engine || s.elapsed) && (

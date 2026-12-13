@@ -323,7 +323,7 @@ function Group({ title, open, onToggle, action, children }: { title: string; ope
   return (
     <section className="mb-1">
       <div className="flex h-8 items-center gap-1 pr-1">
-        <button type="button" onClick={onToggle} aria-expanded={open} className="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-md px-1 text-left text-[11px] font-semibold text-muted hover:text-fg">
+        <button type="button" onClick={onToggle} aria-expanded={open} className="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-md px-1 text-left text-[12px] font-semibold text-fg-soft hover:text-fg">
           <ChevronRight className={cn('h-3.5 w-3.5 shrink-0 transition-transform', open && 'rotate-90')} aria-hidden />
           {title}
         </button>
