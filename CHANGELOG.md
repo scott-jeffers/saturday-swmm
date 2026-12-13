@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**The inspector leads with how the element did**
+- After a run, the inspector opens with a one-line verdict (“Floods ≈802 ft³, for 0.50 h, peak 4 cfs”, “Stays below the rim (12% of its depth at most)”, “Flows at most 70% full”), coloured by how serious it is, then the numbers behind it: max depth against the manhole's depth, max water level, peak inflow and inflow volume in ft³; peak flow, velocity and how full for pipes; peak and total runoff for subcatchments.
+- Graph, Profile (to the outfall) and Trace buttons sit right under it, with All results for the full report rows.
+- Properties are a compact two-column list: the label on the left, the value right-aligned on the right.
+
 **A quieter map, one Tools menu and a shorter right-click menu**
 - With results on the map, subcatchments are pale land with white edges, manholes are small grey dots that turn amber and then red (and grow) as they fill, and pipes use one blue that deepens and widens with flow. The fullest manholes draw on top.
 - The results legend is titled with the time it shows (or “Highest of the run”), shows manhole depth as growing dots and pipe flow as a tapering ramp.

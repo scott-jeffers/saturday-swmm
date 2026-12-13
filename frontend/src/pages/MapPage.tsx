@@ -560,9 +560,13 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [lassoOn, setLassoOn] = useState(false)
   // The Tools menu's entries, also run from Ctrl+K (CommandPalette sends saturday-swmm-map-tool).
   const mapToolsRef = useRef<MapTool[]>([])
+  const mapActionsRef = useRef<Partial<Record<'profile' | 'trace', (node: string) => void>>>({})
   useEffect(() => {
     const on = (e: Event) => {
       const id = (e as CustomEvent<string>).detail
+      // "profile:<node>" and "trace:<node>" come from the inspector's buttons.
+      const [verb, target] = id.split(/:(.*)/s)
+      if (target && (verb === 'profile' || verb === 'trace')) return mapActionsRef.current[verb]?.(target)
       mapToolsRef.current.find((t) => t.id === id && !t.disabled)?.onSelect()
     }
     window.addEventListener('saturday-swmm-map-tool', on)
@@ -2545,6 +2549,13 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       : []),
   ]
   mapToolsRef.current = mapTools
+  mapActionsRef.current = {
+    profile: (node) => {
+      const route = graph ? routeToOutfall(graph, node) : null
+      if (route) showProfileBetween(node, route.outfall)
+    },
+    trace: (node) => setFlowShareReq({ node, dir: 'down' }),
+  }
 
   // Under the map: only the time bar. Views live in the tabs along the top.
   const profilePopped = windows.some((w) => w.kind === 'profile')

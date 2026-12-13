@@ -1,7 +1,10 @@
 /** Inspector tabs beyond properties: the element's results and what it connects to, plus a model overview. */
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowDownRight, ArrowUpRight } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, ChartLine, GitFork, Mountain } from 'lucide-react'
+import { elementVerdict } from '../../lib/elementVerdict'
+import { requestGraph } from '../../lib/graphRequest'
+import { cn } from '../../lib/cn'
 import type { Feature } from 'geojson'
 import { api, type ModelNetwork } from '../../api/client'
 import { focusOnMap } from '../../lib/mapFocus'
@@ -14,6 +17,57 @@ import { useEffect, useState } from 'react'
 type Sel = { object_type: 'node' | 'link' | 'subcatchment'; id: string }
 
 const fmt = (v: unknown) => (typeof v === 'number' ? (Math.abs(v) >= 100 ? v.toFixed(1) : String(Number(v.toPrecision(4)))) : String(v ?? '—'))
+
+/**
+ * The top of the inspector after a run: how this element did, in one line and a
+ * few numbers, with the views that explain it one click away.
+ */
+export function ResultsGlance({ selection, fullDepth, onAllResults }: { selection: Sel; fullDepth?: number; onAllResults: () => void }) {
+  const project = useQuery({ queryKey: ['project'], queryFn: api.currentProject })
+  const s = useRunSummary(project.data?.has_out ? project.data.path : null)
+  const system = useUnitSystem()
+  if (!project.data?.has_out || !s.data?.tables) return null
+  const v = elementVerdict(s.data.tables.map((t) => convertTable(t, system)), selection.object_type, selection.id, fullDepth)
+  if (!v) return null
+  const tone = v.tone === 'bad' ? 'border-danger/50 bg-danger/[0.06]' : v.tone === 'warn' ? 'border-warning/50 bg-warning/[0.07]' : 'border-border bg-fg/[0.02]'
+  const dot = v.tone === 'bad' ? 'bg-danger' : v.tone === 'warn' ? 'bg-warning' : 'bg-success'
+  const btn = 'inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-panel px-2 text-[12px] text-fg-soft hover:border-border-strong hover:text-fg'
+  return (
+    <section aria-label="Results of the last run" className="mb-3">
+      <p className={cn('m-0 flex items-start gap-2 rounded-lg border px-2.5 py-2 text-[12.5px] font-medium text-fg', tone)}>
+        <span className={cn('mt-[5px] h-2 w-2 shrink-0 rounded-full', dot)} aria-hidden />
+        {v.text}
+      </p>
+      <dl className="m-0 mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
+        {v.metrics.map((m) => (
+          <div key={m.label} className="min-w-0">
+            <dt className="truncate text-[11px] text-muted">{m.label}</dt>
+            <dd className="m-0 text-[14px] font-semibold tabular-nums text-fg">{m.value}</dd>
+            {m.note && <dd className="m-0 truncate text-[11px] text-muted">{m.note}</dd>}
+          </div>
+        ))}
+      </dl>
+      <div className="mt-2.5 flex flex-wrap gap-1.5">
+        <button type="button" className={btn} onClick={() => requestGraph(`${selection.object_type}:${selection.id}`)}>
+          <ChartLine className="h-3.5 w-3.5" aria-hidden /> Graph
+        </button>
+        {selection.object_type === 'node' && (
+          <>
+            <button type="button" className={btn} onClick={() => window.dispatchEvent(new CustomEvent('saturday-swmm-map-tool', { detail: `profile:${selection.id}` }))}>
+              <Mountain className="h-3.5 w-3.5" aria-hidden /> Profile
+            </button>
+            <button type="button" className={btn} onClick={() => window.dispatchEvent(new CustomEvent('saturday-swmm-map-tool', { detail: `trace:${selection.id}` }))}>
+              <GitFork className="h-3.5 w-3.5" aria-hidden /> Trace
+            </button>
+          </>
+        )}
+        <button type="button" className="ml-auto text-[12px] text-accent-soft hover:underline" onClick={onAllResults}>
+          All results
+        </button>
+      </div>
+    </section>
+  )
+}
 
 export function ElementResults({ selection }: { selection: Sel }) {
   const project = useQuery({ queryKey: ['project'], queryFn: api.currentProject })

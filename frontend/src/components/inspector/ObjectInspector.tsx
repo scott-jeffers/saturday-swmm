@@ -1,5 +1,5 @@
 import { IS_VIEWER } from '../../lib/mode'
-import { ElementConnections, ElementNotes, ElementResults, ModelOverview } from './InspectorExtras'
+import { ElementConnections, ElementNotes, ElementResults, ModelOverview, ResultsGlance } from './InspectorExtras'
 import { ElementRules, NodeInflows, SubcatchmentLid } from './ElementInputs'
 import { InspectorTabs } from './InspectorTabs'
 import { StorageLid } from './StorageLid'
@@ -584,8 +584,8 @@ export function ObjectInspector({
   return (
     <Panel
       title={
-        <span className="inline-flex items-center gap-2">
-          <Icon className="h-4 w-4 text-accent-soft" />
+        <span className="inline-flex items-center gap-2 capitalize">
+          <Icon className="h-4 w-4 text-muted" />
           {selection.object_type === 'node'
             ? String(detail.data?.attributes?.node_kind ?? 'node')
             : selection.object_type === 'link'
@@ -633,6 +633,11 @@ export function ObjectInspector({
           {inh.locked && <span className="rounded bg-fg/[0.06] px-1.5 py-0.5">Locked</span>}
         </p>
       )}
+      <ResultsGlance
+        selection={selection}
+        fullDepth={selection.object_type === 'node' ? Number(detail.data?.attributes?.max_depth ?? 0) : undefined}
+        onAllResults={() => setTab('results')}
+      />
       <ElementRules kind={selection.object_type} id={selection.id} />
       <InspectorTabs
         tabs={[
@@ -671,14 +676,14 @@ export function ObjectInspector({
         <p className="text-sm text-danger">{(detail.error as Error).message}</p>
       )}
       {/* Never show the last element's values under this element's name while it loads. */}
-      <div className="mb-3 space-y-2" hidden={detail.data?.id !== selection?.id}>
+      <div className="mb-3 space-y-1.5" hidden={detail.data?.id !== selection?.id}>
         {fields.map(({ key, label, readOnly, kind, options, unit, hint }) => (
           <label
             key={key}
-            className={`block text-xs ${inh?.byField.has(`${objKey}:${modelKey(key)}`) ? 'border-l-2 border-accent pl-2' : ''}`}
+            className={`grid grid-cols-[minmax(0,1fr)_minmax(0,9.5rem)] items-center gap-x-2 text-xs ${inh?.byField.has(`${objKey}:${modelKey(key)}`) ? 'border-l-2 border-accent pl-2' : ''}`}
             data-field={key}
           >
-            <span className="mb-1 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[12px] text-fg-soft">
+            <span className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-[12px] text-fg-soft">
               <span className="min-w-0 flex-1" title={hint}>
                 {label}
                 {unitText(unit, projectInfo.data?.flow_units) && (
@@ -740,7 +745,7 @@ export function ObjectInspector({
                   setForm((f) => ({ ...f, [key]: v }))
                   commit({ [key]: v })
                 }}
-                className={`field disabled:opacity-60 ${fieldErrors[key] ? 'border-danger ring-1 ring-danger/40' : ''}`}
+                className={`field h-7 py-0 text-[12px] disabled:opacity-60 ${fieldErrors[key] ? 'border-danger ring-1 ring-danger/40' : ''}`}
               >
                 {form[key] && !options.some((o) => o.value === String(form[key]).toUpperCase() || o.value === form[key]) && (
                   <option value={form[key]}>{form[key]}</option>
@@ -769,11 +774,11 @@ export function ObjectInspector({
                     setFieldErrors(({ [key]: _gone, ...rest }) => rest)
                   }
                 }}
-                className={`field read-only:opacity-60 ${fieldErrors[key] ? 'border-danger ring-1 ring-danger/40' : ''}`}
+                className={`field h-7 py-0 text-right tabular-nums text-[12px] read-only:opacity-60 read-only:border-transparent read-only:bg-transparent ${fieldErrors[key] ? 'border-danger ring-1 ring-danger/40' : ''}`}
               />
             )}
             {fieldErrors[key] && (
-              <span role="alert" className="mt-1 block rounded-md bg-danger/[0.08] px-2 py-1.5 text-[11.5px] leading-snug text-danger">
+              <span role="alert" className="col-span-2 mt-1 block rounded-md bg-danger/[0.08] px-2 py-1.5 text-[11.5px] leading-snug text-danger">
                 {fieldErrors[key].message}
                 {fieldErrors[key].fix && <span className="mt-0.5 block text-fg-soft">{fieldErrors[key].fix}</span>}
               </span>
