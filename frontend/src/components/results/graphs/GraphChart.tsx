@@ -384,6 +384,30 @@ export function ChartSvg({ panes, view, width, height, time, theme, hoverX, drag
                   </g>
                 ) : null,
               )}
+              {(() => {
+                // Name each series at the right end of its line, so the eye needn't go to the key.
+                // Only when a pane holds a few different series; one label per series (its first run).
+                if (b.pane.rain) return null
+                const seen = new Set<string>()
+                const first = b.pane.lines.filter((l) => !seen.has(l.label) && seen.add(l.label))
+                if (first.length < 2 || first.length > 6) return null
+                const ends = first
+                  .map((l) => {
+                    for (let i = l.xs.length - 1; i >= 0; i--) {
+                      const v = l.ys[i]
+                      if (v != null && l.xs[i]! <= view[1]) return { l, y: b.y(v) - 7 }
+                    }
+                    return null
+                  })
+                  .filter((e): e is { l: ChartLine; y: number } => e != null)
+                  .sort((p1, p2) => p1.y - p2.y)
+                for (let i = 1; i < ends.length; i++) ends[i]!.y = Math.max(ends[i]!.y, ends[i - 1]!.y + fs + 2)
+                return ends.map(({ l, y }) => (
+                  <text key={`end-${l.id}`} x={x1 - 4} y={Math.max(b.top + fs, Math.min(y, b.top + b.height - 3))} fontSize={fs} fontWeight={600} fill={l.color} textAnchor="end" stroke={theme.bg} strokeWidth={3} paintOrder="stroke">
+                    {l.label.replace(/^System\s+/, '')}
+                  </text>
+                ))
+              })()}
               {peaks && !b.pane.rain && b.pane.lines.length <= 4 &&
                 b.pane.lines.map((l) => {
                   let pi2 = -1
@@ -398,7 +422,8 @@ export function ChartSvg({ panes, view, width, height, time, theme, hoverX, drag
                     <g key={`pk-${l.id}`}>
                       <circle cx={px} cy={py} r={3.5} fill={l.color} stroke={theme.bg} strokeWidth={1.5} />
                       {b.pane.lines.length <= 2 && (
-                        <text x={px + 7} y={py + 3} fontSize={fs} fill={theme.text} stroke={theme.bg} strokeWidth={3} paintOrder="stroke">
+                        // Near the right edge the number goes left of the dot and below the line, clear of the line's name.
+                        <text x={px > x1 - 90 ? px - 7 : px + 7} y={px > x1 - 90 ? py + fs + 4 : py + 3} textAnchor={px > x1 - 90 ? 'end' : 'start'} fontSize={fs} fill={theme.text} stroke={theme.bg} strokeWidth={3} paintOrder="stroke">
                           {fmtNum(l.ys[pi2]!)}
                         </text>
                       )}

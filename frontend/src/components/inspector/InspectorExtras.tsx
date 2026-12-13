@@ -38,6 +38,7 @@ export function ResultsGlance({ selection, fullDepth, onAllResults }: { selectio
         <span className={cn('mt-[5px] h-2 w-2 shrink-0 rounded-full', dot)} aria-hidden />
         {v.text}
       </p>
+      <Sparkline selection={selection} fullDepth={fullDepth} tone={v.tone} />
       <dl className="m-0 mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
         {v.metrics.map((m) => (
           <div key={m.label} className="min-w-0">
@@ -66,6 +67,61 @@ export function ResultsGlance({ selection, fullDepth, onAllResults }: { selectio
         </button>
       </div>
     </section>
+  )
+}
+
+const SPARK_VAR: Record<Sel['object_type'], { id: string; label: string }> = {
+  node: { id: 'depth', label: 'Depth' },
+  link: { id: 'flow', label: 'Flow' },
+  subcatchment: { id: 'runoff', label: 'Runoff' },
+}
+
+/** The element's main result over the run, as a small line; a click opens it in Graphs. */
+function Sparkline({ selection, fullDepth, tone }: { selection: Sel; fullDepth?: number; tone: string }) {
+  const { object_type: kind, id } = selection
+  const spec = SPARK_VAR[kind]
+  const q = useQuery({
+    queryKey: ['inspector-spark', kind, id, spec.id],
+    queryFn: () => (kind === 'node' ? api.getNodeSeries(id, spec.id) : kind === 'link' ? api.getLinkSeries(id, spec.id) : api.getSubcatchmentSeries(id, spec.id)),
+    retry: false,
+    staleTime: 60_000,
+  })
+  const vals = q.data?.values ?? []
+  if (vals.length < 2) return null
+  const W = 280
+  const H = 44
+  // Only draw the rim when the water gets near it, or it squashes the line flat.
+  const rim = kind === 'node' && fullDepth && fullDepth > 0 && Math.max(...vals) >= fullDepth * 0.4 ? fullDepth : null
+  let lo = Math.min(0, ...vals)
+  let hi = Math.max(...vals, rim ?? -Infinity)
+  if (hi - lo < 1e-9) hi = lo + 1
+  const pad = (hi - lo) * 0.06
+  lo -= kind === 'link' && lo < 0 ? pad : 0
+  hi += pad
+  const x = (i: number) => (i / (vals.length - 1)) * W
+  const y = (v: number) => H - ((v - lo) / (hi - lo)) * H
+  const pts = vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
+  const peakI = vals.reduce((b, v, i) => (Math.abs(v) > Math.abs(vals[b]!) ? i : b), 0)
+  const stroke = tone === 'bad' ? 'var(--color-danger)' : tone === 'warn' ? 'var(--color-warning)' : 'var(--color-accent)'
+  const t = q.data?.times_sec?.[peakI]
+  const peakAt = t != null ? `${Math.floor(t / 3600)}:${String(Math.round((t % 3600) / 60)).padStart(2, '0')}` : null
+  return (
+    <button
+      type="button"
+      className="mt-2 block w-full rounded-md border border-transparent px-0 py-1 text-left hover:border-border"
+      title={`Open ${spec.label.toLowerCase()} in Graphs`}
+      onClick={() => requestGraph(`${kind}:${id}`)}
+    >
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="block h-11 w-full overflow-visible" role="img" aria-label={`${spec.label} over the run${peakAt ? `, peaking at ${peakAt}` : ''}`}>
+        {rim && <line x1={0} x2={W} y1={y(rim)} y2={y(rim)} stroke="var(--color-danger)" strokeOpacity={0.5} strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
+        <polygon points={`0,${y(Math.max(lo, 0))} ${pts} ${W},${y(Math.max(lo, 0))}`} fill={stroke} fillOpacity={0.1} />
+        <polyline points={pts} fill="none" stroke={stroke} strokeWidth={1.5} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <span className="mt-0.5 flex justify-between gap-2 text-[11px] text-muted">
+        <span className="truncate">{spec.label} over the run{rim ? ', rim dashed' : ''}</span>
+        {peakAt && <span className="shrink-0 tabular-nums">peak at {peakAt}</span>}
+      </span>
+    </button>
   )
 }
 

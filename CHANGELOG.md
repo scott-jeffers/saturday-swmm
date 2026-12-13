@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Results shows the water spilled onto the 2D surface; graph lines carry their names; a sparkline in the inspector**
+- On 1D-2D models the Results summary adds "Spilled onto the 2D surface" (the report's 2D Coupling Outflow) and renames the old figure "Flood volume above rims". The two answer different questions, which is why Graphs' system flooding volume (the spill to 2D) was much larger than Results' flood volume.
+- Graph panes with two to six series name each line at its right end, in the line's colour. Peak numbers near the right edge move below the line so they don't collide with those names.
+- After a run, the inspector draws the element's depth, flow or runoff over the run, with the rim as a dashed line when the water gets near it. Clicking it opens the element in Graphs.
+- Layers panel: group headers are easier to read, and long layer names show in full on hover.
+
 **Graphs: runoff on its own scale, a line-style key, less chrome**
 - System flows draws runoff in its own panel (“Runoff into the system”) above outfall flow and flooding, so the smaller flows are no longer squashed flat under the runoff peak.
 - When runs are told apart by line style, the Runs button shows which is solid and which is dashed.

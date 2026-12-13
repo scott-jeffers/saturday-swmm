@@ -325,7 +325,7 @@ export function BackgroundLayersPanel({
                     <Globe className="h-3 w-3 shrink-0 text-muted" aria-hidden />
                   )}
                   <span className="min-w-0 flex-1">
-                    <span className={cn('block truncate', tree ? 'text-[12.5px]' : 'text-[12px] font-medium', layer.visible ? (tree ? 'text-fg-soft' : 'text-fg') : 'text-muted')}>{layer.name}</span>
+                    <span title={layer.name} className={cn('block truncate', tree ? 'text-[12.5px]' : 'text-[12px] font-medium', layer.visible ? (tree ? 'text-fg-soft' : 'text-fg') : 'text-muted')}>{layer.name}</span>
                     {!tree && <span className="block truncate text-[10px] text-muted">{describe(layer)}</span>}
                   </span>
                 </button>
