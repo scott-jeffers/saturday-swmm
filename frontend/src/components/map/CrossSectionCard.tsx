@@ -40,13 +40,16 @@ function ticks(lo: number, hi: number, n = 5): number[] {
   return out
 }
 
-/** Water surface at each sample: the cell's bed plus its depth, where wet and above the ground. */
-export function waterLine(s: TwoDSection, depthOf: (face: number) => number | null, dry = 0.01): (number | null)[] {
+/**
+ * Water surface at each sample: the cell's bed plus its depth, where wet and above the ground.
+ * Without the mesh's heights (``base`` given), the depth stands on that ground instead (the DEM).
+ */
+export function waterLine(s: TwoDSection, depthOf: (face: number) => number | null, dry = 0.01, base?: (number | null)[] | null): (number | null)[] {
   return s.face.map((f, i) => {
     if (f < 0) return null
     const d = depthOf(f)
-    const bed = s.face_bed[String(f)]
-    const g = s.ground[i]
+    const bed = s.face_bed[String(f)] ?? base?.[i] ?? undefined
+    const g = s.ground[i] ?? base?.[i] ?? null
     if (d == null || bed == null || g == null || !(d > dry)) return null
     const wse = bed + d
     return wse > g ? wse : null
@@ -107,8 +110,8 @@ export function CrossSectionCard({ coords, hasMesh, us, frame, frameLabel, onRed
   const view = useMemo(() => {
     if (!s) return null
     const vals = depth.data?.values
-    const now = waterLine(s, (f) => (vals && f < vals.length ? vals[f]! / mpu : null))
-    const peak = waterLine(s, (f) => s.max_depth[String(f)] ?? null)
+    const now = waterLine(s, (f) => (vals && f < vals.length ? vals[f]! / mpu : null), 0.01, demGround)
+    const peak = waterLine(s, (f) => s.max_depth[String(f)] ?? null, 0.01, demGround)
     const ys = [...s.ground, ...(demGround ?? []), ...now, ...peak].filter((v): v is number => v != null && Number.isFinite(v))
     if (!ys.length) return { now, peak, empty: true as const }
     let lo = Math.min(...ys)
@@ -133,16 +136,17 @@ export function CrossSectionCard({ coords, hasMesh, us, frame, frameLabel, onRed
     }
     // Water: one polygon per wet run, between the surface and the ground.
     const fills: string[] = []
+    const bottom = s.ground.map((g, i) => g ?? demGround?.[i] ?? null)
     let run: number[] = []
     const flush = () => {
       if (run.length) {
         const top = run.map((i) => `${x(s.distance[i]!).toFixed(1)},${y(now[i]!).toFixed(1)}`)
-        const bot = [...run].reverse().map((i) => `${x(s.distance[i]!).toFixed(1)},${y(s.ground[i]!).toFixed(1)}`)
+        const bot = [...run].reverse().map((i) => `${x(s.distance[i]!).toFixed(1)},${y(bottom[i]!).toFixed(1)}`)
         fills.push(`M${top.join('L')}L${bot.join('L')}Z`)
       }
       run = []
     }
-    now.forEach((v, i) => (v != null && s.ground[i] != null ? run.push(i) : flush()))
+    now.forEach((v, i) => (v != null && bottom[i] != null ? run.push(i) : flush()))
     flush()
     const groundPath = path(s.ground)
     const demPath = demGround ? path(demGround) : ''
@@ -150,13 +154,14 @@ export function CrossSectionCard({ coords, hasMesh, us, frame, frameLabel, onRed
     const base = demGround && demGround.some((v) => v != null) ? demGround : s.ground
     const soilTop = base.map((v, i) => (v == null ? null : `${x(s.distance[i]!).toFixed(1)},${y(v).toFixed(1)}`)).filter(Boolean)
     const soil = soilTop.length > 1 ? `M${soilTop.join('L')}L${x(s.length).toFixed(1)},${H - PAD.b}L${PAD.l},${H - PAD.b}Z` : ''
-    return { now, peak, empty: false as const, lo, hi, x, y, groundPath, demPath, soil, fills, nowPath: path(now), peakPath: path(peak) }
+    return { now, peak, bottom, empty: false as const, lo, hi, x, y, groundPath, demPath, soil, fills, nowPath: path(now), peakPath: path(peak) }
   }, [s, depth.data, mpu, demGround])
 
   const u = s?.unit ?? ''
   const fmt = (v: number | null | undefined, k = 2) => (v == null ? '–' : v.toFixed(k))
   const hi = hover != null && s ? hover : null
-  const deepest = view && s ? Math.max(0, ...view.now.map((w, i) => (w != null && s.ground[i] != null ? w - s.ground[i]! : 0))) : 0
+  const bottomAt = (i: number) => (view && !view.empty ? view.bottom[i] ?? null : null)
+  const deepest = view && s ? Math.max(0, ...view.now.map((w, i) => (w != null && bottomAt(i) != null ? w - bottomAt(i)! : 0))) : 0
 
   return (
     <div className="map-overlay pointer-events-auto absolute bottom-3 left-3 z-30 w-[min(40rem,calc(100%-1.5rem))] p-3 text-[12px]" role="region" aria-label="2D cross-section">
@@ -230,7 +235,7 @@ export function CrossSectionCard({ coords, hasMesh, us, frame, frameLabel, onRed
                 {fmt(s.distance[hi], 0)} {u}: DEM ground {fmt(demGround?.[hi])}
                 {hasMeshGround ? ` · mesh ground ${fmt(s.ground[hi])}` : ''}
                 {hasMesh && frame != null ? ` · water ${fmt(view.now[hi])} · highest ${fmt(view.peak[hi])}` : ''}
-                {view.now[hi] != null && s.ground[hi] != null ? ` · ${(view.now[hi]! - s.ground[hi]!).toFixed(2)} ${u} deep` : ''}
+                {view.now[hi] != null && bottomAt(hi) != null ? ` · ${(view.now[hi]! - bottomAt(hi)!).toFixed(2)} ${u} deep` : ''}
               </span>
             ) : (
               <>
