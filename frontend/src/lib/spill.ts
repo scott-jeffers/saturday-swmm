@@ -8,7 +8,7 @@
  * summary's pipe_origin), projected once with projectSpillPipes.
  */
 
-import type { Feature, FeatureCollection, LineString, Point } from 'geojson'
+import type { Feature, FeatureCollection, MultiLineString, Point } from 'geojson'
 import type { CompactMeshWgs } from './meshGeoJson'
 
 /** Particle states, as the backend codes them. */
@@ -93,11 +93,35 @@ export function particleLngLat(s: SpillFrames, mesh: CompactMeshWgs, f: number, 
 export type SpillFeatures = {
   /** state: SPILL_STATE code; age: 0..1, time since release over the whole trace. */
   particles: FeatureCollection<Point, { state: number; age: number }>
-  paths: FeatureCollection<LineString>
+  /**
+   * The paths, cut into bands of time since release (age 0..1, the middle of
+   * the band), one feature per band, so each stretch of a trail is coloured by
+   * how long after the release the spill got there.
+   */
+  paths: FeatureCollection<MultiLineString, { age: number }>
 }
 
 /** Colours for time since release, just released to oldest (the map and the card's legend). */
 export const SPILL_AGE_RAMP = ['#2563eb', '#14b8a6', '#84cc16', '#facc15'] as const
+
+/** Trail colours for time since release: light where the spill has just been released, dark where it got to last. */
+export const SPILL_TRAIL_RAMP = ['#fcd34d', '#f97316', '#dc2626', '#7f1d1d'] as const
+
+/** How many bands of time since release the trails are cut into. */
+export const SPILL_TRAIL_BANDS = 16
+
+/**
+ * How see-through each trail is: overlapping trails add up, so the main route
+ * shows dark and a lone straggler stays faint. Fainter the more particles there are.
+ */
+export function spillTrailOpacity(particles: number): number {
+  return Math.min(0.35, Math.max(0.05, 150 / Math.max(1, particles)))
+}
+
+/** Frames in a comet tail: the last 15% of the trace, at least 3 frames. */
+export function spillTailFrames(frames: number): number {
+  return Math.max(3, Math.round(frames * 0.15))
+}
 
 /** Groups of particles the card can hide. */
 export type SpillGroup = 'water' | 'stranded' | 'pipes' | 'paths'
@@ -127,7 +151,7 @@ export function releaseFrames(s: SpillFrames): Int32Array {
  * `trail` frames, or the whole way with trail <= 0). A particle that has left
  * the model keeps the path it took, ending where it left. Paths follow pipes as
  * straight hops between saved frames. `times` (seconds per frame) gives each
- * particle's age; `hidden` leaves out groups.
+ * particle's age and colours its path by time since release; `hidden` leaves out groups.
  */
 export function spillFeatures(
   s: SpillFrames,
@@ -143,25 +167,45 @@ export function spillFeatures(
   const released = opts.released ?? (times ? releaseFrames(s) : undefined)
   const span = times && times.length > 1 ? Math.max(1e-9, times[times.length - 1]! - times[0]!) : 1
   const particles: Feature<Point, { state: number; age: number }>[] = []
-  const paths: Feature<LineString>[] = []
+  // Each band's stretches of trail, across all particles.
+  const bands: [number, number][][][] = Array.from({ length: SPILL_TRAIL_BANDS }, () => [])
   const showPaths = !hidden?.has('paths')
+  const ageAt = (k: number, r: number) => (times && r >= 0 ? Math.min(1, Math.max(0, (times[k]! - times[r]!) / span)) : 0)
+  const bandOf = (age: number) => Math.min(SPILL_TRAIL_BANDS - 1, Math.floor(age * SPILL_TRAIL_BANDS))
   for (let p = 0; p < s.particles; p++) {
     const st = s.state[f * s.particles + p]!
     const group = GROUP_OF[st]
     const here = group && hidden?.has(group) ? null : particleLngLat(s, mesh, f, p)
-    if (here) {
-      const r = released?.[p] ?? -1
-      const age = times && r >= 0 ? Math.min(1, Math.max(0, (times[f]! - times[r]!) / span)) : 0
-      particles.push({ type: 'Feature', properties: { state: st, age }, geometry: { type: 'Point', coordinates: here } })
-    }
+    const r = released?.[p] ?? -1
+    if (here) particles.push({ type: 'Feature', properties: { state: st, age: ageAt(f, r) }, geometry: { type: 'Point', coordinates: here } })
     if (!showPaths) continue
-    const coords: [number, number][] = []
+    // Walk the path; a hop from frame k to k+1 takes the band of its start, and a
+    // new stretch starts (sharing the hop's first point) where the band changes.
+    let prev: [number, number] | null = null
+    let prevK = -1
+    let run: [number, number][] | null = null
+    let runBand = -1
     for (let k = from; k <= f; k++) {
       const q = particleLngLat(s, mesh, k, p)
-      if (q) coords.push(q)
+      if (!q) continue
+      if (prev) {
+        const b = bandOf(ageAt(prevK, r))
+        if (!run || b !== runBand) {
+          if (run && run.length >= 2) bands[runBand]!.push(run)
+          run = [prev]
+          runBand = b
+        }
+        run.push(q)
+      }
+      prev = q
+      prevK = k
     }
-    if (coords.length >= 2) paths.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } })
+    if (run && run.length >= 2) bands[runBand]!.push(run)
   }
+  const paths: Feature<MultiLineString, { age: number }>[] = []
+  bands.forEach((lines, b) => {
+    if (lines.length) paths.push({ type: 'Feature', properties: { age: (b + 0.5) / SPILL_TRAIL_BANDS }, geometry: { type: 'MultiLineString', coordinates: lines } })
+  })
   return { particles: { type: 'FeatureCollection', features: particles }, paths: { type: 'FeatureCollection', features: paths } }
 }
 

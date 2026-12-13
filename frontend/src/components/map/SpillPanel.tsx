@@ -7,7 +7,7 @@
 import { Droplets, Loader2, X } from 'lucide-react'
 import { useState } from 'react'
 import type { SpillTraceSummary } from '../../api/client'
-import { formatDuration, SPILL_AGE_RAMP, spillShares, type SpillGroup } from '../../lib/spill'
+import { formatDuration, SPILL_AGE_RAMP, SPILL_TRAIL_RAMP, spillShares, type SpillGroup } from '../../lib/spill'
 import { Button } from '../ui/Button'
 import { Switch } from '../ui/Switch'
 
@@ -31,6 +31,8 @@ export function SpillPanel({
   onToggleGroup,
   color = 'where',
   onColorChange,
+  trail = 'full',
+  onTrailChange,
   running,
   error,
   summary,
@@ -50,6 +52,9 @@ export function SpillPanel({
   onToggleGroup?: (g: SpillGroup) => void
   color?: 'where' | 'age'
   onColorChange?: (c: 'where' | 'age') => void
+  /** Trails the whole way, or only the recent part while it plays (the whole way at the end). */
+  trail?: 'full' | 'recent'
+  onTrailChange?: (t: 'full' | 'recent') => void
   running: boolean
   error: string | null
   summary: SpillTraceSummary | null
@@ -217,6 +222,23 @@ export function SpillPanel({
           <div className="mt-2.5 flex items-center gap-2 text-[11px] text-muted">
             <GroupToggle group="paths" hidden={hiddenGroups} onToggle={onToggleGroup} dot="line" label="Paths" />
             <span className="flex-1" />
+            <select
+              aria-label="Show paths"
+              className="h-6 rounded-md border border-border-strong bg-elevated px-1 text-[11px] text-fg"
+              value={trail}
+              disabled={hiddenGroups?.has('paths')}
+              onChange={(e) => onTrailChange?.(e.target.value === 'recent' ? 'recent' : 'full')}
+            >
+              <option value="full">the whole way</option>
+              <option value="recent">recent only, while playing</option>
+            </select>
+          </div>
+          {!hiddenGroups?.has('paths') && (
+            <AgeRamp colors={SPILL_TRAIL_RAMP} label="Paths, by time since release" span={span} />
+          )}
+          <div className="mt-2.5 flex items-center gap-2 text-[11px] text-muted">
+            <span className="text-fg-soft">Particles</span>
+            <span className="flex-1" />
             Colour
             <select
               aria-label="Colour particles by"
@@ -228,18 +250,24 @@ export function SpillPanel({
               <option value="age">by time since release</option>
             </select>
           </div>
-          {color === 'age' && (
-            <div className="mt-1.5 text-[11px] text-muted">
-              <div className="h-2 rounded-sm" style={{ background: `linear-gradient(to right, ${SPILL_AGE_RAMP.join(', ')})` }} />
-              <div className="mt-0.5 flex justify-between">
-                <span>Just released</span>
-                <span>{formatDuration(span)}</span>
-              </div>
-            </div>
-          )}
+          {color === 'age' && <AgeRamp colors={SPILL_AGE_RAMP} span={span} />}
           <p className="mb-0 mt-2 text-[11px] text-muted">Play or scrub the time slider to watch it move. Click a dot to hide or show that group.</p>
         </div>
       )}
+    </div>
+  )
+}
+
+/** A colour ramp for time since release, with its ends labelled. */
+function AgeRamp({ colors, label, span }: { colors: readonly string[]; label?: string; span: number }) {
+  return (
+    <div className="mt-1.5 text-[11px] text-muted">
+      {label && <div className="mb-0.5">{label}</div>}
+      <div className="h-2 rounded-sm" style={{ background: `linear-gradient(to right, ${colors.join(', ')})` }} />
+      <div className="mt-0.5 flex justify-between">
+        <span>Just released</span>
+        <span>{formatDuration(span)}</span>
+      </div>
     </div>
   )
 }
@@ -269,7 +297,10 @@ function GroupToggle({
       className={`flex items-center gap-1.5 rounded px-0.5 text-left hover:text-fg ${off ? 'text-muted line-through opacity-60' : 'text-fg-soft'}`}
     >
       {dot === 'line' ? (
-        <span className={`inline-block h-0.5 w-3 rounded ${off ? 'bg-muted' : 'bg-orange-400'}`} />
+        <span
+          className={`inline-block h-0.5 w-3 rounded ${off ? 'bg-muted' : ''}`}
+          style={off ? undefined : { background: `linear-gradient(to right, ${SPILL_TRAIL_RAMP.join(', ')})` }}
+        />
       ) : (
         <span className={`inline-block h-2 w-2 rounded-full ${off ? 'border border-muted bg-transparent' : dot}`} />
       )}
