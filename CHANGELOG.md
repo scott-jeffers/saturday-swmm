@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**A new example: a tanker spill on Valley Creek; spills now pass through culverts**
+- Saturday-SWMM Online and the desktop library have **Valley Creek tanker spill**: a made-up accident on the Valley Creek 1D-2D model, run on to 17:00. A quarter of an hour into the 100-year cloudburst a tanker's load pours into the creek at Lincoln Highway in downtown Exton, and the example opens over Exton on the aerial photo with 1,000 tracked particles ready to play. The start page has a Spills filter (this example and Piney Point).
+- Spill tracking passes through culverts and other nodes tied to a single mesh vertex. OpenSWMM leaves their exchange with the mesh out of the saved coupling flows, so particles used to pile up at the first road: the tracker now takes those flows from the 1D results (a culvert inlet drains the cells around it at the node's inflow from outside the pipes, and an outfall onto the mesh pours its inflow back onto them).
+- A particle reaching an outfall that discharges onto the 2D surface carries on across the mesh instead of leaving the model.
+
 **Saved profiles travel with the project**
 - Saved profiles are kept in the project folder (`profiles.json`), like saved graphs, so they come with the project .zip and open on another computer or browser. Profiles this browser saved before are moved into the project the first time you open it. Online, a model with saved profiles is saved as a project .zip.
 - Opening another project now reloads its saved graphs and profiles instead of showing the previous project's.

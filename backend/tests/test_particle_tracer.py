@@ -308,6 +308,26 @@ def test_a_surcharged_manhole_puts_the_spill_on_the_street():
     assert (res.tri[-1] == cell).all()
 
 
+def test_a_culvert_ending_in_an_outfall_on_the_mesh_hands_the_spill_back_to_the_creek():
+    m = strip_mesh()
+    cell = int(m.locate(np.array([[210.0, 20.0]]))[0])
+    net = chain(cells={2: np.array([cell])})  # the outfall O discharges onto its cell
+    zero = np.zeros((m.triangle_count, 3))
+    d = np.ones(m.triangle_count)
+    up = np.zeros(m.triangle_count)
+    up[cell] = 1.0 / m.area[cell]
+    pf = PipeFrame(flow=np.array([1.0, 1.0]), speed=np.array([1.0, 1.0]), volume=np.zeros(3))
+    times = np.arange(0, 401, 100.0)
+    res = run_trace(
+        m, times, lambda k: (d, zero, up), Release(points=np.zeros((0, 2)), node=0, particles=20),
+        TraceSettings(dispersion=Dispersion(kind="none")), network=net, pipe_frame=lambda k: pf,
+    )
+    # 200 m of pipe at 1 m/s, then back on the surface below the culvert, not out of the model.
+    assert (res.state[-1] == ACTIVE).all()
+    assert (res.tri[-1] == cell).all()
+    assert res.outfall_exits == {}
+
+
 def test_an_inlet_takes_surface_water_into_the_pipes():
     m = strip_mesh()
     cell = int(m.locate(np.array([[10.0, 20.0]]))[0])

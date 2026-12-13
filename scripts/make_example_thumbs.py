@@ -79,8 +79,9 @@ GW_DEPTH_BANDS = ((-1, 0.25, "#1e3a8a"), (0.25, 1.5, "#1d4ed8"), (1.5, 4.0, "#38
 # Peak share of a released pollutant (log scale, as on the map): a part in a million to undiluted.
 WQ_BANDS = ((1e-6, 1e-4, "#0030ff"), (1e-4, 1e-3, "#00b0ff"), (1e-3, 1e-2, "#30e8b0"), (1e-2, 1e-1, "#d8f030"), (1e-1, 99, "#ff9000"))
 
-def draw_flood(ss2d, inp, name, extra=None, bands=FLOOD_BANDS, triangles=False, peak="min"):
-    """Peak flood depths (or an extra variable's envelope) from a viewer 2D package, over the network, cropped to the mesh."""
+def draw_flood(ss2d, inp, name, extra=None, bands=FLOOD_BANDS, triangles=False, peak="min", spill=None):
+    """Peak flood depths (or an extra variable's envelope) from a viewer 2D package, over the network, cropped to the mesh.
+    ``spill``: a saved spill's path prefix; every cell its particles reach is marked on top."""
     if not ss2d.exists():
         print(name, "skipped: no", ss2d.name); return
     import gzip, json, struct
@@ -148,6 +149,14 @@ def draw_flood(ss2d, inp, name, extra=None, bands=FLOOD_BANDS, triangles=False, 
                 if all(0 <= a <= W and 0 <= b <= H for a, b in pts):
                     segs.append("M" + "L".join(f"{a:g} {b:g}" for a, b in pts))
     o.append(f'<path d="{"".join(segs)}" stroke="#334155" stroke-opacity="0.55" stroke-width="0.7" fill="none"/>')
+    if spill:
+        # The spill's path: every cell its particles were in, as on the map's particle colours.
+        meta = json.loads(pathlib.Path(f"{spill}.spill.json").read_text())["summary"]
+        fr = gzip.open(f"{spill}.spill.bin.gz").read()
+        tri = np.frombuffer(fr, "<i4", meta["frame_count"] * meta["particle_count"], 0)
+        seen = np.unique(tri[tri >= 0])
+        cells = sorted({T(p) for p in c[seen]})
+        o.append('<g fill="#f97316" stroke="#7c2d12" stroke-width="0.3">' + "".join(f'<circle cx="{a:g}" cy="{b_:g}" r="1.3"/>' for a, b_ in cells) + "</g>")
     o.append("</svg>")
     (OUT / f"{name}.svg").write_text("".join(o))
     print(name, int((env >= 0.05).sum()) if not extra else f"{extra} envelope", "cells")
@@ -213,6 +222,7 @@ draw(EX / "storage-lid/storage-lid.inp", "storage-lid")
 draw(EX / "green-roof/green-roof.inp", "green-roof")
 draw_flood(EX / "exton-2d/exton-2d.ss2d.gz", EX / "exton-2d/exton-2d.inp", "exton-2d")
 draw_flood(EX / "valley-creek/valley-creek.ss2d.gz", EX / "valley-creek/valley-creek.inp", "valley-creek")
+draw_flood(EX / "valley-creek-spill/valley-creek-spill.ss2d.gz", EX / "valley-creek-spill/valley-creek-spill.inp", "valley-creek-spill", spill=EX / "valley-creek-spill/valley-creek-spill")
 draw_flood(EX / "norfolk-coastal/norfolk-coastal.ss2d.gz", EX / "norfolk-coastal/norfolk-coastal.inp", "norfolk-coastal")
 draw_flood(EX / "philly-rivers/philly-rivers.ss2d.gz", EX / "philly-rivers/philly-rivers.inp", "philly-rivers", bands=RIVER_BANDS)
 draw_flood(EX / "philly-citywide/philly-citywide.ss2d.gz", EX / "philly-citywide/philly-citywide.inp", "philly-citywide", bands=RIVER_BANDS)
