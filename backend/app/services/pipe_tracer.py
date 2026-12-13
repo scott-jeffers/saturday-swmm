@@ -5,7 +5,8 @@ A particle in a link moves along it at the link's saved velocity, in the
 direction of its flow. At a node it leaves by one of the ways water is leaving
 the node at that moment, picked in proportion to the flow: down a link, up
 onto the 2D surface where the node overflows into a mesh cell, or out of the
-model at an outfall. A node holding water (a storage unit, or a flooded
+model at an outfall. An outfall that discharges onto the mesh (a culvert's
+outlet on a 2D creek) puts the particle back on the surface instead. A node holding water (a storage unit, or a flooded
 junction) is treated as fully mixed: the particle waits there an exponential
 time with mean volume ÷ outflow.
 
@@ -184,6 +185,20 @@ class PipeWalker:
             for _ in range(10_000):
                 if self.link[i] < 0 and net.outfall[self.node[i]] and self.arrived[i]:
                     nd = int(self.node[i])
+                    onto = net.node_cells.get(nd)
+                    if onto is not None and len(onto):
+                        # An outfall onto the 2D surface (a culvert's end, a storm outfall on the
+                        # creek): the water goes on across the mesh, and the particle with it.
+                        w = np.maximum(up[onto], 0.0)
+                        pick = self.rng.random() * float(w.sum())
+                        j = int(np.searchsorted(np.cumsum(w), pick, side="right")) if w.sum() > 0 else int(self.rng.integers(len(onto)))
+                        cell = int(onto[min(j, len(onto) - 1)])
+                        surfaced.append(i)
+                        cells.append(cell)
+                        where.append(self._random_point_in(cell))
+                        self.link[i] = -1
+                        self.node[i] = -1
+                        break
                     outfall.append(i)
                     self.outfall_counts[nd] = self.outfall_counts.get(nd, 0) + 1
                     break

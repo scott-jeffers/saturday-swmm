@@ -78,6 +78,7 @@ class _Pipes:
     network: PipeNetwork
     frame: Any  # k -> PipeFrame
     reason: Optional[str] = None
+    extra: Any = None  # k -> cell ↔ pipe flow (m/s) the coupling output leaves out, or None
 
 
 class ParticleTraceService:
@@ -205,6 +206,52 @@ class ParticleTraceService:
             for c, cand in cell_nodes.items():
                 for k in cand:
                     node_cells.setdefault(k, []).append(c)
+            # Nodes tied to a mesh vertex whose exchange the engine leaves out of the coupling
+            # output (on Valley Creek, every culvert: the inlet drains the creek above the road,
+            # the outlet, an outfall, pours back onto it below). Their flow comes from the 1D
+            # results instead, spread over the cells around the vertex: see ``extra`` below.
+            silent: dict[int, list[int]] = {}
+            heard = set(node_cells)
+            by_vertex: dict[int, list[int]] = {}
+            for v, nid in vertex_node.items():
+                k = nindex.get(nid)
+                if k is not None and k not in heard:
+                    by_vertex.setdefault(int(v), []).append(k)
+            if by_vertex:
+                touch = np.isin(mesh.tri, np.fromiter(by_vertex, dtype=np.int64)).any(axis=1)
+                for c in np.flatnonzero(touch).tolist():
+                    for v in mesh.tri[c].tolist():
+                        for k in by_vertex.get(int(v), []):
+                            if c not in silent.setdefault(k, []):
+                                silent[k].append(c)
+            for k, cs in silent.items():
+                node_cells.setdefault(k, []).extend(cs)
+                if not outfall[k]:
+                    for c in cs:
+                        cell_nodes.setdefault(c, [k])
+            silent_nodes = np.fromiter(silent, dtype=np.int64, count=len(silent))
+            silent_cells = [np.asarray(silent[int(k)], dtype=np.int64) for k in silent_nodes]
+            silent_area = np.array([float(mesh.area[c].sum()) for c in silent_cells])
+            fill_cache: dict[int, np.ndarray] = {}
+
+            def extra(k: int) -> Optional[np.ndarray]:
+                """Cell ↔ pipe flow (m/s, + onto the surface) at the silent nodes at frame k."""
+                if not len(silent_nodes):
+                    return None
+                if k not in fill_cache:
+                    lat = np.asarray(out.node_result(k, OutNodeVar.LATERAL_INFLOW), dtype=np.float64) * q_si
+                    tot = np.asarray(out.node_result(k, OutNodeVar.TOTAL_INFLOW), dtype=np.float64) * q_si
+                    add = np.zeros(mesh.triangle_count)
+                    for j, k_ in enumerate(silent_nodes.tolist()):
+                        # An outfall pours all it takes in onto the mesh; any other node takes in
+                        # from the mesh what reaches it from outside the pipes.
+                        q = tot[k_] if outfall[k_] else -max(lat[k_], 0.0)
+                        if q and silent_area[j] > 0:
+                            add[silent_cells[j]] += q / silent_area[j]
+                    fill_cache[k] = add
+                    fill_cache.pop(k - 3, None)
+                return fill_cache[k]
+
             net = PipeNetwork(
                 node_ids=node_ids,
                 link_ids=link_ids,
@@ -230,7 +277,7 @@ class ParticleTraceService:
                     cache.pop(k - 3, None)
                 return cache[k]
 
-            return _Pipes(net, frame), None
+            return _Pipes(net, frame, extra=extra), None
         except Exception as exc:
             try:
                 out.close()
@@ -279,15 +326,18 @@ class ParticleTraceService:
             if flux.shape[-1] != 3:
                 raise HTTPException(status_code=400, detail="Spill tracking works on triangle meshes.")
 
+            pipes, pipes_reason = self._pipes(handle, mesh, m_per, inp_path, out_path, len(raw_t))
+
             def frame(k: int):
                 c = np.asarray(coupling[k], dtype=np.float64) if coupling is not None else None
+                more = pipes.extra(k) if pipes is not None and pipes.extra is not None else None
+                if c is not None and more is not None:
+                    c = c + more
                 return (
                     np.asarray(depth[k], dtype=np.float64),
                     np.asarray(flux[k], dtype=np.float64),
                     c,
                 )
-
-            pipes, pipes_reason = self._pipes(handle, mesh, m_per, inp_path, out_path, len(raw_t))
             release_node: Optional[int] = None
             if node:
                 if pipes is None:

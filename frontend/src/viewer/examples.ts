@@ -49,6 +49,8 @@ export const EXAMPLES = {
   tpa: ['tampa-bay-piney-point/tampa-bay-piney-point.inp', 'tampa-bay-piney-point/tampa-bay-piney-point.rpt', 'tampa-bay-piney-point/tampa-bay-piney-point.out', 'tampa-bay-piney-point/tampa-bay-piney-point.ss2d.gz'],
   // The whole Valley Creek watershed: every county storm sewer, creek and culvert on a 2D surface.
   vc: ['valley-creek/valley-creek.inp', 'valley-creek/valley-creek.rpt', 'valley-creek/valley-creek.out', 'valley-creek/valley-creek.ss2d.gz'],
+  // The same watershed and storm, run longer: a tanker spill at US 202 tracked down the creek to Downingtown.
+  vcs: ['valley-creek-spill/valley-creek-spill.inp', 'valley-creek-spill/valley-creek-spill.rpt', 'valley-creek-spill/valley-creek-spill.out', 'valley-creek-spill/valley-creek-spill.ss2d.gz'],
   slid: ['storage-lid/storage-lid.inp', 'storage-lid/storage-lid-pond.rpt', 'storage-lid/storage-lid-pond.out', 'storage-lid/storage-lid-passive.rpt', 'storage-lid/storage-lid-passive.out', 'storage-lid/storage-lid.rpt', 'storage-lid/storage-lid.out'],
   // The 10-year run last, so it opens as the current run (Design checks read it).
   tour: ['tools-tour/tools-tour.inp', 'tools-tour/tools-tour-year.rpt', 'tools-tour/tools-tour-year.out', 'tools-tour/tools-tour-100yr.rpt', 'tools-tour/tools-tour-100yr.out', 'tools-tour/tools-tour-2yr.rpt', 'tools-tour/tools-tour-2yr.out', 'tools-tour/tools-tour.rpt', 'tools-tour/tools-tour.out'],
@@ -62,6 +64,7 @@ export const EXAMPLES = {
  */
 export const SAVED_SPILLS: Record<string, string> = {
   'norfolk-coastal.rpt': 'norfolk-coastal/norfolk-coastal',
+  'valley-creek-spill.rpt': 'valley-creek-spill/valley-creek-spill',
 }
 
 /** Each example's coordinate system: Bellinge is ETRS89 / UTM 32N, the Pennsylvania ones Pennsylvania South (ft). */
@@ -82,6 +85,7 @@ export const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   phr: 'EPSG:2272',
   phc: 'EPSG:2272',
   vc: 'EPSG:2272',
+  vcs: 'EPSG:2272',
   ahv: 'EPSG:2264',
   tpa: 'EPSG:2237',
 }
@@ -158,6 +162,11 @@ export const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>>
     { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: false, opacity: 0.5 },
     { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
   ],
+  vcs: [
+    { file: 'valley-creek-spill/gis/places.geojson', name: 'The crash and the creek’s road crossings', visible: true, style: { color: '#111827', point_radius: 4, label_field: 'name' } },
+    { file: 'valley-creek/gis/watershed.geojson', name: 'Valley Creek watershed (USGS StreamStats)', visible: true, style: { color: '#0ea5e9', fill_opacity: 0, line_width: 2 } },
+    { file: 'valley-creek/gis/culverts_found_on_lidar.geojson', name: 'Culverts found on the lidar (not in the GIS data)', visible: false, style: { color: '#f59e0b', line_width: 4, label_field: 'id' } },
+  ],
   tpa: [
     { file: 'tampa-bay-piney-point/gis/places.geojson', name: 'Port Manatee, Piney Point and the NOAA tide gauges', visible: true, style: { color: '#111827', point_radius: 4, label_field: 'name' } },
   ],
@@ -170,11 +179,14 @@ export const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>>
 
 /**
  * How some examples open on the map, as a share link would set it: the Piney Point release
- * is coloured by its pollutant over the aerial photo, as the USF animations showed it.
+ * is coloured by its pollutant over the aerial photo, as the USF animations showed it, and the
+ * Valley Creek spill opens over Exton at the moment of the crash.
  */
 export const EXAMPLE_VIEW: Partial<Record<keyof typeof EXAMPLES, ShareMapState>> = {
   // It opens at the end of the release (9 April, 00:00): press play to watch it leave the bay.
   tpa: { sv: 'wq', p: { bm: 'satellite' }, f: { md: true }, t: 87 },
+  // Over Exton on the aerial photo, at the crash (11:45): press play to follow the spill down the valley.
+  vcs: { c: [-75.6355, 40.0213, 13.7, 0, 0], p: { bm: 'satellite' }, f: { md: true }, h: ['junction', 'outfall', 'subcatchment', 'orifice', 'weir'], t: 8 },
 }
 
 /**

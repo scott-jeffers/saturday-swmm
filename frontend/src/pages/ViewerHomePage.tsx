@@ -53,6 +53,11 @@ const EXAMPLE_CARDS: { key: ExampleKey; thumb: string; title: string; place: str
     tags: ['Whole watershed', 'All county pipes', 'Creeks in 2D', '2D surface mesh', 'Lidar terrain', 'OpenSWMM 6'],
   },
   {
+    key: 'vcs', thumb: 'valley-creek-spill', title: 'Valley Creek tanker spill', place: 'Exton, Pennsylvania, United States', size: 'About 41 MB',
+    about: 'A made-up accident on the Valley Creek 1D-2D model. A quarter of an hour into a 100-year cloudburst, a tanker overturns on Lincoln Highway in downtown Exton and its load pours into the creek. Press play to follow 1,000 particles of it down the flooding valley and through the road culverts. A third end up held in a detention basin and a culvert, most of the rest pool where the creek backs up above the US 30 bypass, and the first few slip through by 5 pm.',
+    tags: ['Spill tracking', 'Particles on the 2D surface', 'Through culverts in 1D', 'Whole watershed', 'OpenSWMM 6'],
+  },
+  {
     key: 'phr', thumb: 'philly-rivers', title: 'Philadelphia’s two rivers', place: 'Philadelphia, United States', size: 'About 12 MB',
     about: 'The Delaware from the airport to Torresdale and the Schuylkill from its mouth to Manayunk on a spring tide, built for looks: real channel depths from USGS topobathy, the Philadelphia tide gauge and the Penn’s Landing tidal flow. Press play to watch the flood run up through the whole city, turn at high water and ebb back out, while the Schuylkill pours over the Fairmount Dam.',
     tags: ['2D surface mesh', 'Tidal rivers', 'Water look', 'MeshKit mesh', 'OpenSWMM 6'],
@@ -116,6 +121,7 @@ const EXAMPLE_FILTERS: { id: string; label: string; test: (tags: string[]) => bo
   { id: '2d', label: '2D flooding', test: (t) => t.some((x) => /2D/.test(x)) },
   { id: '1d', label: 'Pipe networks', test: (t) => !t.some((x) => /2D/.test(x)) },
   { id: 'coast', label: 'Tides and coasts', test: (t) => t.some((x) => /Tidal|Sea level/.test(x)) },
+  { id: 'spill', label: 'Spills', test: (t) => t.some((x) => /Spill|Water quality/.test(x)) },
   { id: 'lid', label: 'Green infrastructure', test: (t) => t.some((x) => /LID|roof/i.test(x)) },
 ]
 

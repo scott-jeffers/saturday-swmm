@@ -91,6 +91,8 @@ examples/Exton_Stormwater/source/roads.geojson
 examples/Valley_Creek/source/*.tif
 examples/Valley_Creek/source/roads.geojson
 examples/Valley_Creek/Valley_Creek_1D.inp
+# Written by each 2D run (which node each mesh vertex is tied to).
+examples/**/.*.2d-coupling.json
 *.hsf
 
 # Project GIS uploads / previews (local only; large DEM/shapefile data)
@@ -109,6 +111,7 @@ examples/Valley_Creek/Valley_Creek_1D.inp
 !frontend/public/examples/blue-green-roof/gis/
 !frontend/public/examples/norfolk-coastal/gis/
 !frontend/public/examples/tampa-bay-piney-point/gis/
+!frontend/public/examples/valley-creek-spill/gis/
 !frontend/public/examples/exton/gis/
 !frontend/public/examples/valley-creek/gis/
 !frontend/public/examples/drexel/gis/
@@ -192,6 +195,9 @@ dist-viewer/
 !frontend/public/examples/tampa-bay-piney-point/
 !frontend/public/examples/tampa-bay-piney-point/*.out
 !frontend/public/examples/tampa-bay-piney-point/*.rpt
+!frontend/public/examples/valley-creek-spill/
+!frontend/public/examples/valley-creek-spill/*.out
+!frontend/public/examples/valley-creek-spill/*.rpt
 
 
 # Runs of a scenario under a library storm (made by the app)
