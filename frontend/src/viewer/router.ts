@@ -402,6 +402,19 @@ function readGraphs(): unknown[] {
   }
 }
 
+/** Saved profiles, like saved graphs: a file in the project folder (profiles.json). */
+const PROFILES_FILE = 'profiles.json'
+function readProfiles(): unknown[] {
+  const f = getProject()?.projectFiles?.[PROFILES_FILE]
+  if (!f) return []
+  try {
+    const j = JSON.parse(new TextDecoder().decode(f)) as { profiles?: unknown }
+    return Array.isArray(j.profiles) ? j.profiles.filter((x) => x && typeof x === 'object') : []
+  } catch {
+    return []
+  }
+}
+
 /** The worst case over several runs: for every element and column, the largest value any run
  *  gave and which run gave it. Mirrors run_archive_service.envelope_of. */
 export function envelope(ids: string[], limit = 2000) {
@@ -549,6 +562,8 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
           return ok(projectInfo())
         case '/api/projects/graphs':
           return ok({ graphs: readGraphs() })
+        case '/api/projects/profiles':
+          return ok({ profiles: readProfiles() })
         case '/api/projects/files':
           return ok({ files: projectInfo()!.files.map((name) => ({ name, size: 0 })) })
         case '/api/model/network':
@@ -795,6 +810,13 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
       const keep = graphs.filter((g) => g && typeof g === 'object')
       if (keep.length || p.projectFiles?.[GRAPHS_FILE]) await setProjectFile(GRAPHS_FILE, new TextEncoder().encode(JSON.stringify({ version: 1, graphs: keep }, null, 1) + '\n'))
       return ok({ graphs: keep })
+    }
+    if (p && method === 'PUT' && path === '/api/projects/profiles') {
+      const profiles = (body as { profiles?: unknown })?.profiles
+      if (!Array.isArray(profiles)) return err(400, 'profiles must be a list')
+      const keep = profiles.filter((x) => x && typeof x === 'object')
+      if (keep.length || p.projectFiles?.[PROFILES_FILE]) await setProjectFile(PROFILES_FILE, new TextEncoder().encode(JSON.stringify({ version: 1, profiles: keep }, null, 1) + '\n'))
+      return ok({ profiles: keep })
     }
     if (method === 'PUT' && path === '/api/projects/crs') {
       const code = String((body as { crs?: string })?.crs ?? '').trim()

@@ -14,6 +14,8 @@ export function invalidateProjectQueries(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: ['series'] })
   void queryClient.invalidateQueries({ queryKey: ['map-series'] })
   void queryClient.invalidateQueries({ queryKey: ['profile'] })
+  void queryClient.invalidateQueries({ queryKey: ['saved-graphs'] })
+  void queryClient.invalidateQueries({ queryKey: ['saved-profiles'] })
   void queryClient.invalidateQueries({ queryKey: ['2d-mesh'] })
   void queryClient.invalidateQueries({ queryKey: ['2d-info'] })
   void queryClient.invalidateQueries({ queryKey: ['gis-layers'] })
