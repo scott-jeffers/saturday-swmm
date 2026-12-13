@@ -139,7 +139,7 @@
 
   /* tour: a row of chapters over one wide screen */
   .tour { margin-top: 34px; display: flex; flex-direction: column; }
-  .chapters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 28px; margin-bottom: 22px; }
+  .chapters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px 28px; margin-bottom: 22px; }
   .chapter { position: relative; display: block; width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0;
              padding: 16px 0 4px; cursor: pointer; align-self: start; }
   .chapter::before, .chapter::after { content: ""; position: absolute; left: 0; top: 0; height: 3px; border-radius: 2px; }
@@ -177,6 +177,7 @@
     <a href="/app/">Online</a>
     <a href="/manual/">Manual</a>
 <a href="#tour">Tour</a>
+    <a href="#new">New</a>
     <a href="#engines">Engines</a>
     <a href="#start">Get started</a>
     <a href="#features">Features</a>
@@ -243,6 +244,56 @@
       <div class="screen" id="tour-screen" role="tabpanel" aria-labelledby="ch-edit">
         <video id="tour-video" muted playsinline preload="none" poster="/media/edit.jpg">
           <source src="/media/edit.mp4" type="video/mp4">
+        </video>
+        <button class="play" type="button" hidden aria-label="Play this chapter"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></span></button>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" id="new" aria-labelledby="new-title">
+    <h2 id="new-title">New lately</h2>
+    <p class="intro">Spills you can follow, tides, flood hazard and an old SWMM 4 deck brought back to life. All recorded in Saturday-SWMM Online.</p>
+    <div class="tour">
+      <div class="chapters" role="tablist" aria-label="New features">
+        <button class="chapter" role="tab" id="new-spill" aria-controls="new-screen" aria-selected="true" data-src="/media/spill.mp4" data-poster="/media/spill.jpg">
+          <h3>Follow a spill down the creek</h3>
+          <p>A made-up tanker spill at US 202 rides a 100-year cloudburst down Valley Creek. Trails are see-through and darken with age; switch to a comet tail to see only the recent path.</p>
+          <span class="where">On the Valley Creek spill example</span>
+        </button>
+        <button class="chapter" role="tab" id="new-king-tide" aria-controls="new-screen" aria-selected="false" data-src="/media/king-tide.mp4" data-poster="/media/king-tide.jpg">
+          <h3>King tide up the storm drain</h3>
+          <p>Seawater pushes in at an outfall, rides the pipes inland and bubbles out of the inlets onto the street, then drains back as the tide falls. Purple is in the pipes, orange on the street.</p>
+          <span class="where">On the Norfolk coastal example</span>
+        </button>
+        <button class="chapter" role="tab" id="new-tampa-bay" aria-controls="new-screen" aria-selected="false" data-src="/media/tampa-bay.mp4" data-poster="/media/tampa-bay.jpg">
+          <h3>A whole bay on the tides</h3>
+          <p>The Piney Point release of April 2021, carried by three weeks of tides across Tampa Bay on a 47,849-cell 2D mesh.</p>
+          <span class="where">On the Tampa Bay example</span>
+        </button>
+        <button class="chapter" role="tab" id="new-hazard-section" aria-controls="new-screen" aria-selected="false" data-src="/media/hazard-section.mp4" data-poster="/media/hazard-section.jpg">
+          <h3>Flood hazard and cross-sections</h3>
+          <p>Colour the 2D surface by flood hazard class, add depth contours and velocity arrows, then draw a line to see ground and water across the valley.</p>
+          <span class="where">On the Exton 2D example</span>
+        </button>
+        <button class="chapter" role="tab" id="new-trace-lasso" aria-controls="new-screen" aria-selected="false" data-src="/media/trace-lasso.mp4" data-poster="/media/trace-lasso.jpg">
+          <h3>Where the water comes from</h3>
+          <p>Right-click an outfall to see which pipes feed it, by share of flow and travel time. Then lasso a group of manholes to change them all at once.</p>
+          <span class="where">On the Drexel campus model</span>
+        </button>
+        <button class="chapter" role="tab" id="new-inspector" aria-controls="new-screen" aria-selected="false" data-src="/media/inspector.mp4" data-poster="/media/inspector.jpg">
+          <h3>Results first</h3>
+          <p>Click a pipe or a manhole and the inspector leads with how it did: peak flow in cfs, how full it got, and the whole run in a sparkline. A quick graph opens over the map.</p>
+          <span class="where">On the Drexel campus model</span>
+        </button>
+        <button class="chapter" role="tab" id="new-library" aria-controls="new-screen" aria-selected="false" data-src="/media/library.mp4" data-poster="/media/library.jpg">
+          <h3>Old decks, running again</h3>
+          <p>Bob Dickinson’s library includes 170 old SWMM 4 EXTRAN models converted to SWMM 5. Search for one, open it and run it, all in the browser.</p>
+          <span class="where">In the model library</span>
+        </button>
+      </div>
+      <div class="screen" id="new-screen" role="tabpanel" aria-labelledby="new-spill">
+        <video muted playsinline preload="none" poster="/media/spill.jpg">
+          <source src="/media/spill.mp4" type="video/mp4">
         </video>
         <button class="play" type="button" hidden aria-label="Play this chapter"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></span></button>
       </div>
@@ -386,37 +437,39 @@
   if (reduce) { hb.hidden = false; syncHero(); }
   inView(hs, () => { if (!heroPaused) hv.play().catch(() => { hb.hidden = false; }); }, () => hv.pause());
 
-  /* tour */
-  const tv = document.getElementById("tour-video"), ts = document.getElementById("tour-screen");
-  const tabs = [...document.querySelectorAll(".chapter")];
-  const tb = playBtn(ts, tv);
-  let cur = 0, visible = false, started = false;
-  const select = (i, autoplay) => {
-    cur = (i + tabs.length) % tabs.length;
-    tabs.forEach((t, k) => { t.setAttribute("aria-selected", String(k === cur)); t.tabIndex = k === cur ? 0 : -1; t.style.setProperty("--p", 0); });
-    const t = tabs[cur];
-    ts.setAttribute("aria-labelledby", t.id);
-    tv.poster = t.dataset.poster; tv.src = t.dataset.src; tv.load();
-    if (autoplay) tv.play().catch(() => { tb.hidden = false; });
-  };
-  tabs.forEach((t, i) => {
-    t.addEventListener("click", () => { tb.hidden = true; select(i, true); started = true; });
-    t.addEventListener("keydown", (e) => {
-      const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
-      if (!d) return;
-      e.preventDefault(); select(cur + d, !reduce); tabs[cur].focus();
+  /* tours: each .tour has chapter tabs and one screen */
+  document.querySelectorAll(".tour").forEach((tour) => {
+    const ts = tour.querySelector(".screen"), tv = ts.querySelector("video");
+    const tabs = [...tour.querySelectorAll(".chapter")];
+    const tb = playBtn(ts, tv);
+    let cur = 0, visible = false, started = false;
+    const select = (i, autoplay) => {
+      cur = (i + tabs.length) % tabs.length;
+      tabs.forEach((t, k) => { t.setAttribute("aria-selected", String(k === cur)); t.tabIndex = k === cur ? 0 : -1; t.style.setProperty("--p", 0); });
+      const t = tabs[cur];
+      ts.setAttribute("aria-labelledby", t.id);
+      tv.poster = t.dataset.poster; tv.src = t.dataset.src; tv.load();
+      if (autoplay) tv.play().catch(() => { tb.hidden = false; });
+    };
+    tabs.forEach((t, i) => {
+      t.addEventListener("click", () => { tb.hidden = true; select(i, true); started = true; });
+      t.addEventListener("keydown", (e) => {
+        const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+        if (!d) return;
+        e.preventDefault(); select(cur + d, !reduce); tabs[cur].focus();
+      });
     });
+    tv.addEventListener("timeupdate", () => { if (tv.duration) tabs[cur].style.setProperty("--p", (tv.currentTime / tv.duration).toFixed(3)); });
+    tv.addEventListener("play", () => { tb.hidden = true; });
+    tv.addEventListener("ended", () => { tabs[cur].style.setProperty("--p", 1); if (!reduce && visible) select(cur + 1, true); });
+    if (reduce) tb.hidden = false;
+    inView(ts, () => {
+      visible = true;
+      if (reduce) return;
+      if (!started) { started = true; tv.preload = "auto"; }
+      tv.play().catch(() => { tb.hidden = false; });
+    }, () => { visible = false; tv.pause(); });
   });
-  tv.addEventListener("timeupdate", () => { if (tv.duration) tabs[cur].style.setProperty("--p", (tv.currentTime / tv.duration).toFixed(3)); });
-  tv.addEventListener("play", () => { tb.hidden = true; });
-  tv.addEventListener("ended", () => { tabs[cur].style.setProperty("--p", 1); if (!reduce && visible) select(cur + 1, true); });
-  if (reduce) tb.hidden = false;
-  inView(ts, () => {
-    visible = true;
-    if (reduce) return;
-    if (!started) { started = true; tv.preload = "auto"; }
-    tv.play().catch(() => { tb.hidden = false; });
-  }, () => { visible = false; tv.pause(); });
 })();
 </script>
 </body>
