@@ -15,6 +15,8 @@ DEFAULT_PROJECT_CRS = "EPSG:25832"
 SETTINGS_NAME = ".saturday-swmm.json"
 # Saved graphs (Graphs tab): kept in the project folder so they travel with it.
 GRAPHS_NAME = "graphs.json"
+# Saved profiles (Profile view): start, end and via nodes of each route.
+PROFILES_NAME = "profiles.json"
 # "auto": EPA SWMM 5.2 (the reference engine) for 1D models; OpenSWMM 6 only
 # when the model needs its 2D surface. OpenSWMM 6 is still pre-release.
 DEFAULT_SIMULATION_ENGINE = "auto"
@@ -148,6 +150,26 @@ class ProjectService:
         if not keep and not path.is_file():
             return []
         atomic_write_text(path, json.dumps({"version": 1, "graphs": keep}, indent=1) + "\n")
+        return keep
+
+    def get_profiles(self) -> list[Any]:
+        """The project's saved profiles (name, start, end, via); kept in profiles.json."""
+        path = self.require_root() / PROFILES_NAME
+        if not path.is_file():
+            return []
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return []
+        items = data.get("profiles") if isinstance(data, dict) else None
+        return [p for p in items if isinstance(p, dict)] if isinstance(items, list) else []
+
+    def set_profiles(self, profiles: list[Any]) -> list[Any]:
+        path = self.require_root() / PROFILES_NAME
+        keep = [p for p in profiles if isinstance(p, dict)]
+        if not keep and not path.is_file():
+            return []
+        atomic_write_text(path, json.dumps({"version": 1, "profiles": keep}, indent=1) + "\n")
         return keep
 
     def get_crs(self) -> str:

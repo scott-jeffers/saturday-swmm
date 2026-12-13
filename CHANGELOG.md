@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Saved profiles travel with the project**
+- Saved profiles are kept in the project folder (`profiles.json`), like saved graphs, so they come with the project .zip and open on another computer or browser. Profiles this browser saved before are moved into the project the first time you open it. Online, a model with saved profiles is saved as a project .zip.
+- Opening another project now reloads its saved graphs and profiles instead of showing the previous project's.
+
 **Results shows the water spilled onto the 2D surface; graph lines carry their names; a sparkline in the inspector**
 - On 1D-2D models the Results summary adds "Spilled onto the 2D surface" (the report's 2D Coupling Outflow) and renames the old figure "Flood volume above rims". The two answer different questions, which is why Graphs' system flooding volume (the spill to 2D) was much larger than Results' flood volume.
 - Graph panes with two to six series name each line at its right end, in the line's colour. Peak numbers near the right edge move below the line so they don't collide with those names.

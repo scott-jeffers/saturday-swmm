@@ -1423,6 +1423,9 @@ export const api = {
   /** Saved graphs (Graphs tab), kept in the project folder as graphs.json. */
   getGraphs: () => request<{ graphs: unknown[] }>('/api/projects/graphs'),
   putGraphs: (graphs: unknown[]) => request<{ graphs: unknown[] }>('/api/projects/graphs', { method: 'PUT', body: JSON.stringify({ graphs }) }),
+  /** Saved profiles (Profile view), kept in the project folder as profiles.json. */
+  getProfiles: () => request<{ profiles: unknown[] }>('/api/projects/profiles'),
+  putProfiles: (profiles: unknown[]) => request<{ profiles: unknown[] }>('/api/projects/profiles', { method: 'PUT', body: JSON.stringify({ profiles }) }),
   setProjectCrs: (crs: string) =>
     request<ProjectInfo>('/api/projects/crs', {
       method: 'PUT',

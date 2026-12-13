@@ -13,6 +13,7 @@ import type { ProfileLink, ProfileNode, ProfileResponse } from '../../api/client
 import { cn } from '../../lib/cn'
 import { downloadText, safeName, toCsv } from '../../lib/exportFiles'
 import { setPref, usePref } from '../../lib/prefs'
+import { useSavedProfiles } from '../../lib/savedProfiles'
 import { buildTracks, parseTracks, TRACK_H, TRACK_KINDS, tracksHeight, type TrackKind } from '../../lib/profileTracks'
 import { useResolvedTheme } from '../../lib/theme'
 import { MapContextMenu, type MenuItem } from '../map/MapContextMenu'
@@ -205,17 +206,7 @@ export function ProfileViewer({
   const [cursor, setCursor] = useState<number | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; target: Sel | null } | null>(null)
   const [savedMenu, setSavedMenu] = useState<{ x: number; y: number } | null>(null)
-  const savedPref = savedKey ? `profiles:${savedKey}` : 'profiles:'
-  const savedRaw = usePref(savedPref, '[]')
-  const saved = useMemo<{ name: string; start: string; end: string; via: string[] }[]>(() => {
-    try {
-      const v = JSON.parse(savedRaw)
-      return Array.isArray(v) ? v.filter((s) => s && typeof s.start === 'string' && typeof s.end === 'string') : []
-    } catch {
-      return []
-    }
-  }, [savedRaw])
-  const writeSaved = (list: typeof saved) => savedKey && setPref(savedPref, JSON.stringify(list))
+  const [saved, writeSaved] = useSavedProfiles(savedKey)
   const routeName = (a: string, b: string, v: string[]) => `${a} → ${b}${v.length ? ` via ${v.join(', ')}` : ''}`
   const currentSaved = saved.find((s) => s.start === start && s.end === end && (s.via ?? []).join(',') === via.join(','))
   const dragging = useRef(false)

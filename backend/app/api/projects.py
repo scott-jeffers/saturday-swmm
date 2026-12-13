@@ -99,6 +99,20 @@ def put_graphs(body: dict[str, Any]) -> dict[str, Any]:
     return {"graphs": project_service.set_graphs(graphs)}
 
 
+@router.get("/profiles")
+def get_profiles() -> dict[str, Any]:
+    """Saved profiles, kept in the project folder (profiles.json)."""
+    return {"profiles": project_service.get_profiles()}
+
+
+@router.put("/profiles")
+def put_profiles(body: dict[str, Any]) -> dict[str, Any]:
+    profiles = body.get("profiles")
+    if not isinstance(profiles, list):
+        raise HTTPException(status_code=400, detail="profiles must be a list")
+    return {"profiles": project_service.set_profiles(profiles)}
+
+
 @router.get("/package")
 def review_package():
     """The model, its results and a small manifest in one .zip for the browser viewer."""
