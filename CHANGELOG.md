@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**A quieter map, one Tools menu and a shorter right-click menu**
+- With results on the map, subcatchments are pale land with white edges, manholes are small grey dots that turn amber and then red (and grow) as they fill, and pipes use one blue that deepens and widens with flow. The fullest manholes draw on top.
+- The results legend is titled with the time it shows (or “Highest of the run”), shows manhole depth as growing dots and pipe flow as a tapering ramp.
+- The map's Measure button became a Tools menu: cross-section, measure distance or area, lasso select, trace flow, and (desktop, 2D) track the water in an area. The same tools are in search (Ctrl K) under Map tools.
+- The right-click menu is about half as long. Graph, Profile, Trace and Edit open to the side, the header shows how deep a manhole is (or the flow in a pipe) at the time shown, and the menu opens up or to the left near the edges of the screen so it never runs off.
+- The Exton examples no longer turn on the detention basins reference layer by default.
+
 **A lighter, calmer look, with cubic feet and cfs everywhere**
 - The app now opens in the light theme (the dark theme is still in the ≡ menu and in Preferences). The light palette is quieter: a soft grey-green page, white panels, one blue accent (#0A62C2) and a softer panel shadow.
 - Volumes read in cubic feet everywhere: Problems, Graphs, Runs and the worst-case summary show “1.05 million ft³” or “164,000 ft³” instead of Mgal or acre-feet. Units read as cfs, ft, ft/s, in and h instead of CFS, Feet and hours.

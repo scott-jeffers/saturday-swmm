@@ -10,28 +10,30 @@ export const MESH_DEPTH_COLORS = {
   max: '#ef4444',
 } as const
 
+/** Quiet grey while a manhole has room, amber as it fills, red at the top. */
 export const NODE_DEPTH_COLORS = {
-  zero: '#38bdf8',
-  q25: '#22c55e',
-  q60: '#eab308',
-  max: '#ef4444',
+  zero: '#9aa7b2',
+  q25: '#a8b3bc',
+  q60: '#f0a13a',
+  max: '#d4361f',
 } as const
 
+/** One blue, light to deep, so pipe flow never competes with the flooding colours. */
 export const LINK_FLOW_COLORS = {
-  /** Bright sky so zero/low flow stays visible on OSM and satellite */
-  zero: '#7dd3fc',
-  low: '#2563eb',
-  q25: '#06b6d4',
-  q50: '#22c55e',
-  q75: '#eab308',
-  max: '#dc2626',
+  zero: '#93b6dc',
+  low: '#7fa8d8',
+  q25: '#5f97d6',
+  q50: '#4a8fd6',
+  q75: '#0a62c2',
+  max: '#06305f',
 } as const
 
+/** Pale land to a muted green: runoff reads without shouting over the pipes. */
 export const RUNOFF_COLORS = {
-  zero: '#14532d',
-  q25: '#22c55e',
-  q60: '#eab308',
-  max: '#ef4444',
+  zero: '#d6e0d2',
+  q25: '#bcd2b5',
+  q60: '#8db98f',
+  max: '#4f8f62',
 } as const
 
 export function meshDepthCssGradient(): string {
@@ -160,15 +162,15 @@ export function linkFlowWidthExpr(flowMax: number): maplibregl.ExpressionSpecifi
     ['linear'],
     changeMode ? ['abs', ['coalesce', ['get', 'flow'], 0]] : ['coalesce', ['get', 'flow'], 0],
     0,
-    2.5,
+    1.4,
     max * 0.15,
-    3.5,
+    2,
     max * 0.4,
-    5.5,
+    2.8,
     max * 0.7,
-    8,
+    4,
     max,
-    12,
+    5.5,
   ]
 }
 
@@ -188,4 +190,11 @@ export function runoffColorExpr(runoffMax: number): maplibregl.ExpressionSpecifi
     max,
     RUNOFF_COLORS.max,
   ]
+}
+
+/** Junction size by depth: small and quiet when dry, larger as the water rises. */
+export function junctionDepthSizeExpr(depthMax: number): maplibregl.ExpressionSpecification {
+  const max = Math.max(depthMax, 0.001)
+  if (changeMode) return ['interpolate', ['linear'], ['abs', ['coalesce', ['get', 'depth'], 0]], 0, 0.5, max, 1.3] as maplibregl.ExpressionSpecification
+  return ['interpolate', ['linear'], ['coalesce', ['get', 'depth'], 0], 0, 0.45, max * 0.6, 0.85, max, 1.35] as maplibregl.ExpressionSpecification
 }

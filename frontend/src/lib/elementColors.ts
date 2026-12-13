@@ -12,7 +12,7 @@ export const ELEMENT_COLOR = {
   orifice: '#7c3aed',
   weir: '#ca8a04',
   outlet: '#ea580c',
-  subcatchment: '#16a34a',
+  subcatchment: '#a9bfa2',
   mesh: '#0e8fb5',
   timeseries: '#64748b',
 } as const

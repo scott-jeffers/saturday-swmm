@@ -7,6 +7,7 @@ import {
   meshDepthCssGradient,
   nodeDepthCssGradient,
   runoffCssGradient,
+  NODE_DEPTH_COLORS,
 } from '../../lib/resultsSymbology'
 import type { ReliefFit } from './layers/colorRelief'
 import { ReliefScale } from './ReliefScale'
@@ -206,7 +207,10 @@ export function MapLegend({
   counts,
   hideElementTypes = false,
   ground,
+  when,
 }: {
+  /** What moment the colours show, e.g. "At Jun 1, 12:35" or "Highest of the run". */
+  when?: string
   depthMax: number
   flowMax: number
   runoffMax: number
@@ -274,8 +278,7 @@ export function MapLegend({
   }
 
   return (
-    <LegendShell title="Results legend" width="w-48">
-      <p className="mb-2 text-[9px] text-muted">Click a max to set the color scale</p>
+    <LegendShell title={when ?? 'Results'} width="w-52">
       {ground && <GroundSection ground={ground} />}
       {show2dDepth && twodDepthMax != null && (
         <>
@@ -311,11 +314,12 @@ export function MapLegend({
           </>)}
         </>
       )}
-      <div className="mb-1 text-muted">Node depth{units ? ` (${units.len})` : ''}</div>
-      <div
-        className="mb-2 h-2 rounded-full"
-        style={{ background: nodeDepthCssGradient() }}
-      />
+      <div className="mb-1 text-muted">Manhole depth{units ? ` (${units.len})` : ''}</div>
+      <div className="mb-2 flex h-3 items-center justify-between" style={{ background: `${nodeDepthCssGradient()} center / 100% 3px no-repeat` }} aria-hidden>
+        {[5, 6, 7, 8, 10].map((d, i) => (
+          <span key={i} className="rounded-full border border-white" style={{ width: d, height: d, background: i < 2 ? NODE_DEPTH_COLORS.zero : i === 2 ? NODE_DEPTH_COLORS.q25 : i === 3 ? NODE_DEPTH_COLORS.q60 : NODE_DEPTH_COLORS.max }} />
+        ))}
+      </div>
       <div className="mb-3 flex justify-between text-[10px] text-muted">
         <span>0</span>
         <LegendMaxControl
@@ -327,10 +331,11 @@ export function MapLegend({
           onReset={() => setMax('depthMax', null)}
         />
       </div>
-      <div className="mb-1 text-muted">Link flow{units ? ` (${units.flow})` : ''}</div>
+      <div className="mb-1 text-muted">Pipe flow{units ? ` (${units.flow})` : ''}</div>
       <div
-        className="mb-2 h-2 rounded-full"
-        style={{ background: linkFlowCssGradient() }}
+        className="mb-2 h-2.5"
+        style={{ background: linkFlowCssGradient(), clipPath: 'polygon(0 45%, 100% 0, 100% 100%, 0 55%)' }}
+        aria-hidden
       />
       <div className="mb-3 flex justify-between text-[10px] text-muted">
         <span>0</span>
@@ -348,7 +353,7 @@ export function MapLegend({
         className="mb-2 h-2 rounded-full"
         style={{ background: runoffCssGradient() }}
       />
-      <div className="flex justify-between text-[10px] text-muted">
+      <div className="mb-2 flex justify-between text-[10px] text-muted">
         <span>0</span>
         <LegendMaxControl
           value={runoffMax}
@@ -359,6 +364,7 @@ export function MapLegend({
           onReset={() => setMax('runoffMax', null)}
         />
       </div>
+      <p className="text-[10px] text-muted">Click a top value to set the colour scale.</p>
     </LegendShell>
   )
 }
