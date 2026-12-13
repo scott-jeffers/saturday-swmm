@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPA SWMM 5 runs match EPA SWMM run directly**
+- EPA SWMM 5 runs now take every routing step as swmm5 does. Before, the app advanced the engine in chunks of about 43 seconds of simulated time to update its progress bar, and SWMM shortened its time step to land on each chunk's end. That changed peak depths where the hydraulics oscillate: on Bellinge, G70S010 peaked at 3.34 m in the app vs 2.95 m in EPA SWMM run directly, and G64F070 at 5.37 m vs 2.38 m. Results are now identical, byte for byte. On Bellinge a run takes about 8% longer.
+
 **3D pipes show how full they are**
 - With **3D pipes** on, the water inside each pipe is now cut flat at its level, so a half-full pipe shows a half-circle of water, and the surface slopes from one end to the other as the depths at the two manholes differ. Before, every wet pipe was drawn full with a fainter colour for less water.
 - After the OpenSWMM GUI's (SWMMVis) 3D pipe fullness.
