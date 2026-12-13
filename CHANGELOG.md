@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**The map stays put when the inspector opens**
+- Clicking a junction, conduit or other element no longer slides the map left. The inspector now floats over the map's right edge instead of taking width from it, and the map controls on that edge (Edit, Legend, readouts) step aside. If what you clicked ends up under the panel, the map pans just far enough to show it. Pin the inspector to dock it beside the map as before. Phones keep the bottom sheet.
+
 **Water quality on the 2D surface**
 - When an OpenSWMM 6 run carries a pollutant across the 2D mesh (a `[POLLUTANTS]` entry with `[2D_BOUNDARY_QUALITY]` or `[2D_INITIAL_QUALITY]` rows), the surface can be coloured by it: pick the pollutant's name in the Layers panel, where Flood depth is. It shows on a log scale, six powers of ten from the legend max (rounded up to a power of ten) down to one millionth of it, blue to red, as dye and tracer studies usually draw it. Click a cell for its concentration over the run. Saturday-SWMM Online shows it too.
 
