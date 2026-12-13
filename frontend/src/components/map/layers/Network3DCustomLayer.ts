@@ -135,10 +135,16 @@ export class Network3DCustomLayer {
     this.modelMatrix = null
   }
 
+  private verticalKey: { fc: FeatureCollection; unitScale: number; vertical: VerticalNetwork } | null = null
+
   private rebuildMeshes(fc: FeatureCollection) {
     this.clearMeshes()
     if (!this.scene) return
-    const vertical = buildVerticalNetwork(fc, this.unitScale)
+    // Zoom and exaggeration changes only resize the meshes: reuse the parsed network.
+    const cached = this.verticalKey
+    const vertical =
+      cached && cached.fc === fc && cached.unitScale === this.unitScale ? cached.vertical : buildVerticalNetwork(fc, this.unitScale)
+    this.verticalKey = { fc, unitScale: this.unitScale, vertical }
     this.vertical = vertical
     if (vertical.nodes.length === 0 && vertical.links.length === 0) return
     const mpp = this.metersPerPixel()
@@ -258,11 +264,9 @@ export class Network3DCustomLayer {
   }
 
   debugState() {
-    const firstPipe = this.meshes?.pipeShells.values().next().value as THREE.Mesh | undefined
-    const firstShaft = this.meshes?.shafts.values().next().value as THREE.Mesh | undefined
-    if (firstPipe?.geometry && !firstPipe.geometry.boundingSphere) {
-      firstPipe.geometry.computeBoundingSphere()
-    }
+    const shells = this.meshes?.pipeShells
+    if (shells?.geometry && !shells.geometry.boundingSphere) shells.geometry.computeBoundingSphere()
+    const firstShaft = this.meshes?.shaftTops.values().next().value as THREE.Vector3 | undefined
     return {
       visible: this.visible,
       hasMeshes: Boolean(this.meshes),
@@ -273,13 +277,9 @@ export class Network3DCustomLayer {
       origin: this.meshes
         ? { lng: this.meshes.origin.lng, lat: this.meshes.origin.lat }
         : null,
-      firstPipePos: firstPipe?.position
-        ? { x: firstPipe.position.x, y: firstPipe.position.y, z: firstPipe.position.z }
-        : null,
-      firstPipeRadius: firstPipe?.geometry?.boundingSphere?.radius ?? null,
-      firstShaftPos: firstShaft?.position
-        ? { x: firstShaft.position.x, y: firstShaft.position.y, z: firstShaft.position.z }
-        : null,
+      pipeBoundsRadius: shells?.geometry?.boundingSphere?.radius ?? null,
+      firstShaftPos: firstShaft ? { x: firstShaft.x, y: firstShaft.y, z: firstShaft.z } : null,
+      drawCalls: this.renderer?.info.render.calls ?? null,
       renderCount: this.renderCount,
       lastRenderError: this.lastRenderError,
       childCount: this.meshes?.group.children.length ?? 0,

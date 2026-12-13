@@ -236,3 +236,14 @@ export function readoutText(opts: {
   }
   return parts.join('  ·  ')
 }
+
+/** Ground height in metres at a point from the finest elevation tiles, waiting for the tile if needed. */
+export function groundMetresAt(lng: number, lat: number, zoom = MAX_TILE_ZOOM - 1): Promise<number | null> {
+  return new Promise((resolve) => {
+    const tryOnce = () => {
+      const v = groundMetres(lng, lat, zoom, tryOnce)
+      if (v !== undefined) resolve(v)
+    }
+    tryOnce()
+  })
+}
