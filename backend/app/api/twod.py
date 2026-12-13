@@ -3,12 +3,15 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, Query
+from pydantic import BaseModel
 from fastapi.responses import Response
 
 from app.models.schemas import (
     MeshGenerateRequest,
     MeshGenerateResponse,
     MeshPreviewResponse,
+    SpillTraceRequest,
+    SpillTraceSummary,
     TimeSeriesResponse,
     TwoDBoundariesRenumberResponse,
     TwoDBoundariesResponse,
@@ -22,6 +25,7 @@ from app.models.schemas import (
 )
 from app.services.inp_model_service import inp_model_service
 from app.services.mesh_generate_service import mesh_generate_service
+from app.services.particle_trace_service import particle_trace_service
 from app.services.project_service import project_service
 from app.services.twod_mesh_service import twod_mesh_service
 from app.services.twod_output_service import BinarySnapshot, twod_output_service
@@ -144,6 +148,80 @@ def twod_envelope_binary(variable: str = Query("depth")) -> Response:
     """Raw little-endian float32 max-over-time per face."""
     h5 = project_service.twod_h5_path()
     return _binary_response(twod_output_service.envelope_binary(h5, variable=variable))
+
+
+class SectionBody(BaseModel):
+    #: The drawn line, lng/lat.
+    coords: list[list[float]]
+
+
+@router.post("/section")
+def twod_section(body: SectionBody) -> dict:
+    """Ground, cell beds and peak depths along a line across the 2D surface."""
+    from app.services.twod_section_service import twod_section_service
+
+    inp = project_service.require_inp()
+    try:
+        h5 = project_service.twod_h5_path()
+    except Exception:
+        h5 = None
+    return twod_section_service.section(inp, body.coords, project_service.get_crs(), h5)
+
+
+class RegionBody(BaseModel):
+    #: The drawn area's outline, lng/lat.
+    coords: list[list[float]]
+    #: Depth below which a cell counts as dry (model units).
+    dry: float = 0.01
+
+
+@router.post("/region")
+def twod_region(body: RegionBody) -> dict:
+    """Water stored, area flooded and deepest water inside a drawn area, at every 2D frame."""
+    from app.services.twod_section_service import twod_section_service
+
+    inp = project_service.require_inp()
+    return twod_section_service.region(inp, body.coords, project_service.get_crs(), project_service.twod_h5_path(), body.dry)
+
+
+@router.post("/spill", response_model=SpillTraceSummary)
+def twod_spill(body: SpillTraceRequest) -> SpillTraceSummary:
+    """Release particles on the mesh and track them through the saved 2D results."""
+    h5 = project_service.twod_h5_path()
+    return SpillTraceSummary(
+        **particle_trace_service.run(
+            h5,
+            points=[(float(x), float(y)) for x, y in body.points],
+            start_sec=body.start_sec,
+            duration_sec=body.duration_sec,
+            particles=body.particles,
+            dispersion=body.dispersion,
+            seed=body.seed,
+            node=body.node,
+            inp_path=_optional(project_service.require_inp),
+            out_path=_optional(project_service.out_path),
+        )
+    )
+
+
+def _optional(get):
+    try:
+        return get()
+    except Exception:
+        return None
+
+
+@router.get("/spill/frames")
+def twod_spill_frames() -> Response:
+    """The last spill trace: int32 triangle, float32 (w1, w2), uint8 state, float32 pipe (x, y), each [F*N]."""
+    h5 = project_service.twod_h5_path()
+    return Response(content=particle_trace_service.frames_binary(h5), media_type="application/octet-stream")
+
+
+@router.delete("/spill")
+def twod_spill_clear() -> dict[str, bool]:
+    particle_trace_service.clear()
+    return {"ok": True}
 
 
 @router.get("/faces/{face_index}/series", response_model=TimeSeriesResponse)

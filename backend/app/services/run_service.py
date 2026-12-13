@@ -374,6 +374,9 @@ class RunService:
             from app.services.lid_node_record import LidNodeRecorder
 
             with Solver(str(engine_inp), str(rpt_path), str(out_path)) as solver:
+                from app.services.twod_coupling import record_vertex_nodes
+
+                record_vertex_nodes(solver, inp_path)
                 # Storage-node LIDs layer by layer (the .out has only their depth).
                 try:
                     lid_layers: LidNodeRecorder | None = LidNodeRecorder(solver)

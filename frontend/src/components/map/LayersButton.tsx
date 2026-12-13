@@ -258,6 +258,12 @@ export type LayersButtonProps = {
     /** Water look strength, 0 (default) to 1 (nearly opaque). */
     waterStrength?: number
     onWaterStrength?: (v: number) => void
+    /** Depth contour lines over the surface. */
+    contours?: boolean
+    onContours?: (v: boolean) => void
+    /** Velocity arrows (when the run wrote velocities). */
+    arrows?: boolean
+    onArrows?: (v: boolean) => void
     /** Open mesh edges and their boundary conditions. */
     boundaries?: boolean
     onBoundaries?: (v: boolean) => void
@@ -595,6 +601,18 @@ function LayersBody(p: LayersButtonProps) {
                         onChange={sf.onWaterStrength}
                       />
                     </div>
+                  )}
+                  {sf.hasResults && sf.onContours && (
+                    <label className="flex items-center justify-between gap-2 text-[12px] text-fg-soft" title="Lines of equal flood depth at the time on the slider (or the peaks), labelled when you zoom in">
+                      Depth contours
+                      <Switch checked={Boolean(sf.contours)} disabled={!sf.depth} onCheckedChange={sf.onContours} />
+                    </label>
+                  )}
+                  {sf.hasResults && sf.onArrows && (
+                    <label className="flex items-center justify-between gap-2 text-[12px] text-fg-soft" title="Which way the water flows over the ground at the time on the slider; bigger arrows are faster">
+                      Velocity arrows
+                      <Switch checked={Boolean(sf.arrows)} disabled={!sf.depth} onCheckedChange={sf.onArrows} />
+                    </label>
                   )}
                   {!sf.hasResults && <p className="m-0 text-[11px] text-muted">Depths show after a 2D run, in Results.</p>}
                   {sf.onBoundaries && (

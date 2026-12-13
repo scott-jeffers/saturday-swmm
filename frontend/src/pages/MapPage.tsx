@@ -17,6 +17,7 @@ import {
   Circle,
   Copy,
   Hexagon,
+  LassoSelect,
   Info,
   Maximize2,
   Spline,
@@ -37,7 +38,17 @@ import {
   Move,
   Unplug,
   Waypoints,
+  Droplets,
+  GitMerge,
+  GitFork,
 } from 'lucide-react'
+import { SpillPanel, type SpillSettings } from '../components/map/SpillPanel'
+import { FlowSharePanel, type FlowShareColour } from '../components/map/FlowSharePanel'
+import { CrossSectionCard } from '../components/map/CrossSectionCard'
+import { RegionWaterCard } from '../components/map/RegionWaterCard'
+import { flowShare } from '../lib/flowShare'
+import { decodeSpillFrames, projectSpillPipes, releaseFrames, spillFeatures, type SpillFrames, type SpillGroup } from '../lib/spill'
+import type { SavedSpill, SpillTraceSummary } from '../api/client'
 import {
   useMutation,
   useQuery,
@@ -142,6 +153,7 @@ import { useResultsPlayback } from '../hooks/useResultsPlayback'
 import { AlertDialog, Button, Dialog, DialogContent, Tooltip, useToast } from '../components/ui'
 import { wgs84ToProject, ensureCrs, DEFAULT_CRS, projectToWgs84 } from '../lib/projection'
 import { meshResponseToCompactWgs, meshResponseToWgsGeoJson } from '../lib/meshGeoJson'
+import { contourLevels, meshContours, velocityArrows } from '../lib/meshOverlays'
 import {
   clearMeshAoi,
   getMeshSettings,
@@ -459,6 +471,19 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [quickGraph, setQuickGraph] = useState<{ x: number; y: number; keys: string[] } | null>(null)
   const [quickProfile, setQuickProfile] = useState<{ x: number; y: number; start: string; end: string; via: string[] } | null>(null)
   const [pathSel, setPathSel] = useState<{ start: string; via: string[]; end: string; nodes: string[]; links: string[] } | null>(null)
+  // Spill tracking: where it's released (model and map coordinates) and when.
+  const [spill, setSpill] = useState<{
+    xy: [number, number]
+    lngLat: [number, number]
+    startSec: number
+    startLabel: string
+    /** Released into this manhole or inlet instead of onto the surface. */
+    node?: string
+  } | null>(null)
+  const [spillSummary, setSpillSummary] = useState<SpillTraceSummary | null>(null)
+  const [spillFrames, setSpillFrames] = useState<SpillFrames | null>(null)
+  const [spillRunning, setSpillRunning] = useState(false)
+  const [spillError, setSpillError] = useState<string | null>(null)
   const [ctxMenu, setCtxMenu] = useState<{ target: Selection; lngLat: [number, number]; xy: [number, number]; point: { x: number; y: number } } | null>(null)
   const [bulkDeleteItems, setBulkDeleteItems] = useState<NonNullable<Selection>[] | null>(null)
   const [summaryOpen, setSummaryOpen] = useState(false)
@@ -528,6 +553,14 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [profileZoom, setProfileZoom] = useState<[number, number] | null>(null)
   const [showProfile, setShowProfile] = useState(false)
   const [showFlowAnim, setShowFlowAnim] = useState(false)
+  // The next drag on the map draws a selection lasso.
+  const [lassoOn, setLassoOn] = useState(false)
+  useEffect(() => {
+    if (!lassoOn) return
+    const on = (e: KeyboardEvent) => e.key === 'Escape' && setLassoOn(false)
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [lassoOn])
   // Where flow lines run on a 2D model: pipes, the surface, or both (remembered).
   const flowWhereRaw = usePref('flow-lines-where', 'both')
   const flowWhere: FlowWhere = flowWhereRaw === '1d' || flowWhereRaw === '2d' ? flowWhereRaw : 'both'
@@ -1162,6 +1195,132 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     [activeMesh, projectCrs, largeMesh],
   )
 
+  // The spill sits on the mesh by triangle and barycentric weights, so it needs the mesh in WGS84.
+  const spillMesh = useMemo(
+    () => (spill ? (compactMeshWgs ?? meshResponseToCompactWgs(activeMesh, projectCrs)) : null),
+    [spill, compactMeshWgs, activeMesh, projectCrs],
+  )
+  const twodFrameCount = twodPeriods.data?.period_count ?? 0
+  const spillFrame = twodFrameCount > 0 ? Math.min(period, twodFrameCount - 1) : 0
+  // Shown or put away (the time bar's Spill button), which groups the card hides, and how particles are coloured.
+  const [spillHidden, setSpillHidden] = useState(false)
+  const [spillGroupsHidden, setSpillGroupsHidden] = useState<ReadonlySet<SpillGroup>>(() => new Set())
+  const [spillColor, setSpillColor] = useState<'where' | 'age'>(() => (getPref('spill-color') === 'age' ? 'age' : 'where'))
+  const spillReleased = useMemo(() => (spillFrames ? releaseFrames(spillFrames) : null), [spillFrames])
+  const spillDisplay = useMemo(() => {
+    if (!spill || spillHidden) return null
+    const empty = { type: 'FeatureCollection' as const, features: [] }
+    const base = { particles: empty, paths: empty, release: [spill.lngLat], color: spillColor }
+    if (!spillFrames || !spillMesh || spillMesh.triangles.length !== spillSummary?.triangle_count) return base
+    return {
+      ...spillFeatures(spillFrames, spillMesh, spillFrame, 0, { times: spillSummary.times_sec, released: spillReleased ?? undefined, hidden: spillGroupsHidden }),
+      release: [spill.lngLat],
+      color: spillColor,
+    }
+  }, [spill, spillHidden, spillFrames, spillMesh, spillFrame, spillSummary, spillReleased, spillGroupsHidden, spillColor])
+  // A new run replaces the results the spill was tracked on.
+  useEffect(() => {
+    setSpillFrames(null)
+    setSpillSummary(null)
+  }, [runStatus?.status, project.data?.inp_path])
+  // The web viewer can't track a spill, but plays one tracked on the desktop and shipped with the example.
+  const [spillSaved, setSpillSaved] = useState<{ title: string; note?: string } | null>(null)
+  const spillDismissed = useRef<string | null>(null)
+  const savedSpill = useQuery({
+    queryKey: ['saved-spill', twodInfo.data?.output_file, project.data?.inp_path, runStatus?.status],
+    queryFn: api.savedSpill,
+    enabled: IS_VIEWER && hasTwoDResults,
+    retry: false,
+    staleTime: Infinity,
+  })
+  const loadSpillFrames = async (summary: SpillTraceSummary) => {
+    const buf = await api.fetchSpillFrames()
+    const frames = decodeSpillFrames(buf, summary.frame_count, summary.particle_count)
+    setSpillFrames(
+      summary.tracks_pipes
+        ? projectSpillPipes(frames, summary.pipe_origin ?? [0, 0], (x, y) => projectToWgs84(x, y, projectCrs) as [number, number])
+        : frames,
+    )
+    setSpillSummary(summary)
+  }
+  const showSavedSpill = async (s: SavedSpill) => {
+    const xy = s.release.xy
+    setSpill({ xy, lngLat: projectToWgs84(xy[0], xy[1], projectCrs) as [number, number], startSec: s.release.start_sec, startLabel: s.release.start_label, node: s.release.node ?? undefined })
+    setSpillSaved({ title: s.title, note: s.note })
+    setSpillHidden(false)
+    setSpillFrames(null)
+    setSpillSummary(null)
+    setSpillError(null)
+    try {
+      await loadSpillFrames(s.summary)
+    } catch (e) {
+      setSpillError(e instanceof Error ? e.message : String(e))
+    }
+  }
+  useEffect(() => {
+    const s = savedSpill.data
+    if (!IS_VIEWER) return
+    if (!s) {
+      // Another run, without one: put the old one away.
+      if (spillSaved) {
+        setSpill(null)
+        setSpillSaved(null)
+        setSpillFrames(null)
+        setSpillSummary(null)
+      }
+      return
+    }
+    if (spillDismissed.current !== s.title) void showSavedSpill(s)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedSpill.data])
+  const runSpill = async (o: SpillSettings) => {
+    if (!spill) return
+    setSpillRunning(true)
+    setSpillError(null)
+    try {
+      const summary = await api.runSpill({
+        points: spill.node ? [] : [spill.xy],
+        node: spill.node,
+        start_sec: spill.startSec,
+        duration_sec: o.durationSec,
+        particles: o.particles,
+        dispersion: o.spread ? 'elder' : 'none',
+      })
+      await loadSpillFrames(summary)
+      setShowAllPeaks(false)
+    } catch (e) {
+      setSpillError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSpillRunning(false)
+    }
+  }
+  // The time bar's Spill button: put the spill away and bring it back; online, load the example's.
+  const spillButton =
+    spill || (IS_VIEWER && savedSpill.data)
+      ? {
+          on: Boolean(spill) && !spillHidden,
+          onToggle: () => {
+            if (!spill && savedSpill.data) void showSavedSpill(savedSpill.data)
+            else setSpillHidden((h) => !h)
+          },
+        }
+      : undefined
+  const closeSpill = () => {
+    if (spillSaved) {
+      // Online the card's × puts the example's spill away; the Spill button brings it back.
+      spillDismissed.current = spillSaved.title
+      setSpillHidden(true)
+      return
+    }
+    setSpillSaved(null)
+    setSpill(null)
+    setSpillFrames(null)
+    setSpillSummary(null)
+    setSpillError(null)
+    void api.clearSpill().catch(() => {})
+  }
+  const fmtClock = (label: unknown) => (label ? String(label).replace('T', ' ').replace(/:\d\d(\.\d+)?$/, '') : '')
+
   const twodBoundaries = useQuery({
     queryKey: ['2d-boundaries', projectPath, project.data?.inp_path, projectCrs],
     queryFn: () => api.getTwoDBoundaries(projectCrs),
@@ -1266,6 +1425,53 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     [surfaceFlowWanted, velocity.data, displayTwodBinary],
   )
 
+  // Depth contours and velocity arrows over the 2D surface, for the shown time (contours
+  // also for the peaks view).
+  const showContours = usePref('mesh-contours', '0') === '1'
+  const showArrows = usePref('mesh-arrows', '0') === '1'
+  const overlayPeriod = showAllPeaks ? -1 : (displayTwodBinary?.period ?? displayTwodSnapshot?.period ?? null)
+  const overlayWanted = Boolean((showContours || (showArrows && hasVelocity)) && show2dDepthActive && !liveActive && overlayPeriod != null)
+  const overlayMesh = useMemo(
+    () => (overlayWanted ? (compactMeshWgs ?? meshResponseToCompactWgs(activeMesh, projectCrs)) : null),
+    [overlayWanted, compactMeshWgs, activeMesh, projectCrs],
+  )
+  const depthPeak = useQuery({
+    queryKey: ['2d-depth-peak', projectPath, project.data?.inp_path, runStatus?.status],
+    queryFn: async () => (await api.fetchTwoDEnvelopeBinary('depth')).value_max,
+    enabled: overlayWanted && showContours,
+    staleTime: Infinity,
+    retry: false,
+  })
+  const wantVel = showArrows && hasVelocity && overlayPeriod != null && overlayPeriod >= 0
+  const overlayData = useQuery({
+    queryKey: ['2d-overlay', projectPath, project.data?.inp_path, runStatus?.status, overlayPeriod, wantVel],
+    queryFn: async () => {
+      const p = overlayPeriod!
+      const [depth, vel] = await Promise.all([
+        p < 0 ? api.fetchTwoDEnvelopeBinary('depth') : api.fetchTwoDSnapshotBinary(p, 'depth'),
+        wantVel ? Promise.all([api.fetchTwoDSnapshotBinary(p, 'vx'), api.fetchTwoDSnapshotBinary(p, 'vy')]) : Promise.resolve(null),
+      ])
+      return { depth: depth.values, vx: vel?.[0].values ?? null, vy: vel?.[1].values ?? null }
+    },
+    enabled: overlayWanted,
+    staleTime: Infinity,
+    retry: false,
+    placeholderData: (prev) => prev,
+  })
+  const twodContours = useMemo(() => {
+    if (!overlayWanted || !showContours || !overlayMesh || !overlayData.data || depthPeak.data == null) return null
+    const k = usUnits ? 1 / 0.3048 : 1
+    const levels = contourLevels(depthPeak.data * k, usUnits)
+    return { lines: meshContours(overlayMesh, overlayData.data.depth, levels, k), unit: usUnits ? 'ft' : 'm' }
+  }, [overlayWanted, showContours, overlayMesh, overlayData.data, depthPeak.data, usUnits])
+  const twodArrows = useMemo(() => {
+    const d = overlayData.data
+    if (!overlayWanted || !showArrows || !overlayMesh || !d?.vx || !d.vy) return null
+    const points = velocityArrows(overlayMesh, d.vx, d.vy, d.depth, { scale: usUnits ? 1 / 0.3048 : 1 })
+    const speeds = points.features.map((f) => f.properties.speed).sort((a, b) => a - b)
+    return { points, max: speeds[Math.floor(speeds.length * 0.95)] ?? 1 }
+  }, [overlayWanted, showArrows, overlayMesh, overlayData.data, usUnits])
+
   const profile = useQuery({
     queryKey: ['profile', profileStart, profileEnd, profileVia.join(','), queryPeriod, snapshot.data?.period],
     queryFn: () =>
@@ -1300,6 +1506,42 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     // Keyed on the route, not the data: water levels change every frame in playback.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile.data?.path_link_ids.join(','), profile.data?.total_length, profileZoom, linkFeatureById, showProfile])
+
+  // Flow share and travel time (right-click a node): run-averaged, so one fetch per run.
+  const [flowShareReq, setFlowShareReq] = useState<{ node: string; dir: 'up' | 'down' } | null>(null)
+  const [flowShareColour, setFlowShareColour] = useState<FlowShareColour>(() => (getPref('flow-share-colour') === 'share' ? 'share' : 'time'))
+  const outAverages = useQuery({
+    queryKey: ['out-averages', project.data?.inp_path, runStatus?.status],
+    queryFn: api.getOutAverages,
+    enabled: Boolean(flowShareReq && project.data?.has_out),
+    staleTime: Infinity,
+    retry: false,
+  })
+  const flowShareResult = useMemo(() => {
+    if (!flowShareReq || !outAverages.data || !network.data) return null
+    const linkEnds = new Map<string, [string, string]>()
+    const lengths = new Map<string, number>()
+    const nodeKind = new Map<string, string>()
+    for (const f of network.data.geojson.features) {
+      const p = f.properties ?? {}
+      if (p.object_type === 'node') nodeKind.set(String(p.id), String(p.node_kind ?? 'junction'))
+      else if (p.object_type === 'link' && p.from_node != null && p.to_node != null) {
+        linkEnds.set(String(p.id), [String(p.from_node), String(p.to_node)])
+        const L = Number(p.length)
+        if ((p.link_kind === 'conduit' || !p.link_kind) && Number.isFinite(L) && L > 0) lengths.set(String(p.id), L)
+      }
+    }
+    return flowShare({ linkEnds, lengths, nodeKind, averages: outAverages.data }, flowShareReq.node, flowShareReq.dir)
+  }, [flowShareReq, outAverages.data, network.data])
+  const flowShareDisplay = useMemo(() => {
+    if (!flowShareResult) return null
+    return {
+      links: flowShareResult.links,
+      node: flowShareResult.node,
+      colour: flowShareColour,
+      maxMinutes: flowShareResult.scaleMinutes,
+    }
+  }, [flowShareResult, flowShareColour])
 
   // The compared run's water levels along the profile: invert + its depth.
   const profileCompare = useMemo(() => {
@@ -1968,6 +2210,55 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       toast({ title: `Selected ${r.nodes.length} nodes and ${r.links.length} links ${dir === 'up' ? 'upstream' : 'downstream'}`, tone: 'success' })
     }
     const pt = ctxMenu.point
+    // A spill can start anywhere on the 2D surface, also under a subcatchment, pipe or manhole.
+    const startSpill = (node?: string) => {
+      const f = twodFrameCount > 0 ? Math.min(period, twodFrameCount - 1) : 0
+      setSpill({ xy: ctxMenu.xy, lngLat: ctxMenu.lngLat, startSec: twodPeriods.data?.times_sec?.[f] ?? 0, startLabel: fmtClock(timeLabel) || 'the start', node })
+      setSpillHidden(false)
+      setSpillFrames(null)
+      setSpillSummary(null)
+      setSpillError(null)
+    }
+    // A cross-section across the 2D surface: draw a line, see ground and water along it.
+    const sectionItem: MenuItem | null =
+      !IS_VIEWER && twodInfo.data?.has_mesh
+        ? {
+            label: 'Draw a 2D cross-section',
+            hint: 'line',
+            icon: <Spline className="h-3.5 w-3.5" />,
+            onSelect: () => {
+              setMeasure(null)
+              setMeasureMode('section')
+            },
+          }
+        : null
+    const regionItem: MenuItem | null =
+      !IS_VIEWER && hasTwoDResults
+        ? {
+            label: 'Track the water in an area',
+            hint: 'draw',
+            icon: <Hexagon className="h-3.5 w-3.5" />,
+            onSelect: () => {
+              setMeasure(null)
+              setMeasureMode('region')
+            },
+          }
+        : null
+    const lassoItem: MenuItem = {
+      label: 'Select with a lasso',
+      hint: 'Shift+Alt drag',
+      icon: <LassoSelect className="h-3.5 w-3.5" />,
+      onSelect: () => setLassoOn(true),
+    }
+    const spillItem: MenuItem | null =
+      !IS_VIEWER && hasTwoDResults
+        ? { label: 'Release a spill here', hint: '2D', icon: <Droplets className="h-3.5 w-3.5" />, onSelect: () => startSpill() }
+        : null
+    // Into a manhole or inlet: followed through the pipes, and back onto the surface where they overflow.
+    const nodeSpillItem = (id: string): MenuItem | null =>
+      !IS_VIEWER && hasTwoDResults
+        ? { label: 'Release a spill into this node', hint: 'pipes', icon: <Droplets className="h-3.5 w-3.5" />, onSelect: () => startSpill(id) }
+        : null
     const hasOut = Boolean(project.data?.has_out)
     const quickGraphItem = (keys: string[]): MenuItem => ({
       label: keys.length > QUICK_GRAPH_MAX ? `Quick graph (first ${QUICK_GRAPH_MAX})` : 'Quick graph',
@@ -2085,6 +2376,20 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
         items.push({ kind: 'separator' })
         items.push({ label: 'Select everything upstream', icon: <ArrowUpFromLine className="h-3.5 w-3.5" />, onSelect: () => traceSelect(t.id, 'up') })
         items.push({ label: 'Select everything downstream', icon: <ArrowDownToLine className="h-3.5 w-3.5" />, onSelect: () => traceSelect(t.id, 'down') })
+        items.push({
+          label: 'Where does the flow here come from?',
+          hint: hasOut ? 'run average' : 'run first',
+          icon: <GitMerge className="h-3.5 w-3.5" />,
+          disabled: !hasOut,
+          onSelect: () => setFlowShareReq({ node: t.id, dir: 'up' }),
+        })
+        items.push({
+          label: 'Where does the flow from here go?',
+          hint: hasOut ? 'run average' : 'run first',
+          icon: <GitFork className="h-3.5 w-3.5" />,
+          disabled: !hasOut,
+          onSelect: () => setFlowShareReq({ node: t.id, dir: 'down' }),
+        })
         items.push({ kind: 'separator' })
         items.push({
           label: 'Draw a link from here',
@@ -2166,8 +2471,15 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
         items.push({ kind: 'separator' })
         items.push({ label: `Go to outlet ${out}`, onSelect: () => zoomTo({ object_type: isSub ? 'subcatchment' : 'node', id: out }) })
       }
+      if (spillItem || sectionItem) items.push({ kind: 'separator' })
+      if (spillItem) items.push(spillItem)
+      if (sectionItem) items.push(sectionItem)
+      if (regionItem) items.push(regionItem)
+      const intoNode = t.object_type === 'node' ? nodeSpillItem(t.id) : null
+      if (intoNode) items.push(intoNode)
       items.push({ kind: 'separator' })
       items.push({ label: 'Copy ID', icon: <Copy className="h-3.5 w-3.5" />, hint: 'Ctrl+C', onSelect: () => copy(t.id, t.id) })
+      items.push(lassoItem)
       items.push({ label: 'Delete', icon: <Trash2 className="h-3.5 w-3.5" />, hint: 'Del', danger: true, onSelect: () => requestDelete(t) })
       return items
     }
@@ -2179,7 +2491,12 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       ['outfall', 'Add outfall here', <Triangle key="o" className="h-3.5 w-3.5" />],
       ['storage', 'Add storage unit here', <Hexagon key="s" className="h-3.5 w-3.5" />],
     ] as const)
-      items.push({ label, icon, onSelect: () => createNode.mutate({ node_kind: k, x, y, elevation: 0, max_depth: 0 }) })
+      // Adding objects is editing: only offered with Edit on.
+      if (mapMode === 'edit') items.push({ label, icon, onSelect: () => createNode.mutate({ node_kind: k, x, y, elevation: 0, max_depth: 0 }) })
+    if (spillItem || sectionItem) items.push({ kind: 'separator' })
+    if (spillItem) items.push(spillItem)
+    if (sectionItem) items.push(sectionItem)
+    if (regionItem) items.push(regionItem)
     if (!IS_VIEWER) {
       items.push({ kind: 'separator' })
       items.push({
@@ -2192,6 +2509,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     items.push({ kind: 'separator' })
     items.push({ label: 'Copy coordinates', icon: <Copy className="h-3.5 w-3.5" />, onSelect: () => copy(fmtXY, fmtXY) })
     items.push({ label: 'Zoom to model extent', icon: <Maximize2 className="h-3.5 w-3.5" />, hint: 'Home', onSelect: () => setFitExtentNonce((n) => n + 1) })
+    items.push(lassoItem)
     if (multiSel.length || selection) items.push({ label: 'Clear selection', hint: 'Esc', onSelect: () => selectItems([]) })
     if (editHistory.undo.length) {
       items.push({ kind: 'separator' })
@@ -2234,6 +2552,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                       onPlayingChange={setPlaying}
                       recording={recording}
                       onRecord={() => (recording ? void stopRecording() : startRecording())}
+                      spill={spillButton}
                       playIntervalMs={450}
                     />
   )
@@ -2451,6 +2770,10 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             if (!v) setSelectedBoundaryId(null)
           },
           onOpacity: (v) => setPref('mesh-opacity', String(v)),
+          contours: showContours,
+          onContours: (v: boolean) => setPref('mesh-contours', v ? '1' : '0'),
+          arrows: hasVelocity ? showArrows : undefined,
+          onArrows: hasVelocity ? (v: boolean) => setPref('mesh-arrows', v ? '1' : '0') : undefined,
         }
       : null,
     floodplain: IS_VIEWER
@@ -2804,6 +3127,53 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 <ProjectCrsControls projectPath={projectPath} className="border-0 bg-transparent p-0 shadow-none" />
               </DialogContent>
             </Dialog>
+            {flowShareReq && (
+              <FlowSharePanel
+                result={flowShareResult}
+                loading={outAverages.isLoading}
+                error={outAverages.error ? (outAverages.error instanceof Error ? outAverages.error.message : String(outAverages.error)) : null}
+                flowUnit={(outAverages.data?.flow_units || 'CFS').toLowerCase()}
+                colour={flowShareColour}
+                onColour={(c) => {
+                  setFlowShareColour(c)
+                  setPref('flow-share-colour', c)
+                }}
+                onDirection={(d) => setFlowShareReq((r) => (r ? { ...r, dir: d } : r))}
+                onPickNode={(id) => {
+                  setSelection({ object_type: 'node', id })
+                  setZoomNonce((n) => n + 1)
+                }}
+                onClose={() => setFlowShareReq(null)}
+              />
+            )}
+            {spill && !spillHidden && (
+              <SpillPanel
+                startLabel={spill.startLabel}
+                nodeId={spill.node}
+                saved={spillSaved}
+                hiddenGroups={spillGroupsHidden}
+                onToggleGroup={(g) =>
+                  setSpillGroupsHidden((prev) => {
+                    const next = new Set(prev)
+                    if (next.has(g)) next.delete(g)
+                    else next.add(g)
+                    return next
+                  })
+                }
+                color={spillColor}
+                onColorChange={(c) => {
+                  setSpillColor(c)
+                  setPref('spill-color', c)
+                }}
+                running={spillRunning}
+                error={spillError}
+                summary={spillSummary}
+                frame={spillFrame}
+                frameLabel={fmtClock(timeLabel) || 'this time'}
+                onRun={(o) => void runSpill(o)}
+                onClose={closeSpill}
+              />
+            )}
             {summaryOpen && (
               <RunSummaryCard runKey={[projectPath, runStatus?.status, runStatus?.engine]} onClose={() => setSummaryOpen(false)} />
             )}
@@ -2814,6 +3184,10 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 layerStyle={mapStyle.style}
                 meshOpacity={meshOpacity}
                 surfaceFlow={surfaceFlow}
+                spill={spillDisplay}
+                flowShare={flowShareDisplay}
+                twodContours={twodContours}
+                twodArrows={twodArrows}
                 twodWaterLook={waterLook && !showAllPeaks}
                 twodWaterStrength={waterStrength}
                 twodVelocity={waterVelWanted && velocity.data && displayTwodBinary?.values && velocity.data.vx.length === displayTwodBinary.values.length ? velocity.data : null}
@@ -2880,6 +3254,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                     selectItems([...base, ...items.filter((i) => !base.some((b) => sameSel(b, i)))])
                   } else selectItems(items)
                 }}
+                lasso={lassoOn}
+                onLassoEnd={() => setLassoOn(false)}
                 onContextMenu={(info) => setCtxMenu(info)}
                 snapshot={mapSnapshot}
                 resultsSymbology={resultsSymbology && canShowResults}
@@ -3103,7 +3479,58 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 }}
               />
             )}
-            {measureMode && measureMode !== 'transect' && (
+            {measureMode === 'section' && !measure?.done && (
+              <div className="map-overlay pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 px-3 py-1.5 text-[12px]">
+                <span className="text-fg">{measure?.points ? 'Keep clicking, double-click to finish' : 'Click across the 2D surface to draw the cross-section'}</span>
+                <span className="hidden text-[11px] text-muted md:inline">Enter finishes · Backspace removes a point · Esc clears</span>
+                <button type="button" onClick={() => setMeasureMode(null)} className="rounded px-1.5 text-muted hover:bg-fg/[0.06] hover:text-fg">
+                  Cancel
+                </button>
+              </div>
+            )}
+            {measureMode === 'section' && measure?.done && measure.coords.length >= 2 && (
+              <CrossSectionCard
+                coords={measure.coords}
+                frame={hasTwoDResults && twodFrameCount > 0 ? Math.min(period, twodFrameCount - 1) : null}
+                frameLabel={fmtClock(timeLabel) || 'this time'}
+                onClose={() => setMeasureMode(null)}
+                onRedraw={() => {
+                  setMeasureMode(null)
+                  requestAnimationFrame(() => (setMeasure(null), setMeasureMode('section')))
+                }}
+              />
+            )}
+            {lassoOn && (
+              <div className="map-overlay pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 px-3 py-1.5 text-[12px]">
+                <span className="text-fg">Drag a loop around what to select</span>
+                <span className="hidden text-[11px] text-muted md:inline">Ctrl adds to the selection · Shift+Alt-drag works any time</span>
+                <button type="button" onClick={() => setLassoOn(false)} className="rounded px-1.5 text-muted hover:bg-fg/[0.06] hover:text-fg">
+                  Cancel
+                </button>
+              </div>
+            )}
+            {measureMode === 'region' && !measure?.done && (
+              <div className="map-overlay pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 px-3 py-1.5 text-[12px]">
+                <span className="text-fg">{measure?.points ? 'Keep clicking around the area, double-click to finish' : 'Click around an area of the 2D surface'}</span>
+                <span className="hidden text-[11px] text-muted md:inline">Enter finishes · Esc clears</span>
+                <button type="button" onClick={() => setMeasureMode(null)} className="rounded px-1.5 text-muted hover:bg-fg/[0.06] hover:text-fg">
+                  Cancel
+                </button>
+              </div>
+            )}
+            {measureMode === 'region' && measure?.done && measure.coords.length >= 3 && (
+              <RegionWaterCard
+                coords={measure.coords}
+                frame={twodFrameCount > 0 ? Math.min(period, twodFrameCount - 1) : null}
+                onPickFrame={(f) => setPeriod(f)}
+                onClose={() => setMeasureMode(null)}
+                onRedraw={() => {
+                  setMeasureMode(null)
+                  requestAnimationFrame(() => (setMeasure(null), setMeasureMode('region')))
+                }}
+              />
+            )}
+            {measureMode && measureMode !== 'transect' && measureMode !== 'section' && measureMode !== 'region' && (
               <div className="map-overlay pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 px-2 py-1.5 text-[12px]">
                 <div className="flex rounded-md bg-fg/[0.06] p-0.5" role="tablist" aria-label="Measure">
                   {(['distance', 'area'] as const).map((m) => (
@@ -3198,7 +3625,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
               twodLegend={
                 twodVariable === 'depth'
                   ? undefined
-                  : { label: twodVariableInfo.label, unit: twodVariableUnit, gradient: surfaceCssGradient(twodVariable), zeroLabel: twodVariableInfo.zeroLabel }
+                  : { label: twodVariableInfo.label, unit: twodVariableUnit, gradient: surfaceCssGradient(twodVariable), zeroLabel: twodVariableInfo.zeroLabel, classes: twodVariableInfo.classes }
               }
               autoDepthMax={autoSymbology.depthMax}
               autoFlowMax={autoSymbology.flowMax}
@@ -3284,6 +3711,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                       onPlayingChange={setPlaying}
                       recording={recording}
                       onRecord={() => (recording ? void stopRecording() : startRecording())}
+                      spill={spillButton}
                       playIntervalMs={450}
                     />
                   )}

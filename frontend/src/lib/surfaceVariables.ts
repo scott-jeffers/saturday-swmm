@@ -6,7 +6,7 @@
 
 import { MESH_DEPTH_COLORS } from './resultsSymbology'
 
-export type SurfaceVariable = 'depth' | 'gw_depth' | 'gw_rise' | 'gw_dunne' | 'gw_infil'
+export type SurfaceVariable = 'depth' | 'speed' | 'dv' | 'hazard' | 'gw_depth' | 'gw_rise' | 'gw_dunne' | 'gw_infil'
 
 export type PaletteStop = { t: number; c: string }
 
@@ -20,7 +20,21 @@ export type SurfaceVariableInfo = {
   stops: PaletteStop[]
   /** Legend's low-end label, when 0 needs words. */
   zeroLabel?: string
+  /** A fixed scale top (classes), instead of the run's largest value. */
+  fixedMax?: number
+  /** Named classes for the legend, value 1, 2, … in order. */
+  classes?: { label: string; hint: string; color: string }[]
 }
+
+/** AIDR (2017) flood hazard classes: who and what the water is unsafe for. */
+export const HAZARD_CLASSES = [
+  { label: 'H1', hint: 'Generally safe', color: '#86efac' },
+  { label: 'H2', hint: 'Unsafe for small cars', color: '#fde047' },
+  { label: 'H3', hint: 'Unsafe for cars, children and the elderly', color: '#fb923c' },
+  { label: 'H4', hint: 'Unsafe for cars and people', color: '#ef4444' },
+  { label: 'H5', hint: 'Unsafe for people; buildings can be damaged', color: '#b91c1c' },
+  { label: 'H6', hint: 'Unsafe for people; buildings can fail', color: '#581c87' },
+]
 
 const DEPTH_STOPS: PaletteStop[] = [
   { t: 0, c: MESH_DEPTH_COLORS.zero },
@@ -32,6 +46,38 @@ const DEPTH_STOPS: PaletteStop[] = [
 
 export const SURFACE_VARIABLES: SurfaceVariableInfo[] = [
   { id: 'depth', label: 'Flood depth', hint: 'Water standing on the surface.', stops: DEPTH_STOPS },
+  {
+    id: 'speed',
+    label: 'Water speed',
+    hint: 'How fast the water moves over the ground.',
+    stops: [
+      { t: 0, c: 'rgba(56,189,248,0)' },
+      { t: 0.03, c: '#bae6fd' },
+      { t: 0.3, c: '#38bdf8' },
+      { t: 0.6, c: '#6366f1' },
+      { t: 1, c: '#a21caf' },
+    ],
+  },
+  {
+    id: 'dv',
+    label: 'Depth × velocity',
+    hint: 'Depth times speed: what knocks people and cars over.',
+    stops: [
+      { t: 0, c: 'rgba(250,204,21,0)' },
+      { t: 0.03, c: '#fef08a' },
+      { t: 0.3, c: '#facc15' },
+      { t: 0.6, c: '#f97316' },
+      { t: 1, c: '#b91c1c' },
+    ],
+  },
+  {
+    id: 'hazard',
+    label: 'Flood hazard (H1–H6)',
+    hint: 'AIDR hazard classes from depth and speed together.',
+    fixedMax: HAZARD_CLASSES.length,
+    classes: HAZARD_CLASSES,
+    stops: [{ t: 0, c: 'rgba(134,239,172,0)' }, ...HAZARD_CLASSES.map((c, i) => ({ t: (i + 1) / HAZARD_CLASSES.length, c: c.color }))],
+  },
   {
     id: 'gw_depth',
     label: 'Depth to water table',

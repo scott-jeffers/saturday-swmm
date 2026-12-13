@@ -3,7 +3,7 @@
  * and open one here. Models stay on GitHub and are fetched only when opened.
  */
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, BookOpen, ExternalLink, FolderGit2, Loader2, Plus, Search, X } from 'lucide-react'
+import { ArrowLeft, BookOpen, Download, ExternalLink, FolderGit2, Loader2, Plus, Search, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useDeferredValue, useMemo, useState } from 'react'
 import { Button, Tooltip, useToast } from '../components/ui'
@@ -13,6 +13,7 @@ import { fingerprint } from '../lib/fingerprint'
 import { setModelSource } from '../lib/shareLink'
 import { baseInpText, getProject } from '../viewer/store'
 import {
+  applyRescue,
   BUILTIN_LIBRARY,
   EMPTY_FILTER,
   FEATURE_LABEL,
@@ -23,6 +24,7 @@ import {
   modelName,
   parseRepo,
   rank,
+  rescueUrl,
   fetchLibraryFiles,
   ROUTING_LABEL,
   saveLibraries,
@@ -38,7 +40,7 @@ const PAGE = 60
 async function loadBuiltin(): Promise<LibraryCatalog> {
   const r = await fetch(`${import.meta.env.BASE_URL}library/${BUILTIN_LIBRARY.id}.json`)
   if (!r.ok) throw new Error('The library catalog is not available right now.')
-  return (await r.json()) as LibraryCatalog
+  return applyRescue((await r.json()) as LibraryCatalog)
 }
 
 export function LibraryPage({ onOpen }: { onOpen: (path: string | null) => void }) {
@@ -382,8 +384,16 @@ function ModelCard({ m, repo, branch, busy, disabled, onOpen }: { m: LibraryMode
       </div>
       {m.t && <p className="m-0 mt-2 line-clamp-2 text-[12px] leading-snug text-fg-soft">{m.t}</p>}
       {facts.length > 0 && <p className="m-0 mt-2 text-[11px] text-muted">{facts.join(' · ')}</p>}
-      {(m.g?.length || m.out || m.rpt) && (
+      {(m.g?.length || m.out || m.rpt || m.rz) && (
         <div className="mt-2 flex flex-wrap gap-1">
+          {m.s4 ? (
+            <Tag strong title={swmm4Title(m.s4, m.u)}>From SWMM 4</Tag>
+          ) : m.rz ? (
+            <Tag strong title="The library’s .inp of this XPSWMM model is empty. This copy was converted again from the .xp and runs in SWMM 5.">
+              Rescued
+            </Tag>
+          ) : null}
+          {m.rzPartial ? <Tag title="XP-RAFTS hydrology model: the network layout came over, pipe sizes and inflows are placeholders.">Layout only</Tag> : m.rzDry ? <Tag title="The .xp file has no inflow SWMM can read, so the run is dry.">Network only</Tag> : null}
           {m.out ? <Tag strong>Results</Tag> : m.rpt ? <Tag>Report</Tag> : null}
           {(m.g ?? []).slice(0, 5).map((t) => (
             <Tag key={t}>{FEATURE_LABEL[t] ?? t}</Tag>
@@ -395,12 +405,22 @@ function ModelCard({ m, repo, branch, busy, disabled, onOpen }: { m: LibraryMode
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
           {blocked ? 'Can’t open' : busy ? 'Opening…' : 'Open'}
         </Button>
-        {m.md && (
+        {m.rz && (
+          <a
+            href={rescueUrl(m.rz, '.zip')}
+            download={`${m.rz.split('/').pop()}.zip`}
+            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-muted hover:bg-fg/[0.06] hover:text-fg"
+            title={m.s4 ? 'Download a package: the original SWMM 4 deck, the converted .inp and report, the SWMM 4.4H output and notes on every approximation' : 'Download a package: the original .xp, the converted .inp and report, and notes on every repair'}
+          >
+            <Download className="h-3.5 w-3.5" /> Package
+          </a>
+        )}
+        {m.md && !m.rz && (
           <a href={githubUrl(repo, branch, m.p.slice(0, -4) + '.md')} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-muted hover:bg-fg/[0.06] hover:text-fg">
             <BookOpen className="h-3.5 w-3.5" /> Summary
           </a>
         )}
-        <a href={githubUrl(repo, branch, m.p)} target="_blank" rel="noreferrer" className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-muted hover:bg-fg/[0.06] hover:text-fg" title="View on GitHub">
+        <a href={githubUrl(repo, branch, m.s4?.sp ?? m.p)} target="_blank" rel="noreferrer" className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-muted hover:bg-fg/[0.06] hover:text-fg" title="View on GitHub">
           <ExternalLink className="h-3.5 w-3.5" />
         </a>
       </div>
@@ -409,9 +429,16 @@ function ModelCard({ m, repo, branch, busy, disabled, onOpen }: { m: LibraryMode
   return blocked ? <Tooltip content={blocked} side="top">{card}</Tooltip> : card
 }
 
-function Tag({ children, strong }: { children: React.ReactNode; strong?: boolean }) {
+function swmm4Title(s4: NonNullable<LibraryModel['s4']>, u?: string): string {
+  const unit = u === 'CMS' ? 'm' : 'ft'
+  const base = `Converted to SWMM 5 from the SWMM 4 EXTRAN deck ${s4.sp.split('/').pop()}.`
+  if (s4.dh == null) return base
+  return `${base} Against a SWMM 4.4H run, 9 in 10 junction peaks are within ${s4.dh} ${unit}${s4.dq != null ? `; peak flows differ by ${s4.dq}% (median)` : ''}.`
+}
+
+function Tag({ children, strong, title }: { children: React.ReactNode; strong?: boolean; title?: string }) {
   return (
-    <span className={cn('rounded px-1.5 py-0.5 text-[10.5px]', strong ? 'bg-accent/15 font-medium text-accent-soft' : 'bg-fg/[0.06] text-fg-soft')}>
+    <span title={title} className={cn('rounded px-1.5 py-0.5 text-[10.5px]', strong ? 'bg-accent/15 font-medium text-accent-soft' : 'bg-fg/[0.06] text-fg-soft')}>
       {children}
     </span>
   )

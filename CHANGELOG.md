@@ -8,6 +8,68 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 **EPA SWMM 5 runs match EPA SWMM run directly**
 - EPA SWMM 5 runs now take every routing step as swmm5 does. Before, the app advanced the engine in chunks of about 43 seconds of simulated time to update its progress bar, and SWMM shortened its time step to land on each chunk's end. That changed peak depths where the hydraulics oscillate: on Bellinge, G70S010 peaked at 3.34 m in the app vs 2.95 m in EPA SWMM run directly, and G64F070 at 5.37 m vs 2.38 m. Results are now identical, byte for byte. On Bellinge a run takes about 8% longer.
 
+**3D pipes show how full they are**
+- With **3D pipes** on, the water inside each pipe is now cut flat at its level, so a half-full pipe shows a half-circle of water, and the surface slopes from one end to the other as the depths at the two manholes differ. Before, every wet pipe was drawn full with a fainter colour for less water.
+- After the OpenSWMM GUI's (SWMMVis) 3D pipe fullness.
+
+**Measured data from USGS stream gauges**
+- **Results → Calibration → From a USGS stream gauge**: **Find gauges near** the chosen pipe, node or subcatchment lists the USGS gauges within 15 km, nearest first. **Load** fetches that gauge's readings for the run's dates (flow in the model's flow unit, or gage height in ft or m) straight into the measured data, ready for the fit numbers and **Save with project**.
+- After the OpenSWMM GUI's (SWMMVis) USGS gauge download.
+
+**All rain gages on one chart**
+- **Model setup → Rainfall → Rain gages → All gages on one chart** (when the model has two or more) draws every gage's rain together, lined up on real time, with each gage's peak and total in a table. Click a gage in the table to hide or show it. Reads time series and rain files, as each gage reads them.
+- After the OpenSWMM GUI's (SWMMVis) rain gage overlay.
+
+**Lasso select**
+- Shift+Alt-drag on the map, or right-click and pick **Select with a lasso**, then drag a loop around what you want. Nodes inside it, pipes whose middle is inside, and subcatchments whose centre is inside are selected, ready for **Change all at once**. Hold Ctrl to add to what's already selected.
+- After the OpenSWMM GUI's (SWMMVis) lasso and polygon select.
+
+**2D flood hazard, water speed, contours and arrows**
+- After a 2D run, **Layers → 2D surface → Colour by** now offers **Flood hazard (H1–H6)**, **Water speed** and **Depth × velocity**. The hazard classes are the Australian AIDR curves, from "generally safe" (H1) to "buildings can fail" (H6), worked out from depth and speed together; the legend names each class. **Peak** shows each cell's worst over the run. Works in the web viewer too.
+- New switches under the 2D surface: **Depth contours** (lines of equal flood depth, in ft or m, labelled when zoomed in) and **Velocity arrows** (which way the water runs over the ground; bigger is faster). Both follow the time slider.
+- After the OpenSWMM GUI's (SWMMVis) 2D contour and vector layers; the hazard map is our own addition.
+
+**Strips under the profile**
+- Right-click a profile and pick strips under **Strips under the profile**: flow in each pipe, velocity, how full each pipe is (%) and the water depth at each node. Each strip shares the profile's distance axis and zoom, follows the time slider, shows the run's highest value as a dashed line, and reads out the value under the pointer. Your choice is remembered.
+- After the OpenSWMM GUI's (SWMMVis) profile attribute tracks.
+
+**Water in an area over time**
+- Right-click the map after a 2D run and pick **Track the water in an area**, then click around a parking lot, a block or a basin (double-click to finish). A card shows how much water is stored there (ft³ or m³), how much ground is flooded (acres or hectares) and the deepest water, at the time on the slider and at their peaks, with a chart of each over the run. Click a chart to jump to that time.
+- After the OpenSWMM GUI's (SWMMVis) 2D region aggregates.
+
+**2D cross-section**
+- Right-click the map on a 2D model and pick **Draw a 2D cross-section**, then click across the surface (double-click to finish). A chart under the map shows the ground along the line from the mesh, the water on it at the time on the slider, and the highest water of the run as a dashed line. It follows the slider and play, so you can watch a street or a floodplain fill and drain. Hover the chart for the ground, water level and depth at any point. **Redraw** draws another line.
+- After the OpenSWMM GUI's (SWMMVis) 2D mesh profile.
+
+**Fixed**
+- Opening a project folder could open the app's hidden run copy (`.<model>.run.inp`) instead of the model, when the folder's name differed from the model's. Hidden `.inp` files are now skipped.
+
+**2D roughness from land cover**
+- New in the GIS panel's **Site data**, for models with a 2D surface: **2D roughness from land cover** downloads NLCD 2021 land cover for the mesh and sets each cell's Manning's n from the land cover under it, instead of one n for the whole surface. A table lists each class (developed, forest, wetland, open water…) with its share of the area, the cells' n now and the new n, which you can change before you press **Apply to the mesh**. Leave a box empty to keep those cells as they are.
+- The starting values treat developed land as rough (0.05 to 0.08) because buildings slow the water where the mesh doesn't draw them; the note under the table says when to use about 0.015 to 0.02 instead. **Put back the previous n** undoes the last apply, also when the mesh is in its own `.2dm` file.
+- After the HydroCouple GUI's **Assign 2D Cell Data from a raster**.
+
+**Where does the flow come from, and how long does it take?**
+- Right-click a node after a run and pick **Where does the flow here come from?** The pipes upstream that feed it light up, as wide as their share of its flow and coloured by how long the water takes to get there (blue quick, red slow). A card lists the biggest sources (the nodes where runoff and inflows enter) with their share and travel time. **Where does the flow from here go?** does the same downstream and lists the outfalls and flooded nodes it leaves through. Switch the colour to **Share** on the card, or flip between the two directions there.
+- These are averages over the whole run, not one moment: each pipe's mean net flow, and its length over its flow-weighted mean speed (so dry spells don't slow it down). Storage units add their mean volume over their mean outflow. Widths add up at confluences like the flow does. Pipes that ran backwards for part of the run are counted, and the card says so.
+- Works in Saturday-SWMM Online too. The idea is the OpenSWMM GUI's (SWMMVis) Flow Balance and Travel Time tools by Caleb Buahin.
+
+**Right-click menu**
+- "Add junction / outfall / storage unit here" now only shows with **Edit** on.
+
+**Spill tracking on the 2D surface**
+- Right-click anywhere on a 2D model's surface (on open ground, a subcatchment, a pipe or a manhole) after a run and pick **Release a spill here**. Choose how many particles (500 to 5,000), whether they go in all at once or over 10 minutes to an hour, and whether turbulence spreads them, then **Track the spill**. The particles and the paths they took show on the map and move with the time slider, so you can play the spill like the flood.
+- The card says where the spill is at the time on the slider: on the water, stranded on dry ground or gone out of the model edge, and how long after release the first particles left. The spill is released at the time on the slider when you right-click.
+- The particles ride the flow the run saved across each cell edge, so they can't cross a wall, and they follow the water both ways: on the Norfolk king-tide example a spill drifts north-east, then comes back past where it started when the tide turns. Spreading is a random walk scaled by depth, speed and roughness (Elder).
+- This is Caleb Buahin's Particle Tracking from the OpenSWMM GUI (SWMMVis), ported to the app's backend. On Exton, 2,000 particles take about 4 seconds.
+- Particles go into the pipes where an inlet drains the surface and ride the pipe flow to the outfall, or come back up where a manhole overflows onto the street. In the pipes they show violet, and the card adds **In the pipes**, **Left through an outfall** and which outfalls they reached. Right-click a manhole, inlet or other node and pick **Release a spill into this node** to start a spill in the pipes. In a pipe a particle moves at the saved velocity and, with spreading on, spreads along it by Taylor dispersion; at a junction it takes a way out in proportion to the flow leaving; a storage unit or flooded node holds it as a mixed tank.
+- Saturday-SWMM Online plays a spill tracked on the desktop: the Norfolk example opens with **King tide up the storm drain**, seawater pushing in at outfall E143250 that rides the pipes inland, bubbles out of the inlets onto the street and drains back as the tide falls. Close the card to hide it; right-click the map and pick **Show the tracked spill** to bring it back. Other examples get one with `scripts/build_viewer_spill.py`.
+- A **Spill** button next to Peak, All peaks and Record shows or hides the spill (online, it brings back the example's spill after you close its card).
+- Click a dot on the spill card (On the water, Stranded, In the pipes, Paths) to hide or show that group on the map.
+- **Colour → by time since release** shades each particle from blue (just released) through green to yellow (oldest), like the OpenSWMM GUI's particle tracer; the choice is remembered.
+- A spill that reaches an outfall from the street, or starts there, now follows the flow: up the pipe when the tide is pushing in, out to sea otherwise. Only a particle that comes down a pipe to the outfall leaves at once.
+- To follow water between the pipes and the surface, a 2D run now also saves the flow between each cell and the pipes (OpenSWMM's COUPLING output, unless the model picks its own 2D outputs) and which node each mesh point is tied to. Run a 2D model again to track spills through its pipes; older results keep the spill on the surface and the card says why.
+
 **Colour for terrain shading**
 - Terrain shading can now colour the ground by height: pick Terrain, Earth, Viridis or Blue to red next to "Terrain shading" in the Layers panel (Grey, the plain shading, stays the default). The ramp stretches over the heights in view and stretches again after a big zoom or a move elsewhere. The choice is remembered and goes into share links.
 - The colours now stay put: by default the ramp runs from the lowest to the highest ground of the model's area, so a colour means the same height wherever you look and nothing rescales or reloads as you pan and zoom. The heights show under the Terrain shading row and in the map legend. **Fit to view** brings back the old stretch over whatever is on screen.

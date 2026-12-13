@@ -6,7 +6,7 @@ import type { GeoJSONSource, Map as MapLibreMap, MapMouseEvent } from 'maplibre-
  * Click adds a point, double-click or Enter finishes, Backspace removes the
  * last point, Escape clears.
  */
-export type MeasureMode = 'distance' | 'area' | 'transect'
+export type MeasureMode = 'distance' | 'area' | 'transect' | 'section' | 'region'
 /** coords: the clicked points (lng/lat). A transect is a line across a channel: it finishes at its second point. */
 export type MeasureResult = { points: number; distance_m: number; area_m2: number; done: boolean; coords: [number, number][] }
 
@@ -49,7 +49,7 @@ export class MeasureTool {
     this.mode = mode
     this.onChange = onChange
     if (!map.getSource(SRC)) map.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
-    const color = mode === 'transect' ? '#3b8cf5' : '#f97316'
+    const color = mode === 'transect' ? '#3b8cf5' : mode === 'section' || mode === 'region' ? '#0ea5e9' : '#f97316'
     if (!map.getLayer('measure-fill'))
       map.addLayer({ id: 'measure-fill', type: 'fill', source: SRC, filter: ['==', '$type', 'Polygon'], paint: { 'fill-color': color, 'fill-opacity': 0.15 } })
     if (!map.getLayer('measure-line'))
@@ -125,10 +125,10 @@ export class MeasureTool {
   private render(): void {
     const live = this.done || !this.hover ? this.pts : [...this.pts, this.hover]
     const feats: GeoJSON.Feature[] = this.pts.map((p) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } }))
-    if (this.mode === 'area' && live.length >= 3) {
+    if ((this.mode === 'area' || this.mode === 'region') && live.length >= 3) {
       feats.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[...live, live[0]!]] } })
     }
-    const path = this.mode === 'area' && live.length >= 3 ? [...live, live[0]!] : live
+    const path = (this.mode === 'area' || this.mode === 'region') && live.length >= 3 ? [...live, live[0]!] : live
     if (path.length >= 2) feats.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: path } })
     ;(this.map.getSource(SRC) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: feats })
     let d = 0
@@ -136,7 +136,7 @@ export class MeasureTool {
     this.onChange({
       points: this.pts.length,
       distance_m: d,
-      area_m2: this.mode === 'area' ? sphericalArea(live) : 0,
+      area_m2: this.mode === 'area' || this.mode === 'region' ? sphericalArea(live) : 0,
       done: this.done,
       coords: [...this.pts],
     })

@@ -53,3 +53,30 @@ def soils_summary() -> dict[str, Any]:
 @router.post("/soils/apply")
 def soils_apply(body: Ids) -> dict[str, Any]:
     return site_data_service.apply_soils(body.ids)
+
+
+class RoughnessBody(BaseModel):
+    #: NLCD class code (as text, JSON keys) -> Manning's n
+    table: dict[str, float]
+    #: Mesh cell (triangle) indices; all cells when left out
+    cells: Optional[list[int]] = None
+
+
+@router.post("/land-cover")
+def land_cover() -> dict[str, Any]:
+    return site_data_service.download_land_cover()
+
+
+@router.get("/land-cover")
+def land_cover_summary() -> dict[str, Any]:
+    return site_data_service.roughness_summary()
+
+
+@router.post("/land-cover/apply")
+def land_cover_apply(body: RoughnessBody) -> dict[str, Any]:
+    return site_data_service.apply_roughness({int(k): v for k, v in body.table.items()}, body.cells)
+
+
+@router.post("/land-cover/undo")
+def land_cover_undo() -> dict[str, Any]:
+    return site_data_service.undo_roughness()

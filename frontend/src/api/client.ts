@@ -549,6 +549,25 @@ export interface OutPeriodsResponse {
   peak_runoff_max?: number | null
 }
 
+/** Run-averaged hydraulics (GET /api/out/averages), for flow share and travel time. */
+export type OutAverages = {
+  link_ids: string[]
+  node_ids: string[]
+  /** Mean net flow, + from the link's first node to its second. */
+  link_mean_flow: number[]
+  link_mean_abs_flow: number[]
+  /** Flow-weighted mean |velocity| (ft/s or m/s). */
+  link_mean_speed: number[]
+  /** Share of the run the flow ran backwards. */
+  link_reversed_share: number[]
+  node_mean_lateral: number[]
+  node_mean_overflow: number[]
+  node_mean_volume: number[]
+  duration_hours: number
+  period_count: number
+  flow_units: string
+}
+
 export interface OutSnapshotResponse {
   period: number
   time?: string | null
@@ -648,6 +667,37 @@ export interface TwoDFaceInfo {
 }
 
 /** Binary 2D snapshot (float32 LE body + metadata headers). */
+/** Ground and cells along a line across the 2D surface (POST /api/2d/section). */
+export type TwoDSection = {
+  length: number
+  unit: 'ft' | 'm'
+  /** 2D depths are in metres: divide by this for the model's unit. */
+  metres_per_unit: number
+  distance: number[]
+  /** Cell under each sample, -1 off the mesh. */
+  face: number[]
+  ground: (number | null)[]
+  /** Each cell's bed (mean of its corners), by cell index. */
+  face_bed: Record<string, number>
+  /** Deepest water over the run (model units), by cell index. */
+  max_depth: Record<string, number>
+  points: [number, number][]
+}
+
+/** Water in a drawn area at every 2D frame (POST /api/2d/region), in the model's units. */
+export type TwoDRegion = {
+  cells: number
+  area: number
+  units: { volume: string; area: string; depth: string }
+  times: string[]
+  times_sec: number[]
+  volume: number[]
+  wet_area: number[]
+  deepest: number[]
+  mean_depth: number[]
+  peak_period: number
+}
+
 export interface TwoDBinarySnapshot {
   values: Float32Array
   period: number
@@ -668,6 +718,56 @@ export interface TwoDPeriodsResponse {
   peak_period?: number | null
   peak_time?: string | null
   peak_flooded_area?: number | null
+}
+
+/** A spill released on the 2D mesh and tracked through the saved run (POST /api/2d/spill). */
+export interface SpillTraceRequest {
+  /** Release points in the model's coordinates. */
+  points: [number, number][]
+  /** Seconds after the first saved 2D frame. */
+  start_sec: number
+  /** Seconds the release lasts; 0 = all at once. */
+  duration_sec: number
+  particles: number
+  dispersion: 'none' | 'elder'
+  seed?: number
+  /** Release into this node (manhole, inlet) instead, and follow it through the pipes. */
+  node?: string
+}
+
+export interface SpillTraceSummary {
+  particle_count: number
+  frame_count: number
+  times_sec: number[]
+  /** Particles in each state at each frame. */
+  counts: Record<
+    'pending' | 'active' | 'stranded' | 'exited_edge' | 'exited_pipes' | 'unplaced' | 'in_pipes' | 'exited_outfall',
+    number[]
+  >
+  first_exit_sec: number | null
+  median_exit_sec: number | null
+  dispersion: string
+  tracks_pipes: boolean
+  held_warnings: number
+  unplaced: number
+  elapsed_sec: number
+  triangle_count: number
+  /** Pipe positions in the frames are model units relative to this point. */
+  pipe_origin?: [number, number]
+  /** Why particles aren't followed through the pipes (null when they are). */
+  pipes_note?: string | null
+  /** Outfalls particles left through, most first. */
+  outfalls?: { id: string; particles: number }[]
+}
+
+/** A spill tracked on the desktop and shipped with a web example (GET /api/2d/spill/saved). */
+export interface SavedSpill {
+  title: string
+  note?: string
+  /** Release point in the model's coordinates, or the node it was released into. */
+  release: { xy: [number, number]; start_sec: number; start_label: string; node?: string | null }
+  settings: { particles: number; duration_sec: number; dispersion: string }
+  summary: SpillTraceSummary
 }
 
 export interface TwoDMetadata {
@@ -877,6 +977,14 @@ export type SimOption = { key: string; label: string; choices: string[] | null; 
 export type SimOptions = { groups: { name: string; options: SimOption[] }[]; other: Record<string, string> }
 export type ModelIssue = { severity: 'error' | 'warning' | 'info'; message: string; object_type: string | null; id: string | null }
 export type SiteImpervious = { source: string; file?: string; subcatchments: { id: string; current: number | null; nlcd: number; cells: number }[] }
+export type SiteLandCover = {
+  available?: boolean
+  source?: string
+  file?: string
+  cells?: number
+  can_undo?: boolean
+  classes: { code: number; name: string; cells: number; area_pct: number; current_n: number; suggested_n: number | null }[]
+}
 export type SiteSoils = {
   method: string
   units: string
@@ -1227,6 +1335,10 @@ export const api = {
   siteImpervious: (download: boolean) =>
     request<SiteImpervious>('/api/site-data/impervious', download ? { method: 'POST' } : undefined),
   siteImperviousApply: (ids?: string[]) => request<{ changed: string[] }>('/api/site-data/impervious/apply', { method: 'POST', body: JSON.stringify({ ids: ids ?? null }) }),
+  siteLandCover: (download: boolean) => request<SiteLandCover>('/api/site-data/land-cover', download ? { method: 'POST' } : undefined),
+  siteLandCoverApply: (table: Record<string, number>, cells?: number[]) =>
+    request<{ changed: number; cells: number }>('/api/site-data/land-cover/apply', { method: 'POST', body: JSON.stringify({ table, cells: cells ?? null }) }),
+  siteLandCoverUndo: () => request<{ restored: number }>('/api/site-data/land-cover/undo', { method: 'POST' }),
   siteSoils: (download: boolean) => request<SiteSoils>('/api/site-data/soils', download ? { method: 'POST' } : undefined),
   siteSoilsApply: (ids?: string[]) => request<{ changed: string[] }>('/api/site-data/soils/apply', { method: 'POST', body: JSON.stringify({ ids: ids ?? null }) }),
   runScript: (code: string, timeout = 60) =>
@@ -1378,6 +1490,7 @@ export const api = {
   getOutSnapshot: (period: number) =>
     request<OutSnapshotResponse>(`/api/out/snapshot?period=${period}`),
   getOutEnvelope: () => request<OutSnapshotResponse>('/api/out/envelope'),
+  getOutAverages: () => request<OutAverages>('/api/out/averages'),
   getTwoDInfo: () => request<TwoDInfo>('/api/2d/info'),
   getTwoDMesh: (crs?: string) =>
     request<TwoDMeshResponse>(
@@ -1418,6 +1531,27 @@ export const api = {
     ),
   getTwoDFaceInfo: (faceIndex: number) =>
     request<TwoDFaceInfo>(`/api/2d/faces/${faceIndex}`),
+  savedSpill: () => request<SavedSpill>('/api/2d/spill/saved'),
+  runSpill: (body: SpillTraceRequest) =>
+    request<SpillTraceSummary>('/api/2d/spill', { method: 'POST', body: JSON.stringify(body) }),
+  /** The last spill: int32 triangle[F·N] | float32 (w1, w2)[F·N] | uint8 state[F·N]. */
+  fetchSpillFrames: async (signal?: AbortSignal): Promise<ArrayBuffer> => {
+    const res = await fetch('/api/2d/spill/frames', { signal })
+    if (!res.ok) {
+      let message = res.statusText
+      try {
+        const body = (await res.json()) as { detail?: unknown }
+        if (typeof body.detail === 'string') message = body.detail
+      } catch {
+        /* ignore */
+      }
+      throw new ApiError(res.status, message, message)
+    }
+    return res.arrayBuffer()
+  },
+  twodRegion: (coords: [number, number][]) => request<TwoDRegion>('/api/2d/region', { method: 'POST', body: JSON.stringify({ coords }) }),
+  twodSection: (coords: [number, number][]) => request<TwoDSection>('/api/2d/section', { method: 'POST', body: JSON.stringify({ coords }) }),
+  clearSpill: () => request<{ ok: boolean }>('/api/2d/spill', { method: 'DELETE' }),
   fetchTwoDSnapshotBinary: (period: number, variable = 'depth', signal?: AbortSignal) =>
     requestBinarySnapshot(
       `/api/2d/snapshot/binary?period=${period}&variable=${encodeURIComponent(variable)}`,

@@ -53,6 +53,15 @@ export const EXAMPLES = {
   bgr: ['blue-green-roof/blue-green-roof.inp', 'blue-green-roof/blue-green-roof.rpt', 'blue-green-roof/blue-green-roof.out', 'blue-green-roof/blue-green-roof.ss2d.gz', 'blue-green-roof/blue-green-roof.lidnodes.json'],
 } as const
 
+/**
+ * Spills tracked on the desktop and saved with an example, by the run they were tracked on
+ * (its .rpt name): <prefix>.spill.json (summary and release) and <prefix>.spill.bin.gz (frames),
+ * written by scripts/build_viewer_spill.py. The web viewer plays them; it doesn't track spills itself.
+ */
+export const SAVED_SPILLS: Record<string, string> = {
+  'norfolk-coastal.rpt': 'norfolk-coastal/norfolk-coastal',
+}
+
 /** Each example's coordinate system: Bellinge is ETRS89 / UTM 32N, the Pennsylvania ones Pennsylvania South (ft). */
 export const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   lid: 'EPSG:2272',

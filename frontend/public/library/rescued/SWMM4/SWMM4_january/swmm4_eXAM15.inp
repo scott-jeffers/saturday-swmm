@@ -1,0 +1,90 @@
+[TITLE]
+;;Converted from a SWMM 4.4 EXTRAN deck by Saturday-SWMM tools/swmm4-convert
+EXTRAN USER'S MANUAL EXAMPLE PROBLEM 15
+EXAMPLE OF A FLAP GATE IN A CONDUIT
+
+[OPTIONS]
+FLOW_UNITS           CFS
+INFILTRATION         HORTON
+FLOW_ROUTING         DYNWAVE
+LINK_OFFSETS         DEPTH
+MIN_SLOPE            0
+ALLOW_PONDING        NO
+SKIP_STEADY_STATE    NO
+START_DATE           08/02/1941
+START_TIME           00:00:00
+REPORT_START_DATE    08/02/1941
+REPORT_START_TIME    00:00:00
+END_DATE             08/02/1941
+END_TIME             03:00:00
+SWEEP_START          01/01
+SWEEP_END            12/31
+DRY_DAYS             0
+REPORT_STEP          00:05:00
+WET_STEP             00:05:00
+DRY_STEP             01:00:00
+ROUTING_STEP         30
+INERTIAL_DAMPING     PARTIAL
+NORMAL_FLOW_LIMITED  BOTH
+FORCE_MAIN_EQUATION  H-W
+VARIABLE_STEP        0.75
+LENGTHENING_STEP     0
+MIN_SURFAREA         12.566
+MAX_TRIALS           8
+HEAD_TOLERANCE       0.005
+SYS_FLOW_TOL         5
+LAT_FLOW_TOL         5
+
+[JUNCTIONS]
+;;Name           Elevation  MaxDepth   InitDepth  SurDepth   Aponded
+1                180        20         0          0          0
+2                176        14         0          0          0
+
+[OUTFALLS]
+;;Name           Elevation  Type       Stage Data       Gated    Route To
+4                175.9      FIXED      180              NO      
+3                177        FIXED      178              YES     
+
+[CONDUITS]
+;;Name           From Node        To Node          Length     Roughness  InOffset   OutOffset  InitFlow   MaxFlow
+1                1                2                1000       0.03       0          0          0          0
+2                2                3                1000       0.04       0          0          0          0
+3                2                4                1000       0.04       0          0          0          0
+
+[XSECTIONS]
+;;Link           Shape        Geom1      Geom2      Geom3      Geom4      Barrels
+1                CIRCULAR     6          0          0          0          1
+2                CIRCULAR     4          0          0          0          1
+3                CIRCULAR     6          0          0          0          1
+
+[LOSSES]
+;;Link           Kentry     Kexit      Kavg       Flap Gate
+2                0          0          0          YES
+
+[INFLOWS]
+;;Node           Constituent      Time Series      Type     Mfactor  Sfactor  Baseline Pattern
+1                FLOW             K3_1             FLOW     1.0      1.0      0
+
+[TIMESERIES]
+;;Name           Time       Value
+K3_1             0          0
+K3_1             0.25       20
+K3_1             0.5        20
+K3_1             1          20
+K3_1             2          0
+K3_1             4          0
+
+[REPORT]
+INPUT      NO
+CONTROLS   NO
+SUBCATCHMENTS ALL
+NODES ALL
+LINKS ALL
+
+[COORDINATES]
+;;Node           X-Coord            Y-Coord
+1                1000               1000
+2                2000               1000
+3                3000               1000
+4                4000               1000
+

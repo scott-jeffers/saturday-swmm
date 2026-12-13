@@ -1,0 +1,111 @@
+[TITLE]
+;;Converted from a SWMM 4.4 EXTRAN deck by Saturday-SWMM tools/swmm4-convert
+ Extran with surcharge in 2 foot circular conduits
+ SWMM CRADA Example 1                             
+
+[OPTIONS]
+FLOW_UNITS           CFS
+INFILTRATION         HORTON
+FLOW_ROUTING         DYNWAVE
+LINK_OFFSETS         DEPTH
+MIN_SLOPE            0
+ALLOW_PONDING        NO
+SKIP_STEADY_STATE    NO
+START_DATE           08/02/1941
+START_TIME           00:00:00
+REPORT_START_DATE    08/02/1941
+REPORT_START_TIME    00:00:00
+END_DATE             08/02/1941
+END_TIME             01:40:00
+SWEEP_START          01/01
+SWEEP_END            12/31
+DRY_DAYS             0
+REPORT_STEP          00:01:00
+WET_STEP             00:05:00
+DRY_STEP             01:00:00
+ROUTING_STEP         10
+INERTIAL_DAMPING     PARTIAL
+NORMAL_FLOW_LIMITED  BOTH
+FORCE_MAIN_EQUATION  H-W
+VARIABLE_STEP        0.75
+LENGTHENING_STEP     0
+MIN_SURFAREA         10
+MAX_TRIALS           8
+HEAD_TOLERANCE       0.005
+SYS_FLOW_TOL         5
+LAT_FLOW_TOL         5
+
+[JUNCTIONS]
+;;Name           Elevation  MaxDepth   InitDepth  SurDepth   Aponded
+Inflow           80         10         0          0          0
+mid1             80         10         0          0          0
+mid2             10         80         0          0          0
+mid3             10         10         0          0          0
+mid4             10         10         0          0          0
+mid5             10         10         0          0          0
+mid6             10         10         0          0          0
+mid7             10         10         0          0          0
+mid8             10         10         0          0          0
+mid9             10         10         0          0          0
+
+[OUTFALLS]
+;;Name           Elevation  Type       Stage Data       Gated    Route To
+Outlet           10         FREE                        NO      
+
+[CONDUITS]
+;;Name           From Node        To Node          Length     Roughness  InOffset   OutOffset  InitFlow   MaxFlow
+pipe1            Inflow           mid1             100        0.011      0          0          0          0
+pipe2            mid1             mid2             100        0.011      0          0          0          0
+pipe3            mid2             mid3             100        0.011      0          0          0          0
+pipe4            mid3             mid4             100        0.011      0          0          0          0
+pipe5            mid4             mid5             100        0.011      0          0          0          0
+pipe6            mid5             mid6             100        0.011      0          0          0          0
+pipe7            mid6             mid7             100        0.011      0          0          0          0
+pipe8            mid7             mid8             100        0.011      0          0          0          0
+pipe9            mid8             mid9             100        0.011      0          0          0          0
+outlet           mid9             Outlet           100        0.011      0          0          0          0
+
+[XSECTIONS]
+;;Link           Shape        Geom1      Geom2      Geom3      Geom4      Barrels
+pipe1            CIRCULAR     2          0          0          0          1
+pipe2            CIRCULAR     2          0          0          0          1
+pipe3            CIRCULAR     2          0          0          0          1
+pipe4            CIRCULAR     2          0          0          0          1
+pipe5            CIRCULAR     2          0          0          0          1
+pipe6            CIRCULAR     2          0          0          0          1
+pipe7            CIRCULAR     2          0          0          0          1
+pipe8            CIRCULAR     2          0          0          0          1
+pipe9            CIRCULAR     2          0          0          0          1
+outlet           CIRCULAR     2          0          0          0          1
+
+[INFLOWS]
+;;Node           Constituent      Time Series      Type     Mfactor  Sfactor  Baseline Pattern
+Inflow           FLOW             K3_Inflow        FLOW     1.0      1.0      0
+
+[TIMESERIES]
+;;Name           Time       Value
+K3_Inflow        0          0
+K3_Inflow        0.25       10
+K3_Inflow        112        10
+
+[REPORT]
+INPUT      NO
+CONTROLS   NO
+SUBCATCHMENTS ALL
+NODES ALL
+LINKS ALL
+
+[COORDINATES]
+;;Node           X-Coord            Y-Coord
+Inflow           40                 40
+mid1             50                 50
+mid2             60                 60
+mid3             70                 70
+mid4             80                 80
+mid5             90                 90
+mid6             100                100
+mid7             110                110
+mid8             120                120
+mid9             130                130
+Outlet           140                140
+

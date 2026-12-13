@@ -19,7 +19,8 @@ import { invalidateProjectQueries } from '../lib/projectQueries'
 import { ClimatePanel, type AdjustmentRow, type ModelAdjustment } from '../components/storm/ClimatePanel'
 import { LocationPicker } from '../components/storm/LocationPicker'
 import { Button, Panel, Switch, useToast } from '../components/ui'
-import { DEFAULT_RAIN_VIEW, FormSection, guessInterval, Hyetograph, RainNav, rainSummary, rainViewOf, StormsView, toRainPoints, TwoPane, ViewHeader, type RainPoint, type RainView } from '../components/storm/RainParts'
+import type { GageRain } from '../lib/gageRain'
+import { DEFAULT_RAIN_VIEW, FormSection, GagesChart, guessInterval, Hyetograph, RainNav, rainSummary, rainViewOf, StormsView, toRainPoints, TwoPane, ViewHeader, type RainPoint, type RainView } from '../components/storm/RainParts'
 import { cn } from '../lib/cn'
 import { ManualLink } from '../components/ManualLink'
 import { MANUAL } from '../lib/manual'
@@ -772,6 +773,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
   })
 
   const viewDat = async (name: string) => {
+    setAllGages(null)
     try {
       await ensureProjectOpen()
       const file = await api.readProjectFile(name)
@@ -808,7 +810,8 @@ export function StormPage({ projectPath }: { projectPath: string }) {
   }
 
   /** Rain a gage reads from a [TIMESERIES] in the model, as a rate. */
-  const viewTimeseries = (name: string, gage: GageInfo) => {
+  /** The rain a time series holds, read as a gage reads it, and when it starts. */
+  const timeseriesRain = (name: string, gage: GageInfo) => {
     const rows = (timeseriesSection.data?.rows ?? []).filter((r) => r.values[0] === name)
     const pts: { t: number; v: number; date: string }[] = []
     let date = ''
@@ -830,10 +833,44 @@ export function StormPage({ projectPath }: { projectPath: string }) {
     }
     const t0 = pts[0]?.t ?? 0
     const records = pts.map((p) => ({ time: new Date((p.t - t0) * 3_600_000), value: p.v, station: '' }))
+    return { pts: toRainPoints(records, gage.format, gage.interval), startMs: t0 * 3_600_000 }
+  }
+
+  const viewTimeseries = (name: string, gage: GageInfo) => {
+    setAllGages(null)
     setPreviewName(name)
     setPreviewText(null)
-    setPreviewPoints(toRainPoints(records, gage.format, gage.interval))
+    setPreviewPoints(timeseriesRain(name, gage).pts)
     setPreviewStats({ station: null, unit: gageRate })
+  }
+
+  // Every gage's rain on one chart.
+  const [allGages, setAllGages] = useState<GageRain[] | null>(null)
+  const [allGagesBusy, setAllGagesBusy] = useState(false)
+  const showAllGages = async () => {
+    setAllGagesBusy(true)
+    try {
+      await ensureProjectOpen()
+      const out: GageRain[] = []
+      const files = new Map<string, string>()
+      for (const g of raingages.data ?? []) {
+        if (g.source.toUpperCase() === 'TIMESERIES' && g.timeseries) {
+          out.push({ name: g.name, ...timeseriesRain(g.timeseries, g) })
+        } else if (g.filename) {
+          const fname = g.filename.replace(/^.*[\\/]/, '')
+          if (!files.has(fname)) files.set(fname, (await api.readProjectFile(fname)).content)
+          const parsed = parseSwmmDatFile(files.get(fname)!)
+          const recs = g.station ? parsed.records.filter((r) => !r.station || r.station === g.station) : parsed.records
+          out.push({ name: g.name, pts: toRainPoints(recs, g.format, g.interval || guessInterval(recs)), startMs: recs[0]?.time.getTime() ?? 0 })
+        }
+      }
+      clearPreview()
+      setAllGages(out)
+    } catch (err) {
+      toast({ title: 'Could not read the gages’ rain', description: (err as Error).message, tone: 'danger' })
+    } finally {
+      setAllGagesBusy(false)
+    }
   }
 
   const storms = useQuery({ queryKey: ['storms'], queryFn: api.listStorms, retry: false })
@@ -926,7 +963,16 @@ export function StormPage({ projectPath }: { projectPath: string }) {
       <>
         <ViewHeader
           title={(raingages.data?.length ?? 0) > 1 ? 'Rain gages' : 'Rain gage'}
-          actions={<ManualLink href={MANUAL.rainGages}>In the manual</ManualLink>}
+          actions={
+            <>
+              {(raingages.data?.length ?? 0) > 1 && (
+                <Button size="sm" variant="outline" disabled={allGagesBusy} onClick={() => void showAllGages()}>
+                  All gages on one chart
+                </Button>
+              )}
+              <ManualLink href={MANUAL.rainGages}>In the manual</ManualLink>
+            </>
+          }
         >
           Where the .inp reads rain. Storms you run swap in their own rain for you.
         </ViewHeader>
@@ -945,7 +991,18 @@ export function StormPage({ projectPath }: { projectPath: string }) {
           onDeleteFile={(f) => deleteDatMutation.mutate(f)}
           onMake={setView}
           preview={
-            previewName ? (
+            allGages ? (
+              <div className="rounded-[var(--radius-panel)] border border-border bg-elevated p-4">
+                <div className="mb-2 flex flex-wrap items-baseline gap-x-3">
+                  <h3 className="m-0 min-w-0 flex-1 truncate text-[13px] font-semibold text-fg">All rain gages</h3>
+                  <span className="shrink-0 text-[11.5px] text-muted">Lined up on real time; click a gage to hide it</span>
+                  <button type="button" className="shrink-0 text-[12px] text-muted hover:text-fg" onClick={() => setAllGages(null)}>
+                    Close
+                  </button>
+                </div>
+                <GagesChart gages={allGages} rateUnit={gageRate} depthUnit={gageRate.replace('/hr', '')} />
+              </div>
+            ) : previewName ? (
               <div className="rounded-[var(--radius-panel)] border border-border bg-elevated p-4">
                 <div className="mb-2 flex flex-wrap items-baseline gap-x-3">
                   <h3 className="m-0 min-w-0 flex-1 truncate text-[13px] font-semibold text-fg">{previewName}</h3>

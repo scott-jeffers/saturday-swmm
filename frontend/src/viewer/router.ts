@@ -18,6 +18,8 @@ import { BACKEND_PREFIXES, backendStarted, callBackend } from './py/backend'
 import { noaaPfdsCsv, openMeteoArchive, openMeteoForecast, WebDataError } from './web'
 import { checkModel, getOptions, getSection, listSections } from './tools'
 import { readLidLayers } from '../lib/lidLayers'
+import { SAVED_SPILLS } from './examples'
+import type { DerivedId } from './twod'
 
 declare const __APP_VERSION__: string
 const VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'
@@ -650,6 +652,8 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
           return ok(requireOut(current()).snapshot(Number(q.get('period') ?? 0)))
         case '/api/out/envelope':
           return ok(requireOut(current()).envelope())
+        case '/api/out/averages':
+          return ok(requireOut(current()).averages())
       }
       // 2D mesh and results (from a .ss2d package)
       if (seg[0] === '2d') {
@@ -657,15 +661,35 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         const held = current()?.twod?.pkg ? current()!.twod! : p.twod
         const t = held?.pkg
         if (!t) return err(404, 'No 2D mesh or results in this browser.')
+        if (path === '/api/2d/spill/saved' || path === '/api/2d/spill/frames') {
+          // A spill tracked on the desktop and shipped with the example, for this run.
+          const prefix = SAVED_SPILLS[current()?.rptName ?? '']
+          if (!prefix) return err(404, 'No tracked spill for this run.')
+          const at = `${import.meta.env.BASE_URL}examples/${prefix}`
+          if (path === '/api/2d/spill/saved') {
+            const r = await fetch(`${at}.spill.json`)
+            return r.ok ? ok(await r.json()) : err(404, 'No tracked spill for this run.')
+          }
+          const r = await fetch(`${at}.spill.bin.gz`)
+          if (!r.ok) return err(404, 'No tracked spill for this run.')
+          let buf = await r.arrayBuffer()
+          const head = new Uint8Array(buf, 0, Math.min(2, buf.byteLength))
+          // Some servers send it already decompressed (Content-Encoding: gzip).
+          if (head[0] === 0x1f && head[1] === 0x8b)
+            buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+          return { status: 200, json: null, binary: { body: buf, headers: {} } }
+        }
         if (path === '/api/2d/mesh') return ok(t.mesh())
         if (path === '/api/2d/boundaries') return ok({ crs: t.header.crs, geojson: { type: 'FeatureCollection', features: [] }, count: 0, bc_types: [] })
         if (path === '/api/2d/periods') return ok(t.periods())
-        if (path === '/api/2d/metadata') return ok(t.metadata(held!.name))
+        const us = ['CFS', 'GPM', 'MGD'].includes(String(p.model.options().FLOW_UNITS ?? 'CFS').toUpperCase())
+        if (path === '/api/2d/metadata') return ok(t.metadata(held!.name, us))
         if (path === '/api/2d/snapshot' || path === '/api/2d/envelope') {
           const per = Number(q.get('period') ?? 0)
           const env = path === '/api/2d/envelope'
-          const extra = t.extra((q.get('variable') ?? 'depth').toLowerCase())
-          const v = extra ? t.extraValues(extra.id, env ? null : per) : env ? t.envelope : t.period(per)
+          const der = t.derived((q.get('variable') ?? 'depth').toLowerCase(), us)
+          const extra = der ?? t.extra((q.get('variable') ?? 'depth').toLowerCase())
+          const v = der ? t.derivedValues(der.id as DerivedId, env ? null : per, us) : extra ? t.extraValues(extra.id, env ? null : per) : env ? t.envelope : t.period(per)
           let mn = Infinity, mx = -Infinity
           for (const x of v) {
             if (x < mn) mn = x
@@ -678,9 +702,10 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
           const per = Number(q.get('period') ?? 0)
           const variable = (q.get('variable') ?? 'depth').toLowerCase()
           if ((variable === 'vx' || variable === 'vy') && !t.hasVelocity) return err(404, 'No 2D velocities in this package')
-          const extra = t.extra(variable)
+          const der = t.derived(variable, us)
+          const extra = der ?? t.extra(variable)
           if (!extra && !['depth', 'vx', 'vy'].includes(variable)) return err(404, `No 2D ${variable} in this package`)
-          const v = extra ? t.extraValues(variable, env ? null : per) : env ? new Float32Array(t.envelope) : variable === 'vx' || variable === 'vy' ? t.velocity(per, variable) : t.period(per)
+          const v = der ? t.derivedValues(variable as DerivedId, env ? null : per, us) : extra ? t.extraValues(variable, env ? null : per) : env ? new Float32Array(t.envelope) : variable === 'vx' || variable === 'vy' ? t.velocity(per, variable) : t.period(per)
           let mn = Infinity, mx = -Infinity
           for (const x of v) {
             if (x < mn) mn = x
@@ -706,7 +731,7 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         if (seg[1] === 'faces' && seg.length >= 3) {
           const i = Number(seg[2])
           if (!Number.isInteger(i) || i < 0 || i >= t.header.triangle_count) return err(404, 'No such 2D cell')
-          if (seg[3] === 'series') return ok(t.faceSeriesResponse(i, (q.get('variable') ?? 'depth').toLowerCase()))
+          if (seg[3] === 'series') return ok(t.faceSeriesResponse(i, (q.get('variable') ?? 'depth').toLowerCase(), us))
           return ok(t.faceInfo(i))
         }
       }

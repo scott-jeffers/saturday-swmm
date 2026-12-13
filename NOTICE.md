@@ -20,6 +20,12 @@ PyPI: [`hydrocouple.meshkit`](https://pypi.org/project/hydrocouple.meshkit/)
 
 Saturday-SWMM generates its 2D surface meshes with MeshKit, the mesher extracted from the OpenSWMM GUI. MeshKit includes Jonathan Richard Shewchuk's robust geometric predicates (public domain). See MeshKit's LICENSE and NOTICE for the full text.
 
+**Particle Tracking (SWMMVis)** — [HydroCouple/openswmm.gui](https://github.com/HydroCouple/openswmm.gui), branch `swmm6_3d`, `src/output/particletracesolver.cpp` and `particletracerun.cpp`  
+Author: **Caleb Buahin** (HydroCouple)  
+License: [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html)
+
+Saturday-SWMM's spill tracking (`backend/app/services/particle_tracer.py`) is a NumPy port of this method: RT0 velocity from the saved edge fluxes, the Itô random walk with Elder dispersion, and the triangle-to-triangle walk with reflection at walls and dry cells.
+
 **EPA SWMM 5 via PySWMM** — [pyswmm/pyswmm](https://github.com/pyswmm/pyswmm) (BSD-2-Clause) and [`swmm-toolkit`](https://github.com/pyswmm/swmm-python) (CC0 / public domain). The EPA SWMM 5 engine is public domain (U.S. EPA). Used by the "EPA SWMM 5" engine.
 
 

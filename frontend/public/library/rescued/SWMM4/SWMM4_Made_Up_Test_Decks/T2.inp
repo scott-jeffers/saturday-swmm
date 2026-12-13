@@ -1,0 +1,106 @@
+[TITLE]
+;;Converted from a SWMM 4.4 EXTRAN deck by Saturday-SWMM tools/swmm4-convert
+T2 swmm4-lean test bank
+swmm4-lean engine/extran
+
+[OPTIONS]
+FLOW_UNITS           CFS
+INFILTRATION         HORTON
+FLOW_ROUTING         DYNWAVE
+LINK_OFFSETS         DEPTH
+MIN_SLOPE            0
+ALLOW_PONDING        NO
+SKIP_STEADY_STATE    NO
+START_DATE           01/01/1994
+START_TIME           00:00:00
+REPORT_START_DATE    01/01/1994
+REPORT_START_TIME    00:00:00
+END_DATE             01/01/1994
+END_TIME             12:00:00
+SWEEP_START          01/01
+SWEEP_END            12/31
+DRY_DAYS             0
+REPORT_STEP          00:05:00
+WET_STEP             00:05:00
+DRY_STEP             01:00:00
+ROUTING_STEP         10
+INERTIAL_DAMPING     PARTIAL
+NORMAL_FLOW_LIMITED  BOTH
+FORCE_MAIN_EQUATION  H-W
+VARIABLE_STEP        0.75
+LENGTHENING_STEP     0
+MIN_SURFAREA         12.57
+MAX_TRIALS           8
+HEAD_TOLERANCE       0.005
+SYS_FLOW_TOL         5
+LAT_FLOW_TOL         5
+
+[JUNCTIONS]
+;;Name           Elevation  MaxDepth   InitDepth  SurDepth   Aponded
+30               100        15         0          0          0
+31               99         15         0          0          0
+40               99         16         0          0          0
+41               98.5       14.5       0          0          0
+
+[OUTFALLS]
+;;Name           Elevation  Type       Stage Data       Gated    Route To
+33               98         FREE                        NO      
+42               97         FREE                        NO      
+
+[CONDUITS]
+;;Name           From Node        To Node          Length     Roughness  InOffset   OutOffset  InitFlow   MaxFlow
+301              30               31               500        0.013      0          0          0          0
+302              31               33               500        0.013      0          0          0          0
+401              40               41               800        0.03       0          0          0          0
+402              41               42               2000       0.03       0          0          0          0
+
+[WEIRS]
+;;Name           From Node        To Node          Type         CrestHt    Qcoeff     Gated    EndCon   EndCoeff
+W1               30               41               TRANSVERSE   2          3.33       YES      0        0
+
+[XSECTIONS]
+;;Link           Shape        Geom1      Geom2      Geom3      Geom4      Barrels
+301              CIRCULAR     2          0          0          0          1
+302              CIRCULAR     2          0          0          0          1
+401              CIRCULAR     8          0          0          0          1
+402              CIRCULAR     8          0          0          0          1
+W1               RECT_OPEN    8          8          0          0
+
+[INFLOWS]
+;;Node           Constituent      Time Series      Type     Mfactor  Sfactor  Baseline Pattern
+30               FLOW             K3_30            FLOW     1.0      1.0      0
+40               FLOW             K3_40            FLOW     1.0      1.0      0
+
+[TIMESERIES]
+;;Name           Time       Value
+K3_30            0          1
+K3_30            0.5        1
+K3_30            2          30
+K3_30            4          17.111
+K3_30            6.5        1
+K3_30            9          1
+K3_30            12         1
+K3_40            0          5
+K3_40            0.5        5
+K3_40            2          5
+K3_40            4          220
+K3_40            6.5        112.5
+K3_40            9          5
+K3_40            12         5
+
+[REPORT]
+INPUT      NO
+CONTROLS   NO
+SUBCATCHMENTS ALL
+NODES ALL
+LINKS ALL
+
+[COORDINATES]
+;;Node           X-Coord            Y-Coord
+30               0                  0
+31               100                0
+33               200                0
+40               0                  -100
+41               100                -100
+42               200                -100
+
