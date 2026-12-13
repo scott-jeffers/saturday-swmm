@@ -101,11 +101,11 @@ export type SpillFeatures = {
   paths: FeatureCollection<MultiLineString, { age: number }>
 }
 
-/** Colours for time since release, just released to oldest (the map and the card's legend). */
-export const SPILL_AGE_RAMP = ['#2563eb', '#14b8a6', '#84cc16', '#facc15'] as const
-
-/** Trail colours for time since release: light where the spill has just been released, dark where it got to last. */
-export const SPILL_TRAIL_RAMP = ['#fcd34d', '#f97316', '#dc2626', '#7f1d1d'] as const
+/**
+ * Colours for time since release, just released (light amber) to oldest (dark
+ * red). Paths and particles coloured by age share it, so one legend bar reads for both.
+ */
+export const SPILL_AGE_RAMP = ['#fcd34d', '#f97316', '#dc2626', '#7f1d1d'] as const
 
 /** How many bands of time since release the trails are cut into. */
 export const SPILL_TRAIL_BANDS = 16
