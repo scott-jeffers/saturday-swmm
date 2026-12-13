@@ -379,6 +379,33 @@ class TwoDMeshService:
             self.invalidate()
         return {"files": files, "rows": sum(f["rows"] for f in files)}
 
+    def write_mannings(self, inp_path: Path, values: list[float]) -> dict[str, Any]:
+        """Set every triangle's Manning's n, in whichever file holds [2D_TRIANGLES].
+
+        Only the n token of each row changes; comments, other sections and the
+        vertex order stay as they were. ``values`` is in triangle order.
+        """
+        model = inp_model_service.load(inp_path)
+        target: ParsedModel = model
+        if not self.parse_2d_triangles(model):
+            mesh_path = self.resolve_mesh_file(model)
+            if mesh_path is None or not mesh_path.is_file():
+                raise HTTPException(status_code=404, detail="This model has no 2D mesh.")
+            target = inp_model_service.parse_file_uncached(mesh_path, sections_only=True)
+        rows = [(idx, raw) for idx, raw in target.sections.get("2D_TRIANGLES", []) if not _is_comment(raw) and len(_tokenize(raw)) >= 3]
+        if len(rows) != len(values):
+            raise HTTPException(status_code=409, detail=f"The mesh has {len(rows)} cells but {len(values)} values were given.")
+        lines = list(target.lines)
+        for (idx, raw), n in zip(rows, values):
+            toks = _tokenize(raw)
+            rest = toks[4:]
+            nl = "\n" if raw.endswith("\n") else ""
+            lines[idx] = f"{toks[0]} {toks[1]} {toks[2]} {float(n):.4f}" + ("".join(f" {t}" for t in rest)) + nl
+        atomic_write_text(Path(target.path), "".join(lines))
+        inp_model_service.invalidate()
+        self.invalidate()
+        return {"file": str(target.path), "cells": len(values), "in_inp": target is model}
+
     def resolve_h5_path(self, inp_path: Path) -> Optional[Path]:
         """Resolve OUTPUT_FILE relative to the INP directory, if configured."""
         mesh = self.load(inp_path)

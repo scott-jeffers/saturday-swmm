@@ -20,6 +20,27 @@ const FLOOD_PEAK_DEPTH_M = 0.15
 /** A surface variable besides depth and velocity, as /api/2d/metadata lists it. */
 export type TwoDExtraVariable = { id: string; label: string; unit: string }
 
+/** Below this depth (m) a cell is dry for speed, depth × velocity and hazard. */
+const HAZARD_DRY_M = 0.01
+/** AIDR (2017) Guideline 7-3 hazard curves: class upper limits (depth m, speed m/s, depth × speed m²/s); past H5 is H6. */
+const HAZARD_LIMITS: [number, number, number][] = [[0.3, 2, 0.3], [0.5, 2, 0.6], [1.2, 2, 0.6], [2, 2, 1], [4, 4, 4]]
+
+/** AIDR flood hazard class: 1 (H1) … 6 (H6). Matches the desktop app's. */
+export function hazardClass(d: number, v: number): number {
+  for (let k = 0; k < HAZARD_LIMITS.length; k++) {
+    const [dm, vm, dvm] = HAZARD_LIMITS[k]!
+    if (d <= dm && v <= vm && d * v <= dvm) return k + 1
+  }
+  return 6
+}
+
+const DERIVED = {
+  speed: { label: 'Water speed', si: 'm/s', us: 'ft/s', usFactor: 1 / 0.3048 },
+  dv: { label: 'Depth × velocity', si: 'm²/s', us: 'ft²/s', usFactor: 1 / 0.3048 ** 2 },
+  hazard: { label: 'Flood hazard', si: '', us: '', usFactor: 1 },
+} as const
+export type DerivedId = keyof typeof DERIVED
+
 export type TwoDHeader = {
   crs: string
   vertex_count: number
@@ -95,6 +116,38 @@ export class TwoDPackage {
     if (p === null) return new Float32Array(x.envelope)
     const i = Math.max(0, Math.min(h.period_count - 1, Math.trunc(p)))
     return x.values.slice(i * h.triangle_count, (i + 1) * h.triangle_count)
+  }
+
+  /** Water speed, depth × velocity or flood hazard class, when the package has velocities. */
+  derived(id: string, us: boolean): TwoDExtraVariable | null {
+    if (!this.vel || !(id in DERIVED)) return null
+    const d = DERIVED[id as DerivedId]
+    return { id, label: d.label, unit: us ? d.us : d.si }
+  }
+
+  /** A derived variable in one period, or its worst over the run (period null), in display units. */
+  derivedValues(id: DerivedId, p: number | null, us: boolean): Float32Array {
+    const h = this.header
+    if (p === null) {
+      const acc = new Float32Array(h.triangle_count)
+      for (let i = 0; i < h.period_count; i++) {
+        const v = this.derivedValues(id, i, us)
+        for (let k = 0; k < v.length; k++) if (v[k]! > acc[k]!) acc[k] = v[k]!
+      }
+      return acc
+    }
+    const dep = this.period(p)
+    const vx = this.velocity(p, 'vx')
+    const vy = this.velocity(p, 'vy')
+    const f = us ? DERIVED[id].usFactor : 1
+    const out = new Float32Array(h.triangle_count)
+    for (let k = 0; k < out.length; k++) {
+      const dk = dep[k]!
+      if (!(dk > HAZARD_DRY_M)) continue
+      const sp = Math.hypot(vx[k]!, vy[k]!)
+      out[k] = id === 'speed' ? sp * f : id === 'dv' ? dk * sp * f : hazardClass(dk, sp)
+    }
+    return out
   }
 
   get hasVelocity() {
@@ -226,7 +279,7 @@ export class TwoDPackage {
     return { period: null, area: null }
   }
 
-  metadata(name: string) {
+  metadata(name: string, us = false) {
     const h = this.header
     return {
       path: name,
@@ -236,6 +289,7 @@ export class TwoDPackage {
         { id: 'depth', label: 'Depth', unit: h.unit },
         ...(this.vel ? [{ id: 'vx', label: 'Velocity X', unit: 'm/s' }, { id: 'vy', label: 'Velocity Y', unit: 'm/s' }] : []),
         ...[...this.extras.values()].map((x) => x.info),
+        ...(this.vel ? (Object.keys(DERIVED) as DerivedId[]).map((id) => this.derived(id, us)!) : []),
       ],
       report_step_sec: h.report_step_sec,
       out_period_count: null,
@@ -259,8 +313,14 @@ export class TwoDPackage {
     }
   }
 
-  faceSeriesResponse(t: number, variable = 'depth') {
+  faceSeriesResponse(t: number, variable = 'depth', us = false) {
     const h = this.header
+    const dv = this.derived(variable, us)
+    if (dv) {
+      const values: number[] = new Array(h.period_count)
+      for (let p = 0; p < h.period_count; p++) values[p] = this.derivedValues(variable as DerivedId, p, us)[t]!
+      return { object_id: String(t), variable, variable_label: dv.label, unit: dv.unit, report_step_sec: h.report_step_sec, values, times_sec: h.times_sec, times: h.times }
+    }
     const x = this.extras.get(variable)
     if (x) {
       const values: number[] = new Array(h.period_count)

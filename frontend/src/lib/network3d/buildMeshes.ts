@@ -122,7 +122,9 @@ export function buildNetwork3DMeshes(net: VerticalNetwork, verticalExaggeration:
     pipeShells.set(link.id, shell)
 
     if (conduit) {
-      const water = new THREE.Mesh(new THREE.TubeGeometry(path, segs, r * 0.78, TUBE_RADIAL, false), material(WATER_COLOR, 0.9))
+      const geom = new THREE.TubeGeometry(path, segs, r * 0.78, TUBE_RADIAL, false)
+      const water = new THREE.Mesh(geom, material(WATER_COLOR, 0.9))
+      water.userData = pipeWaterShape(geom, segs)
       water.name = `pipe-water:${link.id}`
       water.visible = false
       water.renderOrder = 1
@@ -185,6 +187,47 @@ export function buildNetwork3DMeshes(net: VerticalNetwork, verticalExaggeration:
   }
 }
 
+/** Each ring's lowest and highest point and the tube's own heights, so the water can be cut flat at its level. */
+export function pipeWaterShape(geom: THREE.BufferGeometry, segs: number) {
+  const pos = geom.getAttribute('position') as THREE.BufferAttribute
+  const per = TUBE_RADIAL + 1
+  const origY = new Float32Array(pos.count)
+  const lo = new Float32Array(segs + 1).fill(Infinity)
+  const hi = new Float32Array(segs + 1).fill(-Infinity)
+  for (let k = 0; k < pos.count; k++) {
+    const y = pos.getY(k)
+    origY[k] = y
+    const i = Math.min(segs, Math.floor(k / per))
+    if (y < lo[i]) lo[i] = y
+    if (y > hi[i]) hi[i] = y
+  }
+  return { origY, lo, hi, segs, per, last: '' }
+}
+
+/**
+ * Cut a pipe's water tube flat at the water surface: each ring keeps the part below
+ * its fill level (sloping from the upstream to the downstream end), so a half-full
+ * pipe shows a half-circle of water. After the OpenSWMM GUI's (SWMMVis) 3D pipe fullness.
+ */
+export function shapePipeWater(water: THREE.Mesh, fillUs: number, fillDs: number): void {
+  const u = water.userData as ReturnType<typeof pipeWaterShape>
+  if (!u?.origY) return
+  const a = Math.min(Math.max(fillUs, 0), 1)
+  const b = Math.min(Math.max(fillDs, 0), 1)
+  const key = `${a.toFixed(3)}:${b.toFixed(3)}`
+  if (u.last === key) return
+  u.last = key
+  const pos = (water.geometry as THREE.BufferGeometry).getAttribute('position') as THREE.BufferAttribute
+  for (let k = 0; k < pos.count; k++) {
+    const i = Math.min(u.segs, Math.floor(k / u.per))
+    const f = a + (b - a) * (i / Math.max(u.segs, 1))
+    const level = u.lo[i] + (u.hi[i] - u.lo[i]) * f
+    pos.setY(k, Math.min(u.origY[k], level))
+  }
+  pos.needsUpdate = true
+  ;(water.geometry as THREE.BufferGeometry).computeVertexNormals()
+}
+
 export function applyWaterStates(meshes: Network3DMeshes, junctionStates: JunctionWaterState[], linkStates: LinkWaterState[]): void {
   for (const st of junctionStates) {
     const water = meshes.junctionWaters.get(st.id)
@@ -211,7 +254,8 @@ export function applyWaterStates(meshes: Network3DMeshes, junctionStates: Juncti
     }
     const mat = water.material as THREE.MeshLambertMaterial
     mat.color.setHex(st.surcharged ? SURCHARGE_COLOR : WATER_COLOR)
-    mat.opacity = 0.35 + 0.6 * st.fill
+    mat.opacity = 0.9
+    shapePipeWater(water, st.fillUs ?? st.fill, st.fillDs ?? st.fill)
     water.visible = true
   }
 }

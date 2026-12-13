@@ -114,6 +114,12 @@ def out_snapshot(period: int = Query(0, ge=0)) -> OutSnapshotResponse:
     return output_service.snapshot_response(project_service.out_path(), period)
 
 
+@router.get("/out/averages")
+def out_averages() -> dict:
+    """Run-averaged flows, speeds and volumes (flow share and travel time)."""
+    return output_service.averages(project_service.out_path())
+
+
 @router.get("/out/envelope", response_model=OutEnvelopeResponse)
 def out_envelope() -> OutEnvelopeResponse:
     """Per-element max-over-time (depth / |flow| / |runoff|)."""
