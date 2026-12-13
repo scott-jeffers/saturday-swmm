@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Cross-section on Saturday-SWMM Online shows the 2D mesh and water**
+- On the online 2D examples, a cross-section now draws the ground the mesh holds (green) next to the DEM, and the water at the time on the slider and the highest water of the run, as on the desktop. The mesh heights ship as a small file per mesh (`examples/meshz/`, 1.4 MB for all ten, from `scripts/build_viewer_mesh_z.py`). A 2D package without them still shows the water, standing on the DEM ground.
+
+**Enter finishes distance and area too**
+- The Measure bar now says Enter finishes, for distance and area as well as the cross-section. Clicking a tab no longer leaves focus on it, so Enter finishes the line instead of pressing the tab again and clearing it.
+
 **Cross-section on any model**
 - Draw a cross-section on any model, not only after a 2D run: right-click the map and pick "Draw a cross-section", or use the new Cross-section tab in the Measure tool. It always shows the ground from the elevation tiles (DEM). On a model with a 2D mesh it also shows the mesh's own ground, so you can see where the mesh smooths or misses the terrain, and after a 2D run the water now and the highest water of the run.
 

@@ -12,6 +12,9 @@ values line up exactly as on the desktop map) and writes, into <outdir>:
                                          variables the run wrote (OpenSWMM 6
                                          [2D_AQUIFER], 2D pollutant transport)
 
+and the mesh's ground heights to ``<outdir>/../meshz/<mesh stem>.z.gz``
+(see scripts/build_viewer_mesh_z.py).
+
 With ``--scenario ID`` it packages that scenario's run instead and writes only
 ``<name>.rpt``, ``<name>.out`` and ``<name>.ss2d.gz`` (the viewer rebuilds the
 scenario's model from the base model and ``scenarios.patch.json``).
@@ -167,6 +170,16 @@ def main() -> int:
     pkg = out_dir / f"{name}.ss2d.gz"
     with gzip.open(pkg, "wb", compresslevel=9) as f:
         f.write(payload)
+
+    # The mesh's ground heights, for the cross-section tool (shared by every package on this mesh).
+    if header["source"]:
+        from app.services.twod_mesh_service import twod_mesh_service
+
+        from build_viewer_mesh_z import write_mesh_z
+
+        mz = np.asarray(twod_mesh_service.load(inp).vertices, dtype=np.float64)[:, :3]
+        if len(mz) == len(verts):
+            print(write_mesh_z(mz, header["source"], out_dir.parent).name)
 
     if scenario:  # leave the project as it was found
         c.put("/api/scenarios/active", json={"id": "base"}, headers=H).raise_for_status()

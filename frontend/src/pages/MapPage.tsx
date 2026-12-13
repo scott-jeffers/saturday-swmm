@@ -3634,6 +3634,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                       type="button"
                       role="tab"
                       aria-selected={measureMode === m}
+                      // Keep focus off the tab, so Enter finishes the line rather than pressing the tab again.
+                      onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {
                         setMeasure(null)
                         setMeasureMode(m)
@@ -3645,7 +3647,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                   ))}
                 </div>
                 <span className="text-fg">{measure?.points ? 'Keep clicking, double-click to finish' : 'Click along the line for the cross-section'}</span>
-                <span className="hidden text-[11px] text-muted md:inline">Enter finishes · Backspace removes a point · Esc clears</span>
+                <span className="hidden text-[11px] text-muted md:inline">Double-click or Enter finishes · Backspace removes a point · Esc clears</span>
                 <button type="button" onClick={() => setMeasureMode(null)} className="rounded px-1.5 text-muted hover:bg-fg/[0.06] hover:text-fg">
                   Cancel
                 </button>
@@ -3654,7 +3656,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             {measureMode === 'section' && measure?.done && measure.coords.length >= 2 && (
               <CrossSectionCard
                 coords={measure.coords}
-                hasMesh={!IS_VIEWER && Boolean(twodInfo.data?.has_mesh)}
+                hasMesh={Boolean(twodInfo.data?.has_mesh)}
                 us={usUnits}
                 frame={hasTwoDResults && twodFrameCount > 0 ? Math.min(period, twodFrameCount - 1) : null}
                 frameLabel={fmtClock(timeLabel) || 'this time'}
@@ -3704,6 +3706,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                       type="button"
                       role="tab"
                       aria-selected={measureMode === m}
+                      // Keep focus off the tab, so Enter finishes the line rather than pressing the tab again.
+                      onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {
                         setMeasure(null)
                         setMeasureMode(m)
@@ -3723,7 +3727,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                         : `${formatArea(measure.area_m2, usUnits)} · perimeter ${formatLength(measure.distance_m, usUnits)}`
                       : formatLength(measure.distance_m, usUnits)}
                 </span>
-                <span className="hidden text-[11px] text-muted md:inline">Double-click to finish · Esc to clear</span>
+                <span className="hidden text-[11px] text-muted md:inline">Double-click or Enter finishes · Esc clears</span>
                 <button type="button" onClick={() => setMeasureMode(null)} className="rounded px-1.5 text-muted hover:bg-fg/[0.06] hover:text-fg" aria-label="Stop measuring">
                   Done
                 </button>

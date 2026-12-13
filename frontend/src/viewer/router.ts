@@ -19,7 +19,8 @@ import { noaaPfdsCsv, openMeteoArchive, openMeteoForecast, WebDataError } from '
 import { checkModel, getOptions, getSection, listSections } from './tools'
 import { readLidLayers } from '../lib/lidLayers'
 import { SAVED_SPILLS } from './examples'
-import type { DerivedId } from './twod'
+import type { DerivedId, TwoDPackage } from './twod'
+import { readMeshZ, sectionAlong, TriangleGrid } from './twodSection'
 
 declare const __APP_VERSION__: string
 const VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'
@@ -29,6 +30,26 @@ export const DESKTOP_ONLY = 'This needs Saturday-SWMM Desktop, which runs SWMM o
 export type Reply = { status: number; json: unknown; binary?: { body: ArrayBuffer; headers: Record<string, string> }; text?: string }
 const ok = (json: unknown): Reply => ({ status: 200, json })
 const err = (status: number, detail: string): Reply => ({ status, json: { detail } })
+
+/** Point location and the mesh's ground heights, per package (the heights fetched once per mesh). */
+const sectionCache = new WeakMap<TwoDPackage, { grid: TriangleGrid; z: Promise<Float32Array | null> }>()
+
+async function fetchMeshZ(pkg: TwoDPackage): Promise<Float32Array | null> {
+  const source = (pkg.header.source ?? '').split(/[\\/]/).pop()?.replace(/\.2dm$/i, '')
+  if (!source) return null
+  try {
+    const r = await fetch(`${import.meta.env.BASE_URL}examples/meshz/${encodeURIComponent(source)}.z.gz`)
+    if (!r.ok) return null
+    let buf = await r.arrayBuffer()
+    const head = new Uint8Array(buf, 0, Math.min(2, buf.byteLength))
+    // Some servers send it already decompressed (Content-Encoding: gzip).
+    if (head[0] === 0x1f && head[1] === 0x8b)
+      buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+    return readMeshZ(buf, pkg)
+  } catch {
+    return null
+  }
+}
 
 const DEFAULT_CRS = 'EPSG:25832'
 
@@ -812,6 +833,25 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
     if (p && method === 'POST' && path === '/api/runs') {
       if (browserRunState().status !== 'running') void runInBrowser()
       return ok({ status: 'running', engine: 'pyswmm', progress: 0, message: 'EPA SWMM 5.2 running in this browser' })
+    }
+    // A cross-section across the 2D mesh (the desktop's /api/2d/section).
+    if (p && path === '/api/2d/section' && method === 'POST') {
+      const held = current()?.twod?.pkg ? current()!.twod! : p.twod
+      const t = held?.pkg
+      if (!t) return err(404, 'This model has no 2D mesh.')
+      const coords = (body as { coords?: [number, number][] } | null)?.coords ?? []
+      if (coords.length < 2) return err(422, 'Draw a line with at least two points.')
+      let c = sectionCache.get(t)
+      if (!c) {
+        c = { grid: new TriangleGrid(t.vertices, t.triangles), z: fetchMeshZ(t) }
+        sectionCache.set(t, c)
+      }
+      const us = ['CFS', 'GPM', 'MGD'].includes(String(p.model.options().FLOW_UNITS ?? 'CFS').toUpperCase())
+      try {
+        return ok(sectionAlong(t, c.grid, await c.z, coords, us))
+      } catch (e) {
+        return err(422, e instanceof Error ? e.message : String(e))
+      }
     }
     // Runs page: every scenario under every storm, run here one after another.
     if (p && path === '/api/runs/matrix' && method === 'GET') return ok(await runMatrix())
