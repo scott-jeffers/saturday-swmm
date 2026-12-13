@@ -108,6 +108,7 @@ examples/Valley_Creek/Valley_Creek_1D.inp
 !examples/Blue_Green_Roof_Block/gis/
 !frontend/public/examples/blue-green-roof/gis/
 !frontend/public/examples/norfolk-coastal/gis/
+!frontend/public/examples/tampa-bay-piney-point/gis/
 !frontend/public/examples/exton/gis/
 !frontend/public/examples/valley-creek/gis/
 !frontend/public/examples/drexel/gis/
@@ -186,6 +187,9 @@ dist-viewer/
 !frontend/public/examples/valley-creek/
 !frontend/public/examples/valley-creek/*.out
 !frontend/public/examples/valley-creek/*.rpt
+!frontend/public/examples/tampa-bay-piney-point/
+!frontend/public/examples/tampa-bay-piney-point/*.out
+!frontend/public/examples/tampa-bay-piney-point/*.rpt
 
 
 # Runs of a scenario under a library storm (made by the app)

@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Water quality on the 2D surface**
+- When an OpenSWMM 6 run carries a pollutant across the 2D mesh (a `[POLLUTANTS]` entry with `[2D_BOUNDARY_QUALITY]` or `[2D_INITIAL_QUALITY]` rows), the surface can be coloured by it: pick the pollutant's name in the Layers panel, where Flood depth is. It shows on a log scale, six powers of ten from the legend max (rounded up to a power of ten) down to one millionth of it, blue to red, as dye and tracer studies usually draw it. Click a cell for its concentration over the run. Saturday-SWMM Online shows it too.
+
+**New example: Piney Point release in Tampa Bay**
+- The whole of Tampa Bay and about 30 km of the Gulf on the real tides of April 2021, from NOAA topobathy, a 48,000-cell MeshKit surface and the Clearwater Beach tide. The wastewater pumped from the Piney Point stacks into Port Manatee from 30 March to 9 April (about 30 million ft³ in the model, close to the reported 28.7 million) rides the tides as a pollutant, so the map shows how much of the water anywhere came from Piney Point. It opens over the aerial photo, coloured by the release. The model's tide is within a few tenths of a foot of NOAA's gauges at Port Manatee, St. Petersburg, Old Port Tampa and East Bay. Built by `scripts/build_tampa_bay_piney_point_example.py`; the run takes about two hours on four cores, reporting hourly; Saturday-SWMM Online shows every third hour.
+
 **Right-click menu**
 - "Add junction / outfall / storage unit here" now only shows with **Edit** on.
 

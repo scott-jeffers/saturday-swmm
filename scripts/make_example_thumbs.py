@@ -76,8 +76,10 @@ FLOOD_BANDS = ((0.05, 0.3, "#93c5fd"), (0.3, 0.6, "#60a5fa"), (0.6, 1.0, "#2563e
 RIVER_BANDS = ((0.05, 2.0, "#7dd3fc"), (2.0, 5.0, "#38bdf8"), (5.0, 10.0, "#0284c7"), (10.0, 99, "#075985"))
 # Shallowest depth to the water table (ft): dark where it reaches the ground, as on the map.
 GW_DEPTH_BANDS = ((-1, 0.25, "#1e3a8a"), (0.25, 1.5, "#1d4ed8"), (1.5, 4.0, "#38bdf8"), (4.0, 99, "#bae6fd"))
+# Peak share of a released pollutant (log scale, as on the map): a part in a million to undiluted.
+WQ_BANDS = ((1e-6, 1e-4, "#0030ff"), (1e-4, 1e-3, "#00b0ff"), (1e-3, 1e-2, "#30e8b0"), (1e-2, 1e-1, "#d8f030"), (1e-1, 99, "#ff9000"))
 
-def draw_flood(ss2d, inp, name, extra=None, bands=FLOOD_BANDS, triangles=False):
+def draw_flood(ss2d, inp, name, extra=None, bands=FLOOD_BANDS, triangles=False, peak="min"):
     """Peak flood depths (or an extra variable's envelope) from a viewer 2D package, over the network, cropped to the mesh."""
     if not ss2d.exists():
         print(name, "skipped: no", ss2d.name); return
@@ -107,8 +109,9 @@ def draw_flood(ss2d, inp, name, extra=None, bands=FLOOD_BANDS, triangles=False):
     ix = ((ox + (c[:, 0] - x0) * sc) / G).astype(int); iy = ((H - (oy + (c[:, 1] - y0) * sc)) / G).astype(int)
     nx, ny = int(W / G) + 1, int(H / G) + 1
     mesh = np.zeros((ny, nx), bool); mesh[iy, ix] = True
-    dep = np.full((ny, nx), np.inf if extra else 0.0)
-    (np.minimum if extra else np.maximum).at(dep, (iy, ix), env)
+    lowest = bool(extra) and peak == "min"  # depth to water table: the shallowest it got
+    dep = np.full((ny, nx), np.inf if lowest else 0.0)
+    (np.minimum if lowest else np.maximum).at(dep, (iy, ix), env)
     def runs(mask, fill):
         d = []
         for r in range(ny):
@@ -215,4 +218,5 @@ draw_flood(EX / "philly-rivers/philly-rivers.ss2d.gz", EX / "philly-rivers/phill
 draw_flood(EX / "philly-citywide/philly-citywide.ss2d.gz", EX / "philly-citywide/philly-citywide.inp", "philly-citywide", bands=RIVER_BANDS)
 draw_flood(EX / "asheville-helene/asheville-helene.ss2d.gz", EX / "asheville-helene/asheville-helene.inp", "asheville-helene", bands=RIVER_BANDS)
 draw_flood(EX / "exton-groundwater/exton-groundwater.ss2d.gz", EX / "exton-groundwater/exton-groundwater.inp", "exton-groundwater", extra="gw_depth", bands=GW_DEPTH_BANDS)
+draw_flood(EX / "tampa-bay-piney-point/tampa-bay-piney-point.ss2d.gz", EX / "tampa-bay-piney-point/tampa-bay-piney-point.inp", "tampa-bay-piney-point", extra="wq", bands=WQ_BANDS, peak="max")
 draw_roof_block(EX / "blue-green-roof/blue-green-roof.ss2d.gz", EX / "blue-green-roof/blue-green-roof.inp", "blue-green-roof")

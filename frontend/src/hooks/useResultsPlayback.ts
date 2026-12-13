@@ -12,6 +12,7 @@ import {
   type TwoDSnapshotResponse,
 } from '../api/client'
 import { MESH_LARGE_THRESHOLD } from '../lib/meshConstants'
+import { logScaleMax, surfaceVariableInfo } from '../lib/surfaceVariables'
 import { useMesh2DResults, type Mesh2DSource } from './useMesh2DResults'
 
 function liveToOutSnapshot(live: LiveSnapshotResponse): OutSnapshotResponse {
@@ -292,7 +293,10 @@ export function useResultsPlayback({
       periods.data?.peak_runoff_max ?? displaySnapshot?.subcatchment_runoff_max ?? 0.01,
       0.01,
     )
-    const twodDepthMax = Math.max(
+    const logScaled = Boolean(surfaceVariableInfo(twodVariable).logDecades)
+    const twodDepthMax = logScaled
+      ? logScaleMax(twodVarRange.data?.value_max ?? 0)
+      : Math.max(
       (twodVariable !== 'depth' && twodVarRange.data ? robustMax(twodVarRange.data.values, twodVarRange.data.value_max) : undefined) ??
       twodPeriods.data?.peak_depth_max ??
         twodBinary.data?.value_max ??

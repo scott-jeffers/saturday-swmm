@@ -7,7 +7,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { GisLayerStyle, GisWebSource } from '../api/client'
 import { setCompareTarget } from '../lib/compare'
 import { fingerprint } from '../lib/fingerprint'
-import { setModelSource } from '../lib/shareLink'
+import { setModelSource, setPendingMapShare, type ShareMapState } from '../lib/shareLink'
 import { loadExampleScenarios } from './exampleScenarios'
 import { addGisVectorLayer, addGisWebLayer, baseInpText, getProject, setLidReports, setProjectFiles, setResultTwoD, updateResult } from './store'
 
@@ -45,6 +45,8 @@ export const EXAMPLES = {
   ahv: ['asheville-helene/asheville-helene.inp', 'asheville-helene/asheville-helene.rpt', 'asheville-helene/asheville-helene.out', 'asheville-helene/asheville-helene.ss2d.gz'],
   // The whole city: every sewer, pump and LID, coupled to a 2D surface of the city and both rivers.
   phc: ['philly-citywide/philly-citywide.inp', 'philly-citywide/philly-citywide.rpt', 'philly-citywide/philly-citywide.out', 'philly-citywide/philly-citywide.ss2d.gz'],
+  // The whole of Tampa Bay on the tides of April 2021, the Piney Point release carried on the mesh.
+  tpa: ['tampa-bay-piney-point/tampa-bay-piney-point.inp', 'tampa-bay-piney-point/tampa-bay-piney-point.rpt', 'tampa-bay-piney-point/tampa-bay-piney-point.out', 'tampa-bay-piney-point/tampa-bay-piney-point.ss2d.gz'],
   // The whole Valley Creek watershed: every county storm sewer, creek and culvert on a 2D surface.
   vc: ['valley-creek/valley-creek.inp', 'valley-creek/valley-creek.rpt', 'valley-creek/valley-creek.out', 'valley-creek/valley-creek.ss2d.gz'],
   slid: ['storage-lid/storage-lid.inp', 'storage-lid/storage-lid-pond.rpt', 'storage-lid/storage-lid-pond.out', 'storage-lid/storage-lid-passive.rpt', 'storage-lid/storage-lid-passive.out', 'storage-lid/storage-lid.rpt', 'storage-lid/storage-lid.out'],
@@ -81,6 +83,7 @@ export const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   phc: 'EPSG:2272',
   vc: 'EPSG:2272',
   ahv: 'EPSG:2264',
+  tpa: 'EPSG:2237',
 }
 
 /** Background GIS layers some examples open with (GeoJSON in lon/lat, under examples/). */
@@ -155,11 +158,23 @@ export const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>>
     { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: false, opacity: 0.5 },
     { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
   ],
+  tpa: [
+    { file: 'tampa-bay-piney-point/gis/places.geojson', name: 'Port Manatee, Piney Point and the NOAA tide gauges', visible: true, style: { color: '#111827', point_radius: 4, label_field: 'name' } },
+  ],
   gw: [
     { file: 'exton/gis/streams.geojson', name: 'Streams (USGS NHD)', visible: true, style: { color: '#38bdf8', line_width: 2.5, label_field: 'name' } },
     { file: 'exton/gis/soils.geojson', name: 'Soils, hydrologic group (NRCS SSURGO)', visible: false, style: { color: '#a16207', fill_opacity: 0.15, line_width: 1, label_field: 'hsg' } },
     { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: true, opacity: 0.5 },
   ],
+}
+
+/**
+ * How some examples open on the map, as a share link would set it: the Piney Point release
+ * is coloured by its pollutant over the aerial photo, as the USF animations showed it.
+ */
+export const EXAMPLE_VIEW: Partial<Record<keyof typeof EXAMPLES, ShareMapState>> = {
+  // It opens at the end of the release (9 April, 00:00): press play to watch it leave the bay.
+  tpa: { sv: 'wq', p: { bm: 'satellite' }, f: { md: true }, t: 87 },
 }
 
 /**
@@ -306,6 +321,8 @@ export async function openExample(kind: ExampleKey, take: (files: File[], crs?: 
       }
     }
     await qc.invalidateQueries()
+    const view = EXAMPLE_VIEW[kind]
+    if (view) setPendingMapShare(view)
     // An example is published: it can be shared as a link.
     const p = getProject()
     if (p) setModelSource({ m: { e: kind }, inp: p.inpName, fp: fingerprint(baseInpText() ?? '') })
