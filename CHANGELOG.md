@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Zoom and layer toggles in the cross-section**
+- Scroll on the cross-section to zoom in around the pointer, drag to move along the line, and double-click (or Show all) to see the whole line again. The height scale fits what is in view.
+- Click a legend entry to hide or show it: the water now, the highest water of the run, the DEM ground and the 2D mesh ground.
+- The new Bigger button widens the card across the map for a close look. Smaller puts it back.
+
 **Cross-section on Saturday-SWMM Online shows the 2D mesh and water**
 - On the online 2D examples, a cross-section now draws the ground the mesh holds (green) next to the DEM, and the water at the time on the slider and the highest water of the run, as on the desktop. The mesh heights ship as a small file per mesh (`examples/meshz/`, 1.4 MB for all ten, from `scripts/build_viewer_mesh_z.py`). A 2D package without them still shows the water, standing on the DEM ground.
 
