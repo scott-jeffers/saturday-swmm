@@ -13,7 +13,7 @@ import { useLabelChoices } from '../../lib/labelPrefs'
 import { api } from '../../api/client'
 import maplibregl, { type GeoJSONSource, type Map as MapLibreMap } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { SPILL_AGE_RAMP, SPILL_TRAIL_RAMP } from '../../lib/spill'
+import { SPILL_AGE_RAMP } from '../../lib/spill'
 import { FLOW_SHARE_RAMP, FLOW_TIME_RAMP } from './FlowSharePanel'
 import { flowShareFeatures, type FlowShareLink } from '../../lib/flowShare'
 import { GLYPHS_URL } from '../../lib/gisSources'
@@ -3853,7 +3853,7 @@ export function NetworkMap({
           source: 'spill-paths',
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
-            'line-color': ['interpolate', ['linear'], ['get', 'age'], ...SPILL_TRAIL_RAMP.flatMap((c, i) => [i / (SPILL_TRAIL_RAMP.length - 1), c])] as maplibregl.ExpressionSpecification,
+            'line-color': ['interpolate', ['linear'], ['get', 'age'], ...SPILL_AGE_RAMP.flatMap((c, i) => [i / (SPILL_AGE_RAMP.length - 1), c])] as maplibregl.ExpressionSpecification,
             'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.5, 17, 1.4],
             'line-opacity': 0.15,
           },
@@ -3888,7 +3888,7 @@ export function NetworkMap({
         const ids = map.getStyle().layers.map((l) => l.id)
         if (ids[ids.length - 1] !== 'spill-release') for (const id of ['spill-particles', 'spill-release']) map.moveLayer(id)
       }
-      // Colour by where each particle is, or by time since release (blue just released, yellow oldest).
+      // Colour by where each particle is, or by time since release (the paths' ramp: amber just released, dark red oldest).
       const byState = ['match', ['get', 'state'], 2, '#92400e', 6, '#8b5cf6', '#f97316']
       const byAge = ['interpolate', ['linear'], ['get', 'age'], ...SPILL_AGE_RAMP.flatMap((c, i) => [i / (SPILL_AGE_RAMP.length - 1), c])]
       map.setPaintProperty('spill-particles', 'circle-color', (spill?.color === 'age' ? byAge : byState) as maplibregl.ExpressionSpecification)

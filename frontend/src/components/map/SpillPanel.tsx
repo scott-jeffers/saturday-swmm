@@ -7,7 +7,7 @@
 import { Droplets, Loader2, X } from 'lucide-react'
 import { useState } from 'react'
 import type { SpillTraceSummary } from '../../api/client'
-import { formatDuration, SPILL_AGE_RAMP, SPILL_TRAIL_RAMP, spillShares, type SpillGroup } from '../../lib/spill'
+import { formatDuration, SPILL_AGE_RAMP, spillShares, type SpillGroup } from '../../lib/spill'
 import { Button } from '../ui/Button'
 import { Switch } from '../ui/Switch'
 
@@ -233,9 +233,6 @@ export function SpillPanel({
               <option value="recent">recent only, while playing</option>
             </select>
           </div>
-          {!hiddenGroups?.has('paths') && (
-            <AgeRamp colors={SPILL_TRAIL_RAMP} label="Paths, by time since release" span={span} />
-          )}
           <div className="mt-2.5 flex items-center gap-2 text-[11px] text-muted">
             <span className="text-fg-soft">Particles</span>
             <span className="flex-1" />
@@ -250,7 +247,14 @@ export function SpillPanel({
               <option value="age">by time since release</option>
             </select>
           </div>
-          {color === 'age' && <AgeRamp colors={SPILL_AGE_RAMP} span={span} />}
+          {(() => {
+            // One bar for time since release, shared by the paths and the particles.
+            const paths = !hiddenGroups?.has('paths')
+            const particles = color === 'age'
+            if (!paths && !particles) return null
+            const what = paths && particles ? 'Paths and particles' : paths ? 'Paths' : 'Particles'
+            return <AgeRamp colors={SPILL_AGE_RAMP} label={`${what}, by time since release`} span={span} />
+          })()}
           <p className="mb-0 mt-2 text-[11px] text-muted">Play or scrub the time slider to watch it move. Click a dot to hide or show that group.</p>
         </div>
       )}
@@ -299,7 +303,7 @@ function GroupToggle({
       {dot === 'line' ? (
         <span
           className={`inline-block h-0.5 w-3 rounded ${off ? 'bg-muted' : ''}`}
-          style={off ? undefined : { background: `linear-gradient(to right, ${SPILL_TRAIL_RAMP.join(', ')})` }}
+          style={off ? undefined : { background: `linear-gradient(to right, ${SPILL_AGE_RAMP.join(', ')})` }}
         />
       ) : (
         <span className={`inline-block h-2 w-2 rounded-full ${off ? 'border border-muted bg-transparent' : dot}`} />
