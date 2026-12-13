@@ -26,7 +26,7 @@ describe('panes', () => {
     expect(panes.map((p) => p.unit)).toEqual(['in/hr', 'CFS', 'ft'])
     expect(panes[0]!.rain).toBe(true)
     // Two variables share the flow unit: the pane is named for the unit.
-    expect(panes[1]!.title).toBe('Flow (CFS)')
+    expect(panes[1]!.title).toBe('Flow (cfs)')
     expect(panes[2]!.title).toBe('Depth (ft)')
   })
   it('keeps rates that are not rainfall (LID inflow) out of the rain pane', () => {

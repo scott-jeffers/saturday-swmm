@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**A lighter, calmer look, with cubic feet and cfs everywhere**
+- The app now opens in the light theme (the dark theme is still in the ≡ menu and in Preferences). The light palette is quieter: a soft grey-green page, white panels, one blue accent (#0A62C2) and a softer panel shadow.
+- Volumes read in cubic feet everywhere: Problems, Graphs, Runs and the worst-case summary show “1.05 million ft³” or “164,000 ft³” instead of Mgal or acre-feet. Units read as cfs, ft, ft/s, in and h instead of CFS, Feet and hours.
+- Top bar: the tab icons are grey, with blue only on the open tab. The project, scenario and storm picker is an outlined box, and a comparison (“vs Wider creek”) sits inside it instead of in a separate purple chip. Save moved into the top bar.
+- The bottom status bar is gone. Check model, the coordinate system and the engine are in the ≡ menu; “No coordinate system” and “Unsaved edits” still show in the top bar when they apply.
+- Section names in Model setup are in sentence case, and its page icons are grey.
+
 **Zoom and layer toggles in the cross-section**
 - Scroll on the cross-section to zoom in around the pointer, drag to move along the line, and double-click (or Show all) to see the whole line again. The height scale fits what is in view.
 - Click a legend entry to hide or show it: the water now, the highest water of the run, the DEM ground and the 2D mesh ground. The ground fill follows the ground line shown: the DEM's, or the mesh's when the DEM is hidden, and none with both hidden.

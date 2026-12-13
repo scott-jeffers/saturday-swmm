@@ -12,6 +12,7 @@ import {
 import { RotateCcw } from 'lucide-react'
 import type { OutVariableInfo, TimeSeriesResponse } from '../api/client'
 import { Button } from './ui'
+import { showUnit } from '../lib/units'
 
 interface TimeSeriesChartProps {
   series: TimeSeriesResponse | undefined
@@ -231,7 +232,7 @@ export function TimeSeriesChart({
                 {variables.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.label}
-                    {v.unit ? ` (${v.unit})` : ''}
+                    {v.unit ? ` (${showUnit(v.unit)})` : ''}
                   </option>
                 ))}
               </select>

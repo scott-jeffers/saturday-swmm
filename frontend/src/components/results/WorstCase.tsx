@@ -12,6 +12,7 @@ import { useElementMenu } from '../ElementMenu'
 import { Button, Panel } from '../ui'
 import { cn } from '../../lib/cn'
 import { focusOnMap } from '../../lib/mapFocus'
+import { formatVolume } from '../../lib/units'
 
 const SHOW = 200
 const SUMMARY_LABEL: Record<string, string> = {
@@ -184,8 +185,8 @@ export function WorstCase({ matrix, onGoToGrid }: { matrix: RunMatrix; onGoToGri
               <div key={s.key} className="rounded-[var(--radius-panel)] border border-border bg-elevated px-3 py-2.5">
                 <div className="text-[12px] text-muted">{SUMMARY_LABEL[s.key] ?? s.key}</div>
                 <div className="mt-0.5 text-[17px] font-semibold tabular-nums text-fg">
-                  {s.key === 'flood_volume' ? fmt(s.value) : s.value == null ? '—' : Math.round(s.value).toLocaleString()}
-                  {s.key === 'flood_volume' && data.flood_volume_units ? <span className="ml-1 text-[12px] font-normal text-muted">{unitText(data.flood_volume_units)}</span> : null}
+                  {s.key === 'flood_volume' && /^10\^6\s*gal$/i.test(data.flood_volume_units ?? '') ? formatVolume(s.value, data.flood_volume_units) : s.key === 'flood_volume' ? fmt(s.value) : s.value == null ? '—' : Math.round(s.value).toLocaleString()}
+                  {s.key === 'flood_volume' && data.flood_volume_units && !/^10\^6\s*gal$/i.test(data.flood_volume_units) ? <span className="ml-1 text-[12px] font-normal text-muted">{unitText(data.flood_volume_units)}</span> : null}
                 </div>
                 <StormTag name={s.run ? stormName(runStorm.get(s.run) ?? '') : null} colour={s.run ? colour(runStorm.get(s.run) ?? '') : undefined} />
               </div>

@@ -332,12 +332,13 @@ function ContextMenu({ project }: { project: ProjectInfo }) {
 
   return (
     <>
+      <span className="inline-flex h-8 min-w-0 shrink items-stretch overflow-hidden rounded-md border border-border-strong bg-panel shadow-[0_1px_2px_rgba(22,32,42,0.05)]">
       <DM.Root>
         <DM.Trigger
           title="Project, scenario, storm and comparison"
           className={cn(
-            'group inline-flex h-8 min-w-0 items-center gap-1.5 rounded-md px-2 text-[13px] outline-none transition-colors hover:bg-fg/[0.06] focus-visible:ring-2 focus-visible:ring-accent/50 data-[state=open]:bg-fg/[0.08]',
-            fit >= 4 ? 'shrink' : 'shrink-0',
+            'group inline-flex h-full min-w-[7.5rem] items-center gap-1.5 rounded-[5px] px-2 text-[13px] outline-none transition-colors hover:bg-fg/[0.04] focus-visible:ring-2 focus-visible:ring-accent/50 data-[state=open]:bg-fg/[0.06]',
+            'shrink',
           )}
         >
           <span className={cn('truncate font-semibold text-fg', fit >= 3 ? 'max-w-[8rem]' : 'max-w-[14rem]')}>{name}</span>
@@ -484,7 +485,7 @@ function ContextMenu({ project }: { project: ProjectInfo }) {
 
       {cmp.target && cmp.current && (
         <span
-          className="inline-flex h-7 min-w-0 max-w-[14rem] shrink-0 items-center gap-1.5 rounded-md border border-ic-scen/30 bg-ic-scen/[0.07] pl-2 pr-1 text-[12.5px] text-fg"
+          className="inline-flex min-w-0 max-w-[11rem] shrink items-center gap-1.5 border-l border-border pl-2 pr-1 text-[12.5px] text-fg"
           title={`Compared with ${cmp.target.label}: dashed on the map, in Graphs and in the Profile`}
         >
           <span className="text-[11.5px] text-muted">vs</span>
@@ -495,6 +496,7 @@ function ContextMenu({ project }: { project: ProjectInfo }) {
           </button>
         </span>
       )}
+      </span>
 
       {manage ? <ScenarioManager open={manage} onOpenChange={setManage} /> : null}
       <NameDialog

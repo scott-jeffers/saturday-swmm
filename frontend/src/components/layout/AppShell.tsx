@@ -151,7 +151,7 @@ function TopTab({ tab, active, badge, badgeTitle }: { tab: TabDef; active: boole
         active ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg',
       )}
     >
-      <Icon aria-hidden className={cn('h-4 w-4 shrink-0', tab.tone)} strokeWidth={active ? 2.2 : 1.9} />
+      <Icon aria-hidden className={cn('h-4 w-4 shrink-0', active ? 'text-accent' : 'text-muted')} strokeWidth={active ? 2.2 : 1.9} />
       <span className="max-xl:sr-only">{t(tab.label)}</span>
       {badge ? (
         <span className="rounded-full bg-warning/20 px-1.5 text-[11px] font-semibold tabular-nums text-warning" aria-label={badgeTitle}>
@@ -167,14 +167,14 @@ function SectionNav({ section, pathname }: { section: Section; pathname: string 
   const t = useT()
   return (
     <nav aria-label={t(section.label)} className="print-hidden flex w-48 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border bg-elevated px-2 py-3">
-      <div className="px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted">{t(section.label)}</div>
+      <div className="px-2.5 pb-1 text-[12px] font-semibold text-muted">{t(section.label)}</div>
       {section.items.map((item) => {
         const Icon = item.icon
         const active = onPath(pathname, item.to)
         return (
           <Link key={item.to} to={item.to} aria-current={active ? 'page' : undefined} className={sideItemClass(true, active)}>
             {active && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent" aria-hidden />}
-            <Icon aria-hidden className={cn('h-4 w-4 shrink-0', item.tone)} strokeWidth={active ? 2.2 : 1.9} />
+            <Icon aria-hidden className={cn('h-4 w-4 shrink-0', active ? 'text-accent' : 'text-muted')} strokeWidth={active ? 2.2 : 1.9} />
             <span className="truncate">{t(item.label)}</span>
           </Link>
         )
@@ -185,7 +185,7 @@ function SectionNav({ section, pathname }: { section: Section; pathname: string 
 
 const helpItem = 'flex min-h-8 cursor-default items-center gap-2 rounded-md px-2 text-[13px] text-fg-soft outline-none data-[highlighted]:bg-fg/[0.06] data-[highlighted]:text-fg'
 
-function NavItem({ to, label: raw, icon: Icon, tone, end, expanded, badge, badgeTitle, tipSide = 'right' }: NavDef & { end?: boolean; expanded: boolean; tipSide?: 'right' | 'top' | 'bottom' }) {
+function NavItem({ to, label: raw, icon: Icon, end, expanded, badge, badgeTitle, tipSide = 'right' }: NavDef & { end?: boolean; expanded: boolean; tipSide?: 'right' | 'top' | 'bottom' }) {
   const t = useT()
   const label = t(raw)
   // A plain className string: the tooltip wrapper cannot merge NavLink's function form.
@@ -194,7 +194,7 @@ function NavItem({ to, label: raw, icon: Icon, tone, end, expanded, badge, badge
     <Tooltip content={badge ? `${label}: ${badgeTitle}` : label} side={tipSide} disabled={expanded}>
       <NavLink to={to} end={end} aria-label={expanded ? undefined : label} title={expanded && badge ? badgeTitle : undefined} className={sideItemClass(expanded, isActive)}>
         {isActive && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent" aria-hidden />}
-        <Icon aria-hidden className={cn('h-4 w-4 shrink-0', tone)} strokeWidth={isActive ? 2.2 : 1.9} />
+        <Icon aria-hidden className={cn('h-4 w-4 shrink-0', isActive ? 'text-accent' : 'text-muted')} strokeWidth={isActive ? 2.2 : 1.9} />
         {expanded && <span className="truncate">{label}</span>}
         {badge ? (
           <span
@@ -317,7 +317,7 @@ function BrowserRunButton() {
         )}
       >
         {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : upToDate ? <Check className="h-3.5 w-3.5 text-success" /> : <Play className="h-3.5 w-3.5" />}
-        {busy ? `Running ${run.percent} %` : upToDate ? <span className="max-lg:hidden">Up to date</span> : stale ? 'Run again' : 'Run'}
+        {busy ? `Running ${run.percent} %` : upToDate ? <span className="max-2xl:hidden">Up to date</span> : stale ? 'Run again' : 'Run'}
         {stale && !busy && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border-2 border-surface bg-warning" aria-label="results out of date" />}
       </button>
     </Tooltip>
@@ -356,7 +356,7 @@ function ViewerHeaderControls({ compact = false }: { compact?: boolean } = {}) {
       )}
       <ModelCheckDialog open={open} onOpenChange={setOpen} check={check.data} />
       <ShareButton compact={compact} />
-      {!compact && <SaveButton />}
+      <SaveButton />
       <BrowserRunButton />
     </div>
   )
@@ -368,7 +368,7 @@ function ViewerHeaderControls({ compact = false }: { compact?: boolean } = {}) {
 const menuItem = helpItem
 
 /** Everything that isn't modelling work, in one menu at the right of the top bar. */
-function AppMenu({ hasProject, theme, radio, audioOpen, onRadio }: { hasProject: boolean; theme: string; radio: boolean; audioOpen: boolean; onRadio: () => void }) {
+function AppMenu({ hasProject, theme, radio, audioOpen, onRadio, project, onCrs }: { hasProject: boolean; theme: string; radio: boolean; audioOpen: boolean; onRadio: () => void; project?: ProjectInfo; onCrs?: () => void }) {
   const t = useT()
   const navigate = useNavigate()
   const info = useAppInfo()
@@ -390,6 +390,24 @@ function AppMenu({ hasProject, theme, radio, audioOpen, onRadio }: { hasProject:
           </DM.Item>
           {hasProject && (
             <>
+              <DM.Item className={menuItem} onSelect={() => window.dispatchEvent(new Event('saturday-swmm-check'))}>
+                <ListChecks className="h-4 w-4 shrink-0" aria-hidden />
+                {t('Check model')}
+                <kbd className="ml-auto rounded border border-border px-1 text-[11px] text-muted">Ctrl ⇧ K</kbd>
+              </DM.Item>
+              {project && onCrs && (
+                <DM.Item className={cn(menuItem, project.crs_confirmed === false && 'text-warning')} onSelect={onCrs}>
+                  <Compass className="h-4 w-4 shrink-0" aria-hidden />
+                  <span className="min-w-0 truncate">{project.crs_confirmed === false ? t('No coordinate system') : `${t('Coordinate system')}: ${project.crs ?? 'not set'}`}</span>
+                </DM.Item>
+              )}
+              {project && (
+                <DM.Item className={menuItem} onSelect={() => navigate('/settings')}>
+                  <Cpu className="h-4 w-4 shrink-0" aria-hidden />
+                  <span className="min-w-0 truncate">{t('Engine')}: {ENGINE_LABELS[project.simulation_engine ?? 'pyswmm']}</span>
+                </DM.Item>
+              )}
+              <Sep />
               <DM.Item className={menuItem} onSelect={() => navigate('/history')}>
                 <History className="h-4 w-4 shrink-0" aria-hidden />
                 {t('History')}
@@ -445,53 +463,6 @@ function AppMenu({ hasProject, theme, radio, audioOpen, onRadio }: { hasProject:
         </DM.Content>
       </DM.Portal>
     </DM.Root>
-  )
-}
-
-const statusItem = 'inline-flex h-full shrink-0 items-center gap-1.5 px-2 text-[11.5px] text-muted outline-none hover:bg-fg/[0.06] hover:text-fg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/50'
-
-/** The thin bar along the bottom, as in desktop GIS: coordinate system, engine, model check and save state. */
-function StatusBar({ project, crsOpen, onCrs, editorDirty, audio }: { project?: ProjectInfo; crsOpen: boolean; onCrs: () => void; editorDirty: boolean; audio: ReactNode }) {
-  const t = useT()
-  return (
-    <footer className="print-hidden flex h-7 shrink-0 items-stretch border-t border-border bg-elevated px-1" aria-label={t('Status')}>
-      {project && (
-        <>
-          <button
-            type="button"
-            onClick={onCrs}
-            aria-pressed={crsOpen}
-            className={cn(statusItem, crsOpen && 'text-fg', project.crs_confirmed === false && 'text-warning')}
-            title={`Coordinate system: ${project.crs ?? 'not set'} (click to change)`}
-          >
-            <Compass className="h-3.5 w-3.5" aria-hidden />
-            {project.crs_confirmed === false ? t('No coordinate system') : (project.crs ?? 'CRS')}
-          </button>
-          <Link to="/settings" className={statusItem} title="Simulation engine (change in Simulation options)">
-            <Cpu className="h-3.5 w-3.5" aria-hidden />
-            {ENGINE_LABELS[project.simulation_engine ?? 'pyswmm']}
-          </Link>
-          {editorDirty && (
-            <Link to="/data?view=text" className={cn(statusItem, 'text-warning')} title="The INP text has changes that are not saved yet">
-              {t('Unsaved edits')}
-            </Link>
-          )}
-        </>
-      )}
-      <span className="flex-1" />
-      {audio && <span className="flex items-center px-2">{audio}</span>}
-      {project && (
-        <>
-          <button type="button" className={statusItem} onClick={() => window.dispatchEvent(new Event('saturday-swmm-check'))} title="Check the model input for errors (Ctrl+Shift+K)">
-            <ListChecks className="h-3.5 w-3.5" aria-hidden />
-            {t('Check model')}
-          </button>
-          <span className="flex items-center px-1 [&_button]:h-6 [&_button]:border-0">
-            <SaveButton />
-          </span>
-        </>
-      )}
-    </footer>
   )
 }
 
@@ -730,17 +701,36 @@ export function AppShell({
                 )}
               </div>
               <div className="flex shrink-0 items-center gap-1">
+                {audioOpen && <BroadcastControls audio={audio} />}
                 {projectPath && (
                   <>
+                    {project.data?.crs_confirmed === false && (
+                      <button type="button" onClick={() => setCrsOpen((o) => !o)} aria-pressed={crsOpen} className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] text-warning hover:bg-fg/[0.06]" title="This model has no coordinate system yet (click to set one)">
+                        <Compass className="h-3.5 w-3.5" aria-hidden />
+                        <span className="max-xl:hidden">{t('No coordinate system')}</span>
+                      </button>
+                    )}
+                    {editorDirty && (
+                      <Link to="/data?view=text" className="inline-flex h-7 shrink-0 items-center rounded-md px-2 text-[12px] text-warning hover:bg-fg/[0.06]" title="The INP text has changes that are not saved yet">
+                        {t('Unsaved edits')}
+                      </Link>
+                    )}
                     <UndoRedoControls />
                     <span className="mx-1 h-5 w-px bg-border" aria-hidden />
-                    {IS_VIEWER ? <ViewerHeaderControls compact /> : <HeaderRunControls showCheck={false} />}
+                    {IS_VIEWER ? (
+                      <ViewerHeaderControls compact />
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <SaveButton />
+                        <HeaderRunControls showCheck={false} />
+                      </div>
+                    )}
                     <span className="mx-1 h-5 w-px bg-border" aria-hidden />
                   </>
                 )}
                 <SideButton label="Search" kbd="Ctrl K" onClick={() => window.dispatchEvent(new Event('saturday-swmm-palette'))} expanded={false} tipSide="bottom" icon={<Search className="h-4 w-4 shrink-0" />} />
                 {!IS_VIEWER && <UpdateNavButton />}
-                <AppMenu hasProject={Boolean(projectPath)} theme={theme} radio={showRadio || audioOpen} audioOpen={audioOpen} onRadio={toggleAudio} />
+                <AppMenu hasProject={Boolean(projectPath)} theme={theme} radio={showRadio || audioOpen} audioOpen={audioOpen} onRadio={toggleAudio} project={project.data} onCrs={() => setCrsOpen((o) => !o)} />
                 {!IS_VIEWER && <QuitNavButton menu />}
               </div>
             </div>
@@ -827,15 +817,6 @@ export function AppShell({
               children
             )}
           </main>
-          {!phone && (project.data || audioOpen) && (
-            <StatusBar
-              project={project.data}
-              crsOpen={crsOpen}
-              onCrs={() => setCrsOpen((o) => !o)}
-              editorDirty={editorDirty}
-              audio={audioOpen ? <BroadcastControls audio={audio} /> : null}
-            />
-          )}
         </div>
       </div>
     </TooltipProvider>

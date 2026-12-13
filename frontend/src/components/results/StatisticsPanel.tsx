@@ -12,6 +12,7 @@ import { useRunStatus } from '../../hooks/useRunStatus'
 import { durationCurve, EVENT_STATISTICS, findEvents, linearFit, rankEvents, totalUnit, type EventStatistic } from '../../lib/eventStats'
 import { Button, Panel } from '../ui'
 import { cn } from '../../lib/cn'
+import { showUnit } from '../../lib/units'
 
 type Kind = 'system' | 'node' | 'link' | 'subcatchment'
 const KINDS: { id: Kind; label: string }[] = [
@@ -96,7 +97,7 @@ function useSeriesPick(network: ModelNetwork | undefined, initial: Kind) {
           {variables.map((x) => (
             <option key={x.id} value={x.id}>
               {x.label}
-              {x.unit ? ` (${x.unit})` : ''}
+              {x.unit ? ` (${showUnit(x.unit)})` : ''}
             </option>
           ))}
         </select>
@@ -165,7 +166,7 @@ function Events({ network }: { network: ModelNetwork | undefined }) {
 
   const csv = () => {
     if (!result) return
-    const head = ['Rank', 'Start', 'Duration (h)', `Peak (${s.unit})`, `Mean (${s.unit})`, `Total (${tot.unit})`, 'Hours since last', 'Exceedance %', 'Return period (yr)']
+    const head = ['Rank', 'Start', 'Duration (h)', `Peak (${showUnit(s.unit)})`, `Mean (${showUnit(s.unit)})`, `Total (${tot.unit})`, 'Hours since last', 'Exceedance %', 'Return period (yr)']
     const lines = result.ranked.map((e) => [e.rank, when(e.start), e.duration, e.peak, e.mean, e.total, e.interevent ?? '', e.exceedancePct.toFixed(2), e.returnPeriodYears?.toFixed(2) ?? ''].join(','))
     const blob = new Blob([[head.join(','), ...lines].join('\n')], { type: 'text/csv' })
     const a = document.createElement('a')
@@ -182,7 +183,7 @@ function Events({ network }: { network: ModelNetwork | undefined }) {
           {s.picker}
           <div className="grid grid-cols-2 gap-2">
             <label className="block text-[12px] font-medium text-fg-soft">
-              Event threshold{s.unit ? ` (${s.unit})` : ''}
+              Event threshold{s.unit ? ` (${showUnit(s.unit)})` : ''}
               <input className="field mt-1 h-8" type="number" min="0" step="any" value={threshold} onChange={(e) => setThreshold(e.target.value)} />
             </label>
             <label className="block text-[12px] font-medium text-fg-soft">
@@ -219,7 +220,7 @@ function Events({ network }: { network: ModelNetwork | undefined }) {
           <p className="text-[13px] text-muted">Loading…</p>
         ) : !result?.ranked.length ? (
           <div className="rounded-[var(--radius-panel)] border border-dashed border-border px-6 py-8 text-center text-[13px] text-fg-soft">
-            No events: {s.label} never goes above {threshold || 0}{s.unit ? ` ${s.unit}` : ''}.
+            No events: {s.label} never goes above {threshold || 0}{s.unit ? ` ${showUnit(s.unit)}` : ''}.
           </div>
         ) : (
           <>
@@ -244,7 +245,7 @@ function Events({ network }: { network: ModelNetwork | undefined }) {
                       <CartesianGrid stroke="var(--color-border)" strokeDasharray="2 3" />
                       <XAxis dataKey="pct" type="number" domain={[0, 100]} tick={{ fontSize: 11, fill: 'var(--color-muted)' }} label={{ value: 'Time exceeded (%)', position: 'insideBottom', offset: -6, fontSize: 11, fill: 'var(--color-muted)' }} />
                       <YAxis tick={{ fontSize: 11, fill: 'var(--color-muted)' }} width={48} label={{ value: s.unit, angle: -90, position: 'insideLeft', fontSize: 11, fill: 'var(--color-muted)' }} />
-                      <Tooltip formatter={(v) => [`${fmt(Number(v))} ${s.unit}`, 'Value']} labelFormatter={(x) => `Exceeded ${fmt(Number(x))}% of the time`} contentStyle={{ fontSize: 12, background: 'var(--color-elevated)', border: '1px solid var(--color-border)' }} />
+                      <Tooltip formatter={(v) => [`${fmt(Number(v))} ${showUnit(s.unit)}`, 'Value']} labelFormatter={(x) => `Exceeded ${fmt(Number(x))}% of the time`} contentStyle={{ fontSize: 12, background: 'var(--color-elevated)', border: '1px solid var(--color-border)' }} />
                       <Line dataKey="value" stroke="var(--color-accent)" strokeWidth={1.5} dot={false} isAnimationActive={false} />
                     </ComposedChart>
                   </ResponsiveContainer>
@@ -269,7 +270,7 @@ function Events({ network }: { network: ModelNetwork | undefined }) {
                       <th className="px-3 py-1.5 font-medium">Rank</th>
                       <th className="px-3 py-1.5 font-medium">Start</th>
                       <th className="px-3 py-1.5 text-right font-medium">Duration (h)</th>
-                      <th className="px-3 py-1.5 text-right font-medium">Peak{s.unit ? ` (${s.unit})` : ''}</th>
+                      <th className="px-3 py-1.5 text-right font-medium">Peak{s.unit ? ` (${showUnit(s.unit)})` : ''}</th>
                       <th className="px-3 py-1.5 text-right font-medium">Mean</th>
                       <th className="px-3 py-1.5 text-right font-medium">Total ({tot.unit})</th>
                       <th className="px-3 py-1.5 text-right font-medium">Exceedance</th>
@@ -366,8 +367,8 @@ function ScatterView({ network }: { network: ModelNetwork | undefined }) {
             <ResponsiveContainer>
               <ScatterChart margin={{ top: 4, right: 12, bottom: 18, left: 4 }}>
                 <CartesianGrid stroke="var(--color-border)" strokeDasharray="2 3" />
-                <XAxis dataKey="x" type="number" name={x.label} domain={['auto', 'auto']} tick={{ fontSize: 11, fill: 'var(--color-muted)' }} label={{ value: `${x.label}${x.unit ? ` (${x.unit})` : ''}`, position: 'insideBottom', offset: -8, fontSize: 11, fill: 'var(--color-muted)' }} />
-                <YAxis dataKey="y" type="number" name={y.label} domain={['auto', 'auto']} width={56} tick={{ fontSize: 11, fill: 'var(--color-muted)' }} label={{ value: `${y.label}${y.unit ? ` (${y.unit})` : ''}`, angle: -90, position: 'insideLeft', fontSize: 11, fill: 'var(--color-muted)' }} />
+                <XAxis dataKey="x" type="number" name={x.label} domain={['auto', 'auto']} tick={{ fontSize: 11, fill: 'var(--color-muted)' }} label={{ value: `${x.label}${x.unit ? ` (${showUnit(x.unit)})` : ''}`, position: 'insideBottom', offset: -8, fontSize: 11, fill: 'var(--color-muted)' }} />
+                <YAxis dataKey="y" type="number" name={y.label} domain={['auto', 'auto']} width={56} tick={{ fontSize: 11, fill: 'var(--color-muted)' }} label={{ value: `${y.label}${y.unit ? ` (${showUnit(y.unit)})` : ''}`, angle: -90, position: 'insideLeft', fontSize: 11, fill: 'var(--color-muted)' }} />
                 <Tooltip cursor={{ strokeDasharray: '3 3' }} formatter={(v) => fmt(Number(v))} contentStyle={{ fontSize: 12, background: 'var(--color-elevated)', border: '1px solid var(--color-border)' }} />
                 <Scatter data={points} fill="var(--color-accent)" fillOpacity={0.55} shape="circle" isAnimationActive={false} />
                 {line.length ? <Scatter data={line} line={{ stroke: 'var(--color-warning)', strokeWidth: 1.5 }} shape={() => <g />} isAnimationActive={false} legendType="none" /> : null}

@@ -87,6 +87,7 @@ import { GraphsSidebar } from './graphs/GraphsSidebar'
 import { GraphFormatPanel } from './graphs/GraphFormatPanel'
 import { AddSeriesDialog, NameDialog, RunsDialog, type PickGroup, type RunInfo } from './graphs/GraphDialogs'
 import { copyPng, saveCsv, savePng, saveSvg, type Figure } from './graphs/exportGraph'
+import { showUnit } from '../../lib/units'
 
 export type GraphKind = MapKind
 /** "node:J1", "node:J1|head", "system:rainfall", "ts:DESIGN" */
@@ -1008,11 +1009,11 @@ export function GraphsView({
                             ) : (
                               <>
                                 <td className="px-2 py-1.5 text-right text-fg">
-                                  {fmtNum(r.st.peak)} {r.unit !== 'fraction' && <span className="text-muted">{r.unit}</span>}
+                                  {fmtNum(r.st.peak)} {r.unit !== 'fraction' && <span className="text-muted">{showUnit(r.unit)}</span>}
                                 </td>
                                 <td className="px-2 py-1.5 text-right text-fg-soft">{time.kind === 'clock' ? fmtClock(time.t0 + r.st.peakX * 3_600_000) : fmtElapsed(r.st.peakX)}</td>
                                 <td className="px-2 py-1.5 text-right text-fg-soft">{fmtNum(r.st.mean)}</td>
-                                {anyVolume && <td className="px-2 py-1.5 text-right text-fg">{vol ? `${fmtNum(vol.v)} ${vol.unit}` : '—'}</td>}
+                                {anyVolume && <td className="px-2 py-1.5 text-right text-fg">{vol ? vol.text : '—'}</td>}
                                 {nRuns > 1 && (
                                   <td className="px-2 py-1.5 text-right text-fg">
                                     {r.vs ? (

@@ -10,7 +10,7 @@ import { CheckCircle2, Droplets, Gauge } from 'lucide-react'
 import { api, type RptSummary, type RptTable } from '../../api/client'
 import { useQuery } from '@tanstack/react-query'
 import { focusOnMap } from '../../lib/mapFocus'
-import { formatVolume } from '../../lib/units'
+import { formatVolume, sig3, showUnit } from '../../lib/units'
 
 export interface Problem {
   kind: 'flooding' | 'surcharge'
@@ -30,7 +30,7 @@ function num(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : 0
 }
 
-const hrs = (h: number) => `${h < 10 ? h.toFixed(2) : h.toFixed(1)} h`
+const hrs = (h: number) => `${h < 1 ? h.toFixed(2) : h.toFixed(1)} h`
 
 /** Pipes full for less than this (hours) are listed apart: a report step or two at the peak. */
 export const BRIEF_HOURS = 0.05
@@ -51,8 +51,8 @@ export function problemsFromSummary(s: RptSummary, pressurized: Set<string> = ne
     for (const r of flood.rows) {
       const vol = num(r[iv])
       const parts = [`for ${hrs(num(r[ih]))}`]
-      if (ir >= 0 && num(r[ir]) > 0) parts.push(`peak ${num(r[ir])} ${flood.units[ir] || ''}`.trim())
-      if (ip >= 0 && num(r[ip]) > 0) parts.push(`ponded ${num(r[ip])} ${flood.units[ip] || ''}`.trim())
+      if (ir >= 0 && num(r[ir]) > 0) parts.push(`peak ${sig3(num(r[ir]))} ${showUnit(flood.units[ir])}`.trim())
+      if (ip >= 0 && num(r[ip]) > 0) parts.push(`ponded ${num(r[ip]).toFixed(1)} ${showUnit(flood.units[ip])}`.trim())
       out.push({
         kind: 'flooding',
         objectType: 'node',

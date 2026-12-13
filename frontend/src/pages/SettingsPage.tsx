@@ -98,7 +98,7 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
   const language = usePref('language', 'en')
   const queryClient = useQueryClient()
   const { toast } = useToast()
-  const themePref = usePref('theme', 'dark')
+  const themePref = usePref('theme', 'light')
   const showRadio = usePref('show-radio', '')
   const flowLength = useFlowLengthPref()
   const mesh = useSyncExternalStore(subscribeMeshSettings, getMeshSettings, getMeshSettings)

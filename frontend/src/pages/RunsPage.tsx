@@ -18,6 +18,7 @@ import { cn } from '../lib/cn'
 import { useCompare } from '../lib/compare'
 import { MANUAL } from '../lib/manual'
 import { invalidateProjectQueries } from '../lib/projectQueries'
+import { formatVolume } from '../lib/units'
 
 type Metric = 'flooded_nodes' | 'flood_volume' | 'surcharged_nodes' | 'surcharged_conduits'
 const METRICS: { k: Metric; label: string; short: string }[] = [
@@ -142,7 +143,7 @@ export function RunsPage() {
   const failed = new Map((batch.data?.items ?? []).filter((i) => i.state === 'failed').map((i) => [key(i.scenario, i.storm), i.note ?? 'The run failed']))
   const max = Math.max(0, ...(m?.cells ?? []).map((c) => Number(c.summary?.[metric] ?? 0)))
   const rawUnits = m?.cells.find((c) => c.summary?.flood_volume_units)?.summary?.flood_volume_units ?? ''
-  const units = rawUnits.replace(/^10\^6\s*gal$/i, 'Mgal').replace(/^10\^6\s*(ltr|liters?)$/i, 'ML')
+  const units = rawUnits.replace(/^10\^6\s*gal$/i, 'ft³ flooded').replace(/^10\^6\s*(ltr|liters?)$/i, 'ML')
 
   const open = useMutation({
     mutationFn: async ({ c }: { c: RunCell; to: string }) => {
@@ -211,7 +212,12 @@ export function RunsPage() {
   const fmt = (c: RunCell, k: Metric) => {
     const v = c.summary?.[k]
     if (v == null) return '—'
-    if (k === 'flood_volume') return Number(v) === 0 ? 'No flooding' : `${Number(v).toFixed(Number(v) < 1 ? 3 : 2)}`
+    if (k === 'flood_volume') {
+      if (Number(v) === 0) return 'No flooding'
+      // US volumes in ft³ ("1.05 million"); the unit sits beside the number.
+      if (/^10\^6\s*gal$/i.test(rawUnits)) return formatVolume(Number(v), rawUnits).replace(/ ft³$/, '')
+      return `${Number(v).toFixed(Number(v) < 1 ? 3 : 2)}`
+    }
     return String(v)
   }
 
