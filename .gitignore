@@ -158,6 +158,8 @@ dist-viewer/
 !frontend/public/examples/drexel/
 # Overview pictures for the viewer start page (scripts/make_example_thumbs.py)
 !frontend/public/examples/thumbs/
+# 2D mesh ground heights for the cross-section (scripts/build_viewer_mesh_z.py)
+!frontend/public/examples/meshz/
 !frontend/public/examples/drexel/*.out
 !frontend/public/examples/drexel/*.rpt
 !frontend/public/examples/philly-sanitary/
