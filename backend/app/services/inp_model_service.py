@@ -1905,6 +1905,56 @@ class InpModelService:
         self._write_lines(inp_path, lines)
         return self.get_object(inp_path, "link", lid)
 
+    # SCS Type II 24-hour storm (NRCS TR-55), cumulative fraction of the
+    # depth at each half hour from 0 to 24 h.
+    _SCS_TYPE_II = (
+        0.000, 0.005, 0.011, 0.016, 0.022, 0.028, 0.035, 0.041, 0.048, 0.056, 0.063, 0.071,
+        0.080, 0.089, 0.098, 0.109, 0.120, 0.133, 0.147, 0.163, 0.181, 0.204, 0.235, 0.283,
+        0.663, 0.735, 0.772, 0.799, 0.820, 0.838, 0.854, 0.868, 0.880, 0.891, 0.902, 0.912,
+        0.921, 0.929, 0.937, 0.945, 0.952, 0.959, 0.965, 0.972, 0.978, 0.984, 0.989, 0.995, 1.000,
+    )
+    DEFAULT_STORM = "2yr24hr"
+
+    def _ensure_raingage(self, inp_path: Path, gage: str) -> str:
+        """The gage a new subcatchment reads, made if the model has none.
+
+        A model with gages keeps them: an unknown name falls back to the first.
+        A model with none (every new model) gets ``gage`` reading a 2-year,
+        24-hour SCS Type II design storm, so it runs as soon as it is drawn:
+        3.3 in (84 mm in SI models), about the 2-year depth across the
+        eastern US. Change it in Rainfall for the site's own depth.
+        """
+        model = self.load(inp_path)
+        gages = [
+            _tokenize(raw)[0]
+            for _, raw in model.sections.get("RAINGAGES", [])
+            if not _is_comment(raw) and _tokenize(raw)
+        ]
+        if gage in gages:
+            return gage
+        if gages:
+            return gages[0]
+        si = length_unit_from_flow_units(self.get_flow_units(inp_path)) == "m"
+        depth = 84.0 if si else 3.3
+        ts = self.DEFAULT_STORM
+        lines = self._ensure_section(list(model.lines), "TIMESERIES")
+        model = self._parse(inp_path, model.mtime, "".join(lines))
+        lines = list(model.lines)
+        if self._find_data_line(model, "TIMESERIES", ts) is None:
+            cum = self._SCS_TYPE_II
+            rows = [f";2-year, 24-hour SCS Type II design storm, {depth:g} {'mm' if si else 'in'} (intensity per half hour)\n"]
+            for i in range(1, len(cum)):
+                h = (i - 1) * 0.5
+                rate = (cum[i] - cum[i - 1]) * depth / 0.5
+                rows.append(f"{ts:<16} {int(h):d}:{'30' if h % 1 else '00'}      {rate:.4f}\n")
+            rows.append(f"{ts:<16} 24:00      0\n")
+            filled = [i for i, raw in model.sections.get("TIMESERIES", []) if raw.strip()]
+            at = filled[-1] + 1 if filled else self._section_insert_index(model, "TIMESERIES")
+            lines[at:at] = rows
+            self._write_lines(inp_path, lines)
+        self.save_raingage(inp_path, gage, rain_format="INTENSITY", interval="0:30", source="TIMESERIES", timeseries=ts)
+        return gage
+
     def create_subcatchment(
         self,
         inp_path: Path,
@@ -1923,6 +1973,9 @@ class InpModelService:
             raise HTTPException(status_code=404, detail=f"Outlet node not found: {outlet}")
         if len(polygon) < 3:
             raise HTTPException(status_code=400, detail="Polygon needs at least 3 vertices")
+        # A subcatchment must read a gage SWMM knows, or the model won't run.
+        raingage = self._ensure_raingage(inp_path, raingage)
+        model = self.load(inp_path)
 
         existing = self._all_object_ids(model)
         sid = sub_id or self._unique_id(existing, "S")

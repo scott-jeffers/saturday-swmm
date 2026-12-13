@@ -41,6 +41,11 @@ function reportErrors(rpt: string): string {
   return [...new Set(lines)].slice(0, 6).join('\n')
 }
 
+/** The .inp without its [END] line(s), which EPA SWMM 5.2 rejects as an unknown section. */
+export function withoutEnd(text: string): string {
+  return text.replace(/^[ \t]*\[END\][ \t]*\r?\n?/gim, '')
+}
+
 export async function runInBrowser(): Promise<void> {
   const p = getProject()
   if (!p) throw new Error('Open a model first')
@@ -93,6 +98,7 @@ export async function runInBrowser(): Promise<void> {
       set({ status: 'failed', error: e.message || 'The engine could not start in this browser' })
       resolve()
     }
-    worker.postMessage({ inpText: runText, wasmUrl: new URL(wasmUrl, window.location.href).href, totalHours, files })
+    // EPA SWMM 5.2 stops on an [END] line ("invalid keyword"); the desktop's run copy leaves it out too.
+    worker.postMessage({ inpText: withoutEnd(runText), wasmUrl: new URL(wasmUrl, window.location.href).href, totalHours, files })
   })
 }
