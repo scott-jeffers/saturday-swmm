@@ -817,6 +817,12 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   useEffect(() => {
     setInspectorCollapsed(!hasSelection && !inspectorPinned)
   }, [hasSelection, selection, inspectorPinned])
+  // Unpinned, the inspector floats over the map instead of taking width from it,
+  // so opening it doesn't slide the map. Pinned, it docks beside the map as before.
+  const inspectorFloats = !inspectorPinned && !phone
+  // How much of the map's right edge it covers. Counted as soon as something is
+  // selected (it opens a render later) so a zoom-to-selection already allows for it.
+  const inspectorInset = inspectorFloats && (!inspectorCollapsed || hasSelection) ? inspectorWidth : 0
 
   useEffect(() => {
     if (!project.data?.crs) return
@@ -1897,6 +1903,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     pinned.length,
     inspectorWidth,
     inspectorCollapsed,
+    inspectorFloats,
   ])
 
   const clampPanelWidth = (w: number) =>
@@ -2830,11 +2837,146 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     return all.length ? all : null
   }, [layerGrad.thematics, thematic])
 
+  const renderInspector = (floating: boolean) => (
+    <aside
+      aria-label="Inspector"
+      className={cn(
+        'relative flex shrink-0 flex-col gap-3 overflow-y-auto overflow-x-hidden border-l border-border bg-elevated/30 p-3 scrollbar-none',
+        // Floating: over the map's right edge, so the map keeps its size and nothing shifts.
+        floating && 'absolute inset-y-0 right-0 z-30 bg-elevated shadow-[-8px_0_24px_rgba(0,0,0,0.18)]',
+        inspectorCollapsed && 'w-0 overflow-hidden border-0 p-0',
+        // Phones: a sheet over the bottom of the map.
+        phone && !inspectorCollapsed && 'fixed inset-x-0 bottom-0 z-40 max-h-[58vh] rounded-t-2xl border-l-0 border-t bg-elevated shadow-[0_-8px_30px_rgba(0,0,0,0.25)]',
+      )}
+      style={inspectorCollapsed || phone ? undefined : { width: inspectorWidth }}
+    >
+      {!inspectorCollapsed && (
+        <>
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize inspector panel"
+            title="Drag to resize"
+            onPointerDown={(e) => onPanelResizePointerDown('inspector', e)}
+            className="absolute inset-y-0 left-0 z-40 w-1.5 cursor-col-resize touch-none hover:bg-accent-soft/40 active:bg-accent-soft/60"
+          />
+          <div className="-mb-1 flex items-center gap-1">
+            <h2 className="m-0 flex-1 text-[13px] font-semibold text-fg">Inspector</h2>
+            <button
+              type="button"
+              aria-pressed={inspectorPinned}
+              aria-label={inspectorPinned ? 'Unpin the inspector' : 'Pin the inspector open'}
+              title={inspectorPinned ? 'Pinned: stays open with nothing selected' : 'Pin: keep open with nothing selected'}
+              className={cn('rounded p-1 hover:bg-fg/5', inspectorPinned ? 'text-accent-soft' : 'text-muted hover:text-fg')}
+              onClick={() => setPref('inspector-pinned', inspectorPinned ? '0' : '1')}
+            >
+              <PinIcon className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Close the inspector"
+              title="Close and clear the selection"
+              className="rounded p-1 text-muted hover:bg-fg/5 hover:text-fg"
+              onClick={() => {
+                setPref('inspector-pinned', '0')
+                selectItems([])
+                setSelectedTriangleIndex(null)
+                setSelectedBoundaryId(null)
+                setInspectorCollapsed(true)
+              }}
+            >
+              <XIcon className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          {selectedBoundaryFeature ? (
+            <BoundaryInspector
+              feature={selectedBoundaryFeature}
+              bcTypes={twodBoundaries.data?.bc_types}
+              bcDraftType={bcDraftType}
+              bcDraftParam1={bcDraftParam1}
+              onTypeChange={setBcDraftType}
+              onParam1Change={setBcDraftParam1}
+              saving={saveBoundaries.isPending}
+              onClear={() => setSelectedBoundaryId(null)}
+              onSave={() => {
+                if (!boundaryGeoJson) return
+                const items: TwoDBoundaryItem[] = boundaryGeoJson.features.map((f) => {
+                  const p = f.properties ?? {}
+                  const id = String(p.id ?? '')
+                  const isSel = id === selectedBoundaryId
+                  return {
+                    triangle_index: Number(p.triangle_index),
+                    edge: Number(p.edge),
+                    bc_type: isSel ? bcDraftType : String(p.bc_type ?? 'WALL'),
+                    param1: isSel
+                      ? bcDraftParam1 === ''
+                        ? null
+                        : Number(bcDraftParam1)
+                      : p.param1 != null
+                        ? Number(p.param1)
+                        : null,
+                    param2: p.param2 != null ? String(p.param2) : null,
+                    group: p.group != null ? String(p.group) : null,
+                  }
+                })
+                saveBoundaries.mutate(items)
+              }}
+            />
+          ) : selectedTriangleIndex != null ? (
+            <TriangleInspector
+              triangleIndex={selectedTriangleIndex}
+              manningsN={faceInfoQ.data?.mannings_n}
+              zMin={faceInfoQ.data?.z_min}
+              zMax={faceInfoQ.data?.z_max}
+              zMean={faceInfoQ.data?.z_mean}
+              area={faceInfoQ.data?.area}
+              coupledNode={faceInfoQ.data?.coupled_node}
+              cd={faceInfoQ.data?.cd}
+              couplingArea={faceInfoQ.data?.coupling_area}
+              currentDepth={triangleCurrentDepth}
+              valueLabel={twodVariable === 'depth' ? 'Depth' : twodVariableInfo.label}
+              depthUnit={
+                displayTwodBinary?.unit ?? displayTwodSnapshot?.unit ?? 'm'
+              }
+              loading={faceInfoQ.isLoading}
+              onClear={() => setSelectedTriangleIndex(null)}
+            />
+          ) : (
+            multiSel.length > 1 ? (
+              <MultiInspector
+                items={multiSel}
+                network={network.data}
+                onClear={() => selectItems([])}
+                onDelete={(items) => setBulkDeleteItems(items)}
+              />
+            ) : (
+              <ObjectInspector
+                selection={selection}
+                onSaved={invalidateNetwork}
+                onDeleteRequest={requestDelete}
+              />
+            )
+          )}
+          {!runStatus || runStatus.status === 'idle' ? (
+            <p className="px-1 text-xs text-muted">
+              <Play className="mr-1 inline h-3 w-3" />
+              Set the dates and time steps in Simulation options, then press Run.
+            </p>
+          ) : null}
+        </>
+      )}
+    </aside>
+  )
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="relative flex min-h-0 flex-1">
 
-        <main ref={mainRef} className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-surface">
+        <main
+          ref={mainRef}
+          className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-surface"
+          style={{ '--inspector-inset': `${inspectorInset}px` } as React.CSSProperties}
+        >
           <div
             className="relative flex min-h-0 flex-1 flex-col"
           >
@@ -2846,7 +2988,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 phone
                   ? 'relative z-40 flex h-10 shrink-0 items-center gap-2 border-b border-border bg-elevated pl-1 pr-2 max-md:overflow-x-auto max-md:scrollbar-none'
                   : // Desktop: no row of its own; a small floating group at the map's top right.
-                    'map-overlay absolute right-3 top-3 z-40 flex h-10 max-w-[calc(100%-1.5rem)] items-center gap-1 px-1.5',
+                    'map-overlay absolute right-inset-3 top-3 z-40 flex h-10 max-w-[calc(100%-1.5rem-var(--inspector-inset,0px))] items-center gap-1 px-1.5',
               )}
             >
               {phone && (view === 'map' || paneOpen) && (
@@ -2981,6 +3123,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             </ToolbarFit.Provider>
           )}
           <div className="relative flex min-h-[18%] flex-1 overflow-hidden">
+            {inspectorFloats && renderInspector(true)}
             {!phone && !checksOpen && (
               layersDocked ? (
                 <LayersDock {...layerProps} onOpenTable={(key) => navigate(`/table?tab=${TABLE_KIND[key]}`)} onClose={() => setPref('layers-dock', '0')} />
@@ -3398,6 +3541,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 autoFitNonce={autoFitNonce}
                 fitWgsBoundsRequest={fitWgsBoundsRequest}
                 zoomToSelectionNonce={zoomNonce}
+                rightInset={inspectorInset}
               />
             )}
             {mapMode === 'edit' && network.data && (
@@ -3595,7 +3739,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
               />
             )}
             {thematic ? (
-              <div className="map-overlay absolute bottom-3 right-3 z-10 w-52 p-3 text-xs">
+              <div className="map-overlay absolute bottom-3 right-inset-3 z-10 w-52 p-3 text-xs">
                 <div className="mb-2 flex items-center gap-2 font-medium text-fg-soft">
                   <span className="min-w-0 flex-1 truncate" title={thematic.title}>{thematic.title}</span>
                   <button type="button" className="text-[11px] font-normal text-accent-soft hover:underline" onClick={() => setThematic(null)}>
@@ -3808,131 +3952,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
           </aside>
         ) : null}
 
-        <aside
-          className={cn(
-            'relative flex shrink-0 flex-col gap-3 overflow-y-auto overflow-x-hidden border-l border-border bg-elevated/30 p-3 scrollbar-none',
-            inspectorCollapsed && 'w-0 overflow-hidden border-0 p-0',
-            // Phones: a sheet over the bottom of the map.
-            phone && !inspectorCollapsed && 'fixed inset-x-0 bottom-0 z-40 max-h-[58vh] rounded-t-2xl border-l-0 border-t bg-elevated shadow-[0_-8px_30px_rgba(0,0,0,0.25)]',
-          )}
-          style={inspectorCollapsed || phone ? undefined : { width: inspectorWidth }}
-        >
-          {!inspectorCollapsed && (
-            <>
-              <div
-                role="separator"
-                aria-orientation="vertical"
-                aria-label="Resize inspector panel"
-                title="Drag to resize"
-                onPointerDown={(e) => onPanelResizePointerDown('inspector', e)}
-                className="absolute inset-y-0 left-0 z-40 w-1.5 cursor-col-resize touch-none hover:bg-accent-soft/40 active:bg-accent-soft/60"
-              />
-              <div className="-mb-1 flex items-center gap-1">
-                <h2 className="m-0 flex-1 text-[13px] font-semibold text-fg">Inspector</h2>
-                <button
-                  type="button"
-                  aria-pressed={inspectorPinned}
-                  aria-label={inspectorPinned ? 'Unpin the inspector' : 'Pin the inspector open'}
-                  title={inspectorPinned ? 'Pinned: stays open with nothing selected' : 'Pin: keep open with nothing selected'}
-                  className={cn('rounded p-1 hover:bg-fg/5', inspectorPinned ? 'text-accent-soft' : 'text-muted hover:text-fg')}
-                  onClick={() => setPref('inspector-pinned', inspectorPinned ? '0' : '1')}
-                >
-                  <PinIcon className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Close the inspector"
-                  title="Close and clear the selection"
-                  className="rounded p-1 text-muted hover:bg-fg/5 hover:text-fg"
-                  onClick={() => {
-                    setPref('inspector-pinned', '0')
-                    selectItems([])
-                    setSelectedTriangleIndex(null)
-                    setSelectedBoundaryId(null)
-                    setInspectorCollapsed(true)
-                  }}
-                >
-                  <XIcon className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              {selectedBoundaryFeature ? (
-                <BoundaryInspector
-                  feature={selectedBoundaryFeature}
-                  bcTypes={twodBoundaries.data?.bc_types}
-                  bcDraftType={bcDraftType}
-                  bcDraftParam1={bcDraftParam1}
-                  onTypeChange={setBcDraftType}
-                  onParam1Change={setBcDraftParam1}
-                  saving={saveBoundaries.isPending}
-                  onClear={() => setSelectedBoundaryId(null)}
-                  onSave={() => {
-                    if (!boundaryGeoJson) return
-                    const items: TwoDBoundaryItem[] = boundaryGeoJson.features.map((f) => {
-                      const p = f.properties ?? {}
-                      const id = String(p.id ?? '')
-                      const isSel = id === selectedBoundaryId
-                      return {
-                        triangle_index: Number(p.triangle_index),
-                        edge: Number(p.edge),
-                        bc_type: isSel ? bcDraftType : String(p.bc_type ?? 'WALL'),
-                        param1: isSel
-                          ? bcDraftParam1 === ''
-                            ? null
-                            : Number(bcDraftParam1)
-                          : p.param1 != null
-                            ? Number(p.param1)
-                            : null,
-                        param2: p.param2 != null ? String(p.param2) : null,
-                        group: p.group != null ? String(p.group) : null,
-                      }
-                    })
-                    saveBoundaries.mutate(items)
-                  }}
-                />
-              ) : selectedTriangleIndex != null ? (
-                <TriangleInspector
-                  triangleIndex={selectedTriangleIndex}
-                  manningsN={faceInfoQ.data?.mannings_n}
-                  zMin={faceInfoQ.data?.z_min}
-                  zMax={faceInfoQ.data?.z_max}
-                  zMean={faceInfoQ.data?.z_mean}
-                  area={faceInfoQ.data?.area}
-                  coupledNode={faceInfoQ.data?.coupled_node}
-                  cd={faceInfoQ.data?.cd}
-                  couplingArea={faceInfoQ.data?.coupling_area}
-                  currentDepth={triangleCurrentDepth}
-                  valueLabel={twodVariable === 'depth' ? 'Depth' : twodVariableInfo.label}
-                  depthUnit={
-                    displayTwodBinary?.unit ?? displayTwodSnapshot?.unit ?? 'm'
-                  }
-                  loading={faceInfoQ.isLoading}
-                  onClear={() => setSelectedTriangleIndex(null)}
-                />
-              ) : (
-                multiSel.length > 1 ? (
-                  <MultiInspector
-                    items={multiSel}
-                    network={network.data}
-                    onClear={() => selectItems([])}
-                    onDelete={(items) => setBulkDeleteItems(items)}
-                  />
-                ) : (
-                  <ObjectInspector
-                    selection={selection}
-                    onSaved={invalidateNetwork}
-                    onDeleteRequest={requestDelete}
-                  />
-                )
-              )}
-              {!runStatus || runStatus.status === 'idle' ? (
-                <p className="px-1 text-xs text-muted">
-                  <Play className="mr-1 inline h-3 w-3" />
-                  Set the dates and time steps in Simulation options, then press Run.
-                </p>
-              ) : null}
-            </>
-          )}
-        </aside>
+        {!inspectorFloats && renderInspector(false)}
       </div>
 
       {visible && quickGraph && (

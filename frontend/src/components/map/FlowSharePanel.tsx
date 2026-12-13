@@ -39,7 +39,7 @@ export function FlowSharePanel({
 }) {
   const up = result?.dir !== 'down'
   return (
-    <div className="map-overlay pointer-events-auto absolute right-3 top-16 z-30 w-[20rem] p-4 text-[13px]" role="region" aria-label="Flow share and travel time">
+    <div className="map-overlay pointer-events-auto absolute right-inset-3 top-16 z-30 w-[20rem] p-4 text-[13px]" role="region" aria-label="Flow share and travel time">
       <div className="mb-2 flex items-center gap-2">
         <GitMerge className="h-4 w-4 text-sky-400" />
         <span className="flex-1 text-sm font-semibold text-fg">{up ? 'Where the flow comes from' : 'Where the flow goes'}</span>
