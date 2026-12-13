@@ -140,6 +140,15 @@ code {
 }
 }
 
+/* Map overlays on the right edge step left of a floating inspector
+   (--inspector-inset is its width while it is open over the map). */
+@utility right-inset-3 {
+  right: calc(0.75rem + var(--inspector-inset, 0px));
+}
+.network-map .maplibregl-ctrl-bottom-right {
+  right: var(--inspector-inset, 0px);
+}
+
 /* MapLibre chrome */
 .network-map .maplibregl-map {
   width: 100%;

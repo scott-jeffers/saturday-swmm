@@ -68,7 +68,7 @@ export function SpillPanel({
   const notYet = summary != null && shares != null && shares.released === 0
 
   return (
-    <div className="map-overlay pointer-events-auto absolute right-3 top-16 z-30 w-[20rem] p-4 text-[13px]" role="region" aria-label="Spill tracking">
+    <div className="map-overlay pointer-events-auto absolute right-inset-3 top-16 z-30 w-[20rem] p-4 text-[13px]" role="region" aria-label="Spill tracking">
       <div className="mb-3 flex items-center gap-2">
         <Droplets className="h-4 w-4 text-orange-400" />
         <span className="flex-1 text-sm font-semibold text-fg">Spill tracking</span>

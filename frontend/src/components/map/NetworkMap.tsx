@@ -277,6 +277,8 @@ interface NetworkMapProps {
   visible?: boolean
   /** Increment to fit network bounds. */
   fitExtentNonce?: number
+  /** Pixels on the map's right edge covered by a floating panel (the inspector). */
+  rightInset?: number
   /** When the network was last fetched: a model just opened fits once this moves on. */
   networkUpdatedAt?: number
   /** Fit without being asked (project opened, CRS changed): uses the start view if set. */
@@ -1485,6 +1487,7 @@ export function NetworkMap({
   projectKey = 'default',
   visible = true,
   fitExtentNonce = 0,
+  rightInset = 0,
   networkUpdatedAt = 0,
   autoFitNonce = 0,
   fitWgsBoundsRequest = null,
@@ -4121,6 +4124,8 @@ export function NetworkMap({
   // Asked for while the map is hidden (from another page), it waits until the
   // map is shown, so restoring the saved camera doesn't undo it.
   const pendingZoomRef = useRef(false)
+  const rightInsetRef = useRef(rightInset)
+  rightInsetRef.current = rightInset
   const zoomToSelection = () => {
     const map = mapRef.current
     if (!map || !selection) return
@@ -4139,10 +4144,12 @@ export function NetworkMap({
     const xs = pts.map((p) => p[0])
     const ys = pts.map((p) => p[1])
     const [w, e, s2, n] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+    // A floating inspector covers the right edge: centre in the part still showing.
+    const inset = Math.min(rightInsetRef.current, map.getContainer().clientWidth / 2)
     if (!(e > w) && !(n > s2)) {
-      map.easeTo({ center: [w, s2], zoom: Math.max(map.getZoom(), 17), duration: 450 })
+      map.easeTo({ center: [w, s2], zoom: Math.max(map.getZoom(), 17), duration: 450, offset: [-inset / 2, 0] })
     } else {
-      map.fitBounds([[w, s2], [e, n]], { padding: 120, duration: 450, maxZoom: 18 })
+      map.fitBounds([[w, s2], [e, n]], { padding: { top: 120, bottom: 120, left: 120, right: 120 + inset }, duration: 450, maxZoom: 18 })
     }
   }
   const zoomToSelectionRef = useRef(zoomToSelection)
@@ -4156,6 +4163,44 @@ export function NetworkMap({
     zoomToSelection()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [zoomToSelectionNonce])
+
+  // A clicked object that the floating inspector now covers: pan just far enough
+  // to bring it back into the part of the map still showing. Nothing moves when
+  // it is already in view. A zoom-to-selection (Find, tables) centres it instead.
+  const revealNonceRef = useRef(zoomToSelectionNonce)
+  const selectionKey = selection ? `${selection.object_type}:${selection.id}` : ''
+  useEffect(() => {
+    const zoomed = revealNonceRef.current !== zoomToSelectionNonce
+    revealNonceRef.current = zoomToSelectionNonce
+    const map = mapRef.current
+    if (zoomed || !map || !visible || rightInset <= 0 || !selection) return
+    const feat = wgsGeojsonRef.current.features.find(
+      (f) => f.properties?.object_type === selection.object_type && f.properties?.id === selection.id,
+    )
+    if (!feat?.geometry) return
+    const W = map.getContainer().clientWidth
+    const H = map.getContainer().clientHeight
+    const edge = W - rightInset
+    if (edge < 120) return
+    const xs: number[] = []
+    const walk = (c: unknown) => {
+      if (Array.isArray(c) && typeof c[0] === 'number') {
+        const p = map.project(c as [number, number])
+        if (p.y >= 0 && p.y <= H && p.x >= 0 && p.x <= W) xs.push(p.x)
+      } else if (Array.isArray(c)) c.forEach(walk)
+    }
+    walk((feat.geometry as { coordinates?: unknown }).coordinates)
+    if (!xs.length) return
+    const pad = 48
+    const minX = Math.min(...xs)
+    const maxX = Math.max(...xs)
+    // Some of it is still showing: leave the map alone.
+    if (minX < edge - pad) return
+    // Bring its right end inside the edge, without pushing its left end off the map.
+    const dx = Math.min(maxX - (edge - pad), minX - pad)
+    if (dx > 0) map.panBy([dx, 0], { duration: 300 })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectionKey, rightInset > 0, zoomToSelectionNonce])
 
   // A model opened while this map stays up (the web app reuses its project key): refit once the
   // new model's network replaces the one on screen.
@@ -4315,7 +4360,7 @@ export function NetworkMap({
       <div
         ref={readoutElRef}
         data-testid="cursor-readout"
-        className="map-overlay pointer-events-none absolute bottom-[var(--map-dock-h,0.75rem)] right-3 z-10 whitespace-nowrap px-2.5 py-1.5 text-xs tabular-nums text-fg-soft"
+        className="map-overlay pointer-events-none absolute bottom-[var(--map-dock-h,0.75rem)] right-inset-3 z-10 whitespace-nowrap px-2.5 py-1.5 text-xs tabular-nums text-fg-soft"
         style={{ display: 'none' }}
         aria-hidden
       />
