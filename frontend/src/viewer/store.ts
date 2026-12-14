@@ -345,6 +345,48 @@ export async function addGisWebLayer(name: string, web: GisWebSource, opts: { vi
   return layer
 }
 
+/** A DEM kept with the project in the desktop app's layout: the GeoTIFF under gis/source/,
+ *  its hillshade and lon/lat bounds under gis/preview/. */
+export async function addGisDemLayer(
+  name: string,
+  d: { tif: Uint8Array; png: Uint8Array; bounds: { west: number; south: number; east: number; north: number }; crs: string; cellSize: number; warning?: string | null },
+) {
+  if (!project) throw new ViewerFileError('Open a model first')
+  const id = gisId('dem', name)
+  const layer: GisLayer & { source_rel: string } = {
+    id,
+    name: name.trim() || 'DEM',
+    type: 'dem',
+    crs: d.crs,
+    source_crs: d.crs,
+    visible: true,
+    opacity: 0.65,
+    z_order: nextZ(),
+    bounds: d.bounds,
+    cell_size: d.cellSize,
+    warning: d.warning ?? null,
+    preview_rel: `preview/${id}_hillshade.png`,
+    bounds_rel: `preview/${id}_bounds.json`,
+    source_rel: `source/${id}.tif`,
+  }
+  project.projectFiles = {
+    ...(project.projectFiles ?? {}),
+    [`gis/${layer.source_rel}`]: d.tif,
+    [`gis/${layer.preview_rel}`]: d.png,
+    [`gis/${layer.bounds_rel}`]: new TextEncoder().encode(JSON.stringify(d.bounds, null, 2)),
+  }
+  project.gisLayers = [...(project.gisLayers ?? []), layer]
+  await save()
+  notify()
+  return layer
+}
+
+/** A DEM layer's hillshade picture (PNG bytes), if this browser holds it. */
+export function gisPreviewPng(id: string): Uint8Array | null {
+  const l = project?.gisLayers?.find((x) => x.id === id)
+  return l?.type === 'dem' && l.preview_rel ? (project?.projectFiles?.[`gis/${l.preview_rel}`] ?? null) : null
+}
+
 export async function patchGisLayer(id: string, patch: { visible?: boolean; opacity?: number; z_order?: number; name?: string; style?: GisLayerStyle }) {
   const l = project?.gisLayers?.find((x) => x.id === id)
   if (!l) return null
@@ -366,8 +408,8 @@ export async function patchGisLayer(id: string, patch: { visible?: boolean; opac
 }
 
 /** Background layers read from a project .zip (gis/layers.json in the desktop app's layout):
- *  vector layers with their features, web layers by address. Raster layers (DEMs) can't be
- *  shown here and are left out; returns their names. */
+ *  vector layers with their features, web layers by address, DEMs with their hillshade.
+ *  Layers whose files are missing are left out; returns their names. */
 export async function setGisLayersFromFolder(manifest: unknown, readFile: (rel: string) => Uint8Array | undefined): Promise<string[]> {
   if (!project) return []
   const skipped: string[] = []
@@ -379,7 +421,16 @@ export async function setGisLayersFromFolder(manifest: unknown, readFile: (rel: 
     const { preview_rel, source_rel: _s, meta_rel: _m, source_path: _p, ...keep } = l
     void _s, void _m, void _p
     if (l.type === 'tiles' && l.web?.url) layers.push(keep)
-    else if (l.type === 'vector' && preview_rel) {
+    else if (l.type === 'dem' && preview_rel && l.bounds && readFile(preview_rel)) {
+      // A DEM: its hillshade is shown; the GeoTIFF travels with the project when it's there.
+      const files: Record<string, Uint8Array> = { [`gis/${preview_rel}`]: readFile(preview_rel)! }
+      const src = l.source_rel ? readFile(l.source_rel) : undefined
+      if (src) files[`gis/${l.source_rel}`] = src
+      const b = l.bounds_rel ? readFile(l.bounds_rel) : undefined
+      if (b) files[`gis/${l.bounds_rel}`] = b
+      project.projectFiles = { ...(project.projectFiles ?? {}), ...files }
+      layers.push({ ...keep, preview_rel, ...(src ? { source_rel: l.source_rel } : { source_rel: undefined }) })
+    } else if (l.type === 'vector' && preview_rel) {
       const bytes = readFile(preview_rel)
       try {
         // Older desktop files can hold NaN for empty values, which isn't JSON.
@@ -400,6 +451,13 @@ export async function setGisLayersFromFolder(manifest: unknown, readFile: (rel: 
 
 export async function removeGisLayer(id: string) {
   if (!project) return
+  const gone = project.gisLayers?.find((l) => l.id === id)
+  const rels = [gone?.source_rel, gone?.preview_rel, gone?.bounds_rel].filter(Boolean)
+  if (rels.length && project.projectFiles) {
+    const files = { ...project.projectFiles }
+    for (const r of rels) delete files[`gis/${r}`]
+    project.projectFiles = files
+  }
   project.gisLayers = (project.gisLayers ?? []).filter((l) => l.id !== id)
   await save()
   notify()

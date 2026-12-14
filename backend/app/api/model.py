@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.schemas import (
     SaveRaingageRequest,
@@ -247,6 +247,23 @@ def bulk_patch(body: BulkPatchBody) -> dict:
             errors.append({"id": it.id, "detail": exc.detail if isinstance(exc.detail, dict) else str(exc.detail)})
     edit_history.set_label(_bulk_label("Change", body.items, len(done)))
     return {"changed": done, "errors": errors}
+
+
+class SiteValuesBody(BaseModel):
+    section: Literal["SUBCATCHMENTS", "INFILTRATION"]
+    #: subcatchment id -> {column index: value as written}
+    values: dict[str, dict[int, str]]
+    label: str = "Set values from site data"
+    width: int = Field(default=0, ge=0, le=16)
+
+
+@router.post("/site-values")
+def site_values(body: SiteValuesBody) -> dict:
+    """Write site-data values worked out elsewhere (Saturday-SWMM Online works them out in
+    the page) into [SUBCATCHMENTS] or [INFILTRATION], as one edit."""
+    from app.services.site_data_service import site_data_service
+
+    return site_data_service.patch_values(body.values, body.section, body.label, body.width)
 
 
 @router.post("/objects/bulk-delete")

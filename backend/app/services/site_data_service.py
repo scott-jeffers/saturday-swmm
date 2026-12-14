@@ -602,6 +602,16 @@ class SiteDataService:
         return self._patch_subcatchments(values, "INFILTRATION", f"Set infiltration from SSURGO for {len(rows)} subcatchments", width=len(order) + 1)
 
     # ------------------------------------------------------------- writing
+    def patch_values(self, values: dict[str, dict[int, str]], section: str, label: str, width: int = 0) -> dict[str, Any]:
+        """Values already worked out (Saturday-SWMM Online does it in the page): only write them."""
+        if section not in ("SUBCATCHMENTS", "INFILTRATION"):
+            raise HTTPException(status_code=422, detail=f"Site data can't write [{section}].")
+        for cols in values.values():
+            for i, v in cols.items():
+                if i < 1 or i > 15 or not str(v).strip() or any(ch.isspace() or ch == ";" for ch in str(v)):
+                    raise HTTPException(status_code=422, detail=f"Bad value {v!r} for column {i}.")
+        return self._patch_subcatchments(values, section, label, width)
+
     def _patch_subcatchments(self, values: dict[str, dict[int, str]], section: str, label: str, width: int = 0) -> dict[str, Any]:
         from app.services.edit_history import edit_history
         from app.services.fs_utils import atomic_write_text

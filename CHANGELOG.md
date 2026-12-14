@@ -5,6 +5,14 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Site data (US) works in Saturday-SWMM Online**
+- Elevation (USGS 3DEP), impervious cover (NLCD 2021) and soils (SSURGO) now download and fill the model online, the same as in the desktop app: the page fetches them straight from USGS, MRLC and USDA, works out each subcatchment's values, shows them beside the model's own, and Use / Use for all changes the model as one edit that Ctrl+Z undoes.
+- The files stay with the model in the browser, under the same names the desktop app uses (site-data/ and gis/), so reopening the model shows them again with no new download, and the project download carries them to the desktop app.
+- Elevation lists each cell size with its download size; sizes too big for a browser tab can't be picked. A bar shows each download's progress, and a service that drops a request is asked twice more.
+- Add a layer › DEM… (and Use my own DEM file… in Site data) reads a GeoTIFF from the computer online, up to 200 MB, and shows it as a hillshade. DEMs in a project .zip now open online too.
+- 2D roughness from land cover stays a desktop feature: it edits the 2D mesh, which Saturday-SWMM Online doesn't hold.
+- The "works in Saturday-SWMM Desktop" note no longer squeezes its text into a column one word wide in narrow panels.
+
 **Quieter on the computer: the map stops redrawing when nothing is happening**
 - The moving water ripples and flow lines used to redraw the whole map 60 times a second for as long as it was open, which kept the processor and graphics busy (and laptop fans running) even with nobody touching it. They now redraw at most 30 times a second, and hold still once nothing has happened on the map or the page for 30 seconds. They move again as soon as you move or hover over the map, click, press a key, or step or play the time bar.
 - Colouring the water for a new time step is twice as fast.

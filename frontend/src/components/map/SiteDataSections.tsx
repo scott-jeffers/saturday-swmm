@@ -4,14 +4,19 @@
  * and USDA SSURGO soils.
  * Downloads go to the project's site-data folder; the DEM and soils also
  * become map layers. Clicking a subcatchment in a table selects it on the map.
+ * Online, the same requests are answered in the page (viewer/siteData.ts), which
+ * downloads from the services itself and keeps the files with the model.
  */
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, Download, Layers, Mountain, Sprout, Trees } from 'lucide-react'
+import { ChevronRight, Download, Layers, Mountain, Sprout, Trees, Upload } from 'lucide-react'
 import { api, type SiteImpervious, type SiteLandCover, type SiteSoils } from '../../api/client'
 import { Button, useToast } from '../ui'
 import { refreshAfterEdit } from '../UndoRedo'
 import { cn } from '../../lib/cn'
+import { IS_VIEWER } from '../../lib/mode'
+import { DesktopOnly } from '../DesktopOnly'
+import { SiteProgressBar, useDemUpload } from './SiteDataOnline'
 
 const PARAM_LABEL: Record<string, string> = {
   suction: 'Suction',
@@ -48,7 +53,13 @@ export function SiteDataSections({ onSelectSubcatchment }: { onSelectSubcatchmen
   const qc = useQueryClient()
   const { toast } = useToast()
   const project = useQuery({ queryKey: ['project'], queryFn: api.currentProject })
-  const [res, setRes] = useState(3)
+  const [resPick, setRes] = useState<number | null>(null)
+  // Online: how big each cell size would be, so a too-big DEM can't be asked for.
+  const sizes = useQuery({ queryKey: ['site-dem-sizes', project.data?.path], queryFn: api.siteDemSizes, enabled: IS_VIEWER, retry: false })
+  const sizeOf = (r: number) => sizes.data?.sizes.find((x) => x.resolution_m === r)
+  const res = resPick ?? (sizeOf(3)?.ok === false ? (sizes.data?.sizes.find((x) => x.ok)?.resolution_m ?? 3) : 3)
+  const tooBig = sizeOf(res)?.ok === false
+  const upload = useDemUpload()
   const fail = (title: string) => (e: Error) => toast({ title, description: e.message, tone: 'danger' })
 
   const dem = useMutation({
@@ -96,7 +107,8 @@ export function SiteDataSections({ onSelectSubcatchment }: { onSelectSubcatchmen
   const lc = useQuery<SiteLandCover | null>({
     queryKey: ['site-land-cover', project.data?.path],
     queryFn: () => api.siteLandCover(false).then((d) => (d.available === false ? null : d)),
-    enabled: hasMesh,
+    // Online the 2D mesh isn't in the browser to edit (and 2D runs need the desktop app).
+    enabled: hasMesh && !IS_VIEWER,
     retry: false,
   })
   const [nEdits, setNEdits] = useState<Record<number, string>>({})
@@ -144,7 +156,10 @@ export function SiteDataSections({ onSelectSubcatchment }: { onSelectSubcatchmen
 
   return (
     <div className="space-y-2">
-      <p className={note}>Download data for the model’s area from US federal sources and use it to fill the model. United States only; files go in the project’s site-data folder.</p>
+      <p className={note}>
+        Download data for the model’s area from US federal sources and use it to fill the model. United States only;{' '}
+        {IS_VIEWER ? 'the files are kept with the model in this browser and go in its project download.' : 'files go in the project’s site-data folder.'}
+      </p>
 
       <Section id="dem" icon={<Mountain className="h-4 w-4" />} title="Elevation" summary="USGS 3DEP, 1 m lidar where flown">
         <p className={note}>Covers the model plus a margin, in the model’s coordinate system and length unit. It’s added to the GIS layers, for 2D meshes, flow paths and rim elevations.</p>
@@ -152,17 +167,36 @@ export function SiteDataSections({ onSelectSubcatchment }: { onSelectSubcatchmen
           <label className="block min-w-0 flex-1 text-[11.5px] font-medium text-fg-soft">
             Cell size
             <select className="field mt-1 w-full" value={res} onChange={(e) => setRes(Number(e.target.value))}>
-              {[1, 2, 3, 5, 10, 30].map((r) => (
-                <option key={r} value={r}>
-                  {r} m{r === 1 ? ' (lidar areas)' : r === 10 ? ' (1/3 arc-second)' : r === 30 ? ' (1 arc-second)' : ''}
-                </option>
-              ))}
+              {[1, 2, 3, 5, 10, 30].map((r) => {
+                const sz = sizeOf(r)
+                return (
+                  <option key={r} value={r} disabled={sz?.ok === false}>
+                    {sz
+                      ? `${r} m · ${sz.ok ? `${sz.mb < 1 ? 'under 1' : Math.round(sz.mb)} MB` : 'too big'}`
+                      : `${r} m${r === 1 ? ' (lidar areas)' : r === 10 ? ' (1/3 arc-second)' : r === 30 ? ' (1 arc-second)' : ''}`}
+                  </option>
+                )
+              })}
             </select>
           </label>
-          <Button size="sm" variant="primary" disabled={dem.isPending} onClick={() => dem.mutate()}>
+          <Button size="sm" variant="primary" disabled={dem.isPending || tooBig} onClick={() => dem.mutate()}>
             <Download className="h-3.5 w-3.5" /> {dem.isPending ? 'Downloading…' : 'Get DEM'}
           </Button>
         </div>
+        {IS_VIEWER && sizes.data?.sizes.some((x) => !x.ok) ? (
+          <p className="m-0 text-[11px] text-muted">The model covers about {sizes.data.area_km2.toLocaleString()} km², so the finest cell sizes are too big to hold in a browser tab.</p>
+        ) : null}
+        <SiteProgressBar task="dem" />
+        {IS_VIEWER ? (
+          <div className="flex items-center gap-2 pt-0.5">
+            <Button size="sm" variant="outline" disabled={upload.busy} onClick={upload.pick}>
+              <Upload className="h-3.5 w-3.5" /> {upload.busy ? 'Reading…' : 'Use my own DEM file…'}
+            </Button>
+            <span className="text-[11px] text-muted">GeoTIFF, up to 200 MB</span>
+            {upload.element}
+          </div>
+        ) : null}
+        <SiteProgressBar task="upload" />
       </Section>
 
       <Section
@@ -182,6 +216,7 @@ export function SiteDataSections({ onSelectSubcatchment }: { onSelectSubcatchmen
             </Button>
           )}
         </div>
+        <SiteProgressBar task="imp" />
         {impRows.length > 0 && (
           <div className="max-h-[42vh] overflow-auto">
             <table className="w-full border-collapse text-[11.5px]">
@@ -219,6 +254,7 @@ export function SiteDataSections({ onSelectSubcatchment }: { onSelectSubcatchmen
       </Section>
 
       {hasMesh && (
+        <DesktopOnly block what="2D roughness from land cover">
         <Section
           id="lc"
           icon={<Trees className="h-4 w-4" />}
@@ -285,6 +321,7 @@ export function SiteDataSections({ onSelectSubcatchment }: { onSelectSubcatchmen
             </div>
           )}
         </Section>
+        </DesktopOnly>
       )}
 
       <Section
@@ -307,6 +344,7 @@ export function SiteDataSections({ onSelectSubcatchment }: { onSelectSubcatchmen
             </Button>
           )}
         </div>
+        <SiteProgressBar task="soils" />
         {soilRows.length > 0 && (
           <div className="max-h-[42vh] overflow-auto">
             <table className="w-full border-collapse text-[11.5px]">
