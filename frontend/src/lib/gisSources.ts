@@ -297,10 +297,11 @@ export async function toLonLat(
 
 /** Parse an XML file (KML, GPX), saying so plainly when it isn't one. */
 function parseXml(text: string, what: 'KML' | 'GPX'): Document {
+  if (!text.trim()) throw new Error('This file is empty')
   const doc = new DOMParser().parseFromString(text, 'text/xml')
   const root = doc.documentElement?.localName?.toLowerCase()
-  if (!text.trim() || doc.getElementsByTagName('parsererror').length || root !== what.toLowerCase()) {
-    throw new Error(`This isn’t a ${what} file${root && root !== 'parsererror' && root !== what.toLowerCase() ? ` (it’s ${root === 'html' ? 'a web page' : `<${root}>`})` : ''}`)
+  if (doc.getElementsByTagName('parsererror').length || root !== what.toLowerCase()) {
+    throw new Error(`This isn’t a ${what} file${root === 'html' && /<html/i.test(text) ? ' (it’s a web page)' : ''}`)
   }
   return doc
 }
