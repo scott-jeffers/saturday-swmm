@@ -15,6 +15,7 @@ export function ensureCrs(crs: string, proj4def?: string | null): void {
   if (!code) return
   if (proj4def && proj4def.trim()) {
     proj4.defs(code, proj4def.trim())
+    converters.delete(code)
     return
   }
   // Already known (e.g. DEFAULT_CRS) — leave alone
@@ -26,11 +27,26 @@ export function ensureCrs(crs: string, proj4def?: string | null): void {
   }
 }
 
+/**
+ * proj4(from, to, point) parses both definitions on every call, which was most
+ * of the time spent turning a big model's coordinates to longitude/latitude.
+ * One converter per CRS, made once (dropped when ensureCrs redefines the code).
+ */
+const converters = new Map<string, proj4.Converter>()
+function converter(crs: string): proj4.Converter {
+  let c = converters.get(crs)
+  if (!c) {
+    c = proj4(crs, 'WGS84')
+    converters.set(crs, c)
+  }
+  return c
+}
+
 export type LngLat = [number, number]
 export type XY = [number, number]
 
 export function projectToWgs84(x: number, y: number, crs = DEFAULT_CRS): LngLat {
-  const [lng, lat] = proj4(crs, 'WGS84', [x, y])
+  const [lng, lat] = converter(crs).forward([x, y])
   return [lng, lat]
 }
 
@@ -46,7 +62,7 @@ export function reprojectVertices(
 }
 
 export function wgs84ToProject(lng: number, lat: number, crs = DEFAULT_CRS): XY {
-  const [x, y] = proj4('WGS84', crs, [lng, lat])
+  const [x, y] = converter(crs).inverse([lng, lat])
   return [x, y]
 }
 

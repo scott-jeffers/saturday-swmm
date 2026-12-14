@@ -11,6 +11,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Each project .zip has a small manifest (saturday-swmm-project.json) that says which app saved it and what it holds. Both apps write the same layout, so a project moves between them unchanged.
 - Online, the browser is now asked to keep the app's storage when the disk runs low, so the open project isn't cleared.
 
+**Opening big models is lighter on the computer**
+- Saturday-SWMM Online keeps your project in the browser so it's there next visit. It used to write the whole project again (40+ MB for the big examples) after every change, up to two dozen times while an example opened; changes are now gathered for a moment and written once (Philadelphia citywide: 3 writes → 1, Norfolk: 24 → 4).
+- Turning a model's coordinates into map positions is about 5× faster (Philadelphia citywide: 1.8 s → 0.3 s), and the 2D mesh is prepared for the map in about half the time.
+
 **Quieter on the computer: the map stops redrawing when nothing is happening**
 - The moving water ripples and flow lines used to redraw the whole map 60 times a second for as long as it was open, which kept the processor and graphics busy (and laptop fans running) even with nobody touching it. They now redraw at most 30 times a second, and hold still once nothing has happened on the map or the page for 30 seconds. They move again as soon as you move or hover over the map, click, press a key, or step or play the time bar.
 - Colouring the water for a new time step is twice as fast.
