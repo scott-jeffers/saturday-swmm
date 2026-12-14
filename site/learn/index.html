@@ -102,17 +102,29 @@
 
   .top nav a[aria-current="page"] { color: var(--ink); text-decoration: underline; text-decoration-thickness: 2px; }
 
-  /* ---- learn: one player beside the lesson list ---- */
-  .learn-head { padding-top: clamp(16px, 4vw, 48px); }
-  .learn-head h1 { max-width: 18ch; }
-  .studio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 40px 48px; align-items: start;
-             padding-top: clamp(36px, 5vw, 56px); }
-  .stage { position: sticky; top: 20px; }
-  .now { display: grid; grid-template-columns: 1fr auto; gap: 6px 24px; align-items: start; padding-top: 20px; }
-  .now h2 { margin: 0; font-size: clamp(1.35rem, 2.2vw, 1.75rem); max-width: none; }
-  .now p { grid-column: 1 / -1; margin: 0; color: var(--ink-soft); }
+  /* ---- learn: a one-screen workspace, lessons on the left, player on the right ---- */
+  html, body { height: 100%; }
+  body.learn { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+  .learn .top { max-width: none; width: 100%; margin: 0; flex: none; padding-top: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--rule); }
+  .studio { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); }
+  .index { min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-right: 1px solid var(--rule);
+           padding: 22px 22px 28px var(--gutter); scrollbar-gutter: stable; }
+  .index-head h1 { font-size: 1.6rem; line-height: 1.1; letter-spacing: -0.015em; font-weight: 760; max-width: none;
+                   font-variation-settings: "wdth" 112; margin: 0 0 6px; }
+  .index-head p { margin: 0 0 22px; color: var(--ink-soft); font-size: 0.95rem; }
+  .stage { min-height: 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+           padding: 22px var(--gutter) 18px 40px; }
+  /* The player is as big as the space allows without pushing the page into a scroll. */
+  .stage .screen { width: min(100%, calc((100dvh - 290px) * 1.6)); flex: none; }
+  .now, .stage-links { width: min(100%, calc((100dvh - 290px) * 1.6)); }
+  .now { display: grid; grid-template-columns: 1fr auto; gap: 4px 24px; align-items: start; padding-top: 18px; }
+  .now h2 { margin: 0; font-size: clamp(1.2rem, 1.8vw, 1.5rem); max-width: none; }
+  .now p { grid-column: 1 / -1; margin: 0; color: var(--ink-soft); max-width: 80ch; }
   .now .where { grid-column: 1 / -1; font-size: 0.9rem; color: var(--water-deep); }
   .now .ctl { display: flex; gap: 8px; }
+  .stage-links { max-width: none; display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: auto; padding-top: 14px; font-size: 0.88rem; color: var(--ink-soft); }
+  .stage-links a { color: var(--ink-soft); }
+  .stage-links a:hover { color: var(--ink); }
   .quiet-btn { font: inherit; font-size: 0.9rem; color: var(--ink); background: none; border: 1.5px solid var(--ink); border-radius: 999px;
                padding: 5px 14px; cursor: pointer; white-space: nowrap; text-decoration: none; }
   .quiet-btn:hover { background: var(--paper-2); }
@@ -129,6 +141,8 @@
   .lesson::before { top: 12px; background: transparent; }
   .lesson::after { height: calc((100% - 24px) * var(--p, 0)); background: var(--water); }
   .lesson[aria-current="true"]::before { background: var(--paper-2); box-shadow: inset 0 0 0 1px var(--rule); }
+  .index .lesson { grid-template-columns: 96px 1fr; }
+  .index .lesson img, .index .soon .ph { width: 96px; height: 60px; }
   .lesson img { width: 112px; height: 70px; object-fit: cover; border-radius: 6px; border: 1px solid rgba(24, 37, 45, 0.18); display: block; }
   .l-title { display: block; font-weight: 650; font-variation-settings: "wdth" 104; line-height: 1.25; color: var(--ink-soft); }
   .l-meta { display: block; margin-top: 4px; font-size: 0.85rem; color: var(--ink-soft); }
@@ -139,63 +153,41 @@
   .soon .l-meta { color: var(--ink-soft); opacity: .8; }
   .lesson:focus-visible { outline-offset: 0; }
 
-  .more { padding-top: clamp(64px, 9vw, 120px); padding-bottom: clamp(64px, 9vw, 120px); }
-  .more h2 { margin-bottom: 26px; }
-  .more-grid { display: grid; gap: 28px 56px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
-  .more-grid p { color: var(--ink-soft); margin: 0; }
 
-  @media (max-width: 960px) {
-    .studio { grid-template-columns: 1fr; }
-    .stage { position: static; }
+  /* Small screens: an ordinary scrolling page, player first. */
+  @media (max-width: 900px), (max-height: 560px) {
+    body.learn { height: auto; overflow: visible; display: block; }
+    .studio { display: flex; flex-direction: column; }
+    .stage { order: -1; padding: 18px var(--gutter) 0; }
+    .stage .screen, .now, .stage-links { width: 100%; }
+    .index { overflow: visible; border-right: 0; padding: 28px var(--gutter) 40px; }
   }
   @media (max-width: 640px) {
     .top nav a:not(.keep) { display: none; }
-    .lesson { grid-template-columns: 88px 1fr; }
-    .lesson img, .soon .ph { width: 88px; height: 55px; }
+    .index .lesson { grid-template-columns: 88px 1fr; }
+    .index .lesson img, .index .soon .ph { width: 88px; height: 55px; }
     .now { grid-template-columns: 1fr; }
     .now .ctl { order: 3; }
   }
 </style>
 </head>
-<body>
+<body class="learn">
 <header class="wrap top">
   <a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28">Saturday-SWMM</a>
   <nav aria-label="Main">
     <a href="/app/">Online</a>
-    <a href="/learn/" aria-current="page">Learn</a>
     <a href="/manual/">Manual</a>
-    <a href="/#tour">Tour</a>
-    <a href="/#start">Get started</a>
+    <a class="keep" href="/learn/" aria-current="page">Learn</a>
     <a class="keep" href="https://github.com/scott-jeffers/saturday-swmm">GitHub</a>
   </nav>
 </header>
 
-<main>
-  <section class="wrap learn-head" aria-labelledby="learn-title">
-    <h1 id="learn-title">Learn Saturday-SWMM</h1>
-    <p class="lede">Short how-to videos, each under a minute, recorded in Saturday-SWMM Online. Start at the top, or pick the one you need. More are on the way.</p>
-  </section>
-
-  <div class="wrap studio">
-    <section class="stage" aria-label="Video player">
-      <div class="screen">
-        <video id="player" muted playsinline preload="metadata" poster="/media/howto-1-open-an-example.jpg" aria-describedby="now-desc">
-          <source src="/media/howto-1-open-an-example.mp4" type="video/mp4">
-        </video>
-        <button class="play" type="button" hidden aria-label="Play this video"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></span></button>
-      </div>
-      <div class="now" aria-live="polite">
-        <h2 id="now-title">Open an example and play the storm</h2>
-        <div class="ctl">
-          <button class="quiet-btn" type="button" id="toggle">Pause</button>
-          <button class="quiet-btn" type="button" id="next">Next video</button>
-        </div>
-        <p id="now-desc">Open an example from the start page, press Play to run through the storm, and click a pipe for its peak flow in cfs and how full it got.</p>
-        <span class="where" id="now-where">On the Drexel campus example</span>
-      </div>
-    </section>
-
+<main class="studio">
     <nav class="index" aria-label="How-to videos">
+      <div class="index-head">
+        <h1 id="learn-title">Learn Saturday-SWMM</h1>
+        <p>Short how-to videos, each under a minute. Start at the top, or pick the one you need. More are on the way.</p>
+      </div>
       <section class="track" aria-labelledby="t-getting-started">
         <h2 id="t-getting-started">Getting started</h2>
         <p>From an example to a model of your own.</p>
@@ -307,30 +299,26 @@
         </ol>
       </section>
     </nav>
-  </div>
 
-  <section class="wrap more" aria-labelledby="more-title">
-    <h2 id="more-title">When you need more than a minute</h2>
-    <div class="more-grid">
-      <div><h3><a href="/manual/">SWMM manual</a></h3><p>The EPA SWMM 5 user's and reference manuals, searchable, for what each setting means.</p></div>
-      <div><h3><a href="/app/">Try it yourself</a></h3><p>Every video uses an example you can open from the start page of Saturday-SWMM Online.</p></div>
-      <div><h3><a href="https://github.com/scott-jeffers/saturday-swmm/issues">Ask for a video</a></h3><p>Stuck on something these don't cover? Open an issue on GitHub and say what you were trying to do.</p></div>
-    </div>
-  </section>
+    <section class="stage" aria-label="Video player">
+      <div class="screen">
+        <video id="player" muted playsinline preload="metadata" poster="/media/howto-1-open-an-example.jpg" aria-describedby="now-desc">
+          <source src="/media/howto-1-open-an-example.mp4" type="video/mp4">
+        </video>
+        <button class="play" type="button" hidden aria-label="Play this video"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></span></button>
+      </div>
+      <div class="now" aria-live="polite">
+        <h2 id="now-title">Open an example and play the storm</h2>
+        <div class="ctl">
+          <button class="quiet-btn" type="button" id="toggle">Pause</button>
+          <button class="quiet-btn" type="button" id="next">Next video</button>
+        </div>
+        <p id="now-desc">Open an example from the start page, press Play to run through the storm, and click a pipe for its peak flow in cfs and how full it got.</p>
+        <span class="where" id="now-where">On the Drexel campus example</span>
+      </div>
+      <p class="stage-links"><a href="/app/">Open Saturday-SWMM Online</a><a href="/manual/">SWMM manual</a><a href="https://github.com/scott-jeffers/saturday-swmm/issues">Ask for a video</a><a href="/">Home</a></p>
+    </section>
 </main>
-
-<footer>
-  <div class="wrap">
-    <p>Saturday-SWMM is free software under the GPL-3.0-or-later. &copy; 2026 Scott Jeffers.</p>
-    <nav aria-label="Footer">
-      <a href="https://github.com/scott-jeffers/saturday-swmm">Source</a>
-      <a href="https://github.com/scott-jeffers/saturday-swmm/releases">Releases</a>
-      <a href="/manual/">SWMM manual</a>
-      <a href="https://github.com/scott-jeffers/saturday-swmm/issues">Report a problem</a>
-      <a href="https://github.com/scott-jeffers/saturday-swmm/blob/main/NOTICE.md">Credits</a>
-    </nav>
-  </div>
-</footer>
 
 <script>
 (() => {
@@ -351,6 +339,7 @@
     nowTitle.textContent = l.querySelector(".l-title").textContent;
     nowDesc.textContent = l.querySelector(".l-desc").textContent;
     nowWhere.textContent = l.dataset.where;
+    if (!window.matchMedia("(max-width: 900px)").matches) l.scrollIntoView({ block: "nearest" });
     v.poster = l.dataset.poster; v.src = l.dataset.src; v.load();
     if (autoplay) play();
   };
