@@ -87,6 +87,9 @@ export function meshDepthColorExpr(
  * "Change" colouring while comparing two runs: values are current minus
  * compared, blue where the current run is lower, red where it is higher.
  */
+// The network's result values (depth, flow, runoff) are feature state, not feature
+// properties: NetworkMap.pushNetworkSource sets them per time step without re-tiling.
+
 export const CHANGE_COLORS = { lower: '#1d4ed8', lowerSoft: '#7fb0f5', same: '#c3c8d0', higherSoft: '#f4a07f', higher: '#c2261a' }
 let changeMode = false
 export function setChangeSymbology(on: boolean) {
@@ -99,7 +102,7 @@ function changeColorExpr(prop: string, maxAbs: number): maplibregl.ExpressionSpe
   return [
     'interpolate',
     ['linear'],
-    ['coalesce', ['get', prop], 0],
+    ['coalesce', ['feature-state', prop], 0],
     -m,
     CHANGE_COLORS.lower,
     -m * 0.3,
@@ -121,7 +124,7 @@ export function junctionDepthColorExpr(depthMax: number): maplibregl.ExpressionS
   return [
     'interpolate',
     ['linear'],
-    ['coalesce', ['get', 'depth'], 0],
+    ['coalesce', ['feature-state', 'depth'], 0],
     0,
     NODE_DEPTH_COLORS.zero,
     max * 0.25,
@@ -139,7 +142,7 @@ export function linkFlowColorExpr(flowMax: number): maplibregl.ExpressionSpecifi
   return [
     'interpolate',
     ['linear'],
-    ['coalesce', ['get', 'flow'], 0],
+    ['coalesce', ['feature-state', 'flow'], 0],
     0,
     LINK_FLOW_COLORS.zero,
     max * 0.08,
@@ -160,7 +163,7 @@ export function linkFlowWidthExpr(flowMax: number): maplibregl.ExpressionSpecifi
   return [
     'interpolate',
     ['linear'],
-    changeMode ? ['abs', ['coalesce', ['get', 'flow'], 0]] : ['coalesce', ['get', 'flow'], 0],
+    changeMode ? ['abs', ['coalesce', ['feature-state', 'flow'], 0]] : ['coalesce', ['feature-state', 'flow'], 0],
     0,
     1.4,
     max * 0.15,
@@ -180,7 +183,7 @@ export function runoffColorExpr(runoffMax: number): maplibregl.ExpressionSpecifi
   return [
     'interpolate',
     ['linear'],
-    ['coalesce', ['get', 'runoff'], 0],
+    ['coalesce', ['feature-state', 'runoff'], 0],
     0,
     RUNOFF_COLORS.zero,
     max * 0.25,
@@ -195,6 +198,6 @@ export function runoffColorExpr(runoffMax: number): maplibregl.ExpressionSpecifi
 /** Junction size by depth: small and quiet when dry, larger as the water rises. */
 export function junctionDepthSizeExpr(depthMax: number): maplibregl.ExpressionSpecification {
   const max = Math.max(depthMax, 0.001)
-  if (changeMode) return ['interpolate', ['linear'], ['abs', ['coalesce', ['get', 'depth'], 0]], 0, 0.5, max, 1.3] as maplibregl.ExpressionSpecification
-  return ['interpolate', ['linear'], ['coalesce', ['get', 'depth'], 0], 0, 0.45, max * 0.6, 0.85, max, 1.35] as maplibregl.ExpressionSpecification
+  if (changeMode) return ['interpolate', ['linear'], ['abs', ['coalesce', ['feature-state', 'depth'], 0]], 0, 0.5, max, 1.3] as maplibregl.ExpressionSpecification
+  return ['interpolate', ['linear'], ['coalesce', ['feature-state', 'depth'], 0], 0, 0.45, max * 0.6, 0.85, max, 1.35] as maplibregl.ExpressionSpecification
 }
