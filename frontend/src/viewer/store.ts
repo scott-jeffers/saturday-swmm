@@ -233,6 +233,24 @@ export async function addRunResult(
   notify()
 }
 
+/** Result sets read back from a saved project (.zip): kept in the order given, with their
+ *  ids, so the run that was on screen comes back. Their .out is read when first shown. */
+export async function addResultSets(sets: ResultSet[]) {
+  if (!project || !sets.length) return
+  for (const r of sets) {
+    if (!r.twod?.buf) continue
+    try {
+      r.twod = { ...r.twod, pkg: (await readTwoDPackage(r.twod.buf)).pkg }
+    } catch {
+      r.twod = null
+    }
+  }
+  const ids = new Set(sets.map((r) => r.id))
+  project.results = [...sets, ...project.results.filter((r) => !ids.has(r.id))]
+  await save()
+  notify()
+}
+
 /** Attach LID report files to a result set (e.g. a bundled example's). */
 export async function setLidReports(id: string, reports: { name: string; text: string }[]) {
   const r = project?.results.find((x) => x.id === id)
@@ -560,6 +578,9 @@ export async function setProjectFiles(files: Record<string, Uint8Array>) {
 
 export async function closeProject() {
   project = null
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = null
+  if (saving) await saving
   await idb('delete')
   notify()
 }
@@ -593,8 +614,62 @@ async function idb(op: 'get' | 'put' | 'delete', value?: unknown): Promise<unkno
   }
 }
 
-async function save() {
+let askedToPersist = false
+
+/**
+ * Saving writes the whole project (models, results, 2D packages: tens of MB for
+ * the big examples) to IndexedDB, copying every buffer. Opening an example or a
+ * run of edits used to do that once per change, a dozen or more times in a few
+ * seconds; changes are now gathered for a moment and written once.
+ */
+const SAVE_DELAY_MS = 400
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+let saving: Promise<void> | null = null
+let saveAgain = false
+
+function save(): Promise<void> {
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = setTimeout(flushSave, SAVE_DELAY_MS)
+  return Promise.resolve()
+}
+
+/** Write now what's waiting (also when the page is hidden or closed). */
+export function flushSave(): Promise<void> {
+  if (saveTimer) {
+    clearTimeout(saveTimer)
+    saveTimer = null
+  }
+  if (saving) {
+    saveAgain = true
+    return saving
+  }
+  saving = writeProject().finally(() => {
+    saving = null
+    if (saveAgain) {
+      saveAgain = false
+      void flushSave()
+    }
+  })
+  return saving
+}
+
+if (typeof window !== 'undefined') {
+  const flushIfPending = () => {
+    if (saveTimer) void flushSave()
+  }
+  window.addEventListener('pagehide', flushIfPending)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushIfPending()
+  })
+}
+
+async function writeProject() {
   if (!project) return
+  // Ask once that the browser keep this storage when the disk runs low (it may still say no).
+  if (!askedToPersist) {
+    askedToPersist = true
+    void navigator.storage?.persist?.().catch(() => false)
+  }
   const { model: _m, ...rest } = project
   void _m
   const twod = rest.twod ? { name: rest.twod.name, buf: rest.twod.buf } : null

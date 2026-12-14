@@ -11,7 +11,7 @@ import type { CustomLayerInterface, Map as MapLibreMap } from 'maplibre-gl'
 import { MercatorCoordinate } from 'maplibre-gl'
 import { MESH_WIREFRAME_MIN_ZOOM } from '../../../lib/meshConstants'
 import { fillTriangleColorsRgba8 } from '../../../lib/meshDepthColors'
-import { buildMeshEdgeLinePositions } from '../../../lib/meshWireframe'
+import { buildMeshEdges } from '../../../lib/meshWireframe'
 import { fillWaterBytes, waterShaders } from './waterSurface'
 import { noteMapActivity, requestAnimationRepaint } from './animationPacer'
 import { cameraGround } from './terrain'
@@ -375,15 +375,9 @@ export class Mesh2DCustomLayer {
     this.pendingPos = positions
     this.posSample = Array.from(positions.slice(0, 6))
 
-    const edgePos = buildMeshEdgeLinePositions(geom)
+    const { pos: edgePos, lngLat: edgeLngLat } = buildMeshEdges(geom)
     this.edgeVertexCount = edgePos.length / 2
     this.pendingEdgePos = edgePos
-    const edgeLngLat = new Float64Array(edgePos.length)
-    for (let i = 0; i < edgePos.length; i += 2) {
-      const ll = new MercatorCoordinate(edgePos[i], edgePos[i + 1], 0).toLngLat()
-      edgeLngLat[i] = ll.lng
-      edgeLngLat[i + 1] = ll.lat
-    }
     let w = Infinity, s = Infinity, e = -Infinity, nn = -Infinity
     for (const v of verts) {
       const lng = v?.[0] ?? 0, lat = v?.[1] ?? 0
