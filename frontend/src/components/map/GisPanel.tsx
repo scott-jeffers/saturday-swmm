@@ -3,7 +3,6 @@
  * the right of the map. GIS layers themselves live in the Layers tree.
  */
 import { X } from 'lucide-react'
-import { DesktopOnly, DesktopOnlyBanner } from '../DesktopOnly'
 import { SiteDataSections } from './SiteDataSections'
 
 export function GisPanel({ onClose, onSelectSubcatchment }: { onClose: () => void; onSelectSubcatchment: (id: string) => void }) {
@@ -16,11 +15,8 @@ export function GisPanel({ onClose, onSelectSubcatchment }: { onClose: () => voi
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-none">
-        {/* Downloads from USGS, NLCD and SSURGO go through the desktop app (the services don't allow pages to fetch them). */}
-        <DesktopOnlyBanner what="Site data" />
-        <DesktopOnly block what="Site data">
-          <SiteDataSections onSelectSubcatchment={onSelectSubcatchment} />
-        </DesktopOnly>
+        {/* Online the page downloads from USGS, MRLC and USDA itself: all three allow it (CORS). */}
+        <SiteDataSections onSelectSubcatchment={onSelectSubcatchment} />
       </div>
     </div>
   )

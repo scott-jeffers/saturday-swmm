@@ -64,7 +64,7 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
             // Kept with the project: scenarios, storms, versions, notes, settings. Results, LID reports
             // and other hidden run folders, GIS and source data stay out (GIS layers are added on the map).
             const dirs = e.name.split('/').slice(0, -1)
-            if (dirs[0] === 'gis' && /\.(json|geojson)$/i.test(base)) gis[e.name.slice(4)] = e.data
+            if (dirs[0] === 'gis' && /\.(json|geojson|png|tiff?)$/i.test(base)) gis[e.name.slice(4)] = e.data
             if (!/\.(out|rpt)$/i.test(base) && !dirs.some((d) => d.startsWith('.')) && !['gis', 'source', 'runs'].includes(dirs[0] ?? '')) folder[e.name] = e.data
             continue
           }
@@ -118,7 +118,7 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
         if (gis['layers.json']) {
           try {
             const skipped = await setGisLayersFromFolder(JSON.parse(new TextDecoder().decode(gis['layers.json'])), (rel) => gis[rel])
-            if (skipped.length) toast({ title: 'Some background layers stay out', description: `${skipped.join(', ')}: raster layers (like terrain) open in the desktop app only.` })
+            if (skipped.length) toast({ title: 'Some background layers stay out', description: `${skipped.join(', ')}: their files aren’t in the project.` })
           } catch {
             /* a damaged layer list: open the model without its layers */
           }
