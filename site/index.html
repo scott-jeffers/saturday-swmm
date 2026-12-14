@@ -45,13 +45,17 @@
   .wrap { max-width: 1240px; margin: 0 auto; padding-inline: var(--gutter); }
 
   /* ---- header ---- */
-  .top { display: flex; align-items: center; justify-content: space-between; padding-top: 22px; padding-bottom: 22px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 22px; padding-bottom: 22px; }
   .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; text-decoration: none;
            font-variation-settings: "wdth" 112; letter-spacing: -0.01em; font-size: 1.05rem; }
   .brand img { width: 28px; height: 28px; }
-  .top nav { display: flex; gap: 22px; font-size: 0.95rem; }
-  .top nav a { text-decoration: none; color: var(--ink-soft); }
+  .top nav { display: flex; align-items: center; gap: 22px; font-size: 0.95rem; }
+  .top nav a { text-decoration: none; color: var(--ink-soft); white-space: nowrap; }
   .top nav a:hover { color: var(--ink); text-decoration: underline; }
+  .top nav a.app { margin-left: 6px; padding: 8px 16px; border-radius: 999px; background: var(--ink); color: var(--paper); font-weight: 600; }
+  .top nav a.app:hover { background: var(--water-deep); color: var(--paper); text-decoration: none; }
+  .top nav a:focus-visible { outline: 2px solid var(--water); outline-offset: 3px; border-radius: 4px; }
+  .top nav a.app:focus-visible { border-radius: 999px; }
 
   /* ---- hero ---- */
   .hero { padding-top: clamp(16px, 4vw, 48px); }
@@ -163,8 +167,13 @@
   @media (max-width: 560px) { .chapters { grid-template-columns: 1fr; } }
   @media (prefers-reduced-motion: reduce) { .chapter h3, .chapter p { transition: none; } }
 
+  @media (max-width: 420px) { .top nav a.gh, .top nav a[aria-current="page"] { display: none; } }
   @media (max-width: 640px) {
     .top nav a:not(.keep) { display: none; }
+    .top nav { gap: 14px; font-size: 0.9rem; }
+    .top nav a.app { margin-left: 0; padding: 7px 12px; }
+    .top nav .the { display: none; }
+    .brand { white-space: nowrap; }
     .engines thead { display: none; }
     .engines, .engines tbody, .engines tr, .engines th, .engines td { display: block; width: 100% !important; }
     .engines tr { border-top: 1px solid var(--rule); padding: 14px 0; }
@@ -177,14 +186,14 @@
 <header class="wrap top">
   <a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28">Saturday-SWMM</a>
   <nav aria-label="Main">
-    <a href="/app/">Online</a>
-    <a href="/manual/">Manual</a>
-<a href="#tour">Tour</a>
+    <a href="#tour">Tour</a>
     <a href="#new">New</a>
     <a href="#engines">Engines</a>
     <a href="#start">Get started</a>
     <a class="keep" href="/learn/">Learn</a>
-    <a class="keep" href="https://github.com/scott-jeffers/saturday-swmm">GitHub</a>
+    <a href="/manual/">Manual</a>
+    <a class="keep gh" href="https://github.com/scott-jeffers/saturday-swmm">GitHub</a>
+    <a class="keep app" href="/app/">Open<span class="the"> the</span> app</a>
   </nav>
 </header>
 
