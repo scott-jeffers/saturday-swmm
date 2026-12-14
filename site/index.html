@@ -118,6 +118,12 @@
   footer p { margin: 0; color: #AEBBC2; }
 
 
+  /* learn teaser: one how-to beside a link to the rest */
+  .teaser { display: grid; grid-template-columns: minmax(280px, 5fr) 7fr; gap: 32px 56px; align-items: center; }
+  .teaser .actions { margin-top: 14px; }
+  .teaser-screen { display: block; }
+  @media (max-width: 900px) { .teaser { grid-template-columns: 1fr; } }
+
   /* ---- screens: real recordings of the app ---- */
   .screen { position: relative; margin: 0; border-radius: 14px; overflow: hidden; background: #11161d;
             aspect-ratio: 1440 / 900; border: 1px solid rgba(24, 37, 45, 0.22);
@@ -178,7 +184,7 @@
     <a href="/manual/">Manual</a>
 <a href="#tour">Tour</a>
     <a href="#new">New</a>
-    <a href="#how-to">How-to</a>
+    <a href="/learn/">Learn</a>
     <a href="#engines">Engines</a>
     <a href="#start">Get started</a>
     <a href="#features">Features</a>
@@ -301,58 +307,20 @@
     </div>
   </section>
 
-  <section class="wrap" id="how-to" aria-labelledby="howto-title">
-    <h2 id="howto-title">How-to videos</h2>
-    <p class="intro">Ten short walk-throughs, 15 to 45 seconds each, all in Saturday-SWMM Online. Pick one, or let them play in order.</p>
-    <div class="tour">
-      <div class="chapters" role="tablist" aria-label="How-to videos">
-        <button class="chapter" role="tab" id="howto-1" aria-controls="howto-screen" aria-selected="true" data-src="/media/howto-1-open-an-example.mp4" data-poster="/media/howto-1-open-an-example.jpg">
-          <h3>Open an example and play the storm</h3>
-          <p>Open an example from the start page, play the storm, and click a pipe for its peak flow in cfs.</p>
-        </button>
-        <button class="chapter" role="tab" id="howto-2" aria-controls="howto-screen" aria-selected="false" data-src="/media/howto-2-draw-and-run.mp4" data-poster="/media/howto-2-draw-and-run.jpg">
-          <h3>Draw a small model and run it</h3>
-          <p>Place manholes, an outfall, pipes and a subcatchment on the map, then run a 2-year storm in the page.</p>
-        </button>
-        <button class="chapter" role="tab" id="howto-3" aria-controls="howto-screen" aria-selected="false" data-src="/media/howto-3-open-your-own.mp4" data-poster="/media/howto-3-open-your-own.jpg">
-          <h3>Open your own model and results</h3>
-          <p>Drag in your .inp with its .rpt and .out. Nothing is uploaded.</p>
-        </button>
-        <button class="chapter" role="tab" id="howto-4" aria-controls="howto-screen" aria-selected="false" data-src="/media/howto-4-compare-two-runs.mp4" data-poster="/media/howto-4-compare-two-runs.jpg">
-          <h3>Compare two runs</h3>
-          <p>Pick a run to compare against and see where the peak went up or down.</p>
-        </button>
-        <button class="chapter" role="tab" id="howto-5" aria-controls="howto-screen" aria-selected="false" data-src="/media/howto-5-graph-and-export.mp4" data-poster="/media/howto-5-graph-and-export.jpg">
-          <h3>Make a graph and export it</h3>
-          <p>Graph any manhole or pipe, add more, format it, and save a PNG or CSV.</p>
-        </button>
-        <button class="chapter" role="tab" id="howto-6" aria-controls="howto-screen" aria-selected="false" data-src="/media/howto-6-profile.mp4" data-poster="/media/howto-6-profile.jpg">
-          <h3>Follow the water with a profile</h3>
-          <p>Profile from a manhole to the outfall and watch the pipes fill and drain.</p>
-        </button>
-        <button class="chapter" role="tab" id="howto-7" aria-controls="howto-screen" aria-selected="false" data-src="/media/howto-7-change-many.mp4" data-poster="/media/howto-7-change-many.jpg">
-          <h3>Change many elements at once</h3>
-          <p>Lasso an area, change a field on everything in it, and run again.</p>
-        </button>
-        <button class="chapter" role="tab" id="howto-8" aria-controls="howto-screen" aria-selected="false" data-src="/media/howto-8-2d-flood-map.mp4" data-poster="/media/howto-8-2d-flood-map.jpg">
-          <h3>Read a 2D flood map</h3>
-          <p>Colour the surface by depth, speed or hazard class, and draw a cross-section.</p>
-        </button>
-        <button class="chapter" role="tab" id="howto-9" aria-controls="howto-screen" aria-selected="false" data-src="/media/howto-9-track-a-spill.mp4" data-poster="/media/howto-9-track-a-spill.jpg">
-          <h3>Track a spill</h3>
-          <p>Play a spill and see how much reached the water, the ground, the pipes and the outfalls.</p>
-        </button>
-        <button class="chapter" role="tab" id="howto-10" aria-controls="howto-screen" aria-selected="false" data-src="/media/howto-10-share-a-link.mp4" data-poster="/media/howto-10-share-a-link.jpg">
-          <h3>Share a link to your map</h3>
-          <p>Share copies a link that opens the same model, layers and moment.</p>
-        </button>
+  <section class="wrap" id="learn" aria-labelledby="learn-title">
+    <div class="teaser">
+      <div>
+        <h2 id="learn-title">Learn it a minute at a time</h2>
+        <p class="intro">Short how-to videos take you from opening an example to drawing your own model, reading results and tracking a spill. Here's one: follow the water from a manhole to the outfall with a profile.</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="/learn/">Watch the how-to videos</a>
+        </div>
       </div>
-      <div class="screen" id="howto-screen" role="tabpanel" aria-labelledby="howto-1">
-        <video muted playsinline preload="none" poster="/media/howto-1-open-an-example.jpg">
-          <source src="/media/howto-1-open-an-example.mp4" type="video/mp4">
+      <a class="screen teaser-screen" href="/learn/#profile" aria-label="Follow the water with a profile, in the how-to videos">
+        <video id="teaser-video" muted playsinline preload="none" poster="/media/howto-6-profile.jpg" aria-hidden="true">
+          <source src="/media/howto-6-profile.mp4" type="video/mp4">
         </video>
-        <button class="play" type="button" hidden aria-label="Play this video"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></span></button>
-      </div>
+      </a>
     </div>
   </section>
 
@@ -441,6 +409,7 @@
     <nav aria-label="Footer">
       <a href="https://github.com/scott-jeffers/saturday-swmm">Source</a>
       <a href="https://github.com/scott-jeffers/saturday-swmm/releases">Releases</a>
+      <a href="/learn/">How-to videos</a>
       <a href="/manual/">SWMM manual</a>
       <a href="https://github.com/scott-jeffers/saturday-swmm/issues">Report a problem</a>
       <a href="https://github.com/scott-jeffers/saturday-swmm/blob/main/NOTICE.md">Credits</a>
@@ -493,6 +462,13 @@
   ht.addEventListener("click", () => { heroPaused = !hv.paused; if (hv.paused) { hb.hidden = true; hv.play().catch(() => {}); } else hv.pause(); });
   if (reduce) { hb.hidden = false; syncHero(); }
   inView(hs, () => { if (!heroPaused) hv.play().catch(() => { hb.hidden = false; }); }, () => hv.pause());
+
+  /* learn teaser: loops while on screen */
+  const tv2 = document.getElementById("teaser-video");
+  // Skip the 3 s title card: the heading beside it already names the video.
+  tv2.addEventListener("loadedmetadata", () => { tv2.currentTime = 3; });
+  tv2.addEventListener("ended", () => { tv2.currentTime = 3; tv2.play().catch(() => {}); });
+  if (!reduce) inView(tv2, () => { tv2.preload = "auto"; tv2.play().catch(() => {}); }, () => tv2.pause());
 
   /* tours: each .tour has chapter tabs and one screen */
   document.querySelectorAll(".tour").forEach((tour) => {
