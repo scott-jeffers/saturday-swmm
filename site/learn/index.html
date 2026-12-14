@@ -134,6 +134,9 @@
   .l-meta { display: block; margin-top: 4px; font-size: 0.85rem; color: var(--ink-soft); }
   .lesson:hover .l-title, .lesson[aria-current="true"] .l-title { color: var(--ink); }
   .lesson[aria-current="true"] .l-meta { color: var(--water-deep); }
+  .soon .ph { width: 112px; height: 70px; border-radius: 6px; border: 1.5px dashed var(--rule); display: block; }
+  .soon .l-title { color: var(--ink-soft); font-weight: 600; }
+  .soon .l-meta { color: var(--ink-soft); opacity: .8; }
   .lesson:focus-visible { outline-offset: 0; }
 
   .more { padding-top: clamp(64px, 9vw, 120px); padding-bottom: clamp(64px, 9vw, 120px); }
@@ -148,7 +151,7 @@
   @media (max-width: 640px) {
     .top nav a:not(.keep) { display: none; }
     .lesson { grid-template-columns: 88px 1fr; }
-    .lesson img { width: 88px; height: 55px; }
+    .lesson img, .soon .ph { width: 88px; height: 55px; }
     .now { grid-template-columns: 1fr; }
     .now .ctl { order: 3; }
   }
@@ -170,7 +173,7 @@
 <main>
   <section class="wrap learn-head" aria-labelledby="learn-title">
     <h1 id="learn-title">Learn Saturday-SWMM</h1>
-    <p class="lede">Short how-to videos, each under a minute, recorded in Saturday-SWMM Online. Start at the top, or pick the one you need.</p>
+    <p class="lede">Short how-to videos, each under a minute, recorded in Saturday-SWMM Online. Start at the top, or pick the one you need. More are on the way.</p>
   </section>
 
   <div class="wrap studio">
@@ -212,6 +215,36 @@
             <span class="l-text"><span class="l-title">Draw a small model and run it</span><span class="l-meta">0:43 · A new, empty model</span></span>
             <span class="l-desc" hidden>Place manholes, an outfall, pipes and a subcatchment on the map, then run a 2-year, 24-hour storm with EPA SWMM 5.2 right in the page.</span>
           </a></li>
+          <li><div class="lesson soon">
+            <span class="ph" aria-hidden="true"></span>
+            <span class="l-text"><span class="l-title">Edit the network on a map</span><span class="l-meta">Coming soon · drag nodes, draw links, undo</span></span>
+          </div></li>
+        </ol>
+      </section>
+      <section class="track" aria-labelledby="t-building">
+        <h2 id="t-building">Building a model</h2>
+        <p>Tables, scenarios, storms and your own GIS data.</p>
+        <ol class="lessons">
+          <li><div class="lesson soon">
+            <span class="ph" aria-hidden="true"></span>
+            <span class="l-text"><span class="l-title">Every section, like a spreadsheet</span><span class="l-meta">Coming soon · edit tables, paste from Excel</span></span>
+          </div></li>
+          <li><div class="lesson soon">
+            <span class="ph" aria-hidden="true"></span>
+            <span class="l-text"><span class="l-title">Scenarios that stay SWMM</span><span class="l-meta">Coming soon · what-ifs that stay standard .inp</span></span>
+          </div></li>
+          <li><div class="lesson soon">
+            <span class="ph" aria-hidden="true"></span>
+            <span class="l-text"><span class="l-title">Design storms</span><span class="l-meta">Coming soon · NOAA Atlas 14, NRCS, Huff, TR-55</span></span>
+          </div></li>
+          <li><div class="lesson soon">
+            <span class="ph" aria-hidden="true"></span>
+            <span class="l-text"><span class="l-title">Check, then run</span><span class="l-meta">Coming soon · catch problems before a run</span></span>
+          </div></li>
+          <li><div class="lesson soon">
+            <span class="ph" aria-hidden="true"></span>
+            <span class="l-text"><span class="l-title">Bring your GIS</span><span class="l-meta">Coming soon · DEMs and shapefiles as layers</span></span>
+          </div></li>
         </ol>
       </section>
       <section class="track" aria-labelledby="t-reading-results">
@@ -243,6 +276,18 @@
             <span class="l-text"><span class="l-title">Track a spill</span><span class="l-meta">0:22 · Valley Creek spill example</span></span>
             <span class="l-desc" hidden>Play a spill and count where it went: the water, the ground, the pipes and the outfalls. Switch the trails to a comet tail to see only the recent path.</span>
           </a></li>
+          <li><div class="lesson soon">
+            <span class="ph" aria-hidden="true"></span>
+            <span class="l-text"><span class="l-title">Read the results</span><span class="l-meta">Coming soon · run summary and report tables</span></span>
+          </div></li>
+          <li><div class="lesson soon">
+            <span class="ph" aria-hidden="true"></span>
+            <span class="l-text"><span class="l-title">Compare runs</span><span class="l-meta">Coming soon · overlay observed data, export CSV</span></span>
+          </div></li>
+          <li><div class="lesson soon">
+            <span class="ph" aria-hidden="true"></span>
+            <span class="l-text"><span class="l-title">See 2D flooding</span><span class="l-meta">Coming soon · make a mesh from a DEM</span></span>
+          </div></li>
         </ol>
       </section>
       <section class="track" aria-labelledby="t-changing-and-sharing">
@@ -292,7 +337,7 @@
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const v = document.getElementById("player"), screen = v.closest(".screen"), pb = screen.querySelector(".play");
   const toggle = document.getElementById("toggle");
-  const lessons = [...document.querySelectorAll(".lesson")];
+  const lessons = [...document.querySelectorAll("a.lesson")];
   const nowTitle = document.getElementById("now-title"), nowDesc = document.getElementById("now-desc"), nowWhere = document.getElementById("now-where");
   let cur = -1, userPaused = reduce;
 
