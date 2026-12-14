@@ -280,8 +280,10 @@ function page({ title, description, canonical, body, cur }) {
     <div class="hits" id="hits" role="listbox" aria-label="Search results" hidden></div>
   </div>
   <nav class="top-nav" aria-label="Main">
-    <a href="/app/">Online</a>
+    <a href="/">Home</a>
+    <a href="/learn/">Learn</a>
     <a href="https://github.com/scott-jeffers/saturday-swmm">GitHub</a>
+    <a class="app" href="/app/">Open the app</a>
   </nav>
 </header>
 <div class="layout">
