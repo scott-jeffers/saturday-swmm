@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Save to GitHub, and open projects from GitHub**
+- Save → Save to GitHub… keeps the project in a GitHub repository you choose, online or on the desktop. Each save is one commit with a message you write, and only the files that changed are sent. The model, scenarios, storms, rain files, saved graphs and profiles, background layers, site data tables and the map view go up, with a short README. Results, restore points (GitHub keeps every save instead) and elevation rasters stay out.
+- The first time, you connect with a GitHub fine-grained token. The dialog walks through making one (about 2 minutes). The token is kept in this browser or app only.
+- If someone else saved to the same branch since your last save, nothing is overwritten. You can save to a new branch and open a pull request, or save over the folder with their version kept in the history. Files in the folder that the app didn't write, and a README you wrote yourself, are never touched.
+- Open from GitHub (start page online, Open from GitHub… on the desktop) lists the projects in a repository and opens one. On the desktop it's copied into Documents/Saturday-SWMM.
+
 **One project file that reopens exactly as you left it, online or on the desktop**
 - Saving the project (.zip) now keeps the results too: every run with its .out and .rpt, LID reports and 2D results, and the map as you left it (camera, layers, run shown, run compared with, time step). Opening the .zip again, in Saturday-SWMM Online or on the desktop, brings all of it back with no rerun. Online, Save → Include results turns them off for a smaller file, and the menu shows how big they are. The .zip is compressed (Exton 2D with two runs: 10 MB, was 30 MB uncompressed).
 - Desktop: History → Project (.zip) now includes results, site data and the map view, and Model only leaves the results out. The start page has Open project file…, which unpacks a project .zip into a new folder beside it and opens it. Pasting the path of a .zip into Open works too.

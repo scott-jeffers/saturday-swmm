@@ -11,7 +11,6 @@
 import * as DM from '@radix-ui/react-dropdown-menu'
 import { useQuery } from '@tanstack/react-query'
 import { Check, ChevronDown, Download, GitPullRequest, Save } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { api } from '../api/client'
 import { cn } from '../lib/cn'
@@ -20,6 +19,8 @@ import { getProject, getVersion, subscribe, type ViewerProject } from '../viewer
 import { downloadProjectZip, isFolderProject, projectFingerprint, PROJECT_SAVED_KEY, resultsSize, standaloneInp, ZIP_GIS_PREF, ZIP_RESULTS_PREF } from '../viewer/projectZip'
 import { setPref, usePref } from '../lib/prefs'
 import { Tooltip, useToast } from './ui'
+import { getLink } from '../lib/github'
+import { openGitHubDialog, projectKey } from '../lib/githubProject'
 
 import { fingerprint } from '../lib/fingerprint'
 
@@ -57,7 +58,6 @@ function downloadInp(name: string, text: string) {
 const menuItem = 'flex min-h-8 cursor-default items-center gap-2 rounded-md px-2 text-[13px] outline-none data-[highlighted]:bg-fg/[0.06]'
 
 function ViewerSave() {
-  const navigate = useNavigate()
   const { toast } = useToast()
   // Re-render on every change to the project in this browser.
   const version = useSyncExternalStore(subscribe, getVersion)
@@ -259,9 +259,9 @@ function ViewerSave() {
               <Save className="h-3.5 w-3.5 text-muted" /> Save this model as… <span className="ml-auto text-[11px] text-muted">Ctrl+Shift+S</span>
             </DM.Item>
             <DM.Separator className="my-1 h-px bg-border" />
-            <DM.Item className={cn(menuItem, 'text-muted')} onSelect={() => navigate('/history?show=github')}>
-              <GitPullRequest className="h-3.5 w-3.5 text-muted" /> Save to GitHub
-              <span className="ml-auto rounded-full bg-ic-scen/15 px-1.5 py-px text-[10px] font-medium text-ic-scen">Coming later</span>
+            <DM.Item className={menuItem} onSelect={() => openGitHubDialog('save')}>
+              <GitPullRequest className="h-3.5 w-3.5 text-muted" /> Save to GitHub…
+              <GitHubSaved />
             </DM.Item>
           </DM.Content>
         </DM.Portal>
@@ -271,7 +271,6 @@ function ViewerSave() {
 }
 
 function DesktopSave() {
-  const navigate = useNavigate()
   const { toast } = useToast()
   const project = useQuery({ queryKey: ['project'], queryFn: api.currentProject, retry: false })
   const file = project.data?.inp_path?.split(/[\\/]/).pop() ?? 'the .inp'
@@ -309,9 +308,9 @@ function DesktopSave() {
             <Download className="h-3.5 w-3.5 text-muted" /> Save a copy (.inp)…
           </DM.Item>
           <DM.Separator className="my-1 h-px bg-border" />
-          <DM.Item className={cn(menuItem, 'text-muted')} onSelect={() => navigate('/history?show=github')}>
-            <GitPullRequest className="h-3.5 w-3.5 text-muted" /> Save to GitHub
-            <span className="ml-auto rounded-full bg-ic-scen/15 px-1.5 py-px text-[10px] font-medium text-ic-scen">Coming later</span>
+          <DM.Item className={menuItem} onSelect={() => openGitHubDialog('save')}>
+            <GitPullRequest className="h-3.5 w-3.5 text-muted" /> Save to GitHub…
+            <GitHubSaved />
           </DM.Item>
         </DM.Content>
       </DM.Portal>
@@ -321,4 +320,20 @@ function DesktopSave() {
 
 export function SaveButton() {
   return IS_VIEWER ? <ViewerSave /> : <DesktopSave />
+}
+
+/** "on GitHub" beside the menu item when this project has been saved there. */
+function GitHubSaved() {
+  const [repo, setRepo] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    const read = () => void projectKey().then((k) => live && setRepo(k ? (getLink(k)?.repo ?? null) : null))
+    read()
+    window.addEventListener('saturday-swmm-github', read)
+    return () => {
+      live = false
+      window.removeEventListener('saturday-swmm-github', read)
+    }
+  }, [])
+  return repo ? <span className="ml-auto max-w-[110px] truncate text-[11px] text-muted">{repo.split('/')[1]}</span> : null
 }

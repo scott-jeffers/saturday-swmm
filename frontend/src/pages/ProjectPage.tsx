@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileArchive, FileText, FolderOpen, FolderPlus, Map as MapIcon, X } from 'lucide-react'
+import { FileArchive, FileText, GitPullRequest, FolderOpen, FolderPlus, Map as MapIcon, X } from 'lucide-react'
 import { openNewModel } from '../lib/newModel'
 import { api, type ProjectInfo } from '../api/client'
 import { SystemStatusCard } from '../components/SystemStatusCard'
 import { Button, useToast } from '../components/ui'
 import { noteModelOpened } from '../lib/modelOpen'
 import { applyDesktopView } from '../lib/desktopProjectView'
+import { openGitHubDialog } from '../lib/githubProject'
 import { invalidateProjectQueries } from '../lib/projectQueries'
 import { forgetProject, readRecentProjects, rememberProject, timeAgo } from '../lib/recentProjects'
 
@@ -167,6 +168,9 @@ export function ProjectPage({ projectPath, onOpen }: ProjectPageProps) {
             </Button>
             <Button variant="outline" disabled={busy} onClick={() => void browseZip()} title="A project saved as one .zip, here or in Saturday-SWMM Online. It is unpacked into a new folder beside the .zip and opened.">
               <FileArchive className="h-4 w-4" /> Open project file…
+            </Button>
+            <Button variant="outline" disabled={busy} onClick={() => openGitHubDialog('open')} title="A project saved to GitHub from Saturday-SWMM: it is copied into Documents/Saturday-SWMM and opened">
+              <GitPullRequest className="h-4 w-4" /> Open from GitHub…
             </Button>
             <Button variant="outline" disabled={busy} onClick={openNewModel}>
               <FolderPlus className="h-4 w-4" /> New model…

@@ -47,6 +47,7 @@ function PageFallback() {
 import { AppShell } from './components/layout/AppShell'
 import { PageErrorBoundary } from './components/PageErrorBoundary'
 import { ToastProvider, useToast } from './components/ui'
+import { GitHubDialog } from './components/GitHubDialog'
 import { api } from './api/client'
 import { cn } from './lib/cn'
 import {
@@ -128,6 +129,7 @@ function AppInner() {
   return (
     <AppShell projectPath={projectPath}>
       <NewModelDialog open={newModelOpen} onOpenChange={setNewModelOpen} onCreated={(p) => setActiveProject(p)} />
+      <GitHubDialog onOpen={(path) => setActiveProject(path)} />
       {IS_VIEWER && <ShareLinkOpener onOpen={(path) => setActiveProject(path)} />}
       <div className="relative h-full min-h-0">
         {/* Keep map mounted so camera / GL context survive tab switches */}
