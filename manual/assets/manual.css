@@ -43,9 +43,11 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .brand img { width: 28px; height: 28px; }
 .crumb { text-decoration: none; color: var(--ink-soft); font-weight: 600; padding-left: 14px; border-left: 1px solid var(--rule); white-space: nowrap; }
 .crumb:hover { color: var(--ink); }
-.top-nav { display: flex; gap: 20px; font-size: 0.95rem; margin-left: auto; }
-.top-nav a { text-decoration: none; color: var(--ink-soft); }
+.top-nav { display: flex; align-items: center; gap: 20px; font-size: 0.95rem; margin-left: auto; }
+.top-nav a { text-decoration: none; color: var(--ink-soft); white-space: nowrap; }
 .top-nav a:hover { color: var(--ink); text-decoration: underline; }
+.top-nav a.app { padding: 7px 15px; border-radius: 999px; background: var(--ink); color: var(--paper); font-weight: 600; }
+.top-nav a.app:hover { background: var(--water-deep); color: var(--paper); text-decoration: none; }
 .icon-btn { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; border: 0; background: none; color: var(--ink); cursor: pointer; flex: none; }
 .icon-btn:hover { background: var(--paper-2); }
 .icon-btn svg { width: 22px; height: 22px; }
