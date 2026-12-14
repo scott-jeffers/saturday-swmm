@@ -50,6 +50,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - The 2D surface draws only the part of the mesh that's on screen. Zoomed in to a neighbourhood of Philadelphia citywide, drawing the mesh takes about a third of the time it did.
 - Zoomed out, the 2D surface draws a simpler copy of the mesh, merging corners that would land on the same screen pixel (about 40% fewer triangles on the Philadelphia overview). It looks the same.
 - With WebGL2 (every current browser), the graphics chip now colours the 2D surface for each time step, with the same colours, instead of the processor working out a colour for each of the mesh's 1.4 million corners (Philadelphia citywide: about 45% less script work per step).
+- On high-DPI screens (most laptops and phones), the map draws at half sharpness while you pan, zoom, tilt or play results, a quarter of the pixels at 2×, and goes back to full sharpness a quarter of a second after it stops or when you pause. Screens at 1× and video recordings are left at full sharpness.
 
 **Smoother playback on big models, smaller downloads**
 - Playing results on a large 2D model does about a third less work per time step: the flood surface is recoloured once per step instead of three times, and pipes, nodes and subcatchments get only their changed result values instead of the whole network being sent to the map again. Philadelphia citywide: ~450 → ~270 ms of work per step in our test browser.

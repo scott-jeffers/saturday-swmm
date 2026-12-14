@@ -8,6 +8,7 @@ import { styleColor, styleOpacity, styleSize, type MapStyle } from '../../lib/ma
 import { buildNodeIconImageData } from '../../lib/nodeIcons'
 import { useQuery } from '@tanstack/react-query'
 import { getCurrentMap, setCurrentMap } from '../../lib/mapRegistry'
+import { attachMotionResolution } from './layers/motionResolution'
 import { elementLabel, labelKindOf } from '../../lib/labelText'
 import { useLabelChoices } from '../../lib/labelPrefs'
 import { api } from '../../api/client'
@@ -2013,6 +2014,8 @@ export function NetworkMap({
     // Screen recordings for the website drive the camera through this (only when the page asks for it).
     if (typeof location !== 'undefined' && /[?&]capture\b/.test(location.search)) (window as unknown as { __ssMap?: unknown }).__ssMap = map
     setCurrentMap(map)
+    // Fewer pixels while the camera moves or results play, on high-DPI screens.
+    const detachMotion = attachMotionResolution(map)
     if (import.meta.env.DEV || localStorage.getItem("saturday-swmm.debug") === "1") {
       ;(window as unknown as { __ssMap?: maplibregl.Map }).__ssMap = map
     }
@@ -2615,6 +2618,7 @@ export function NetworkMap({
       window.removeEventListener('keydown', onKey)
       geomEditorRef.current?.stop()
       geomEditorRef.current = null
+      detachMotion()
       map.remove()
       mapRef.current = null
       if (getCurrentMap() === map) setCurrentMap(null)
