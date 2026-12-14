@@ -5,7 +5,7 @@
 
 import { openNewModel } from '../lib/newModel'
 import { useQueryClient } from '@tanstack/react-query'
-import { Plus, FileText, FolderOpen, LibraryBig, Upload, X } from 'lucide-react'
+import { Plus, FileText, FolderOpen, LibraryBig, Upload, X, GitPullRequest } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
 import { cn } from '../lib/cn'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -13,6 +13,7 @@ import { Button, useToast } from '../components/ui'
 import { DOWNLOAD_URL } from '../lib/mode'
 import { closeProject, getProject, subscribe } from '../viewer/store'
 import { isExample, openExample as openExampleFiles, type ExampleKey } from '../viewer/examples'
+import { openGitHubDialog } from '../lib/githubProject'
 import { useViewerOpen } from '../hooks/useViewerOpen'
 
 /** The example cards: a picture of each network (examples/thumbs, drawn from its .inp) and what's in it. */
@@ -233,12 +234,17 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
               <span className="mt-1 block text-[12.5px] leading-relaxed text-fg-soft">
                 {project
                   ? 'Drop results (.rpt, .out), rain files (.dat) or a different model anywhere on this page.'
-                  : <>Drop an <code>.inp</code> anywhere on this page, with the <code>.rpt</code> and <code>.out</code> from a run in EPA SWMM, PCSWMM or OpenSWMM, or a review package (.zip).</>}
+                  : <>Drop an <code>.inp</code> anywhere on this page, with the <code>.rpt</code> and <code>.out</code> from a run in EPA SWMM, PCSWMM or OpenSWMM, or a saved project (.zip).</>}
               </span>
             </span>
-            <Button className="mt-auto" variant="outline" disabled={busy} onClick={() => input.current?.click()}>
-              <FolderOpen className="h-4 w-4" /> Choose files
-            </Button>
+            <span className="mt-auto flex flex-wrap gap-2">
+              <Button variant="outline" disabled={busy} onClick={() => input.current?.click()}>
+                <FolderOpen className="h-4 w-4" /> Choose files
+              </Button>
+              <Button variant="ghost" disabled={busy} onClick={() => openGitHubDialog('open')} title="A project saved to GitHub from Saturday-SWMM">
+                <GitPullRequest className="h-4 w-4" /> Open from GitHub
+              </Button>
+            </span>
             <input
               ref={input}
               type="file"

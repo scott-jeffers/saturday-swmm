@@ -1425,6 +1425,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ path, name: name || null, ...opts }),
     }),
+  /** Open a project .zip sent from here (e.g. fetched from GitHub): unpacked under Documents/Saturday-SWMM. */
+  importProject: (zip: Blob, name: string) =>
+    request<ProjectInfo>(`/api/projects/import?name=${encodeURIComponent(name)}`, { method: 'POST', body: zip, headers: { 'Content-Type': 'application/zip' } }),
   currentProject: () => request<ProjectInfo>('/api/projects/current'),
   /** Saved graphs (Graphs tab), kept in the project folder as graphs.json. */
   getGraphs: () => request<{ graphs: unknown[] }>('/api/projects/graphs'),

@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Save to GitHub, and open projects from GitHub**
+- Save → Save to GitHub… keeps the project in a GitHub repository you choose, online or on the desktop. Each save is one commit with a message you write, and only the files that changed are sent. The model, scenarios, storms, rain files, saved graphs and profiles, background layers, site data tables and the map view go up, with a short README. Results, restore points (GitHub keeps every save instead) and elevation rasters stay out.
+- The first time, you connect with a GitHub fine-grained token. The dialog walks through making one (about 2 minutes). The token is kept in this browser or app only.
+- If someone else saved to the same branch since your last save, nothing is overwritten. You can save to a new branch and open a pull request, or save over the folder with their version kept in the history. Files in the folder that the app didn't write, and a README you wrote yourself, are never touched.
+- Open from GitHub (start page online, Open from GitHub… on the desktop) lists the projects in a repository and opens one. On the desktop it's copied into Documents/Saturday-SWMM.
+
 **Site data (US) works in Saturday-SWMM Online**
 - Elevation (USGS 3DEP), impervious cover (NLCD 2021) and soils (SSURGO) now download and fill the model online, the same as in the desktop app: the page fetches them straight from USGS, MRLC and USDA, works out each subcatchment's values, shows them beside the model's own, and Use / Use for all changes the model as one edit that Ctrl+Z undoes.
 - The files stay with the model in the browser, under the same names the desktop app uses (site-data/ and gis/), so reopening the model shows them again with no new download, and the project download carries them to the desktop app.

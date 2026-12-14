@@ -69,6 +69,34 @@ def open_project(body: OpenProjectRequest) -> ProjectInfo:
     return project_service.open_project(body.path)
 
 
+@router.post("/import", response_model=ProjectInfo)
+async def import_project(request: Request, name: str = Query(default="project", max_length=120)) -> ProjectInfo:
+    """Open a project .zip sent in the request body (e.g. a project fetched from GitHub):
+    it is unpacked into a new folder under Documents/Saturday-SWMM and opened."""
+    import tempfile
+    from pathlib import Path
+
+    from app.services import project_bundle
+
+    body = await request.body()
+    if not body:
+        raise HTTPException(status_code=400, detail="No project file was sent")
+    home = Path.home()
+    parent = (home / "Documents" if (home / "Documents").is_dir() else home) / "Saturday-SWMM"
+    parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(suffix=".zip")
+    import os
+
+    os.close(fd)
+    zpath = Path(tmp)
+    try:
+        zpath.write_bytes(body)
+        folder = project_bundle.unpack(zpath, parent, name=name)
+    finally:
+        zpath.unlink(missing_ok=True)
+    return project_service.open_project(str(folder))
+
+
 @router.post("/create", response_model=ProjectInfo)
 def create_project(body: CreateProjectRequest) -> ProjectInfo:
     return project_service.create_project(

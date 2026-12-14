@@ -127,7 +127,7 @@ def _free_folder(parent: Path, name: str) -> Path:
     return d
 
 
-def unpack(zip_path: Path, dest_parent: Optional[Path] = None) -> Path:
+def unpack(zip_path: Path, dest_parent: Optional[Path] = None, *, name: Optional[str] = None) -> Path:
     """Unpack a project .zip (from here, Saturday-SWMM Online or any zipped project folder)
     into a new folder beside it, or in ``dest_parent``, and return that folder."""
     if not zip_path.is_file():
@@ -144,7 +144,7 @@ def unpack(zip_path: Path, dest_parent: Optional[Path] = None) -> Path:
         # One top folder that holds everything ("Drexel_Campus/…") is the project folder itself.
         tops = {n.split("/", 1)[0] if "/" in n else "" for n in names}
         strip = f"{next(iter(tops))}/" if len(tops) == 1 and "" not in tops else ""
-        stem = strip.rstrip("/") or zip_path.stem.removesuffix("-project").removesuffix("-review")
+        stem = name or strip.rstrip("/") or zip_path.stem.removesuffix("-project").removesuffix("-review")
         dest = _free_folder(dest_parent or zip_path.parent, stem)
         dest.mkdir(parents=True)
         base = dest.resolve()

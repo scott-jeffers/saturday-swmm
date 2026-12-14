@@ -110,3 +110,21 @@ def test_new_model_with_options(tmp_path: Path) -> None:
     assert "FLOW_UNITS           CMS" in text and "GREEN_AMPT" in text and "KINWAVE" in text
     assert "START_DATE           06/01/2025" in text and "END_DATE             06/02/2025" in text
     assert text.startswith("[TITLE]\nMill Creek\n")
+
+
+def test_import_project_zip_into_documents(client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = tmp_path / "home"
+    (home / "Documents").mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("Mill Creek/m.inp", INP)
+        z.writestr("Mill Creek/.saturday-swmm.json", "{}")
+    r = client.post("/api/projects/import?name=Mill%20Creek", content=buf.getvalue(), headers={"Content-Type": "application/zip"})
+    assert r.status_code == 200, r.text
+    folder = Path(r.json()["path"])
+    assert folder == home / "Documents" / "Saturday-SWMM" / "Mill Creek"
+    assert (folder / "m.inp").read_text(encoding="utf-8") == INP
+    # Opening it again makes a second copy, never overwriting the first.
+    r2 = client.post("/api/projects/import?name=Mill%20Creek", content=buf.getvalue(), headers={"Content-Type": "application/zip"})
+    assert Path(r2.json()["path"]).name == "Mill Creek (2)"
