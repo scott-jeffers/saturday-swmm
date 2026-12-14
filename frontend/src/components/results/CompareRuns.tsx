@@ -4,7 +4,9 @@
  * optionally against observed data from a CSV.
  */
 
-import { formatVolume } from '../../lib/units'
+import { formatFt3, formatVolume, FT3_PER_MGAL } from '../../lib/units'
+
+const isMgal = (u: string | null | undefined) => /^10\^6\s*gal$/i.test((u ?? '').trim())
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, GitCompareArrows, Pin, PinOff, Play, Trash2, Upload } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -31,6 +33,7 @@ const VARS: Record<'node' | 'link' | 'subcatchment', [string, string][]> = {
   subcatchment: [['runoff', 'Runoff'], ['rainfall', 'Rainfall']],
 }
 const COLORS = ['#7cc4fa', '#f6ad55', '#9ae6b4']
+const OBSERVED = '#16a34a'
 
 const fmt = (v: number | null | undefined) =>
   v == null || !Number.isFinite(v) ? '—' : Number.isInteger(v) ? String(v) : Math.abs(v) >= 100 ? v.toFixed(1) : Math.abs(v) >= 1 ? v.toFixed(2) : v.toFixed(3)
@@ -40,11 +43,11 @@ export function runLabel(r: ArchivedRun) {
   return `${r.label || r.scenario_name} · ${ENGINE_LABELS[r.engine] ?? r.engine} · ${when}`
 }
 
-function Delta({ d, worseWhenUp = true }: { d: number | null; worseWhenUp?: boolean }) {
+function Delta({ d, worseWhenUp = true, show = fmt }: { d: number | null; worseWhenUp?: boolean; show?: (v: number) => string }) {
   if (d == null || Math.abs(d) < 1e-9) return <span className="text-muted">0</span>
   const up = d > 0
   const bad = worseWhenUp ? up : !up
-  return <span className={bad ? 'text-danger' : 'text-success'}>{`${up ? '+' : ''}${fmt(d)}`}</span>
+  return <span className={bad ? 'text-danger' : 'text-success'}>{`${up ? '+' : '-'}${show(Math.abs(d))}`}</span>
 }
 
 function parseObserved(text: string, t0: string | undefined): { h: number; v: number }[] {
@@ -237,13 +240,26 @@ export function CompareRuns() {
                   <tr key={s.key} className="border-t border-border/50">
                     <td className="py-1.5 text-fg-soft">
                       {SUMMARY_LABEL[s.key] ?? s.key}
-                      {s.key === 'flood_volume' && cmp.data.flood_volume_units ? ` (${cmp.data.flood_volume_units})` : ''}
+                      {s.key === 'flood_volume' && cmp.data.flood_volume_units && !isMgal(cmp.data.flood_volume_units) ? ` (${cmp.data.flood_volume_units})` : ''}
                     </td>
-                    <td className="py-1.5 text-right tabular-nums">{fmt(s.a)}</td>
-                    <td className="py-1.5 text-right tabular-nums">{fmt(s.b)}</td>
-                    <td className="py-1.5 text-right tabular-nums">
-                      <Delta d={s.key.includes('continuity') && s.a != null && s.b != null ? Math.abs(s.b) - Math.abs(s.a) : s.delta} />
-                    </td>
+                    {s.key === 'flood_volume' && isMgal(cmp.data.flood_volume_units) ? (
+                      <>
+                        {/* US volumes in ft³, like the run summary; never gallons. */}
+                        <td className="py-1.5 text-right tabular-nums">{formatVolume(s.a, cmp.data.flood_volume_units)}</td>
+                        <td className="py-1.5 text-right tabular-nums">{formatVolume(s.b, cmp.data.flood_volume_units)}</td>
+                        <td className="py-1.5 text-right tabular-nums">
+                          {s.delta == null ? '—' : <Delta d={s.delta * FT3_PER_MGAL} show={formatFt3} />}
+                        </td>
+                      </>
+                    ) : (
+                      <>
+                        <td className="py-1.5 text-right tabular-nums">{fmt(s.a)}</td>
+                        <td className="py-1.5 text-right tabular-nums">{fmt(s.b)}</td>
+                        <td className="py-1.5 text-right tabular-nums">
+                          <Delta d={s.key.includes('continuity') && s.a != null && s.b != null ? Math.abs(s.b) - Math.abs(s.a) : s.delta} />
+                        </td>
+                      </>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -282,7 +298,7 @@ export function CompareRuns() {
                   {t.columns.map((c, i) => (
                     <th key={c} colSpan={3} className="py-1 pr-3 text-right font-medium">
                       {c}
-                      {t.units[i] ? ` (${t.units[i]})` : ''} A → B
+                      {isMgal(t.units[i]) ? ' (ft³)' : t.units[i] ? ` (${t.units[i]})` : ''} A → B
                     </th>
                   ))}
                 </tr>
@@ -309,7 +325,16 @@ export function CompareRuns() {
                     </td>
                     {r.values.map((v, i) => (
                       <td key={i} colSpan={3} className="py-1 pr-3 text-right tabular-nums">
-                        {fmt(v.a)} → {fmt(v.b)} <span className="ml-1"><Delta d={v.delta} /></span>
+                        {isMgal(t.units[i]) ? (
+                          <>
+                            {formatVolume(v.a, t.units[i])} → {formatVolume(v.b, t.units[i])}{' '}
+                            <span className="ml-1"><Delta d={v.delta == null ? null : v.delta * FT3_PER_MGAL} show={formatFt3} /></span>
+                          </>
+                        ) : (
+                          <>
+                            {fmt(v.a)} → {fmt(v.b)} <span className="ml-1"><Delta d={v.delta} /></span>
+                          </>
+                        )}
                       </td>
                     ))}
                   </tr>
@@ -398,7 +423,8 @@ export function CompareRuns() {
                 <Legend wrapperStyle={{ fontSize: 12 }} />
                 <Line dataKey="A" name={`A: ${nameOf(a)}`} stroke={COLORS[0]} dot={false} strokeWidth={2} connectNulls isAnimationActive={false} />
                 <Line dataKey="B" name={`B: ${nameOf(b)}`} stroke={COLORS[1]} dot={false} strokeWidth={2} connectNulls isAnimationActive={false} />
-                {observed && <Line dataKey="Observed" name={`Observed (${observed.name})`} stroke={COLORS[2]} dot={{ r: 2 }} strokeWidth={0} connectNulls={false} isAnimationActive={false} />}
+                {/* Solid dots that read on both themes (a pale stroke on a white fill vanished in the light theme). */}
+                {observed && <Line dataKey="Observed" name={`Observed (${observed.name})`} stroke={OBSERVED} dot={{ r: 2.5, fill: OBSERVED, strokeWidth: 0 }} strokeWidth={0} connectNulls={false} isAnimationActive={false} />}
               </LineChart>
             </ResponsiveContainer>
           </div>
