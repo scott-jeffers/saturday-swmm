@@ -46,6 +46,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - A model's report (.rpt) is read once while it opens instead of three times.
 - Opening Graphs or Profile online no longer starts the in-browser Python editor (a large download and several seconds of work) just to look for review notes.
 - The map no longer animates water or flow lines while Table, Results, Graphs or Profile is open, or while the tab is in the background.
+- Stepping or playing through results recolours the pipes, nodes and subcatchments in place instead of rebuilding those map layers every step: about half the work per step on Philadelphia citywide.
 
 **Smoother playback on big models, smaller downloads**
 - Playing results on a large 2D model does about a third less work per time step: the flood surface is recoloured once per step instead of three times, and pipes, nodes and subcatchments get only their changed result values instead of the whole network being sent to the map again. Philadelphia citywide: ~450 → ~270 ms of work per step in our test browser.

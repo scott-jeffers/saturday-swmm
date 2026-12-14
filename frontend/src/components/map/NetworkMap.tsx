@@ -628,10 +628,13 @@ const RESULT_PROPS = ['depth', 'flow', 'flow_signed', 'runoff'] as const
 const pushedNetwork = new WeakMap<maplibregl.Map, Map<string, { source: unknown; key: readonly unknown[]; vals: (unknown[] | undefined)[] }>>()
 
 /**
- * Put a network collection (nodes, links, subcatchments) on its source. When only
- * the results changed since last time (same geometry, same filters: `key`), send
- * just the changed values with updateData, instead of the whole network: MapLibre
- * then doesn't re-serialise every pipe on each time step.
+ * Put a network collection (nodes, links, subcatchments) on its source. The result
+ * values (RESULT_PROPS) go on as feature state, which the result colours and widths
+ * read (resultsSymbology.ts): a new time step then only restyles the features whose
+ * values changed, on the page. Sending them as data instead (setData or updateData)
+ * made MapLibre's worker cut every loaded tile of the network again on every step,
+ * about a second of work per step on Philadelphia citywide. The geometry and the
+ * other properties go on as data only when `key` (geometry, filters) changes.
  */
 function pushNetworkSource(map: maplibregl.Map, name: string, fc: FeatureCollection, key: readonly unknown[]) {
   const source = map.getSource(name) as GeoJSONSource | undefined
@@ -651,28 +654,22 @@ function pushNetworkSource(map: maplibregl.Map, name: string, fc: FeatureCollect
   const last = bySource.get(name)
   const same =
     last && last.source === source && last.vals.length === vals.length && last.key.length === key.length && last.key.every((x, i) => x === key[i])
-  if (same && typeof source.updateData === 'function') {
-    const update: maplibregl.GeoJSONFeatureDiff[] = []
-    for (let i = 0; i < vals.length; i++) {
-      const a = last.vals[i]
-      const b = vals[i]
-      if (a === b) continue
-      const add: { key: string; value: unknown }[] = []
-      const remove: string[] = []
-      for (let k = 0; k < RESULT_PROPS.length; k++) {
-        const x = a?.[k]
-        const y = b?.[k]
-        if (x === y) continue
-        if (y === undefined) remove.push(RESULT_PROPS[k])
-        else add.push({ key: RESULT_PROPS[k], value: y })
-      }
-      if (add.length || remove.length)
-        update.push({ id: i, ...(add.length ? { addOrUpdateProperties: add } : {}), ...(remove.length ? { removeProperties: remove } : {}) })
-    }
-    if (update.length) source.updateData({ update })
-  } else {
-    // Feature ids (the index) let later periods update values in place.
+  if (!same) {
+    // Feature ids (the index) let later periods restyle features in place.
     source.setData({ type: 'FeatureCollection', features: fc.features.map((f, i) => ({ ...f, id: i })) })
+  }
+  for (let i = 0; i < vals.length; i++) {
+    const a = same ? last.vals[i] : undefined
+    const b = vals[i]
+    if (same && a === b) continue
+    let changed = !same
+    const state: Record<string, unknown> = {}
+    for (let k = 0; k < RESULT_PROPS.length; k++) {
+      const y = b?.[k] ?? null
+      if (!changed && (a?.[k] ?? null) !== y) changed = true
+      state[RESULT_PROPS[k]] = y
+    }
+    if (changed) map.setFeatureState({ source: name, id: i }, state)
   }
   bySource.set(name, { source, key, vals })
 }
