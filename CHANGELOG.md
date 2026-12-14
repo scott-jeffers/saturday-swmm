@@ -25,6 +25,16 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Each project .zip has a small manifest (saturday-swmm-project.json) that says which app saved it and what it holds. Both apps write the same layout, so a project moves between them unchanged.
 - Online, the browser is now asked to keep the app's storage when the disk runs low, so the open project isn't cleared.
 
+**Adding GIS files and web layers: fixes from a full test pass**
+- Desktop: a zipped shapefile whose files end in capitals (.SHP, .DBF, as some Windows tools write them) was "not found" in the zip. A zip holding several shapefiles now adds each one as its own layer (it used to add only the first), as Online already did.
+- Desktop: GeoJSON written in State Plane or UTM without saying so landed nowhere on the map. It is now read in the project's coordinate system with a note, as Online already did.
+- Desktop: a CAD drawing (DXF) with a fit-point spline in it failed as a whole. The drawing is now read without the splines, and the note says how many were skipped.
+- Desktop: a damaged or wrong file (a cut-off GeoJSON, a web page saved as .kml, a broken zip, a .shp without its .shx and .dbf) said only "Internal Server Error". It now says what is wrong, and no copy of the failed file is left in the project.
+- Online: a cut-off GeoJSON, a web page saved as .kml and a broken zip now get a plain message instead of a JavaScript parse error.
+- Web layers: for a WMS server, the dialog lists the server's layers to pick from and won't add one with no layer chosen (that drew nothing, silently).
+- Web layers: an ArcGIS map or image service address is checked first, so a wrong folder or service name says so instead of adding an empty layer.
+- Web layers: ArcGIS feature layers whose server fails on big pages (FEMA's flood hazard zones) now load: the app asks for smaller, simplified pages (about 1 m) and says so. The "Loaded the first 10,000 features" note now shows; it used to be hidden when the dialog closed.
+
 **Opening big models is lighter on the computer**
 - Saturday-SWMM Online keeps your project in the browser so it's there next visit. It used to write the whole project again (40+ MB for the big examples) after every change, up to two dozen times while an example opened; changes are now gathered for a moment and written once (Philadelphia citywide: 3 writes → 1, Norfolk: 24 → 4).
 - Turning a model's coordinates into map positions is about 5× faster (Philadelphia citywide: 1.8 s → 0.3 s), and the 2D mesh is prepared for the map in about half the time.

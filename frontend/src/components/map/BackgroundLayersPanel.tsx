@@ -24,7 +24,9 @@ import { IS_VIEWER } from '../../lib/mode'
 import { useDemUpload } from './SiteDataOnline'
 import { cn } from '../../lib/cn'
 import {
+  checkArcgisService,
   fetchArcgisFeatures,
+  fetchWmsLayers,
   guessWebKind,
   isArcgisFeatureLayer,
   LAYER_COLORS,
@@ -109,7 +111,7 @@ export function BackgroundLayersPanel({
     onSuccess: (layer) => {
       invalidate()
       setCrsPrompt(null)
-      toast({ title: 'Layer added', description: layer.name, tone: 'success' })
+      toast({ title: 'Layer added', description: layer.warning ? `${layer.name}. ${layer.warning}` : layer.name, tone: 'success' })
     },
     onError: (err, vars) => {
       if (needsCrs(err)) {
@@ -415,9 +417,9 @@ export function BackgroundLayersPanel({
         open={webOpen}
         onOpenChange={setWebOpen}
         modelExtent={modelExtent ?? null}
-        onAdded={(name) => {
+        onAdded={(name, note) => {
           invalidate()
-          toast({ title: 'Layer added', description: name, tone: 'success' })
+          toast({ title: 'Layer added', description: note ? `${name}. ${note}` : name, tone: 'success' })
         }}
       />
 
@@ -564,7 +566,7 @@ function WebLayerDialog({
   open: boolean
   onOpenChange: (o: boolean) => void
   modelExtent: [number, number, number, number] | null
-  onAdded: (name: string) => void
+  onAdded: (name: string, note?: string) => void
 }) {
   const [url, setUrl] = useState('')
   const [name, setName] = useState('')
@@ -574,6 +576,29 @@ function WebLayerDialog({
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const features = kind === 'arcgis' && isArcgisFeatureLayer(url)
+  // The layers a WMS server offers, read from its GetCapabilities (null: couldn't ask).
+  const [wmsOffer, setWmsOffer] = useState<{ url: string; layers: { name: string; title: string }[] | null } | null>(null)
+  const wmsUrl = kind === 'wms' && /^https?:\/\/\S+/i.test(url.trim()) ? url.trim() : ''
+  useEffect(() => {
+    if (!wmsUrl) return
+    let live = true
+    const t = setTimeout(() => {
+      void fetchWmsLayers(wmsUrl).then((layers) => {
+        if (!live) return
+        setWmsOffer({ url: wmsUrl, layers })
+        // One layer: nothing to choose.
+        if (layers?.length === 1) setWmsLayers((cur) => cur || layers[0]!.name)
+      })
+    }, 400)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [wmsUrl])
+  const offered = wmsOffer?.url === wmsUrl ? wmsOffer.layers : undefined
+  const chosen = wmsLayers.split(',').map((x) => x.trim()).filter(Boolean)
+  const toggleWms = (n: string) => setWmsLayers((chosen.includes(n) ? chosen.filter((x) => x !== n) : [...chosen, n]).join(','))
+  const needsWmsLayer = kind === 'wms' && !chosen.length && !/[?&]layers=[^&]+/i.test(url)
 
   const onUrl = (v: string) => {
     setUrl(v)
@@ -585,16 +610,26 @@ function WebLayerDialog({
     setBusy(true)
     setError(null)
     const label = name.trim() || layerNameFromUrl(url)
+    let note: string | undefined
     try {
       if (features) {
-        const { fc, truncated } = await fetchArcgisFeatures(url, nearModel && modelExtent ? modelExtent : undefined)
-        if (!fc.features.length) throw new Error('The service returned no features here')
+        const { fc, truncated, simplified } = await fetchArcgisFeatures(url, nearModel && modelExtent ? modelExtent : undefined)
+        if (!fc.features.length) throw new Error(nearModel && modelExtent ? 'The service returned no features around the model. Untick “Only features around the model” to load them all.' : 'The service returned no features')
         await api.addGisGeoJsonLayer({ name: label, geojson: fc, source: url.trim() })
-        if (truncated) setError(`Loaded the first ${fc.features.length.toLocaleString()} features`)
+        note = [
+          truncated ? `Loaded the first ${fc.features.length.toLocaleString()} features.` : '',
+          simplified ? 'The service couldn’t send full detail, so shapes are simplified to about 1 m.' : '',
+        ]
+          .filter(Boolean)
+          .join(' ') || undefined
       } else {
-        await api.addGisWebLayer({ name: label, web: { kind, url: url.trim(), wms_layers: kind === 'wms' ? wmsLayers.trim() || undefined : undefined } })
+        if (kind === 'arcgis') {
+          const problem = await checkArcgisService(url)
+          if (problem) throw new Error(problem)
+        }
+        await api.addGisWebLayer({ name: label, web: { kind, url: url.trim(), wms_layers: kind === 'wms' ? chosen.join(',') || undefined : undefined } })
       }
-      onAdded(label)
+      onAdded(label, note)
       setUrl('')
       setName('')
       setWmsLayers('')
@@ -636,10 +671,30 @@ function WebLayerDialog({
             </label>
           </div>
           {kind === 'wms' ? (
-            <label className="block">
-              <span className="mb-1 block font-medium text-fg-soft">WMS layers</span>
-              <input className="field w-full" value={wmsLayers} onChange={(e) => setWmsLayers(e.target.value)} placeholder="Layer names, comma-separated" />
-            </label>
+            <div>
+              <label className="block">
+                <span className="mb-1 block font-medium text-fg-soft">WMS layers</span>
+                <input className="field w-full" value={wmsLayers} onChange={(e) => setWmsLayers(e.target.value)} placeholder="Layer names, comma-separated" />
+              </label>
+              {offered?.length ? (
+                <div className="mt-1.5 flex max-h-28 flex-wrap gap-1 overflow-y-auto" aria-label="Layers on this server">
+                  {offered.slice(0, 80).map((l) => (
+                    <button
+                      key={l.name}
+                      type="button"
+                      aria-pressed={chosen.includes(l.name)}
+                      title={l.name}
+                      onClick={() => toggleWms(l.name)}
+                      className={cn('rounded-full border px-2 py-0.5 text-[11px]', chosen.includes(l.name) ? 'border-accent bg-accent/10 text-fg' : 'border-border text-muted hover:text-fg')}
+                    >
+                      {l.title === l.name ? l.name : `${l.title} (${l.name})`}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {wmsUrl && offered === null ? <p className="m-0 mt-1 text-muted">Couldn’t read this server’s layer list. Type the layer names it uses.</p> : null}
+              {needsWmsLayer && wmsUrl ? <p className="m-0 mt-1 text-muted">Pick at least one layer: a WMS server draws nothing without one.</p> : null}
+            </div>
           ) : null}
           {kind === 'arcgis' ? (
             <p className="m-0 text-muted">
@@ -660,7 +715,7 @@ function WebLayerDialog({
           <Button size="sm" variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button size="sm" variant="primary" disabled={!/^https?:\/\//i.test(url.trim()) || busy} onClick={() => void add()}>
+          <Button size="sm" variant="primary" disabled={!/^https?:\/\//i.test(url.trim()) || busy || needsWmsLayer} onClick={() => void add()}>
             {busy ? 'Adding…' : 'Add layer'}
           </Button>
         </div>
