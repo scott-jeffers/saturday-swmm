@@ -38,6 +38,20 @@ The Windows portable zip bundles the official **CPython** embeddable distributio
 **Bellinge data set** (Pedersen et al., 2021) — CC BY 4.0  
 See [examples/Bellinge_SWMM/ATTRIBUTION.md](examples/Bellinge_SWMM/ATTRIBUTION.md) and [examples/Bellinge-2D/ATTRIBUTION.md](examples/Bellinge-2D/ATTRIBUTION.md).
 
+**SWMM model collection** — [SWMMBobSWMM6/1729-SWMM5-Models-2030](https://github.com/SWMMBobSWMM6/1729-SWMM5-Models-2030)  
+Author: **Bob Dickinson**  
+License: [Unlicense](https://unlicense.org/) (public domain)
+
+The Model library in Saturday-SWMM Online reads this collection live from GitHub. The rescued XPSWMM and SWMM 4 models under `frontend/public/library/rescued/` were converted from its files.
+
+## Converters
+
+**XP to SWMM bridge** — [SWMMEnablement/xp-to-swmm-bridge](https://github.com/SWMMEnablement/xp-to-swmm-bridge) (commit a780e9c)  
+Author: **Bob Dickinson**  
+License: [MIT](https://opensource.org/licenses/MIT)
+
+`tools/xp-rescue/lib/xp-parser.ts` and `lib/swmm5-builder.ts` are patched copies of this converter, used to rescue XPSWMM models for the library. See `tools/xp-rescue/README.md`.
+
 ## Other runtime dependencies (summary)
 
 These are pulled in via `pip` / `npm` and are not re-licensed by this project. All listed licenses are permissive and compatible with using them from a GPL application as separate dependencies.

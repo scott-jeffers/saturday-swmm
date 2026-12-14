@@ -178,6 +178,7 @@
     <a href="/manual/">Manual</a>
 <a href="#tour">Tour</a>
     <a href="#new">New</a>
+    <a href="#how-to">How-to</a>
     <a href="#engines">Engines</a>
     <a href="#start">Get started</a>
     <a href="#features">Features</a>
@@ -260,11 +261,6 @@
           <p>A made-up tanker spill at US 202 rides a 100-year cloudburst down Valley Creek. Trails are see-through and darken with age; switch to a comet tail to see only the recent path.</p>
           <span class="where">On the Valley Creek spill example</span>
         </button>
-        <button class="chapter" role="tab" id="new-king-tide" aria-controls="new-screen" aria-selected="false" data-src="/media/king-tide.mp4" data-poster="/media/king-tide.jpg">
-          <h3>King tide up the storm drain</h3>
-          <p>Seawater pushes in at an outfall, rides the pipes inland and bubbles out of the inlets onto the street, then drains back as the tide falls. Purple is in the pipes, orange on the street.</p>
-          <span class="where">On the Norfolk coastal example</span>
-        </button>
         <button class="chapter" role="tab" id="new-tampa-bay" aria-controls="new-screen" aria-selected="false" data-src="/media/tampa-bay.mp4" data-poster="/media/tampa-bay.jpg">
           <h3>A whole bay on the tides</h3>
           <p>The Piney Point release of April 2021, carried by three weeks of tides across Tampa Bay on a 47,849-cell 2D mesh.</p>
@@ -290,12 +286,72 @@
           <p>Bob Dickinson’s library includes 170 old SWMM 4 EXTRAN models converted to SWMM 5. Search for one, open it and run it, all in the browser.</p>
           <span class="where">In the model library</span>
         </button>
+        <button class="chapter" role="tab" id="new-king-tide" aria-controls="new-screen" aria-selected="false" data-src="/media/king-tide.mp4" data-poster="/media/king-tide.jpg">
+          <h3>King tide up the storm drain</h3>
+          <p>Seawater pushes in at an outfall, rides the pipes inland and bubbles out of the inlets onto the street, then drains back as the tide falls. Purple is in the pipes, orange on the street.</p>
+          <span class="where">On the Norfolk coastal example</span>
+        </button>
       </div>
       <div class="screen" id="new-screen" role="tabpanel" aria-labelledby="new-spill">
         <video muted playsinline preload="none" poster="/media/spill.jpg">
           <source src="/media/spill.mp4" type="video/mp4">
         </video>
         <button class="play" type="button" hidden aria-label="Play this chapter"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></span></button>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" id="how-to" aria-labelledby="howto-title">
+    <h2 id="howto-title">How-to videos</h2>
+    <p class="intro">Ten short walk-throughs, 15 to 45 seconds each, all in Saturday-SWMM Online. Pick one, or let them play in order.</p>
+    <div class="tour">
+      <div class="chapters" role="tablist" aria-label="How-to videos">
+        <button class="chapter" role="tab" id="howto-1" aria-controls="howto-screen" aria-selected="true" data-src="/media/howto-1-open-an-example.mp4" data-poster="/media/howto-1-open-an-example.jpg">
+          <h3>Open an example and play the storm</h3>
+          <p>Open an example from the start page, play the storm, and click a pipe for its peak flow in cfs.</p>
+        </button>
+        <button class="chapter" role="tab" id="howto-2" aria-controls="howto-screen" aria-selected="false" data-src="/media/howto-2-draw-and-run.mp4" data-poster="/media/howto-2-draw-and-run.jpg">
+          <h3>Draw a small model and run it</h3>
+          <p>Place manholes, an outfall, pipes and a subcatchment on the map, then run a 2-year storm in the page.</p>
+        </button>
+        <button class="chapter" role="tab" id="howto-3" aria-controls="howto-screen" aria-selected="false" data-src="/media/howto-3-open-your-own.mp4" data-poster="/media/howto-3-open-your-own.jpg">
+          <h3>Open your own model and results</h3>
+          <p>Drag in your .inp with its .rpt and .out. Nothing is uploaded.</p>
+        </button>
+        <button class="chapter" role="tab" id="howto-4" aria-controls="howto-screen" aria-selected="false" data-src="/media/howto-4-compare-two-runs.mp4" data-poster="/media/howto-4-compare-two-runs.jpg">
+          <h3>Compare two runs</h3>
+          <p>Pick a run to compare against and see where the peak went up or down.</p>
+        </button>
+        <button class="chapter" role="tab" id="howto-5" aria-controls="howto-screen" aria-selected="false" data-src="/media/howto-5-graph-and-export.mp4" data-poster="/media/howto-5-graph-and-export.jpg">
+          <h3>Make a graph and export it</h3>
+          <p>Graph any manhole or pipe, add more, format it, and save a PNG or CSV.</p>
+        </button>
+        <button class="chapter" role="tab" id="howto-6" aria-controls="howto-screen" aria-selected="false" data-src="/media/howto-6-profile.mp4" data-poster="/media/howto-6-profile.jpg">
+          <h3>Follow the water with a profile</h3>
+          <p>Profile from a manhole to the outfall and watch the pipes fill and drain.</p>
+        </button>
+        <button class="chapter" role="tab" id="howto-7" aria-controls="howto-screen" aria-selected="false" data-src="/media/howto-7-change-many.mp4" data-poster="/media/howto-7-change-many.jpg">
+          <h3>Change many elements at once</h3>
+          <p>Lasso an area, change a field on everything in it, and run again.</p>
+        </button>
+        <button class="chapter" role="tab" id="howto-8" aria-controls="howto-screen" aria-selected="false" data-src="/media/howto-8-2d-flood-map.mp4" data-poster="/media/howto-8-2d-flood-map.jpg">
+          <h3>Read a 2D flood map</h3>
+          <p>Colour the surface by depth, speed or hazard class, and draw a cross-section.</p>
+        </button>
+        <button class="chapter" role="tab" id="howto-9" aria-controls="howto-screen" aria-selected="false" data-src="/media/howto-9-track-a-spill.mp4" data-poster="/media/howto-9-track-a-spill.jpg">
+          <h3>Track a spill</h3>
+          <p>Play a spill and see how much reached the water, the ground, the pipes and the outfalls.</p>
+        </button>
+        <button class="chapter" role="tab" id="howto-10" aria-controls="howto-screen" aria-selected="false" data-src="/media/howto-10-share-a-link.mp4" data-poster="/media/howto-10-share-a-link.jpg">
+          <h3>Share a link to your map</h3>
+          <p>Share copies a link that opens the same model, layers and moment.</p>
+        </button>
+      </div>
+      <div class="screen" id="howto-screen" role="tabpanel" aria-labelledby="howto-1">
+        <video muted playsinline preload="none" poster="/media/howto-1-open-an-example.jpg">
+          <source src="/media/howto-1-open-an-example.mp4" type="video/mp4">
+        </video>
+        <button class="play" type="button" hidden aria-label="Play this video"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></span></button>
       </div>
     </div>
   </section>
@@ -362,6 +418,7 @@
           <li><strong><a href="https://github.com/HydroCouple/openswmm.engine">OpenSWMM Engine</a></strong><span>Caleb Buahin, HydroCouple. MIT licence.</span></li>
           <li><strong><a href="https://www.epa.gov/water-research/storm-water-management-model-swmm">EPA SWMM 5</a></strong><span>U.S. Environmental Protection Agency. Public domain.</span></li>
           <li><strong><a href="https://github.com/pyswmm/pyswmm">PySWMM</a></strong><span>The PySWMM developers. BSD licence.</span></li>
+          <li><strong><a href="https://github.com/SWMMBobSWMM6/1729-SWMM5-Models-2030">SWMM model collection</a></strong><span>Bob Dickinson, the model library and the rescued XP and SWMM 4 models. Public domain (Unlicense).</span></li>
           <li><strong><a href="https://doi.org/10.11583/DTU.c.5029124">Bellinge data set</a></strong><span>Pedersen et al. (2021), the example models. CC BY 4.0.</span></li>
         </ul>
       </div>
