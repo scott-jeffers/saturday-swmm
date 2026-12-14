@@ -10,9 +10,22 @@
 import type { Map as MapLibreMap } from 'maplibre-gl'
 
 export const ANIMATION_FPS = 30
+/**
+ * The water look's ripples drift under 2 px a second at any zoom (waterSurface.ts),
+ * so 10 frames a second shows the same motion as 30 for a third of the redraws.
+ * Each redraw is the whole map (461,669 mesh cells and 3D buildings on Philly).
+ */
+export const WATER_FPS = 10
 export const ANIMATION_IDLE_MS = 30_000
 
-type Pace = { lastActivity: number; lastAsk: number; timer: ReturnType<typeof setTimeout> | null; frozen: boolean }
+type Pace = {
+  lastActivity: number
+  lastAsk: number
+  timer: ReturnType<typeof setTimeout> | null
+  /** When the pending timer fires (performance.now() time). */
+  due: number
+  frozen: boolean
+}
 
 const paces = new WeakMap<MapLibreMap, Pace>()
 let lastPageActivity = 0
@@ -32,7 +45,7 @@ function hookPage() {
 function paceOf(map: MapLibreMap): Pace {
   let p = paces.get(map)
   if (!p) {
-    const pace: Pace = { lastActivity: performance.now(), lastAsk: 0, timer: null, frozen: false }
+    const pace: Pace = { lastActivity: performance.now(), lastAsk: 0, timer: null, due: 0, frozen: false }
     p = pace
     paces.set(map, pace)
     hookPage()
@@ -53,8 +66,12 @@ export function noteMapActivity(map: MapLibreMap | null | undefined) {
   }
 }
 
-/** Call from an animated layer's render() instead of map.triggerRepaint(). */
-export function requestAnimationRepaint(map: MapLibreMap | null | undefined) {
+/**
+ * Call from an animated layer's render() instead of map.triggerRepaint(). `fps` is
+ * the most that layer needs; with several animated layers on, the fastest one sets
+ * the pace (a slower layer's pending frame is brought forward, never pushed back).
+ */
+export function requestAnimationRepaint(map: MapLibreMap | null | undefined, fps: number = ANIMATION_FPS) {
   if (!map) return
   const p = paceOf(map)
   const now = performance.now()
@@ -62,11 +79,15 @@ export function requestAnimationRepaint(map: MapLibreMap | null | undefined) {
     p.frozen = true
     return
   }
-  if (p.timer) return
-  const wait = Math.max(0, 1000 / ANIMATION_FPS - (now - p.lastAsk))
+  const due = Math.max(now, p.lastAsk + 1000 / Math.max(1, Math.min(fps, ANIMATION_FPS)))
+  if (p.timer) {
+    if (p.due <= due) return
+    clearTimeout(p.timer)
+  }
+  p.due = due
   p.timer = setTimeout(() => {
     p.timer = null
     p.lastAsk = performance.now()
     map.triggerRepaint()
-  }, wait)
+  }, due - now)
 }

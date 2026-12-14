@@ -138,7 +138,21 @@ function continuityTables(lines: string[]): ContinuityTable[] {
   return out
 }
 
-export function parseReport(text: string) {
+// The Runs, Results and status cards all ask for the same report while a model
+// opens (three full parses of Philly's report): keep the last few parsed. Callers
+// only read the result, and the router sends it on as JSON.
+const parsed: { text: string; report: ReturnType<typeof parseReportText> }[] = []
+
+export function parseReport(text: string): ReturnType<typeof parseReportText> {
+  const hit = parsed.find((x) => x.text === text)
+  if (hit) return hit.report
+  const report = parseReportText(text)
+  parsed.unshift({ text, report })
+  if (parsed.length > 4) parsed.pop()
+  return report
+}
+
+function parseReportText(text: string) {
   const lines = text.split(/\r\n|\n|\r/)
   if (lines.length && lines[lines.length - 1] === '') lines.pop()
   const secs = sections(lines)
