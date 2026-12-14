@@ -135,7 +135,7 @@ export function fillWaterBytes(
   depth: Float32Array,
   speed: Float32Array | null,
   out: Uint8Array,
-  scratch: { sumD: Float32Array; sumS: Float32Array; cnt: Uint16Array },
+  scratch: { sumD: Float32Array; sumS: Float32Array; cnt: Uint16Array; bD?: Uint8Array; bS?: Uint8Array },
 ) {
   const { sumD, sumS, cnt } = scratch
   sumD.fill(0, 0, nVerts)
@@ -153,17 +153,27 @@ export function fillWaterBytes(
       cnt[v]++
     }
   }
+  // Each vertex's bytes once (not once per corner): the slow part is the sqrt and rounding.
+  if (!scratch.bD || scratch.bD.length < nVerts) scratch.bD = new Uint8Array(sumD.length)
+  if (!scratch.bS || scratch.bS.length < nVerts) scratch.bS = new Uint8Array(sumD.length)
+  const bD = scratch.bD
+  const bS = scratch.bS
+  for (let v = 0; v < nVerts; v++) {
+    const c = cnt[v] || 1
+    bD[v] = Math.round(Math.sqrt(Math.min(1, sumD[v] / c / DEPTH_RANGE)) * 255)
+    bS[v] = Math.round(Math.min(1, sumS[v] / c / SPEED_RANGE) * 255)
+  }
+  // A wet cell's corners never read fully dry, so a lone wet cell still shows
+  // (the byte of a floored depth is the floor's byte or more: both steps only go up).
+  const wetFloor = Math.round(Math.sqrt(Math.min(1, (WATER_DRY * 1.6) / DEPTH_RANGE)) * 255)
   for (let t = 0; t < nT; t++) {
     const wet = depth[t] > WATER_DRY
     for (let k = 0; k < 3; k++) {
       const v = tris[t * 3 + k]
-      const c = cnt[v] || 1
-      // A wet cell's corners never read fully dry, so a lone wet cell still shows.
-      let d = sumD[v] / c
-      if (wet) d = Math.max(d, WATER_DRY * 1.6)
       const o = (t * 3 + k) * 2
-      out[o] = Math.round(Math.sqrt(Math.min(1, d / DEPTH_RANGE)) * 255)
-      out[o + 1] = Math.round(Math.min(1, sumS[v] / c / SPEED_RANGE) * 255)
+      const b = bD[v]
+      out[o] = wet && b < wetFloor ? wetFloor : b
+      out[o + 1] = bS[v]
     }
   }
 }

@@ -13,6 +13,7 @@ import { MESH_WIREFRAME_MIN_ZOOM } from '../../../lib/meshConstants'
 import { fillTriangleColorsRgba8 } from '../../../lib/meshDepthColors'
 import { buildMeshEdgeLinePositions } from '../../../lib/meshWireframe'
 import { fillWaterBytes, waterShaders } from './waterSurface'
+import { noteMapActivity, requestAnimationRepaint } from './animationPacer'
 import { cameraGround } from './terrain'
 
 export const MESH2D_CUSTOM_LAYER_ID = 'mesh-2d-custom'
@@ -545,6 +546,7 @@ export class Mesh2DCustomLayer {
       this.blendStart = 0
     }
     const newPeriod = values !== this.shownDepths
+    if (newPeriod) noteMapActivity(this.map)
     this.shownDepths = values
     if (this.waterOn && (newPeriod || !fade)) this.refreshWater(fade, mixNow)
     else if (this.speedsDirty && this.waterOn) this.refreshWater(false)
@@ -632,8 +634,8 @@ export class Mesh2DCustomLayer {
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     gl.drawArrays(gl.TRIANGLES, 0, this.vertexCount)
     for (const loc of [L.z, L.local, L.w, L.wprev]) if (loc >= 0) gl.disableVertexAttribArray(loc)
-    // Ripples move: keep drawing while the water is on screen.
-    if (!still) map?.triggerRepaint()
+    // Ripples move: keep drawing while the water is on screen (paced, and held still when nobody is looking).
+    if (!still) requestAnimationRepaint(map)
   }
 
   private uploadPrevColors() {

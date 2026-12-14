@@ -16,6 +16,7 @@
 import type { CustomLayerInterface, Map as MapLibreMap } from 'maplibre-gl'
 import { MercatorCoordinate } from 'maplibre-gl'
 import type { CompactMeshWgs } from '../../../lib/meshGeoJson'
+import { requestAnimationRepaint } from './animationPacer'
 import { isWebGL2, localMatrix, mercPerPx, prefersReducedMotion, program, smoothstep, STREAK_FS, STREAK_QUAD, uniforms } from './flowGl'
 
 export const SURFACE_FLOW_LAYER_ID = 'flow-surface'
@@ -578,6 +579,6 @@ export class SurfaceFlowLayer implements CustomLayerInterface {
     g.activeTexture(g.TEXTURE1)
     g.bindTexture(g.TEXTURE_2D, null)
     g.activeTexture(g.TEXTURE0)
-    if (!this.still) map.triggerRepaint()
+    if (!this.still) requestAnimationRepaint(map)
   }
 }

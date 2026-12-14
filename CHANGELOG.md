@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Quieter on the computer: the map stops redrawing when nothing is happening**
+- The moving water ripples and flow lines used to redraw the whole map 60 times a second for as long as it was open, which kept the processor and graphics busy (and laptop fans running) even with nobody touching it. They now redraw at most 30 times a second, and hold still once nothing has happened on the map or the page for 30 seconds. They move again as soon as you move or hover over the map, click, press a key, or step or play the time bar.
+- Colouring the water for a new time step is twice as fast.
+
 **Smoother playback on big models, smaller downloads**
 - Playing results on a large 2D model does about a third less work per time step: the flood surface is recoloured once per step instead of three times, and pipes, nodes and subcatchments get only their changed result values instead of the whole network being sent to the map again. Philadelphia citywide: ~450 → ~270 ms of work per step in our test browser.
 - Saturday-SWMM Online downloads the examples' .inp, .rpt and .out files gzipped. Opening Philadelphia citywide fetches 40 MB instead of 57 MB.
