@@ -616,6 +616,62 @@ function splitByType(fc: FeatureCollection) {
   return { nodes, links, subs }
 }
 
+/** Result properties enrichWithSnapshot puts on features; the only ones that change from period to period. */
+const RESULT_PROPS = ['depth', 'flow', 'flow_signed', 'runoff'] as const
+
+/** What was last sent to each network source, so a new period sends only the values that changed. */
+const pushedNetwork = new WeakMap<maplibregl.Map, Map<string, { source: unknown; key: readonly unknown[]; vals: (unknown[] | undefined)[] }>>()
+
+/**
+ * Put a network collection (nodes, links, subcatchments) on its source. When only
+ * the results changed since last time (same geometry, same filters: `key`), send
+ * just the changed values with updateData, instead of the whole network: MapLibre
+ * then doesn't re-serialise every pipe on each time step.
+ */
+function pushNetworkSource(map: maplibregl.Map, name: string, fc: FeatureCollection, key: readonly unknown[]) {
+  const source = map.getSource(name) as GeoJSONSource | undefined
+  if (!source) return
+  let bySource = pushedNetwork.get(map)
+  if (!bySource) pushedNetwork.set(map, (bySource = new Map()))
+  const vals = fc.features.map((f) => {
+    const p = f.properties
+    if (!p) return undefined
+    let v: unknown[] | undefined
+    for (let k = 0; k < RESULT_PROPS.length; k++) {
+      const x = p[RESULT_PROPS[k]]
+      if (x !== undefined) (v ??= new Array(RESULT_PROPS.length))[k] = x
+    }
+    return v
+  })
+  const last = bySource.get(name)
+  const same =
+    last && last.source === source && last.vals.length === vals.length && last.key.length === key.length && last.key.every((x, i) => x === key[i])
+  if (same && typeof source.updateData === 'function') {
+    const update: maplibregl.GeoJSONFeatureDiff[] = []
+    for (let i = 0; i < vals.length; i++) {
+      const a = last.vals[i]
+      const b = vals[i]
+      if (a === b) continue
+      const add: { key: string; value: unknown }[] = []
+      const remove: string[] = []
+      for (let k = 0; k < RESULT_PROPS.length; k++) {
+        const x = a?.[k]
+        const y = b?.[k]
+        if (x === y) continue
+        if (y === undefined) remove.push(RESULT_PROPS[k])
+        else add.push({ key: RESULT_PROPS[k], value: y })
+      }
+      if (add.length || remove.length)
+        update.push({ id: i, ...(add.length ? { addOrUpdateProperties: add } : {}), ...(remove.length ? { removeProperties: remove } : {}) })
+    }
+    if (update.length) source.updateData({ update })
+  } else {
+    // Feature ids (the index) let later periods update values in place.
+    source.setData({ type: 'FeatureCollection', features: fc.features.map((f, i) => ({ ...f, id: i })) })
+  }
+  bySource.set(name, { source, key, vals })
+}
+
 /** Min |flow| to show a marching dash (m³/s or CFS — tiny residual). */
 const FLOW_ANIM_EPS = 1e-6
 
@@ -1876,7 +1932,9 @@ export function NetworkMap({
     return wgsGeojson
   }, [wgsGeojson, snapshot, resultsSymbology])
   const { nodes, links, subs } = useMemo(() => splitByType(displayGeojson), [displayGeojson])
-  const subOutlets = useMemo(() => subcatchmentOutletLines(nodes, subs), [nodes, subs])
+  // The same features without results: stays put from period to period, for what only needs the geometry.
+  const geom = useMemo(() => splitByType(wgsGeojson), [wgsGeojson])
+  const subOutlets = useMemo(() => subcatchmentOutletLines(geom.nodes, geom.subs), [geom])
   const depthMax = Math.max(
     symbologyExtents?.depthMax ?? snapshot?.node_depth_max ?? 0.01,
     0.01,
@@ -2771,14 +2829,12 @@ export function NetworkMap({
     applyScenarioOverlay(map, scenarioOverlay)
     applyMapStyle(map, layerStyle, resultsSymbology, flowMax, basemap)
     applyThematic(map, thematicRef.current, layerStyleRef.current)
-    ;(map.getSource('subs') as GeoJSONSource)?.setData(
-      showSubcatchments ? subs : { type: 'FeatureCollection', features: [] },
-    )
+    pushNetworkSource(map, 'subs', showSubcatchments ? subs : { type: 'FeatureCollection', features: [] }, [geom.subs, showSubcatchments])
     ;(map.getSource('sub-outlets') as GeoJSONSource)?.setData(
       showSubcatchments ? subOutlets : { type: 'FeatureCollection', features: [] },
     )
     if (map.getLayer('sub-outlets')) map.setPaintProperty('sub-outlets', 'line-color', isLightBasemap(basemap) ? '#166534' : '#86efac')
-    ;(map.getSource('links') as GeoJSONSource)?.setData(showLinks ? links : { type: 'FeatureCollection', features: [] })
+    pushNetworkSource(map, 'links', showLinks ? links : { type: 'FeatureCollection', features: [] }, [geom.links, showLinks])
     // 3D pipes hang below the map: keep a thin dashed trace of each pipe and the
     // manholes on the ground, so the shafts visibly drop from where the network is.
     if (map.getLayer('links')) {
@@ -2807,7 +2863,7 @@ export function NetworkMap({
           return showJunctions
         }),
     }
-    ;(map.getSource('nodes') as GeoJSONSource)?.setData(visibleNodes)
+    pushNetworkSource(map, 'nodes', visibleNodes, [geom.nodes, showJunctions, showOutfalls, showStorage])
     pinDemLayersBelowOverlays(map)
     pinMeshLayersAboveSubs(map)
     pinNetwork3DLayer(map)
@@ -2815,6 +2871,7 @@ export function NetworkMap({
     geomSyncTick,
     scenarioOverlay,
     layerStyle,
+    geom,
     nodes,
     links,
     subs,
@@ -2861,7 +2918,7 @@ export function NetworkMap({
     const layer = pipeFlowRef.current
     if (!layer) return
     // Geometry is laid out once; each period only updates the flows.
-    layer.setPipes(links)
+    layer.setPipes(geom.links)
     layer.setFlows(flowRatios)
     const enabled = enabledLinkKinds(visibleLinkKinds)
     layer.setKinds(enabled.length >= 5 ? null : enabled)
@@ -2869,7 +2926,7 @@ export function NetworkMap({
       light: isLightBasemap(basemap),
       still: !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
     })
-  }, [flowOn, links, flowRatios, visibleLinkKinds, basemap])
+  }, [flowOn, geom, flowRatios, visibleLinkKinds, basemap])
 
   // 3D buildings: OpenFreeMap's OpenMapTiles "building" layer, extruded by height.
   const buildingsTiltedRef = useRef(false)
@@ -3167,12 +3224,12 @@ export function NetworkMap({
   const labelUs = ['CFS', 'GPM', 'MGD'].includes(String(projectInfo.data?.flow_units ?? 'CFS').toUpperCase())
   const nodeInvert = useMemo(() => {
     const m = new Map<string, number>()
-    for (const f of nodes.features) {
+    for (const f of geom.nodes.features) {
       const e = Number(f.properties?.elevation)
       if (Number.isFinite(e)) m.set(String(f.properties?.id), e)
     }
     return m
-  }, [nodes])
+  }, [geom])
   useEffect(() => {
     const map = mapRef.current
     if (!map || !showLabels) return
@@ -3192,7 +3249,7 @@ export function NetworkMap({
         type: 'FeatureCollection',
         features: showNetwork3D
           ? []
-          : nodes.features.filter((f) => {
+          : geom.nodes.features.filter((f) => {
               const k = String(f.properties?.node_kind ?? 'junction')
               return k === 'outfall' ? showOutfalls : k === 'storage' ? showStorage : showJunctions
             }),
@@ -3201,7 +3258,7 @@ export function NetworkMap({
         type: 'FeatureCollection',
         features:
           showLinks && !showNetwork3D
-            ? links.features.filter((f) => enabled.has(String(f.properties?.link_kind ?? 'conduit') as LinkKind))
+            ? geom.links.features.filter((f) => enabled.has(String(f.properties?.link_kind ?? 'conduit') as LinkKind))
             : [],
       },
       {
@@ -3209,11 +3266,11 @@ export function NetworkMap({
         link: (p) => elementLabel({ ...p, object_type: 'link' }, labelChoice[labelKindOf({ ...p, object_type: 'link' })], labelUs, (id) => nodeInvert.get(id)),
         sub: (p) => elementLabel({ ...p, object_type: 'subcatchment' }, labelChoice.subcatchment, labelUs, (id) => nodeInvert.get(id)),
       },
-      showSubcatchments && !showNetwork3D ? subs : undefined,
+      showSubcatchments && !showNetwork3D ? geom.subs : undefined,
     )
     l.setLight(isLightBasemap(basemap))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- labelKey stands for labelChoice
-  }, [showLabels, nodes, links, subs, showSubcatchments, showJunctions, showOutfalls, showStorage, showLinks, showNetwork3D, visibleLinkKinds, basemap, labelKey, labelUs, nodeInvert])
+  }, [showLabels, geom, showSubcatchments, showJunctions, showOutfalls, showStorage, showLinks, showNetwork3D, visibleLinkKinds, basemap, labelKey, labelUs, nodeInvert])
 
   // Measure tool.
   const onMeasureRef = useRef(onMeasureChange)

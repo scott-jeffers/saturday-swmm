@@ -2,8 +2,24 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { execSync } from 'node:child_process'
-import { readFileSync, rmSync } from 'node:fs'
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { gzipSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
+
+/**
+ * The example models' .inp / .rpt / .out files, gzipped beside the originals
+ * (name.inp.gz): the website serves them as plain files, so this cuts what an
+ * example downloads (Philadelphia citywide: 27 MB of them down to ~10 MB).
+ * The viewer asks for the .gz first (viewer/examples.ts).
+ */
+function gzipExampleFiles(dir: string) {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name)
+    if (e.isDirectory()) gzipExampleFiles(p)
+    else if (/\.(inp|rpt|out)$/i.test(e.name)) writeFileSync(`${p}.gz`, gzipSync(readFileSync(p)))
+  }
+}
 
 // Single source of truth for the app version: the repo-level VERSION file.
 const APP_VERSION = readFileSync(fileURLToPath(new URL('../VERSION', import.meta.url)), 'utf8').trim()
@@ -49,6 +65,13 @@ export default defineConfig(({ mode }) => ({
     mode === 'viewer' && {
       name: 'online-title',
       transformIndexHtml: (html: string) => html.replace('<title>Saturday-SWMM</title>', '<title>Saturday-SWMM Online</title>'),
+    },
+    mode === 'viewer' && {
+      name: 'gzip-example-files',
+      apply: 'build' as const,
+      closeBundle() {
+        gzipExampleFiles(fileURLToPath(new URL('./dist-viewer/examples', import.meta.url)))
+      },
     },
     // The viewer's example data (public/examples) and its in-browser Python
     // backend (public/pyodide) are only for the website.

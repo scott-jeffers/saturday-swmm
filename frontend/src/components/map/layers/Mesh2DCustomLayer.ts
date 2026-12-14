@@ -194,6 +194,12 @@ export class Mesh2DCustomLayer {
   private wPrevBytes: Uint8Array | null = null
   private wScratch: { sumD: Float32Array; sumS: Float32Array; cnt: Uint16Array } | null = null
   private speeds: Float32Array | null = null
+  /** The velocity arrays the speeds came from, so the same period's velocities aren't redone. */
+  private speedSrc: [Float32Array, Float32Array] | null = null
+  /** Speeds changed since the water bytes were filled; filled with the next depths, or at the next draw. */
+  private speedsDirty = false
+  /** What the colours on screen were filled from, so an unchanged period isn't refilled. */
+  private filled: { values: Float32Array; depthMax: number; palette: unknown } | null = null
   private lightBasemap = true
   private t0 = typeof performance !== 'undefined' ? performance.now() : 0
 
@@ -225,12 +231,20 @@ export class Mesh2DCustomLayer {
     if (!vx || !vy || vx.length !== vy.length) {
       if (this.speeds === null) return
       this.speeds = null
+      this.speedSrc = null
     } else {
-      const s = new Float32Array(vx.length)
+      if (this.speedSrc && this.speedSrc[0] === vx && this.speedSrc[1] === vy) return
+      const s = this.speeds && this.speeds.length === vx.length ? this.speeds : new Float32Array(vx.length)
       for (let i = 0; i < s.length; i++) s[i] = Math.hypot(vx[i], vy[i])
       this.speeds = s
+      this.speedSrc = [vx, vy]
     }
-    if (this.waterOn && this.shownDepths) this.refreshWater(false)
+    // A new period's velocities usually come just before its depths: fill the water
+    // once with both (setDepths), or at the next draw if no new depths come.
+    if (this.waterOn && this.shownDepths) {
+      this.speedsDirty = true
+      this.map?.triggerRepaint()
+    }
   }
 
   private waterActive() {
@@ -251,6 +265,7 @@ export class Mesh2DCustomLayer {
     }
     const sp = this.speeds && this.speeds.length === d.length ? this.speeds : null
     fillWaterBytes(this.triIdx, this.meshVertCount, d, sp, this.wBytes, this.wScratch)
+    this.speedsDirty = false
     if (!fade) this.wPrevBytes.set(this.wBytes)
     const gl = this.gl
     if (gl && this.wBuffer && this.wPrevBuffer) {
@@ -274,15 +289,17 @@ export class Mesh2DCustomLayer {
   }
 
   setDepthMax(max: number) {
-    this.depthMax = Math.max(max, 0.001)
-    if (this.pendingDepths && !this.meshOnly) this.setDepths(this.pendingDepths)
+    const m = Math.max(max, 0.001)
+    if (m === this.depthMax) return
+    this.depthMax = m
+    if (this.pendingDepths && !this.meshOnly) this.setDepths(this.pendingDepths, true)
   }
 
   /** Colour stops of the variable shown (surfaceVariables.ts); undefined = flood depth. */
   setPalette(palette: readonly { t: number; c: string }[] | undefined) {
     if (palette === this.palette) return
     this.palette = palette
-    if (this.pendingDepths && !this.meshOnly) this.setDepths(this.pendingDepths)
+    if (this.pendingDepths && !this.meshOnly) this.setDepths(this.pendingDepths, true)
   }
 
   /** Triangle/cell outlines — drawn only when zoom ≥ MESH_WIREFRAME_MIN_ZOOM. */
@@ -401,7 +418,7 @@ export class Mesh2DCustomLayer {
     if (this.meshOnly) {
       this.setSolidColor(MESH_ONLY_RGBA)
     } else if (this.pendingDepths) {
-      this.setDepths(this.pendingDepths)
+      this.setDepths(this.pendingDepths, true)
     }
     this.map?.triggerRepaint()
   }
@@ -489,10 +506,20 @@ export class Mesh2DCustomLayer {
     this.map?.triggerRepaint()
   }
 
-  setDepths(values: Float32Array | null) {
+  /** `force` refills even when the period, scale and palette are what is already on screen. */
+  setDepths(values: Float32Array | null, force = false) {
+    const wasMeshOnly = this.meshOnly
     this.meshOnly = false
     this.pendingDepths = values
     if (!values || !this.colorBytes || values.length * 3 !== this.vertexCount) {
+      this.filled = null
+      this.map?.triggerRepaint()
+      return
+    }
+    const f = this.filled
+    if (!force && !wasMeshOnly && f && f.values === values && f.depthMax === this.depthMax && f.palette === this.palette) {
+      // Same picture: only new speeds (if any) need the water redone.
+      if (this.speedsDirty && this.waterOn) this.refreshWater(false)
       this.map?.triggerRepaint()
       return
     }
@@ -520,7 +547,9 @@ export class Mesh2DCustomLayer {
     const newPeriod = values !== this.shownDepths
     this.shownDepths = values
     if (this.waterOn && (newPeriod || !fade)) this.refreshWater(fade, mixNow)
+    else if (this.speedsDirty && this.waterOn) this.refreshWater(false)
     fillTriangleColorsRgba8(values, this.depthMax, this.colorBytes, this.palette)
+    this.filled = { values, depthMax: this.depthMax, palette: this.palette }
     this.uploadColors()
     this.map?.triggerRepaint()
   }
@@ -701,7 +730,7 @@ export class Mesh2DCustomLayer {
     if (this.meshOnly) {
       this.setSolidColor(MESH_ONLY_RGBA)
     } else if (this.pendingDepths) {
-      this.setDepths(this.pendingDepths)
+      this.setDepths(this.pendingDepths, true)
     }
 
     this.restoreHandler = () => {
@@ -782,6 +811,7 @@ export class Mesh2DCustomLayer {
 
   render(gl: WebGLRenderingContext | WebGL2RenderingContext, matrix: Parameters<CustomLayerInterface['render']>[1]) {
     if (!this.visible || !this.program || this.vertexCount < 3) return
+    if (this.speedsDirty && this.waterOn && this.shownDepths) this.refreshWater(false)
     this.renderCount++
     gl.useProgram(this.program)
     // MapLibre may hand back a Float64Array mat4; WebGL only accepts Float32Array/number[].
