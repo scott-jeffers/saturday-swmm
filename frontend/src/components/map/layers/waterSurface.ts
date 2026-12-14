@@ -110,6 +110,112 @@ void main() {
 }
 `
 
+/** Width of the float textures that hold per-cell and per-vertex values (a power of two). */
+export const TEX_W = 2048
+/** Most cells around one vertex the shader reads; meshes with more fall back to the CPU. */
+export const MAX_VALENCE = 48
+
+/**
+ * The same water look with its per-vertex values worked out on the graphics chip
+ * (WebGL2), in two parts:
+ *
+ * - Once per period, BAKE: one point per mesh vertex into an RGBA8 texture. Each
+ *   vertex averages the depths (and speeds) of the cells around it, read from float
+ *   textures, exactly as fillWaterBytes does on the CPU, rounded to bytes. Cell
+ *   values are per original cell (u_d, u_s); u_vstart / u_vlist list each vertex's
+ *   cells.
+ * - Every frame, the draw shader reads its vertex's bytes (u_vw, and u_vwprev for
+ *   the previous period while fading) and lifts wet cells' corners to the floor.
+ */
+const BAKE_VS = `#version 300 es
+precision highp float;
+precision highp int;
+uniform float u_hasSpeed;
+uniform highp sampler2D u_d;
+uniform highp sampler2D u_s;
+uniform highp sampler2D u_vstart;
+uniform highp sampler2D u_vlist;
+uniform vec2 u_size;
+flat out vec4 v_out;
+float fetch(highp sampler2D s, int i) { return texelFetch(s, ivec2(i & ${TEX_W - 1}, i >> ${Math.log2(TEX_W)}), 0).r; }
+void main() {
+  int v = gl_VertexID;
+  int a = int(fetch(u_vstart, v));
+  int b = int(fetch(u_vstart, v + 1));
+  float sd = 0.0;
+  float ss = 0.0;
+  for (int i = 0; i < ${MAX_VALENCE}; i++) {
+    if (a + i >= b) break;
+    int t = int(fetch(u_vlist, a + i));
+    float dd = fetch(u_d, t);
+    dd = dd > 0.0 ? dd : 0.0;
+    sd += dd;
+    if (u_hasSpeed > 0.5 && dd > ${WATER_DRY.toFixed(3)}) ss += abs(fetch(u_s, t));
+  }
+  float c = max(float(b - a), 1.0);
+  float bD = floor(sqrt(min(1.0, sd / c / ${DEPTH_RANGE.toFixed(1)})) * 255.0 + 0.5);
+  float bS = floor(min(1.0, ss / c / ${SPEED_RANGE.toFixed(1)}) * 255.0 + 0.5);
+  v_out = vec4(bD, bS, 0.0, 255.0) / 255.0;
+  vec2 px = vec2(float(v & ${TEX_W - 1}), float(v >> ${Math.log2(TEX_W)})) + 0.5;
+  gl_Position = vec4(px / u_size * 2.0 - 1.0, 0.0, 1.0);
+  gl_PointSize = 1.0;
+}
+`
+
+const BAKE_FS = `#version 300 es
+precision highp float;
+flat in vec4 v_out;
+out highp vec4 fragColor;
+void main() { fragColor = v_out; }
+`
+
+const GPU_VS_BODY = `
+uniform mat4 u_matrix;
+uniform float u_mix;
+uniform highp sampler2D u_d;
+uniform highp sampler2D u_dprev;
+uniform highp sampler2D u_vw;
+uniform highp sampler2D u_vwprev;
+in vec2 a_pos;
+in float a_z;
+in vec2 a_local;
+in float a_tri;
+in float a_vert;
+out vec2 v_local;
+out float v_depth;
+out float v_speed;
+ivec2 at(int i) { return ivec2(i & ${TEX_W - 1}, i >> ${Math.log2(TEX_W)}); }
+vec2 corner(highp sampler2D vw, highp sampler2D d, int v, int tri) {
+  vec2 b = floor(texelFetch(vw, at(v), 0).rg * 255.0 + 0.5);
+  float floorB = ${Math.round(Math.sqrt(Math.min(1, (WATER_DRY * 1.6) / DEPTH_RANGE)) * 255).toFixed(1)};
+  if (texelFetch(d, at(tri), 0).r > ${WATER_DRY.toFixed(3)} && b.x < floorB) b.x = floorB;
+  return b / 255.0;
+}
+void main() {
+  gl_Position = u_matrix * vec4(a_pos, a_z, 1.0);
+  v_local = a_local;
+  int v = int(a_vert + 0.5);
+  int tri = int(a_tri + 0.5);
+  vec2 w = corner(u_vw, u_d, v, tri);
+  vec2 wp = u_mix < 1.0 ? corner(u_vwprev, u_dprev, v, tri) : w;
+  float e = mix(wp.x, w.x, u_mix);
+  v_depth = e * e * ${DEPTH_RANGE.toFixed(1)};
+  v_speed = mix(wp.y, w.y, u_mix) * ${SPEED_RANGE.toFixed(1)};
+}
+`
+
+export function waterShadersGpu(): { vs: string; fs: string } {
+  return {
+    vs: `#version 300 es\nprecision highp float;\nprecision highp int;\n${GPU_VS_BODY}`,
+    fs: `#version 300 es\nprecision highp float;\n#define VARY in\n#define FRAG fragColor\nout highp vec4 fragColor;\n${FS_BODY}`,
+  }
+}
+
+/** The once-per-period pass that works out each vertex's water bytes (WebGL2). */
+export function waterBakeShaders(): { vs: string; fs: string } {
+  return { vs: BAKE_VS, fs: BAKE_FS }
+}
+
 export function waterShaders(webgl2: boolean): { vs: string; fs: string } {
   if (webgl2) {
     return {

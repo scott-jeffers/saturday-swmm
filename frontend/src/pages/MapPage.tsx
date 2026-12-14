@@ -95,6 +95,7 @@ import { DEFAULT_TERRAIN_EXAGGERATION } from '../components/map/layers/terrain'
 import { showCurrentGraph } from '../lib/graphs'
 import { useT } from '../lib/i18n'
 import { recordMap, recordSvg, type MapRecording } from '../lib/mapRecorder'
+import { holdSharp, setResultsPlaying } from '../components/map/layers/motionResolution'
 import { refreshAfterEdit, useEditHistory } from '../components/UndoRedo'
 import { MultiInspector } from '../components/inspector/MultiInspector'
 import { QuickGraphCard, QuickProfileCard, QUICK_GRAPH_MAX, quickGraphKeys } from '../components/map/QuickPopups'
@@ -1192,6 +1193,13 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       setPeriod(Math.min(t, scrubberPeriodCount - 1))
     }
   }, [scrubberPeriodCount, pendingShare, setPeriod, setShowAllPeaks])
+
+  // Lower sharpness while results play (high-DPI screens), but never in a recording.
+  useEffect(() => {
+    setResultsPlaying(playing)
+  }, [playing])
+  useEffect(() => () => setResultsPlaying(false), [])
+  useEffect(() => (recording ? holdSharp() : undefined), [recording])
 
   // A recording ends when playback reaches the last time step.
   useEffect(() => {
