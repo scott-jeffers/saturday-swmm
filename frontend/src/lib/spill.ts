@@ -107,6 +107,30 @@ export type SpillFeatures = {
  */
 export const SPILL_AGE_RAMP = ['#fcd34d', '#f97316', '#dc2626', '#7f1d1d'] as const
 
+export type SpillRampId = 'amber' | 'heat' | 'viridis' | 'spectral' | 'rainbow' | 'greens'
+
+/**
+ * Gradients the spill card offers for time since release, first is the default.
+ * Heat and Greens are the graduated-colour ramps, Viridis and Blue to red the terrain-shading ones.
+ */
+export const SPILL_AGE_RAMPS: { id: SpillRampId; name: string; stops: readonly string[] }[] = [
+  { id: 'amber', name: 'Amber to dark red', stops: SPILL_AGE_RAMP },
+  { id: 'heat', name: 'Heat', stops: ['#ffffb2', '#fecc5c', '#fd8d3c', '#f03b20', '#bd0026'] },
+  { id: 'viridis', name: 'Viridis', stops: ['#fde725', '#5ec962', '#21918c', '#3b528b', '#440154'] },
+  { id: 'spectral', name: 'Blue to red', stops: ['#2c7bb6', '#abd9e9', '#ffffbf', '#fdae61', '#d7191c'] },
+  { id: 'rainbow', name: 'Blue to yellow', stops: ['#2563eb', '#14b8a6', '#84cc16', '#facc15'] },
+  { id: 'greens', name: 'Greens', stops: ['#c7e9c0', '#a1d99b', '#74c476', '#31a354', '#006d2c'] },
+]
+
+/** The stops for a gradient id (the default for anything unknown, e.g. an old saved preference). */
+export function spillAgeRamp(id: string | null | undefined): readonly string[] {
+  return (SPILL_AGE_RAMPS.find((r) => r.id === id) ?? SPILL_AGE_RAMPS[0]!).stops
+}
+
+export function isSpillRamp(v: string | null | undefined): v is SpillRampId {
+  return SPILL_AGE_RAMPS.some((r) => r.id === v)
+}
+
 /** How many bands of time since release the trails are cut into. */
 export const SPILL_TRAIL_BANDS = 16
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decodeSpillFrames, formatDuration, projectSpillPipes, spillFeatures, spillShares, spillTailFrames, spillTrailOpacity } from './spill'
+import { decodeSpillFrames, formatDuration, isSpillRamp, projectSpillPipes, SPILL_AGE_RAMP, SPILL_AGE_RAMPS, spillAgeRamp, spillFeatures, spillShares, spillTailFrames, spillTrailOpacity } from './spill'
 
 const mesh = {
   vertices: [
@@ -142,5 +142,20 @@ describe('spill display options', () => {
     const f = spillFeatures(s, mesh, 2, 0, { hidden: new Set(['stranded', 'paths'] as const) })
     expect(f.particles.features).toHaveLength(1)
     expect(f.paths.features).toHaveLength(0)
+  })
+})
+
+describe('spillAgeRamp', () => {
+  it('defaults to amber to dark red, also for an unknown saved choice', () => {
+    expect(spillAgeRamp(undefined)).toEqual(SPILL_AGE_RAMP)
+    expect(spillAgeRamp('nope')).toEqual(SPILL_AGE_RAMP)
+    expect(isSpillRamp('nope')).toBe(false)
+  })
+  it('gives each offered gradient its own stops', () => {
+    for (const r of SPILL_AGE_RAMPS) {
+      expect(isSpillRamp(r.id)).toBe(true)
+      expect(spillAgeRamp(r.id)).toBe(r.stops)
+      expect(r.stops.length).toBeGreaterThan(1)
+    }
   })
 })
