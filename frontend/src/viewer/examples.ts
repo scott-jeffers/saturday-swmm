@@ -225,6 +225,29 @@ export const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: s
 
 export type ExampleKey = keyof typeof EXAMPLES
 
+/** Gzip's first two bytes. */
+const isGzip = (b: Uint8Array) => b.length > 2 && b[0] === 0x1f && b[1] === 0x8b
+
+/**
+ * An example file's bytes. The website build keeps a gzipped copy of each .inp,
+ * .rpt and .out (vite.config.ts), a fraction of the download: fetch that and
+ * unpack it here, or the file itself where there's no copy (the dev server).
+ */
+export async function fetchExampleFile(url: string, name: string): Promise<Blob> {
+  if (/\.(inp|rpt|out)$/i.test(url)) {
+    const z = await fetch(`${url}.gz`).catch(() => null)
+    if (z?.ok) {
+      const bytes = new Uint8Array(await z.arrayBuffer())
+      // A server that sends it with Content-Encoding: gzip has already unpacked it.
+      if (!isGzip(bytes)) return new Blob([bytes])
+      return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).blob()
+    }
+  }
+  const r = await fetch(url)
+  if (!r.ok) throw new Error(`Couldn’t load ${name}`)
+  return r.blob()
+}
+
 export const isExample = (k: string): k is ExampleKey => Object.prototype.hasOwnProperty.call(EXAMPLES, k)
 
 /**
@@ -234,10 +257,8 @@ export const isExample = (k: string): k is ExampleKey => Object.prototype.hasOwn
 export async function openExample(kind: ExampleKey, take: (files: File[], crs?: string) => Promise<boolean>, qc: QueryClient): Promise<boolean> {
   const files = await Promise.all(
     EXAMPLES[kind].map(async (path) => {
-      const r = await fetch(`${import.meta.env.BASE_URL}examples/${path}`)
       const name = path.split('/').pop()!
-      if (!r.ok) throw new Error(`Couldn’t load ${name}`)
-      return new File([await r.blob()], name)
+      return new File([await fetchExampleFile(`${import.meta.env.BASE_URL}examples/${path}`, name)], name)
     }),
   )
   const pair = PAIRS[kind]

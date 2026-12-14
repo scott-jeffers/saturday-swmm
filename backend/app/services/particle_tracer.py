@@ -118,6 +118,11 @@ class TracerMesh:
     def _build_vertex_incidence(self) -> None:
         self._v_idx = self.tri.ravel()
         self._t_idx = np.repeat(np.arange(len(self.tri)), 3)
+        # For the cell-mean RT0 velocity: centroid minus each corner, x and y.
+        P = self.xy[self.tri]
+        cp = P.mean(axis=1)[:, None, :] - P
+        self._cpx = np.ascontiguousarray(cp[:, :, 0])
+        self._cpy = np.ascontiguousarray(cp[:, :, 1])
 
     def weights(self, t: np.ndarray, p: np.ndarray) -> np.ndarray:
         """Barycentric weights (n, 3) of points p (n, 2) in triangles t (negative outside)."""
@@ -145,6 +150,26 @@ class TracerMesh:
             if len(inside):
                 out[i] = inside[0]
         return out
+
+    def vertex_mean_on(
+        self, v_idx: np.ndarray, values: np.ndarray, weight: np.ndarray, wv: Optional[np.ndarray] = None
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """vertex_mean with weight 0 off some cells: ``v_idx`` is those cells' corners
+        (``tri[cells].ravel()``), ``values`` (n,) or (n, k) and ``weight`` (n,) are on those
+        cells only. Sums in the same order as vertex_mean, so the result is the same.
+        Also returns the per-vertex weight sums, to reuse."""
+        nv = len(self.xy)
+        if wv is None:
+            wv = np.bincount(v_idx, weights=np.repeat(weight, 3), minlength=nv)
+        pos = wv > 0
+        if values.ndim == 1:
+            s = np.bincount(v_idx, weights=np.repeat(values * weight, 3), minlength=nv)
+            return np.divide(s, wv, out=np.zeros(s.shape), where=pos), wv
+        k = values.shape[1]
+        # All k columns in one pass: bin v·k + column.
+        idx = (v_idx[:, None] * k + np.arange(k)).ravel()
+        s = np.bincount(idx, weights=np.repeat(values * weight[:, None], 3, axis=0).ravel(), minlength=nv * k).reshape(nv, k)
+        return np.divide(s, wv[:, None], out=np.zeros(s.shape), where=pos[:, None]), wv
 
     def vertex_mean(self, values: np.ndarray, weight: np.ndarray) -> np.ndarray:
         """Per-vertex weighted mean of per-triangle values (nt,) or (nt, k); 0 where the weight is 0."""
@@ -215,8 +240,16 @@ class TracerField:
         else:
             self.coupling = np.zeros_like(h)
 
-        wet_area = np.where(self.wet, m.area, 0.0)
-        self.v_depth = m.vertex_mean(h, wet_area)
+        # Everything below is zero off the wet cells (their weight is 0), so it is
+        # worked out on the wet cells only: a flood usually wets a fraction of the mesh.
+        cells = np.flatnonzero(self.wet)
+        if len(cells) == len(h):
+            cells = slice(None)  # all wet: views, not copies
+        hw = h[cells]
+        area_w = m.area[cells]
+        tw = m.tri[cells]
+        v_idx = tw.ravel()
+        self.v_depth, wv = m.vertex_mean_on(v_idx, hw, area_w)
 
         d = self.dispersion
         if d.kind == "none":
@@ -224,17 +257,19 @@ class TracerField:
             self.max_d[:] = 0.0
             return
         # Cell-mean velocity from the RT0 discharge at the centroid.
-        P = m.xy[m.tri]  # (nt, 3, 2)
-        C = P.mean(axis=1)
-        q = np.einsum("te,ted->td", self.flux / (2 * m.area)[:, None], C[:, None, :] - P)
-        hs = np.maximum(h, self.dry_depth if self.dry_depth > 0 else 1e-6)
-        u = q / hs[:, None]
+        a = fl[cells] / (2 * area_w)[:, None]
+        cpx, cpy = m._cpx[cells], m._cpy[cells]
+        u = np.empty((len(hw), 2))
+        u[:, 0] = a[:, 0] * cpx[:, 0] + a[:, 1] * cpx[:, 1] + a[:, 2] * cpx[:, 2]
+        u[:, 1] = a[:, 0] * cpy[:, 0] + a[:, 1] * cpy[:, 1] + a[:, 2] * cpy[:, 2]
+        hs = np.maximum(hw, self.dry_depth if self.dry_depth > 0 else 1e-6)
+        u /= hs[:, None]
         speed = np.hypot(u[:, 0], u[:, 1])
         if d.kind == "constant":
-            dl = np.full_like(h, d.longitudinal)
-            dt = np.full_like(h, d.transverse)
+            dl = np.full_like(hw, d.longitudinal)
+            dt = np.full_like(hw, d.transverse)
         else:  # elder
-            n = m.manning_n if m.manning_n is not None else np.full_like(h, 0.03)
+            n = m.manning_n[cells] if m.manning_n is not None else np.full_like(hw, 0.03)
             shear = np.sqrt(GRAVITY) * n * speed / np.power(hs, 1 / 6)
             dl = d.elder_longitudinal * shear * hs
             dt = d.elder_transverse * shear * hs
@@ -244,16 +279,16 @@ class TracerField:
         ux = np.where(moving, u[:, 0] / np.where(moving, speed, 1), 0.0)
         uy = np.where(moving, u[:, 1] / np.where(moving, speed, 1), 0.0)
         delta = np.where(moving, dl - dt, 0.0)
-        G = np.stack([dt + delta * ux * ux, delta * ux * uy, dt + delta * uy * uy], axis=1) * h[:, None]
-        G[~self.wet] = 0.0
-        self.v_g = m.vertex_mean(G, wet_area)
+        G = np.stack([dt + delta * ux * ux, delta * ux * uy, dt + delta * uy * uy], axis=1) * hw[:, None]
+        self.v_g, _ = m.vertex_mean_on(v_idx, G, area_w, wv)
         floor = self.dry_depth if self.dry_depth > 0 else 1e-6
         vd = np.maximum(self.v_depth, floor)
         gxx, gxy, gyy = self.v_g[:, 0], self.v_g[:, 1], self.v_g[:, 2]
         mean, half = (gxx + gyy) * 0.5, (gxx - gyy) * 0.5
         eig_v = (mean + np.sqrt(half * half + gxy * gxy)) / vd
-        bound = np.maximum(np.maximum(dl, dt), eig_v[m.tri].max(axis=1))
-        self.max_d = np.where(self.wet, bound, 0.0)
+        corner = np.maximum(np.maximum(eig_v[tw[:, 0]], eig_v[tw[:, 1]]), eig_v[tw[:, 2]])
+        self.max_d = np.zeros(len(h))
+        self.max_d[cells] = np.maximum(np.maximum(dl, dt), corner)
 
     # --- point queries (vectorized over particles) ---
 
