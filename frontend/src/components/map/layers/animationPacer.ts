@@ -55,6 +55,16 @@ function paceOf(map: MapLibreMap): Pace {
   return p
 }
 
+/**
+ * The map stays mounted (hidden) while Table, Results, Graphs or Profile is open, and
+ * it would carry on animating there unseen. It also holds still in a background tab.
+ */
+function offScreen(map: MapLibreMap) {
+  if (typeof document !== 'undefined' && document.hidden) return true
+  const el = (map as { getContainer?: () => HTMLElement }).getContainer?.()
+  return Boolean(el?.closest?.('[data-map-hidden]'))
+}
+
 /** Something changed (the user, or a new time step): animated layers carry on, from a held still frame too. */
 export function noteMapActivity(map: MapLibreMap | null | undefined) {
   if (!map) return
@@ -75,7 +85,7 @@ export function requestAnimationRepaint(map: MapLibreMap | null | undefined, fps
   if (!map) return
   const p = paceOf(map)
   const now = performance.now()
-  if (now - Math.max(p.lastActivity, lastPageActivity) > ANIMATION_IDLE_MS) {
+  if (now - Math.max(p.lastActivity, lastPageActivity) > ANIMATION_IDLE_MS || offScreen(map)) {
     p.frozen = true
     return
   }

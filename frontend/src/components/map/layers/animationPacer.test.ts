@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Map as MapLibreMap } from 'maplibre-gl'
 import { ANIMATION_FPS, ANIMATION_IDLE_MS, requestAnimationRepaint, WATER_FPS } from './animationPacer'
 
-function fakeMap() {
+function fakeMap(hidden = false) {
   let repaints = 0
-  const map = { on: () => map, triggerRepaint: () => repaints++ }
+  const container = { closest: (sel: string) => (hidden && sel === '[data-map-hidden]' ? {} : null) }
+  const map = { on: () => map, triggerRepaint: () => repaints++, getContainer: () => container }
   return { map: map as unknown as MapLibreMap, repaints: () => repaints }
 }
 
@@ -44,5 +45,11 @@ describe('animation pacer', () => {
     vi.advanceTimersByTime(10_000)
     expect(f.repaints()).toBe(n)
     expect(n).toBeLessThanOrEqual((ANIMATION_IDLE_MS / 1000) * WATER_FPS + 2)
+  })
+
+  it('does not animate a map hidden behind another page', () => {
+    const f = fakeMap(true)
+    run(f.map, () => [WATER_FPS, ANIMATION_FPS], 2000)
+    expect(f.repaints()).toBe(0)
   })
 })

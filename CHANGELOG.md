@@ -44,6 +44,8 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Colouring the water for a new time step is twice as fast.
 - The water ripples drift less than 2 pixels a second, so they now redraw the map 10 times a second instead of 30, which looks the same and does a third of the work while they move. Flow lines still move at 30.
 - A model's report (.rpt) is read once while it opens instead of three times.
+- Opening Graphs or Profile online no longer starts the in-browser Python editor (a large download and several seconds of work) just to look for review notes.
+- The map no longer animates water or flow lines while Table, Results, Graphs or Profile is open, or while the tab is in the background.
 
 **Smoother playback on big models, smaller downloads**
 - Playing results on a large 2D model does about a third less work per time step: the flood surface is recoloured once per step instead of three times, and pipes, nodes and subcatchments get only their changed result values instead of the whole network being sent to the map again. Philadelphia citywide: ~450 → ~270 ms of work per step in our test browser.

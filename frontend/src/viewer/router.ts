@@ -520,6 +520,29 @@ export function health(ids: string[]) {
 // --------------------------------------------------------------- router
 /** Requests the desktop app's Python code answers here, in the browser
  *  (py/backend.ts): editing, undo/redo, model tools, restore points. */
+/**
+ * GET /api/projects/files/<name> answered in the page, as the editor would, for a file in the
+ * project's saved files or one that isn't there at all. The model and rain files (which the
+ * editor writes in from elsewhere) are left to it, so null means "ask the editor".
+ */
+export function readProjectFileLocally(
+  p: { inpName: string; activeInp?: string; projectFiles?: Record<string, Uint8Array>; rainFiles?: { name: string }[] },
+  path: string,
+  q: URLSearchParams,
+): Reply | null {
+  const pre = '/api/projects/files/'
+  if (!path.startsWith(pre)) return null
+  const name = path.slice(pre.length)
+  if (!name || name.includes('/') || name.includes('\\')) return null
+  const lower = name.toLowerCase()
+  if ([p.inpName, p.activeInp ?? '', ...(p.rainFiles ?? []).map((r) => r.name)].some((n) => n.toLowerCase() === lower)) return null
+  const data = p.projectFiles?.[name]
+  if (!data) return q.get('optional') === 'true' ? ok({ filename: name, content: '', exists: false }) : null
+  const text = new TextDecoder('utf-8').decode(data)
+  const MAX = 200_000
+  return ok({ filename: name, content: text.length > MAX ? text.slice(0, MAX) : text, truncated: text.length > MAX, size_bytes: data.length })
+}
+
 function servedByBackend(path: string) {
   if (path.startsWith('/api/projects')) return path.startsWith('/api/projects/files')
   return BACKEND_PREFIXES.some((pre) => path === pre || path.startsWith(pre + '/'))
@@ -930,6 +953,12 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
     if (method === 'POST' && path === '/api/projects/open' && p) return ok(projectInfo())
     // Nothing has been edited until the editor has started: don't start it just to say so.
     if (method === 'GET' && path === '/api/edits' && !backendStarted()) return ok({ undo: [], redo: [] })
+    // Nor to read a project file (Graphs and Profile read the review notes): before it
+    // starts, its folder is the project's saved files, the model and the rain files.
+    if (method === 'GET' && p && !backendStarted()) {
+      const local = readProjectFileLocally(p, path, q)
+      if (local) return local
+    }
     if (p && servedByBackend(path)) return await callBackend(method, path, url.search.replace(/^\?/, ''), body)
     return err(501, DESKTOP_ONLY)
   } catch (e) {
