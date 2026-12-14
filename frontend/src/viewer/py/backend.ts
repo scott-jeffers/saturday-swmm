@@ -168,5 +168,25 @@ export function callBackend(method: string, path: string, query: string, body: u
   return next
 }
 
+/**
+ * Files of the project changed in the page (not by the editor), such as a 2D mesh file or,
+ * with inpText, the open model: write them into the running editor so it reads the same
+ * files, without starting it afresh (its undo history stays). Nothing to do before it starts.
+ */
+export function pushFiles(files: { path: string; data: Uint8Array }[], inpText?: string): Promise<void> {
+  if (!synced || !worker) return Promise.resolve()
+  const run = async () => {
+    const p = getProject()
+    if (!synced || !p) return
+    const out: { path: string; data?: Uint8Array; text?: string }[] = files.map((f) => ({ path: `${ROOT}/${f.path}`, data: f.data }))
+    if (inpText !== undefined) out.push({ path: `${ROOT}/${p.activeInp ?? p.inpName}`, text: inpText })
+    await send({ op: 'write', files: out, clear: false })
+    if (inpText !== undefined) synced = { ...synced, text: inpText }
+  }
+  const next = queue.then(run, run)
+  queue = next.catch(() => undefined)
+  return next
+}
+
 /** Paths the in-browser backend serves (everything else stays in TypeScript). */
 export const BACKEND_PREFIXES = ['/api/model', '/api/edits', '/api/snapshots', '/api/inp', '/api/projects', '/api/scenarios', '/api/storms', '/api/scripts']

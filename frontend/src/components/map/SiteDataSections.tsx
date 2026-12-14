@@ -7,7 +7,7 @@
  * Online, the same requests are answered in the page (viewer/siteData.ts), which
  * downloads from the services itself and keeps the files with the model.
  */
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Download, Layers, Mountain, Sprout, Trees, Upload } from 'lucide-react'
 import { api, type SiteImpervious, type SiteLandCover, type SiteSoils } from '../../api/client'
@@ -15,8 +15,8 @@ import { Button, useToast } from '../ui'
 import { refreshAfterEdit } from '../UndoRedo'
 import { cn } from '../../lib/cn'
 import { IS_VIEWER } from '../../lib/mode'
-import { DesktopOnly } from '../DesktopOnly'
 import { SiteProgressBar, useDemUpload } from './SiteDataOnline'
+import { RoughnessPreview } from './RoughnessPreview'
 
 const PARAM_LABEL: Record<string, string> = {
   suction: 'Suction',
@@ -103,13 +103,23 @@ export function SiteDataSections({ onSelectSubcatchment }: { onSelectSubcatchmen
 
   // 2D roughness from land cover: only for models with a mesh.
   const twodInfo = useQuery({ queryKey: ['2d-info', project.data?.path], queryFn: api.getTwoDInfo, retry: false })
-  const hasMesh = Boolean(twodInfo.data?.has_mesh)
-  const lc = useQuery<SiteLandCover | null>({
+  // Online the summary also says whether the model has a mesh (inline or a mesh file), with or
+  // without 2D results: the page edits the mesh itself, and a desktop run then uses it.
+  const lcRaw = useQuery<SiteLandCover & { has_mesh?: boolean }>({
     queryKey: ['site-land-cover', project.data?.path],
-    queryFn: () => api.siteLandCover(false).then((d) => (d.available === false ? null : d)),
-    // Online the 2D mesh isn't in the browser to edit (and 2D runs need the desktop app).
-    enabled: hasMesh && !IS_VIEWER,
+    queryFn: () => api.siteLandCover(false),
+    enabled: IS_VIEWER || Boolean(twodInfo.data?.has_mesh),
     retry: false,
+  })
+  const hasMesh = Boolean(twodInfo.data?.has_mesh) || (IS_VIEWER && Boolean(lcRaw.data?.has_mesh))
+  const lc = { data: lcRaw.data && lcRaw.data.available !== false ? lcRaw.data : null }
+  // Online: the mesh and each cell's land cover, for the preview map.
+  const lcCells = useQuery({
+    queryKey: ['site-land-cover-cells', project.data?.path, lcRaw.dataUpdatedAt],
+    queryFn: async () => (await import('../../viewer/siteData')).landCoverCells(),
+    enabled: IS_VIEWER && Boolean(lc.data),
+    retry: false,
+    staleTime: Infinity,
   })
   const [nEdits, setNEdits] = useState<Record<number, string>>({})
   const lcDl = useMutation({ mutationFn: () => api.siteLandCover(true), onSuccess: (d) => qc.setQueryData(['site-land-cover', project.data?.path], d), onError: fail('Couldn’t get land cover') })
@@ -134,6 +144,16 @@ export function SiteDataSections({ onSelectSubcatchment }: { onSelectSubcatchmen
     }
     return t
   }
+  const lcPreviewTable = useMemo(() => {
+    const t: Record<string, number> = {}
+    for (const r of lcRows) {
+      const raw = nEdits[r.code] ?? (r.suggested_n != null ? String(r.suggested_n) : '')
+      const v = Number(raw)
+      if (r.code !== 0 && raw !== '' && v >= 0.001 && v <= 1) t[String(r.code)] = v
+    }
+    return t
+  }, [lcRows, nEdits])
+  const lcNames = useMemo(() => Object.fromEntries(lcRows.map((r) => [r.code, r.name])), [lcRows])
   const lcBad = lcRows.some((r) => {
     const raw = nFor(r)
     if (raw === '') return false
@@ -254,7 +274,6 @@ export function SiteDataSections({ onSelectSubcatchment }: { onSelectSubcatchmen
       </Section>
 
       {hasMesh && (
-        <DesktopOnly block what="2D roughness from land cover">
         <Section
           id="lc"
           icon={<Trees className="h-4 w-4" />}
@@ -265,6 +284,11 @@ export function SiteDataSections({ onSelectSubcatchment }: { onSelectSubcatchmen
             Sets each 2D cell’s Manning’s n from the land cover under its centre, instead of one n for the whole surface. The n values are starting points: change any before you apply
             them. Leave a box empty to keep those cells as they are.
           </p>
+          {IS_VIEWER && (
+            <p className={note}>
+              The new n is written into the model’s 2D mesh here. 2D runs need the desktop app: save the project (.zip) and open it there, and its next run uses these values.
+            </p>
+          )}
           <div className="flex flex-wrap gap-1.5">
             <Button size="sm" variant={lcRows.length ? 'outline' : 'primary'} disabled={lcDl.isPending} onClick={() => lcDl.mutate()}>
               <Download className="h-3.5 w-3.5" /> {lcDl.isPending ? 'Downloading…' : lcRows.length ? 'Download again' : 'Download land cover'}
@@ -280,6 +304,8 @@ export function SiteDataSections({ onSelectSubcatchment }: { onSelectSubcatchmen
               </Button>
             )}
           </div>
+          {IS_VIEWER && <SiteProgressBar task="lc" />}
+          {IS_VIEWER && lcCells.data && <RoughnessPreview cells={lcCells.data} table={lcPreviewTable} names={lcNames} />}
           {lcRows.length > 0 && (
             <div className="max-h-[42vh] overflow-auto">
               <table className="w-full border-collapse text-[11.5px]">
@@ -321,7 +347,6 @@ export function SiteDataSections({ onSelectSubcatchment }: { onSelectSubcatchmen
             </div>
           )}
         </Section>
-        </DesktopOnly>
       )}
 
       <Section

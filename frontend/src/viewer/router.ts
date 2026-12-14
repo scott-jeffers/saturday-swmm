@@ -912,11 +912,18 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         if (method === 'POST' && sub === 'impervious/apply') return ok(await sd.applyImpervious(ids))
         if (sub === 'soils') return ok(method === 'POST' ? await sd.downloadSoils() : await sd.soilsSummary())
         if (method === 'POST' && sub === 'soils/apply') return ok(await sd.applySoils(ids))
+        // 2D roughness from land cover: written into the model's 2D mesh (the .inp or its mesh
+        // file), which the project keeps, so a desktop run uses it. 2D runs stay on the desktop.
+        if (sub === 'land-cover') return ok(method === 'POST' ? await sd.downloadLandCover() : await sd.landCoverSummary())
+        if (method === 'POST' && sub === 'land-cover/apply') {
+          const b = body as { table?: Record<string, number>; cells?: number[] | null } | null
+          return ok(await sd.applyLandCover(b?.table ?? {}, b?.cells ?? null))
+        }
+        if (method === 'POST' && sub === 'land-cover/undo') return ok(await sd.undoLandCover())
       } catch (e) {
         if (e instanceof sd.SiteError) return err(e.status, e.message)
         throw e
       }
-      // 2D roughness from land cover edits the 2D mesh, which only the desktop app holds and runs.
       return err(501, DESKTOP_ONLY)
     }
     // Pages that open the project first (the desktop needs it): here it is always open.

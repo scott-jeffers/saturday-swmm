@@ -15,9 +15,10 @@
 import proj4 from 'proj4'
 import { area as turfArea, featureCollection, intersect as turfIntersect, polygon as turfPolygon } from '@turf/turf'
 import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from 'geojson'
-import type { GisLayer, SiteImpervious, SiteSoils } from '../api/client'
+import type { GisLayer, SiteImpervious, SiteLandCover, SiteSoils } from '../api/client'
 import { proj4For } from '../lib/gisSources'
-import { callBackend } from './py/backend'
+import { callBackend, pushFiles } from './py/backend'
+import { ensureMesh, meshBytes, meshPlace, meshTextAt, parseMesh, writeMannings, type MeshText } from './meshFile'
 import { addGisDemLayer, addGisVectorLayer, getProject, removeGisLayer } from './store'
 import { siteStore } from './siteStore'
 import { say, type SiteTask } from './siteProgress'
@@ -27,6 +28,10 @@ const NLCD_WCS = 'https://www.mrlc.gov/geoserver/ows'
 const NLCD_COVERAGE = 'mrlc_download__NLCD_2021_Impervious_L48'
 const SDA_URL = 'https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest'
 const NLCD_FILE = 'site-data/nlcd_2021_impervious.tif'
+const NLCD_LAND_COVER = 'mrlc_download__NLCD_2021_Land_Cover_L48'
+const LAND_COVER_FILE = 'site-data/nlcd_2021_land_cover.tif'
+/** The desktop's undo file for roughness: every cell's n before the last apply. */
+const ROUGHNESS_UNDO = 'site-data/roughness_before.json'
 const SOILS_FILE = 'site-data/ssurgo_soils.geojson'
 const SOILS_LAYER = 'SSURGO soils (hydrologic group)'
 const ALBERS = 'EPSG:5070'
@@ -647,6 +652,220 @@ export async function applySoils(ids?: string[] | null) {
   const rows = s.subcatchments.filter((r) => !ids?.length || ids.includes(r.id))
   const values = Object.fromEntries(rows.map((r) => [r.id, Object.fromEntries(order.map((k, i) => [i + 1, g4(r.params[k] ?? 0)]))]))
   return patch('INFILTRATION', values, `Set infiltration from SSURGO for ${rows.length} subcatchments`, order.length + 1)
+}
+
+// ------------------------------------------------------------ 2D roughness (land cover)
+
+/** NLCD 2021 classes: name and a starting Manning's n for overland flow on a 2D surface
+ *  (the desktop's NLCD_CLASSES). Developed classes count buildings and walls as roughness. */
+export const NLCD_CLASSES: Record<number, [string, number]> = {
+  11: ['Open water', 0.035],
+  12: ['Ice and snow', 0.035],
+  21: ['Developed, open space', 0.04],
+  22: ['Developed, low intensity', 0.05],
+  23: ['Developed, medium intensity', 0.06],
+  24: ['Developed, high intensity', 0.08],
+  31: ['Barren land', 0.035],
+  41: ['Deciduous forest', 0.12],
+  42: ['Evergreen forest', 0.12],
+  43: ['Mixed forest', 0.12],
+  51: ['Dwarf scrub', 0.07],
+  52: ['Shrub', 0.07],
+  71: ['Grassland', 0.045],
+  72: ['Sedge', 0.045],
+  81: ['Pasture and hay', 0.04],
+  82: ['Cultivated crops', 0.04],
+  90: ['Woody wetlands', 0.1],
+  95: ['Herbaceous wetlands', 0.06],
+}
+
+type Cells = { mesh: MeshText; cx: Float64Array; cy: Float64Array; area: Float64Array }
+const cellCache = new Map<string, { key: string; cells: Cells }>()
+
+/** The mesh's cells: centre x, y and area, read from wherever the mesh is kept. */
+function meshCells(text: string): Cells {
+  const hit = cellCache.get('mesh')
+  if (hit && hit.key === text) return hit.cells
+  const mesh = parseMesh(text)
+  if (!mesh) throw new SiteError(400, 'This model has no 2D mesh. Make one in the desktop app (Settings → 2D surface).')
+  const { vertices: v, triangles: t } = mesh
+  const T = t.length / 3
+  const cx = new Float64Array(T), cy = new Float64Array(T), area = new Float64Array(T)
+  const V = v.length / 2
+  for (let i = 0; i < T; i++) {
+    const a = t[3 * i]!, b = t[3 * i + 1]!, c = t[3 * i + 2]!
+    if (a >= V || b >= V || c >= V) throw new SiteError(422, `Cell ${i} of the 2D mesh names a vertex that isn’t there.`)
+    const x0 = v[2 * a]!, y0 = v[2 * a + 1]!, x1 = v[2 * b]!, y1 = v[2 * b + 1]!, x2 = v[2 * c]!, y2 = v[2 * c + 1]!
+    cx[i] = (x0 + x1 + x2) / 3
+    cy[i] = (y0 + y1 + y2) / 3
+    area[i] = Math.abs((x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)) / 2
+  }
+  const cells = { mesh, cx, cy, area }
+  cellCache.set('mesh', { key: text, cells })
+  return cells
+}
+
+const classCache = new WeakMap<Uint8Array, { cells: Cells; crs: string; cls: Int32Array }>()
+/** NLCD class under each cell centre (0 outside the raster). */
+async function cellClasses(c: Ctx, cells: Cells): Promise<Int32Array> {
+  const bytes = siteStore.read(LAND_COVER_FILE)!
+  const hit = classCache.get(bytes)
+  if (hit && hit.cells === cells && hit.crs === c.crs) return hit.cls
+  const r = await readRaster(bytes)
+  const tr = proj4(c.crs, ALBERS)
+  const n = cells.cx.length
+  const cls = new Int32Array(n)
+  for (let i = 0; i < n; i++) {
+    const [x, y] = tr.forward([cells.cx[i]!, cells.cy[i]!]) as [number, number]
+    const col = Math.floor((x - r.ox) / r.rx), row = Math.floor((y - r.oy) / r.ry)
+    if (row >= 0 && row < r.h && col >= 0 && col < r.w) cls[i] = r.data[row * r.w + col]!
+  }
+  classCache.set(bytes, { cells, crs: c.crs, cls })
+  return cls
+}
+
+/** The mesh as it is now: where it lives, its text and its cells. Fetches an example's mesh file. */
+async function openMesh() {
+  let place
+  try {
+    place = await ensureMesh()
+  } catch (e) {
+    throw new SiteError(400, (e as Error).message)
+  }
+  const text = meshTextAt(place)
+  return { place, text, cells: meshCells(text) }
+}
+
+const median = (xs: number[]) => {
+  if (!xs.length) return 0
+  const s = [...xs].sort((a, b) => a - b)
+  const m = s.length >> 1
+  return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2
+}
+
+export async function downloadLandCover(): Promise<SiteLandCover> {
+  const c = await context()
+  try {
+    say('lc', { label: 'Reading the 2D mesh', done: 0, total: null })
+    const { cells } = await openMesh()
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    for (let i = 0; i < cells.cx.length; i++) {
+      x0 = Math.min(x0, cells.cx[i]!); x1 = Math.max(x1, cells.cx[i]!)
+      y0 = Math.min(y0, cells.cy[i]!); y1 = Math.max(y1, cells.cy[i]!)
+    }
+    const pad = Math.max(x1 - x0, y1 - y0) * 0.02 + 1
+    const corners = ([[x0 - pad, y0 - pad], [x0 - pad, y1 + pad], [x1 + pad, y0 - pad], [x1 + pad, y1 + pad]] as [number, number][]).map(([x, y]) => proj4(c.crs, ALBERS, [x, y]) as [number, number])
+    const xs = corners.map((p) => p[0]), ys = corners.map((p) => p[1])
+    const q =
+      `service=WCS&version=2.0.1&request=GetCoverage&coverageId=${NLCD_LAND_COVER}` +
+      `&subset=X(${(Math.min(...xs) - 60).toFixed(0)},${(Math.max(...xs) + 60).toFixed(0)})&subset=Y(${(Math.min(...ys) - 60).toFixed(0)},${(Math.max(...ys) + 60).toFixed(0)})&format=image/geotiff`
+    const raw = await fetchBytes('lc', 'Downloading NLCD 2021 land cover', `${NLCD_WCS}?${q}`)
+    if (!isTiff(raw)) throw new SiteError(502, 'MRLC did not return land cover here. NLCD 2021 covers the lower 48 states only.')
+    await siteStore.write(LAND_COVER_FILE, raw)
+    return { file: LAND_COVER_FILE, ...(await landCoverSummary()) }
+  } finally {
+    say('lc', null)
+  }
+}
+
+/** Per land-cover class: cells, share of the mesh area, their median n now and a starting n. */
+export async function landCoverSummary(): Promise<SiteLandCover & { has_mesh: boolean }> {
+  const place = meshPlace()
+  const has_mesh = place !== null
+  if (!has_mesh || !siteStore.read(LAND_COVER_FILE)) return { available: false, classes: [], has_mesh }
+  const c = await context()
+  const { cells } = await openMesh()
+  const cls = await cellClasses(c, cells)
+  const by = new Map<number, { cells: number; area: number; n: number[] }>()
+  let total = 0
+  for (let i = 0; i < cls.length; i++) {
+    const k = cls[i]!
+    let g = by.get(k)
+    if (!g) by.set(k, (g = { cells: 0, area: 0, n: [] }))
+    g.cells++
+    g.area += cells.area[i]!
+    g.n.push(cells.mesh.n[i]!)
+    total += cells.area[i]!
+  }
+  total ||= 1
+  const classes = [...by.entries()]
+    .map(([code, g]) => ({
+      code,
+      name: NLCD_CLASSES[code]?.[0] ?? (code === 0 ? 'Outside the land cover' : `Class ${code}`),
+      cells: g.cells,
+      area_pct: Math.round((1000 * g.area) / total) / 10,
+      current_n: Math.round(median(g.n) * 1e4) / 1e4,
+      suggested_n: NLCD_CLASSES[code]?.[1] ?? null,
+    }))
+    .sort((a, b) => b.area_pct - a.area_pct)
+  return { available: true, source: 'NLCD 2021 land cover, 30 m (MRLC)', cells: cls.length, classes, can_undo: Boolean(siteStore.read(ROUGHNESS_UNDO)), has_mesh }
+}
+
+/** For the preview map: the mesh, each cell's land-cover class and its n now. */
+export async function landCoverCells(): Promise<{ vertices: Float64Array; triangles: Uint32Array; cls: Int32Array; n: Float64Array } | null> {
+  if (!meshPlace() || !siteStore.read(LAND_COVER_FILE)) return null
+  const c = await context()
+  const { cells } = await openMesh()
+  return { vertices: cells.mesh.vertices, triangles: cells.mesh.triangles, cls: await cellClasses(c, cells), n: cells.mesh.n }
+}
+
+/** Write every cell's n where the mesh lives (the .inp or the mesh file), and into the editor. */
+async function storeMannings(place: Awaited<ReturnType<typeof openMesh>>['place'], text: string, values: ArrayLike<number>) {
+  const next = writeMannings(text, values)
+  if (place.kind === 'file') {
+    const bytes = meshBytes(next)
+    await siteStore.write(place.path, bytes)
+    await pushFiles([{ path: place.path, data: bytes }])
+  } else {
+    const { setModelFiles } = await import('./store')
+    await pushFiles([], next)
+    await setModelFiles(next)
+  }
+}
+
+/** Set each cell's n from its land cover class (all cells, or the given ones), like the desktop's apply_roughness. */
+export async function applyLandCover(table: Record<string, number>, only?: number[] | null): Promise<{ changed: number; cells: number }> {
+  if (!siteStore.read(LAND_COVER_FILE)) throw new SiteError(400, 'Download the land cover first.')
+  for (const [code, v] of Object.entries(table)) if (!(Number(v) >= 0.001 && Number(v) <= 1)) throw new SiteError(422, `Manning’s n for class ${code} must be between 0.001 and 1.`)
+  const c = await context()
+  const { place, text, cells } = await openMesh()
+  const cls = await cellClasses(c, cells)
+  const n = cells.mesh.n
+  const pick = new Uint8Array(n.length)
+  if (only?.length) {
+    for (const i of only) if (i >= 0 && i < n.length) pick[i] = 1
+  } else pick.fill(1)
+  const next = Float64Array.from(n)
+  const tbl = new Map(Object.entries(table).map(([k, v]) => [Number(k), Number(v)]))
+  let changed = 0, picked = 0
+  for (let i = 0; i < n.length; i++) {
+    if (!pick[i]) continue
+    picked++
+    const v = tbl.get(cls[i]!)
+    if (v === undefined) continue
+    next[i] = v
+    if (Math.abs(v - n[i]!) > 1e-9) changed++
+  }
+  if (changed) {
+    await siteStore.write(ROUGHNESS_UNDO, JSON.stringify({ n: Array.from(n) }))
+    await storeMannings(place, text, next)
+  }
+  return { changed, cells: picked }
+}
+
+/** Put back every cell's n from before the last apply. */
+export async function undoLandCover(): Promise<{ restored: number }> {
+  const saved = siteStore.readText(ROUGHNESS_UNDO)
+  if (!saved) throw new SiteError(404, 'Nothing to put back.')
+  const before = (JSON.parse(saved) as { n: number[] }).n
+  const { place, text } = await openMesh()
+  try {
+    await storeMannings(place, text, before)
+  } catch (e) {
+    throw new SiteError(409, (e as Error).message)
+  }
+  await siteStore.remove(ROUGHNESS_UNDO)
+  return { restored: before.length }
 }
 
 export { SiteError }

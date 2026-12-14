@@ -108,7 +108,9 @@ export async function addFiles(files: File[]): Promise<{ added: string[]; ignore
   const twodFile = files.find((f) => /\.ss2d(\.gz)?$/i.test(f.name))
   const rain = files.filter((f) => RAIN_FILE.test(f.name))
   const layerFiles = files.filter((f) => /\.lidnodes\.json$/i.test(f.name))
-  const rest = files.filter((f) => f !== inp && f !== twodFile && !rain.includes(f) && !layerFiles.includes(f))
+  // A 2D mesh file (OpenSWMM .2dm) that the model names under [2D_MESH_FILE]: kept in the project folder.
+  const meshFiles = files.filter((f) => /\.2dm$/i.test(f.name))
+  const rest = files.filter((f) => f !== inp && f !== twodFile && !rain.includes(f) && !layerFiles.includes(f) && !meshFiles.includes(f))
   if (inp) {
     const text = await inp.text()
     project = { inpName: inp.name, inpText: text, model: parseInp(text), crs: null, proj4: null, results: [] }
@@ -128,6 +130,14 @@ export async function addFiles(files: File[]): Promise<{ added: string[]; ignore
       if (e instanceof TwoDPackageError) throw new ViewerFileError(`${twodFile.name}: ${e.message}`)
       throw e
     }
+  }
+  if (meshFiles.length) {
+    const files = { ...(project.projectFiles ?? {}) }
+    for (const f of meshFiles) {
+      files[f.name] = new Uint8Array(await f.arrayBuffer())
+      added.push(f.name)
+    }
+    project.projectFiles = files
   }
   for (const f of rain) {
     const text = await f.text()

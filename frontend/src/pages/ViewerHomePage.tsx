@@ -249,7 +249,7 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
               ref={input}
               type="file"
               multiple
-              accept=".inp,.rpt,.out,.zip,.ss2d,.gz,.dat,.txt,.rain,.prn,.tsf"
+              accept=".inp,.rpt,.out,.zip,.ss2d,.gz,.2dm,.dat,.txt,.rain,.prn,.tsf"
               className="hidden"
               onChange={(e) => {
                 void take([...(e.target.files ?? [])])

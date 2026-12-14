@@ -126,7 +126,7 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
         // Opened from a .zip on the computer: that file is what's saved.
         markProjectSaved()
       }
-      if (ignored.length) toast({ title: 'Skipped files', description: `${ignored.join(', ')}: Saturday-SWMM Online reads .inp, .rpt and .out files and rain files (.dat).`, tone: 'danger' })
+      if (ignored.length) toast({ title: 'Skipped files', description: `${ignored.join(', ')}: Saturday-SWMM Online reads .inp, .rpt and .out files, 2D mesh files (.2dm) and rain files (.dat).`, tone: 'danger' })
       if (!added.length) return false
       if (crs) {
         const row = await lookupCrs(crs).catch(() => null)
