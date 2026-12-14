@@ -15,6 +15,7 @@ import type { CustomLayerInterface, Map as MapLibreMap } from 'maplibre-gl'
 import { MercatorCoordinate } from 'maplibre-gl'
 import type { FeatureCollection, Position } from 'geojson'
 import { groundGrid, hasTerrain, onGroundChange } from './terrain'
+import { noteMapActivity, requestAnimationRepaint } from './animationPacer'
 import { isWebGL2, localMatrix, mercPerPx, prefersReducedMotion, program, smoothstep, STREAK_FS, STREAK_QUAD, uniforms } from './flowGl'
 
 export const PIPE_FLOW_LAYER_ID = 'flow-pipes'
@@ -268,6 +269,7 @@ export class PipeFlowLayer implements CustomLayerInterface {
 
   /** Each link's signed flow ratio, in link order (see buildSlots); null = none. */
   setFlows(flows: Float32Array | null) {
+    if (flows && flows !== this.flows) noteMapActivity(this.map)
     this.flows = flows ?? new Float32Array(0)
     this.dirty = true
     this.map?.triggerRepaint()
@@ -458,6 +460,6 @@ export class PipeFlowLayer implements CustomLayerInterface {
     g.bindVertexArray(this.vao)
     g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, s.count)
     g.bindVertexArray(null)
-    if (!this.still) map.triggerRepaint()
+    if (!this.still) requestAnimationRepaint(map)
   }
 }
