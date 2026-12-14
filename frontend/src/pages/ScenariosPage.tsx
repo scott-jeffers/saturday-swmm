@@ -10,6 +10,7 @@ import { ScenarioManager } from '../components/ScenarioManager'
 import { SectionNav, type SectionNavItem } from '../components/layout/SectionNav'
 import { useScenarioActions } from '../components/scenarios/useScenarioActions'
 import { RowMenu } from '../components/storm/RowMenu'
+import { formatVolume } from '../lib/units'
 
 const CHANGE_COLOR = { added: '#22c55e', removed: '#ef4444', modified: '#f59e0b' } as const
 const COMPARE = 'compare'
@@ -33,7 +34,10 @@ function floodText(c: RunCell) {
   const v = c.summary?.flood_volume
   if (v == null) return '—'
   if (Number(v) === 0) return 'No flooding'
-  const units = (c.summary?.flood_volume_units ?? '').replace(/^10\^6\s*gal$/i, 'Mgal').replace(/^10\^6\s*(ltr|liters?)$/i, 'ML')
+  const raw = c.summary?.flood_volume_units ?? ''
+  // US volumes in ft³, like the run summary; never gallons.
+  if (/^10\^6\s*gal$/i.test(raw.trim())) return formatVolume(Number(v), raw, { nonZero: true })
+  const units = raw.replace(/^10\^6\s*(ltr|liters?)$/i, 'ML')
   return `${Number(v).toFixed(Number(v) < 1 ? 3 : 2)} ${units}`.trim()
 }
 
