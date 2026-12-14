@@ -57,6 +57,15 @@ def browse_file(body: BrowseFileRequest | None = None) -> BrowseFileResponse:
 
 @router.post("/open", response_model=ProjectInfo)
 def open_project(body: OpenProjectRequest) -> ProjectInfo:
+    """Open a project folder, or a project .zip: that is unpacked into a new folder beside
+    it (named after the project) first, and the folder opened."""
+    from pathlib import Path
+
+    p = Path(body.path.strip().strip('"'))
+    if p.suffix.lower() == ".zip" and p.is_file():
+        from app.services import project_bundle
+
+        return project_service.open_project(str(project_bundle.unpack(p)))
     return project_service.open_project(body.path)
 
 
@@ -153,44 +162,21 @@ def review_package():
 
 
 @router.get("/package/full")
-def project_package():
-    """The whole project for a colleague: model, scenarios, storms, rain files,
-    GIS layers and named restore points. Results (.out), storm-run caches and
-    automatic restore points are left out; they are rebuilt by running."""
-    import io
-    import json
-    import zipfile
+def project_package(results: bool = Query(default=True, description="Include results: .out/.rpt, saved runs, storm runs and 2D results")):
+    """The whole project as one .zip that opens again here or in Saturday-SWMM Online:
+    model, scenarios, storms, rain files, GIS layers, site data, named restore points,
+    the map view (view.json) and, unless ``results=false``, every result. Automatic
+    restore points are left out. A manifest (saturday-swmm-project.json) says what's in it."""
+    from fastapi.responses import FileResponse
+    from starlette.background import BackgroundTask
 
-    from fastapi.responses import Response
+    from app.services import project_bundle
 
     root = project_service.require_root()
     inp = project_service.require_inp()
-    skip_dirs = {".storms", "__pycache__", ".git", ".saturday-swmm-runs"}
-    auto_snaps: set[str] = set()
-    snap_dir = root / "snapshots"
-    if snap_dir.is_dir():
-        for meta in snap_dir.rglob("*.json"):
-            try:
-                if json.loads(meta.read_text(encoding="utf-8")).get("auto"):
-                    auto_snaps.add(meta.name.removesuffix(".json"))
-            except (OSError, ValueError):
-                continue
-    buf = io.BytesIO()
-    total = 0
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for p in sorted(root.rglob("*")):
-            if not p.is_file() or any(part in skip_dirs for part in p.relative_to(root).parts):
-                continue
-            if p.suffix.lower() == ".out" or p.name.endswith((".ss2d", ".ss2d.gz")):
-                continue
-            if "snapshots" in p.relative_to(root).parts and p.name.split(".")[0] in auto_snaps:
-                continue
-            total += p.stat().st_size
-            if total > 1_500_000_000:
-                raise HTTPException(status_code=413, detail="The project is over 1.5 GB without results; share the folder instead")
-            z.write(p, f"{root.name}/{p.relative_to(root).as_posix()}")
+    path = project_bundle.write_package(root, inp, results=results, crs=project_service.current().crs)
     name = f"{root.name or inp.stem}-project.zip".replace(" ", "_")
-    return Response(buf.getvalue(), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    return FileResponse(path, media_type="application/zip", filename=name, background=BackgroundTask(lambda: path.unlink(missing_ok=True)))
 
 
 @router.get("/files/dat", response_model=list[ProjectDatFileInfo])

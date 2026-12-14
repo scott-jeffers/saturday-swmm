@@ -10,9 +10,10 @@ import { invalidateProjectQueries } from '../lib/projectQueries'
 import { unzip } from '../lib/unzip'
 import { lookupCrs } from '../viewer/router'
 import { setPref } from '../lib/prefs'
-import { setModelSource } from '../lib/shareLink'
-import { MAP_STYLE_PREF, markProjectSaved } from '../viewer/projectZip'
-import { addFiles, getProject, RAIN_FILE, setCrs, setGisLayersFromFolder, setProjectFiles, ViewerFileError } from '../viewer/store'
+import { setModelSource, setPendingMapShare } from '../lib/shareLink'
+import { setCompareTarget } from '../lib/compare'
+import { MANIFEST, MAP_STYLE_PREF, markProjectSaved, readSavedRuns, readView, reportPrint, VIEW_FILE, type ProjectView } from '../viewer/projectZip'
+import { addFiles, addResultSets, getProject, RAIN_FILE, setCrs, setGisLayersFromFolder, setProjectFiles, ViewerFileError, type ResultSet } from '../viewer/store'
 
 export function useViewerOpen(onOpen: (path: string | null) => void) {
   const qc = useQueryClient()
@@ -28,6 +29,9 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
     const folder: Record<string, Uint8Array> = {}
     // Background GIS layers saved with the project (gis/layers.json and their features).
     const gis: Record<string, Uint8Array> = {}
+    // A saved project's results (runs/) and the map as it was left (view.json).
+    let savedRuns: ResultSet[] = []
+    let view: ProjectView | null = null
     for (const f of incoming) {
       if (!/\.zip$/i.test(f.name)) {
         files.push(f)
@@ -38,9 +42,24 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
         // Drop one top folder that holds everything ("Drexel_Campus/…").
         const tops = new Set(entries.map((e) => (e.name.includes('/') ? e.name.split('/')[0] : '')))
         const strip = tops.size === 1 && !tops.has('') ? `${[...tops][0]}/` : ''
+        const named = entries.map((e) => ({ ...e, name: e.name.slice(strip.length) }))
+        const viewEntry = named.find((e) => e.name === VIEW_FILE)
+        if (viewEntry) view = readView(viewEntry.data)
+        const runs = readSavedRuns(named, view)
+        // Results next to the base model that are also a saved run come in once, as that run.
+        const runPrints = new Set(runs.flatMap((r) => (r.rptText != null ? [reportPrint(new TextEncoder().encode(r.rptText))] : [])))
+        const dupStems = new Set(
+          named.filter((e) => !e.name.includes('/') && /\.rpt$/i.test(e.name) && runPrints.has(reportPrint(e.data))).map((e) => e.name.replace(/\.rpt$/i, '').toLowerCase()),
+        )
+        savedRuns = [...savedRuns, ...runs]
         for (const e0 of entries) {
           const e = { ...e0, name: e0.name.slice(strip.length) }
           const base = e.name.split('/').pop() ?? e.name
+          if (!e.name.includes('/') && /\.(rpt|out)$/i.test(base) && dupStems.has(base.replace(/\.[^.]+$/, '').toLowerCase())) continue
+          if (!e.name.includes('/') && /\.ss2d(\.gz)?$/i.test(base)) {
+            files.push(new File([e.data as BlobPart], base))
+            continue
+          }
           if (e.name.includes('/') || (!/\.(inp|rpt|out)$/i.test(base) && !RAIN_FILE.test(base) && base !== 'saturday-swmm-review.json')) {
             // Kept with the project: scenarios, storms, versions, notes, settings. Results, LID reports
             // and other hidden run folders, GIS and source data stay out (GIS layers are added on the map).
@@ -85,7 +104,17 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
             delete folder['.saturday-swmm.json']
           }
         }
+        delete folder[MANIFEST]
         await setProjectFiles(folder)
+        // The results it was saved with, and the map as it was left.
+        if (savedRuns.length) await addResultSets(savedRuns)
+        if (view) {
+          const { run: _r, compare, ...map } = view
+          void _r
+          const p = getProject()
+          setCompareTarget(compare && p?.results.some((r) => r.id === compare) ? compare : null, 'This browser')
+          if (Object.keys(map).length) setPendingMapShare(map)
+        }
         if (gis['layers.json']) {
           try {
             const skipped = await setGisLayersFromFolder(JSON.parse(new TextDecoder().decode(gis['layers.json'])), (rel) => gis[rel])

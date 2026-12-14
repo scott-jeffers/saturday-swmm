@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**One project file that reopens exactly as you left it, online or on the desktop**
+- Saving the project (.zip) now keeps the results too: every run with its .out and .rpt, LID reports and 2D results, and the map as you left it (camera, layers, run shown, run compared with, time step). Opening the .zip again, in Saturday-SWMM Online or on the desktop, brings all of it back with no rerun. Online, Save → Include results turns them off for a smaller file, and the menu shows how big they are. The .zip is compressed (Exton 2D with two runs: 10 MB, was 30 MB uncompressed).
+- Desktop: History → Project (.zip) now includes results, site data and the map view, and Model only leaves the results out. The start page has Open project file…, which unpacks a project .zip into a new folder beside it and opens it. Pasting the path of a .zip into Open works too.
+- Each project .zip has a small manifest (saturday-swmm-project.json) that says which app saved it and what it holds. Both apps write the same layout, so a project moves between them unchanged.
+- Online, the browser is now asked to keep the app's storage when the disk runs low, so the open project isn't cleared.
+
 **Opening big models is lighter on the computer**
 - Saturday-SWMM Online keeps your project in the browser so it's there next visit. It used to write the whole project again (40+ MB for the big examples) after every change, up to two dozen times while an example opened; changes are now gathered for a moment and written once (Philadelphia citywide: 3 writes → 1, Norfolk: 24 → 4).
 - Turning a model's coordinates into map positions is about 5× faster (Philadelphia citywide: 1.8 s → 0.3 s), and the 2D mesh is prepared for the map in about half the time.
