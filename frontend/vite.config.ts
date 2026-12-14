@@ -2,7 +2,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { execSync } from 'node:child_process'
-import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
@@ -19,6 +19,33 @@ function gzipExampleFiles(dir: string) {
     if (e.isDirectory()) gzipExampleFiles(p)
     else if (/\.(inp|rpt|out)$/i.test(e.name)) writeFileSync(`${p}.gz`, gzipSync(readFileSync(p)))
   }
+}
+
+/**
+ * Each 2D example's mesh file (the .2dm its .inp names under [2D_MESH_FILE]), gzipped
+ * beside the example's .inp as <name>.2dm.gz. Taken from the desktop examples
+ * (../examples/<Folder>/<name>.2dm) at build time so the repo keeps one copy. The
+ * viewer fetches it only when a tool edits the mesh, such as 2D roughness from land cover.
+ */
+function exampleMeshFiles(dir: string) {
+  const desktop = fileURLToPath(new URL('../examples', import.meta.url))
+  const folders = existsSync(desktop) ? readdirSync(desktop, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(desktop, e.name)) : []
+  const walk = (d: string) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name)
+      if (e.isDirectory()) walk(p)
+      else if (/\.inp$/i.test(e.name)) {
+        const text = readFileSync(p, 'utf8')
+        const sec = /^\s*\[2D_MESH_FILE\][^\n]*\n((?:[^[][^\n]*\n?)*)/im.exec(text)?.[1] ?? ''
+        const ref = /^\s*FILE\s+"?([^"\r\n;]+?)"?\s*(?:;.*)?$/im.exec(sec)?.[1]?.trim()
+        const name = ref?.split(/[\\/]/).pop()
+        if (!name) continue
+        const src = folders.map((f) => join(f, name)).find((f) => existsSync(f))
+        if (src) writeFileSync(join(d, `${name}.gz`), gzipSync(readFileSync(src)))
+      }
+    }
+  }
+  walk(dir)
 }
 
 // Single source of truth for the app version: the repo-level VERSION file.
@@ -71,6 +98,7 @@ export default defineConfig(({ mode }) => ({
       apply: 'build' as const,
       closeBundle() {
         gzipExampleFiles(fileURLToPath(new URL('./dist-viewer/examples', import.meta.url)))
+        exampleMeshFiles(fileURLToPath(new URL('./dist-viewer/examples', import.meta.url)))
       },
     },
     // The viewer's example data (public/examples) and its in-browser Python

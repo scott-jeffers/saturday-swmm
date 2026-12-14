@@ -332,11 +332,11 @@ export function downloadReviewPackage() {
   save(`${stem()}-review.zip`, makeZip(files))
 }
 
-/** True when the project is more than one model file (scenarios or storms): then saving it
- *  to the computer means the project .zip, not just the open .inp. */
+/** True when the project is more than one model file (scenarios, storms or a 2D mesh file):
+ *  then saving it to the computer means the project .zip, not just the open .inp. */
 export function isFolderProject(): boolean {
   const files = Object.keys(getProject()?.projectFiles ?? {})
-  return files.includes('scenarios.json') || files.includes('graphs.json') || files.includes('profiles.json') || files.some((f) => f.startsWith('storms/'))
+  return files.includes('scenarios.json') || files.includes('graphs.json') || files.includes('profiles.json') || files.some((f) => f.startsWith('storms/') || /\.2dm$/i.test(f))
 }
 
 /** A fingerprint of the whole project folder, to tell whether the last .zip saved is still current. */

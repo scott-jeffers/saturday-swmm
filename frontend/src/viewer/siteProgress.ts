@@ -1,5 +1,5 @@
 /** What each site-data download is doing now, for the progress bars (viewer/siteData.ts reports it). */
-export type SiteTask = 'dem' | 'imp' | 'soils' | 'upload'
+export type SiteTask = 'dem' | 'imp' | 'lc' | 'soils' | 'upload'
 export type SiteProgress = { label: string; done: number; total: number | null }
 
 const progress = new Map<SiteTask, SiteProgress>()
