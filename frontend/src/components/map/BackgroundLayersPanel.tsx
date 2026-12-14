@@ -7,7 +7,8 @@
  * read here (GeoJSON, zipped shapefiles, KML/KMZ) and kept with the model.
  */
 
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp, Compass, Eye, EyeOff, Globe, Maximize2, Mountain, Paintbrush, Plus, PlusSquare, Trash2, Upload } from 'lucide-react'
 import { MapContextMenu, type MenuItem } from './MapContextMenu'
@@ -31,6 +32,7 @@ import {
   readVectorFile,
 } from '../../lib/gisSources'
 import { layerColor } from './layers/GisBackgroundLayer'
+import { placePopover } from '../../lib/placePopover'
 import { AddLayerToModelDialog } from './AddLayerToModelDialog'
 
 function needsCrs(err: unknown): boolean {
@@ -84,6 +86,7 @@ export function BackgroundLayersPanel({
   const queryClient = useQueryClient()
   const { toast } = useToast()
   const fileInput = useRef<HTMLInputElement>(null)
+  const addBtn = useRef<HTMLButtonElement>(null)
   const [crsPrompt, setCrsPrompt] = useState<{ kind: 'dem' | 'vector'; source_path: string; name: string } | null>(null)
   const [crsValue, setCrsValue] = useState(projectCrs)
   const [webOpen, setWebOpen] = useState(false)
@@ -208,6 +211,7 @@ export function BackgroundLayersPanel({
         )}
         {tree ? (
           <button
+            ref={addBtn}
             type="button"
             disabled={ingest.isPending || Boolean(busy)}
             onClick={() => setAddOpen((o) => !o)}
@@ -217,12 +221,12 @@ export function BackgroundLayersPanel({
             <Plus className="h-3.5 w-3.5" /> Add a layer…
           </button>
         ) : (
-          <Button size="sm" variant="outline" disabled={ingest.isPending || Boolean(busy)} onClick={() => setAddOpen((o) => !o)} aria-expanded={addOpen}>
+          <Button ref={addBtn} size="sm" variant="outline" disabled={ingest.isPending || Boolean(busy)} onClick={() => setAddOpen((o) => !o)} aria-expanded={addOpen}>
             <Plus className="h-3.5 w-3.5" /> Add
           </Button>
         )}
         {addOpen ? (
-          <div className={cn('absolute top-9 z-10 w-56 rounded-lg', tree ? 'left-0' : 'right-0', ' border border-border bg-elevated p-1 shadow-[var(--shadow-panel)]')} role="menu">
+          <PopoverMenu anchor={addBtn} align={tree ? 'start' : 'end'} onClose={() => setAddOpen(false)}>
             <MenuItem
               icon={<Upload className="h-3.5 w-3.5" />}
               label="File…"
@@ -246,7 +250,7 @@ export function BackgroundLayersPanel({
               </DesktopOnly>
             )}
             {extra ? <div onClick={() => setAddOpen(false)}>{extra}</div> : null}
-          </div>
+          </PopoverMenu>
         ) : null}
         <input
           ref={fileInput}
@@ -437,6 +441,79 @@ export function BackgroundLayersPanel({
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+/**
+ * A small menu drawn over everything (outside the scrolling Layers panel), placed next to
+ * its button so it is fully on screen: below, above or beside it. Closes on Escape or a
+ * click elsewhere, and follows the button when the panel scrolls.
+ */
+function PopoverMenu({
+  anchor,
+  align,
+  onClose,
+  children,
+}: {
+  anchor: React.RefObject<HTMLElement | null>
+  align: 'start' | 'end'
+  onClose: () => void
+  children: React.ReactNode
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<{ x: number; y: number; maxHeight?: number } | null>(null)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+
+  useLayoutEffect(() => {
+    const place = () => {
+      const a = anchor.current
+      const el = ref.current
+      if (!a || !el) return
+      const r = a.getBoundingClientRect()
+      const p = placePopover(r, el.offsetWidth, el.scrollHeight, window.innerWidth, window.innerHeight, { align })
+      setPos((old) => (old && old.x === p.x && old.y === p.y && old.maxHeight === p.maxHeight ? old : { x: p.x, y: p.y, maxHeight: p.maxHeight }))
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [anchor, align])
+
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      const t = e.target as Node
+      if (ref.current?.contains(t) || anchor.current?.contains(t)) return
+      closeRef.current()
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        closeRef.current()
+        anchor.current?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', down, true)
+    document.addEventListener('keydown', key, true)
+    return () => {
+      document.removeEventListener('pointerdown', down, true)
+      document.removeEventListener('keydown', key, true)
+    }
+  }, [anchor])
+
+  return createPortal(
+    <div
+      ref={ref}
+      role="menu"
+      className="fixed z-[60] w-56 overflow-y-auto rounded-lg border border-border bg-elevated p-1 shadow-[var(--shadow-panel)]"
+      style={{ left: pos?.x ?? 0, top: pos?.y ?? 0, maxHeight: pos?.maxHeight, visibility: pos ? 'visible' : 'hidden' }}
+    >
+      {children}
+    </div>,
+    document.body,
   )
 }
 

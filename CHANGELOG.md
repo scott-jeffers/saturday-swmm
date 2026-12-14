@@ -17,6 +17,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 **Fixes: choosing a coordinate system, and reopening an example with a saved spill**
 - On the map, Apply in the Coordinate system dialog now closes it. It used to stay open, so the next click (often Terrain shading in Layers) only closed the dialog and the box didn't tick.
 - Online, reopening a share link to an example with a saved spill (Norfolk's "King tide up the storm drain") over the last visit's copy of that example showed "No 2D mesh or results in this browser" on the spill card and no particles. The spill now loads once the example has finished opening.
+- In Map → Layers, the Add a layer… menu now opens where you can see all of it: below the button when there's room, otherwise above or beside it. It used to open inside the Layers panel under the button, partly hidden, so you had to scroll to reach it. It also closes on Escape or a click elsewhere.
 
 **Spill trails are easier to read**
 - Spill paths are drawn thin and see-through, so where many particles went the trails add up to a strong line and a lone straggler stays faint (they used to merge into one solid orange band that hid the particles and the creek). Each stretch is coloured by time since release, light where the spill had just been released to dark red where it got to last, with a legend on the spill card.
