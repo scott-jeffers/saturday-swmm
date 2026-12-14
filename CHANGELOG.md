@@ -9,6 +9,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Playing results on a large 2D model does about a third less work per time step: the flood surface is recoloured once per step instead of three times, and pipes, nodes and subcatchments get only their changed result values instead of the whole network being sent to the map again. Philadelphia citywide: ~450 → ~270 ms of work per step in our test browser.
 - Saturday-SWMM Online downloads the examples' .inp, .rpt and .out files gzipped. Opening Philadelphia citywide fetches 40 MB instead of 57 MB.
 - Spill tracking skips the dry part of the mesh when it updates the flow, with the same results: 1.2–1.7× faster depending on how much of the mesh is wet.
+**Fixes: choosing a coordinate system, and reopening an example with a saved spill**
+- On the map, Apply in the Coordinate system dialog now closes it. It used to stay open, so the next click (often Terrain shading in Layers) only closed the dialog and the box didn't tick.
+- Online, reopening a share link to an example with a saved spill (Norfolk's "King tide up the storm drain") over the last visit's copy of that example showed "No 2D mesh or results in this browser" on the spill card and no particles. The spill now loads once the example has finished opening.
 
 **Spill trails are easier to read**
 - Spill paths are drawn thin and see-through, so where many particles went the trails add up to a strong line and a lone straggler stays faint (they used to merge into one solid orange band that hid the particles and the creek). Each stretch is coloured by time since release, light where the spill had just been released to dark red where it got to last, with a legend on the spill card.

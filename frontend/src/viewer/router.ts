@@ -696,7 +696,6 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         // The current run's own 2D results, else the project's.
         const held = current()?.twod?.pkg ? current()!.twod! : p.twod
         const t = held?.pkg
-        if (!t) return err(404, 'No 2D mesh or results in this browser.')
         if (path === '/api/2d/spill/saved' || path === '/api/2d/spill/frames') {
           // A spill tracked on the desktop and shipped with the example, for this run.
           const prefix = SAVED_SPILLS[current()?.rptName ?? '']
@@ -715,6 +714,7 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
             buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
           return { status: 200, json: null, binary: { body: buf, headers: {} } }
         }
+        if (!t) return err(404, 'No 2D mesh or results in this browser.')
         if (path === '/api/2d/mesh') return ok(t.mesh())
         if (path === '/api/2d/boundaries') return ok({ crs: t.header.crs, geojson: { type: 'FeatureCollection', features: [] }, count: 0, bc_types: [] })
         if (path === '/api/2d/periods') return ok(t.periods())
