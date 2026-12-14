@@ -17,11 +17,18 @@ import { api } from '../api/client'
 import { cn } from '../lib/cn'
 import { IS_VIEWER } from '../lib/mode'
 import { getProject, getVersion, subscribe, type ViewerProject } from '../viewer/store'
-import { downloadProjectZip, isFolderProject, projectFingerprint, PROJECT_SAVED_KEY, standaloneInp, ZIP_GIS_PREF } from '../viewer/projectZip'
+import { downloadProjectZip, isFolderProject, projectFingerprint, PROJECT_SAVED_KEY, resultsSize, standaloneInp, ZIP_GIS_PREF, ZIP_RESULTS_PREF } from '../viewer/projectZip'
 import { setPref, usePref } from '../lib/prefs'
 import { Tooltip, useToast } from './ui'
 
 import { fingerprint } from '../lib/fingerprint'
+
+/** A size for people: 840 KB, 12 MB, 1.2 GB. */
+export function formatBytes(n: number): string {
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(n < 10 * 1024 ** 2 ? 1 : 0)} MB`
+  return `${(n / 1024 ** 3).toFixed(1)} GB`
+}
 
 const SAVED_KEY = (name: string) => `saturday-swmm.saved:${name}`
 /** The file Save writes: the model's own name, or with the scenario's name when one is open
@@ -111,8 +118,15 @@ function ViewerSave() {
     [toast],
   )
 
-  const saveZip = useCallback(() => {
-    const { missing, gisLayers } = downloadProjectZip()
+  const saveZip = useCallback(async () => {
+    let r: Awaited<ReturnType<typeof downloadProjectZip>>
+    try {
+      r = await downloadProjectZip()
+    } catch (e) {
+      toast({ title: 'The project wasn’t saved', error: e, description: (e as Error).message, tone: 'danger', key: 'save' })
+      return
+    }
+    const { missing, gisLayers, runs, bytes } = r
     setSavedMark((n) => n + 1)
     if (missing.length) {
       const list = [...new Set(missing.map((m) => m.file))]
@@ -125,10 +139,19 @@ function ViewerSave() {
       return
     }
     const layers = gisLayers ? `, ${gisLayers} background layer${gisLayers === 1 ? '' : 's'}` : ''
-    toast({ title: 'Saved the project to your computer', description: `A .zip with every scenario, storm, rain file${layers} and saved version is in your Downloads folder. Open it here again, or in the desktop app.`, tone: 'success', key: 'save' })
+    const results = runs ? `, ${runs} run${runs === 1 ? '' : 's'} of results` : ''
+    toast({
+      title: `Saved the project to your computer (${formatBytes(bytes)})`,
+      description: `A .zip with every scenario, storm, rain file${layers}${results}, saved version and the map as it is now is in your Downloads folder. Open it here again, or in the desktop app.`,
+      tone: 'success',
+      key: 'save',
+    })
   }, [toast])
   const zipGis = usePref(ZIP_GIS_PREF, '1') !== '0'
+  const zipResults = usePref(ZIP_RESULTS_PREF, '1') !== '0'
   const gisCount = p?.gisLayers?.length ?? 0
+  const runCount = p?.results.filter((r) => r.outBuf || r.rptText != null).length ?? 0
+  const resBytes = useMemo(() => resultsSize(), [version]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // A .zip saved from elsewhere (History) counts too.
   useEffect(() => {
@@ -137,7 +160,7 @@ function ViewerSave() {
     return () => window.removeEventListener('saturday-swmm-saved', on)
   }, [])
 
-  const save = useCallback((as = false) => (isFolderProject() && !as ? saveZip() : void saveInp(as)), [saveInp, saveZip])
+  const save = useCallback((as = false) => void (isFolderProject() && !as ? saveZip() : saveInp(as)), [saveInp, saveZip])
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -193,11 +216,26 @@ function ViewerSave() {
             <p className="m-0 px-2 py-1.5 text-[11.5px] leading-snug text-muted">
               Every change is kept in this browser as you make it. Saving puts a copy on your computer, to keep it safe or open it elsewhere.
             </p>
-            <DM.Item className={menuItem} onSelect={saveZip}>
+            <DM.Item className={menuItem} onSelect={() => void saveZip()}>
               <Download className="h-3.5 w-3.5 text-muted" /> Save the project (.zip)
               {folder && <span className="ml-auto text-[11px] text-muted">Ctrl+S</span>}
             </DM.Item>
-            <p className="m-0 px-2 pb-1 pl-7 text-[11px] leading-snug text-muted">Every scenario, storm, rain file and saved version, ready to run in SWMM.</p>
+            <p className="m-0 px-2 pb-1 pl-7 text-[11px] leading-snug text-muted">Every scenario, storm, rain file and saved version, and the map as you left it. Opens here or in the desktop app.</p>
+            {runCount > 0 && (
+              <DM.CheckboxItem
+                className={cn(menuItem, 'pl-7 text-[12px]')}
+                checked={zipResults}
+                onCheckedChange={(v) => setPref(ZIP_RESULTS_PREF, v ? '1' : '0')}
+                onSelect={(e) => e.preventDefault()}
+              >
+                <span className={cn('inline-flex h-3.5 w-3.5 items-center justify-center rounded border', zipResults ? 'border-accent bg-accent text-white' : 'border-border')}>
+                  <DM.ItemIndicator>
+                    <Check className="h-3 w-3" />
+                  </DM.ItemIndicator>
+                </span>
+                Include results ({runCount} run{runCount === 1 ? '' : 's'}, {formatBytes(resBytes)})
+              </DM.CheckboxItem>
+            )}
             {gisCount > 0 && (
               <DM.CheckboxItem
                 className={cn(menuItem, 'pl-7 text-[12px]')}

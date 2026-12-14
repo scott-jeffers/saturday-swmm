@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import shutil
 import zipfile
 from pathlib import Path
@@ -34,13 +35,57 @@ def test_compare_a_version_with_now(client: TestClient, tmp_path: Path) -> None:
     assert r["changes"][0]["id"] == "J1" and r["changes"][0]["object"] == "node"
 
 
-def test_project_package_leaves_results_out(client: TestClient, tmp_path: Path) -> None:
+def test_project_package_model_only(client: TestClient, tmp_path: Path) -> None:
     client.post("/api/snapshots", json={"label": "Keep me"})
-    z = zipfile.ZipFile(io.BytesIO(client.get("/api/projects/package/full").content))
+    (tmp_path / "runs" / "r1").mkdir(parents=True)
+    (tmp_path / "runs" / "r1" / "run.json").write_text('{"out": "m.out", "rpt": "m.rpt"}', encoding="utf-8")
+    z = zipfile.ZipFile(io.BytesIO(client.get("/api/projects/package/full?results=false").content))
     names = [n.split("/", 1)[1] for n in z.namelist()]
     assert "m.inp" in names and "rain.dat" in names
-    assert "m.out" not in names
+    assert "m.out" not in names and not any(n.startswith("runs/") for n in names)
     assert any(n.startswith("snapshots/") and n.endswith(".inp.z") for n in names)
+    manifest = json.loads(z.read(f"{tmp_path.name}/saturday-swmm-project.json"))
+    assert manifest["format"] == 1 and manifest["results"] is False and manifest["model"] == "m.inp"
+
+
+def test_project_package_round_trip_with_results(client: TestClient, tmp_path: Path) -> None:
+    (tmp_path / "runs" / "r1").mkdir(parents=True)
+    (tmp_path / "runs" / "r1" / "run.json").write_text('{"out": "m.out", "rpt": "m.rpt"}', encoding="utf-8")
+    (tmp_path / "runs" / "r1" / "m.out").write_bytes(b"y" * 50)
+    (tmp_path / "site-data").mkdir()
+    (tmp_path / "site-data" / "nlcd_2021_impervious.tif").write_bytes(b"II*\x00")
+    client.post("/api/projects/files", json={"filename": "view.json", "content": '{"c": [-75, 40, 14, 0, 0]}'})
+    data = client.get("/api/projects/package/full").content
+    z = zipfile.ZipFile(io.BytesIO(data))
+    names = [n.split("/", 1)[1] for n in z.namelist()]
+    assert {"m.out", "runs/r1/m.out", "runs/r1/run.json", "view.json", "site-data/nlcd_2021_impervious.tif"} <= set(names)
+    manifest = json.loads(z.read(f"{tmp_path.name}/saturday-swmm-project.json"))
+    assert manifest["results"] is True and manifest["runs"] == 1 and manifest["view"] is True and manifest["site_data"] is True
+
+    # Opening the .zip unpacks it into a new folder beside it and opens that.
+    zpath = tmp_path.parent / f"{tmp_path.name}-project.zip"
+    zpath.write_bytes(data)
+    info = client.post("/api/projects/open", json={"path": str(zpath)}).json()
+    folder = Path(info["path"])
+    assert folder.parent == tmp_path.parent and folder != tmp_path
+    assert (folder / "m.inp").read_text(encoding="utf-8") == INP
+    assert (folder / "runs" / "r1" / "m.out").read_bytes() == b"y" * 50
+    assert info["has_out"] is True
+    runs = client.get("/api/runs/archive").json()["runs"]
+    assert [r["id"] for r in runs] == ["r1"]
+
+
+def test_open_zip_never_writes_outside_its_folder(tmp_path: Path) -> None:
+    from app.services import project_bundle
+
+    zpath = tmp_path / "evil.zip"
+    with zipfile.ZipFile(zpath, "w") as z:
+        z.writestr("m.inp", INP)
+        z.writestr("../escape.txt", "no")
+        z.writestr("sub/../../escape2.txt", "no")
+    folder = project_bundle.unpack(zpath)
+    assert (folder / "m.inp").is_file()
+    assert not (tmp_path / "escape.txt").exists() and not (tmp_path / "escape2.txt").exists()
 
 
 @pytest.mark.skipif(not shutil.which("git"), reason="git not installed")

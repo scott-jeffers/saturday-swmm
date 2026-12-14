@@ -9,6 +9,7 @@ import { DesktopOnly } from '../components/DesktopOnly'
 import { GitHubTeaser } from '../components/GitHubTeaser'
 import { IS_VIEWER } from '../lib/mode'
 import { downloadProjectZip, downloadReviewPackage } from '../viewer/projectZip'
+import { saveDesktopView } from '../lib/desktopProjectView'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, type ModelSnapshot, type VersionChange } from '../api/client'
@@ -100,7 +101,7 @@ export function HistoryPage() {
           actions={
             IS_VIEWER ? (
               <>
-                <button type="button" onClick={downloadProjectZip} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-[13px] text-fg-soft hover:bg-fg/[0.05]" title="Model, scenarios, storms, rain files, background layers and named versions, without results">
+                <button type="button" onClick={() => void downloadProjectZip()} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-[13px] text-fg-soft hover:bg-fg/[0.05]" title="Everything: model, scenarios, storms, rain files, background layers, named versions, the map view and (unless turned off in the Save menu) results. Opens here again or in the desktop app">
                   <Download className="h-3.5 w-3.5" /> Project (.zip)
                 </button>
                 <button type="button" onClick={downloadReviewPackage} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-[13px] text-fg-soft hover:bg-fg/[0.05]" title="Model and results for a reviewer, who opens it at Saturday-SWMM Online (saturday-swmm.com/app)">
@@ -109,9 +110,22 @@ export function HistoryPage() {
               </>
             ) : (
             <>
-              <a href="/api/projects/package/full" className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-[13px] text-fg-soft hover:bg-fg/[0.05]" title="Model, scenarios, storms, rain files, GIS layers and named versions, without results">
+              <button
+                type="button"
+                onClick={() => void saveDesktopView().finally(() => window.location.assign('/api/projects/package/full?results=true'))}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-[13px] text-fg-soft hover:bg-fg/[0.05]"
+                title="Everything: model, scenarios, storms, rain files, GIS layers, site data, named versions, the map view and all results. Opens again with Open project, or in Saturday-SWMM Online"
+              >
                 <Download className="h-3.5 w-3.5" /> Project (.zip)
-              </a>
+              </button>
+              <button
+                type="button"
+                onClick={() => void saveDesktopView().finally(() => window.location.assign('/api/projects/package/full?results=false'))}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-[13px] text-fg-soft hover:bg-fg/[0.05]"
+                title="The same without results: smaller, and the results come back by running"
+              >
+                <Download className="h-3.5 w-3.5" /> Model only
+              </button>
               <a href="/api/projects/package" className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-[13px] text-fg-soft hover:bg-fg/[0.05]" title="Model and results for a reviewer, who opens it at Saturday-SWMM Online (saturday-swmm.com/app)">
                 <Download className="h-3.5 w-3.5" /> Review package
               </a>

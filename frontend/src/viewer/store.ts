@@ -233,6 +233,24 @@ export async function addRunResult(
   notify()
 }
 
+/** Result sets read back from a saved project (.zip): kept in the order given, with their
+ *  ids, so the run that was on screen comes back. Their .out is read when first shown. */
+export async function addResultSets(sets: ResultSet[]) {
+  if (!project || !sets.length) return
+  for (const r of sets) {
+    if (!r.twod?.buf) continue
+    try {
+      r.twod = { ...r.twod, pkg: (await readTwoDPackage(r.twod.buf)).pkg }
+    } catch {
+      r.twod = null
+    }
+  }
+  const ids = new Set(sets.map((r) => r.id))
+  project.results = [...sets, ...project.results.filter((r) => !ids.has(r.id))]
+  await save()
+  notify()
+}
+
 /** Attach LID report files to a result set (e.g. a bundled example's). */
 export async function setLidReports(id: string, reports: { name: string; text: string }[]) {
   const r = project?.results.find((x) => x.id === id)
@@ -535,8 +553,15 @@ async function idb(op: 'get' | 'put' | 'delete', value?: unknown): Promise<unkno
   }
 }
 
+let askedToPersist = false
+
 async function save() {
   if (!project) return
+  // Ask once that the browser keep this storage when the disk runs low (it may still say no).
+  if (!askedToPersist) {
+    askedToPersist = true
+    void navigator.storage?.persist?.().catch(() => false)
+  }
   const { model: _m, ...rest } = project
   void _m
   const twod = rest.twod ? { name: rest.twod.name, buf: rest.twod.buf } : null
