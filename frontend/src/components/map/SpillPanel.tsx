@@ -7,7 +7,7 @@
 import { Droplets, Loader2, X } from 'lucide-react'
 import { useState } from 'react'
 import type { SpillTraceSummary } from '../../api/client'
-import { formatDuration, SPILL_AGE_RAMP, spillShares, type SpillGroup } from '../../lib/spill'
+import { formatDuration, SPILL_AGE_RAMPS, spillAgeRamp, spillShares, type SpillGroup, type SpillRampId } from '../../lib/spill'
 import { Button } from '../ui/Button'
 import { Switch } from '../ui/Switch'
 
@@ -33,6 +33,8 @@ export function SpillPanel({
   onColorChange,
   trail = 'full',
   onTrailChange,
+  ramp = 'amber',
+  onRampChange,
   running,
   error,
   summary,
@@ -55,6 +57,9 @@ export function SpillPanel({
   /** Trails the whole way, or only the recent part while it plays (the whole way at the end). */
   trail?: 'full' | 'recent'
   onTrailChange?: (t: 'full' | 'recent') => void
+  /** The gradient for time since release, shared by the paths and the particles. */
+  ramp?: SpillRampId
+  onRampChange?: (r: SpillRampId) => void
   running: boolean
   error: string | null
   summary: SpillTraceSummary | null
@@ -71,6 +76,7 @@ export function SpillPanel({
   const times = summary?.times_sec ?? []
   const span = times.length > 1 ? times[times.length - 1]! - times[0]! : 0
   const notYet = summary != null && shares != null && shares.released === 0
+  const rampStops = spillAgeRamp(ramp)
 
   return (
     <div className="map-overlay pointer-events-auto absolute right-inset-3 top-16 z-30 w-[20rem] p-4 text-[13px]" role="region" aria-label="Spill tracking">
@@ -220,7 +226,7 @@ export function SpillPanel({
             </p>
           )}
           <div className="mt-2.5 flex items-center gap-2 text-[11px] text-muted">
-            <GroupToggle group="paths" hidden={hiddenGroups} onToggle={onToggleGroup} dot="line" label="Paths" />
+            <GroupToggle group="paths" hidden={hiddenGroups} onToggle={onToggleGroup} dot="line" ramp={rampStops} label="Paths" />
             <span className="flex-1" />
             <select
               aria-label="Show paths"
@@ -253,7 +259,23 @@ export function SpillPanel({
             const particles = color === 'age'
             if (!paths && !particles) return null
             const what = paths && particles ? 'Paths and particles' : paths ? 'Paths' : 'Particles'
-            return <AgeRamp colors={SPILL_AGE_RAMP} label={`${what}, by time since release`} span={span} />
+            // The label is short so the gradient picker fits beside it; the full wording is its tooltip.
+            return (
+              <AgeRamp colors={rampStops} label="Time since release" title={`${what}, by time since release`} span={span}>
+                <select
+                  aria-label="Time since release colours"
+                  className="h-6 rounded-md border border-border-strong bg-elevated px-1 text-[11px] text-fg"
+                  value={ramp}
+                  onChange={(e) => onRampChange?.(e.target.value as SpillRampId)}
+                >
+                  {SPILL_AGE_RAMPS.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              </AgeRamp>
+            )
           })()}
           <p className="mb-0 mt-2 text-[11px] text-muted">Play or scrub the time slider to watch it move. Click a dot to hide or show that group.</p>
         </div>
@@ -263,10 +285,15 @@ export function SpillPanel({
 }
 
 /** A colour ramp for time since release, with its ends labelled. */
-function AgeRamp({ colors, label, span }: { colors: readonly string[]; label?: string; span: number }) {
+function AgeRamp({ colors, label, title, span, children }: { colors: readonly string[]; label?: string; title?: string; span: number; children?: React.ReactNode }) {
   return (
-    <div className="mt-1.5 text-[11px] text-muted">
-      {label && <div className="mb-0.5">{label}</div>}
+    <div className="mt-1.5 text-[11px] text-muted" title={title}>
+      {(label || children) && (
+        <div className="mb-1 flex items-center gap-2">
+          <span className="flex-1">{label}</span>
+          {children}
+        </div>
+      )}
       <div className="h-2 rounded-sm" style={{ background: `linear-gradient(to right, ${colors.join(', ')})` }} />
       <div className="mt-0.5 flex justify-between">
         <span>Just released</span>
@@ -282,6 +309,7 @@ function GroupToggle({
   hidden,
   onToggle,
   dot,
+  ramp,
   label,
 }: {
   group: SpillGroup
@@ -289,6 +317,8 @@ function GroupToggle({
   onToggle?: (g: SpillGroup) => void
   /** A Tailwind background class for a dot, or 'line' for the paths swatch. */
   dot: string
+  /** The paths' gradient, for the 'line' swatch. */
+  ramp?: readonly string[]
   label: string
 }) {
   const off = hidden?.has(group) ?? false
@@ -303,7 +333,7 @@ function GroupToggle({
       {dot === 'line' ? (
         <span
           className={`inline-block h-0.5 w-3 rounded ${off ? 'bg-muted' : ''}`}
-          style={off ? undefined : { background: `linear-gradient(to right, ${SPILL_AGE_RAMP.join(', ')})` }}
+          style={off ? undefined : { background: `linear-gradient(to right, ${(ramp ?? []).join(', ')})` }}
         />
       ) : (
         <span className={`inline-block h-2 w-2 rounded-full ${off ? 'border border-muted bg-transparent' : dot}`} />

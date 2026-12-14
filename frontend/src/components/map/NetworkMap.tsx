@@ -14,6 +14,9 @@ import { api } from '../../api/client'
 import maplibregl, { type GeoJSONSource, type Map as MapLibreMap } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { SPILL_AGE_RAMP } from '../../lib/spill'
+
+const ageColor = (stops: readonly string[]) =>
+  ['interpolate', ['linear'], ['get', 'age'], ...stops.flatMap((c, i) => [i / (stops.length - 1), c])] as maplibregl.ExpressionSpecification
 import { FLOW_SHARE_RAMP, FLOW_TIME_RAMP } from './FlowSharePanel'
 import { flowShareFeatures, type FlowShareLink } from '../../lib/flowShare'
 import { GLYPHS_URL } from '../../lib/gisSources'
@@ -221,6 +224,8 @@ interface NetworkMapProps {
     paths: GeoJSON.FeatureCollection
     release: [number, number][]
     color?: 'where' | 'age'
+    /** Gradient for time since release (paths, and particles coloured by age). */
+    ramp?: readonly string[]
     /** How see-through each trail is (overlaps add up). */
     pathOpacity?: number
   } | null
@@ -3910,7 +3915,7 @@ export function NetworkMap({
           source: 'spill-paths',
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
-            'line-color': ['interpolate', ['linear'], ['get', 'age'], ...SPILL_AGE_RAMP.flatMap((c, i) => [i / (SPILL_AGE_RAMP.length - 1), c])] as maplibregl.ExpressionSpecification,
+            'line-color': ageColor(SPILL_AGE_RAMP),
             'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.5, 17, 1.4],
             'line-opacity': 0.15,
           },
@@ -3945,9 +3950,10 @@ export function NetworkMap({
         const ids = map.getStyle().layers.map((l) => l.id)
         if (ids[ids.length - 1] !== 'spill-release') for (const id of ['spill-particles', 'spill-release']) map.moveLayer(id)
       }
-      // Colour by where each particle is, or by time since release (the paths' ramp: amber just released, dark red oldest).
+      // Colour by where each particle is, or by time since release (the same gradient as the paths).
       const byState = ['match', ['get', 'state'], 2, '#92400e', 6, '#8b5cf6', '#f97316']
-      const byAge = ['interpolate', ['linear'], ['get', 'age'], ...SPILL_AGE_RAMP.flatMap((c, i) => [i / (SPILL_AGE_RAMP.length - 1), c])]
+      const byAge = ageColor(spill?.ramp ?? SPILL_AGE_RAMP)
+      map.setPaintProperty('spill-paths', 'line-color', byAge)
       map.setPaintProperty('spill-particles', 'circle-color', (spill?.color === 'age' ? byAge : byState) as maplibregl.ExpressionSpecification)
       map.setPaintProperty('spill-paths', 'line-opacity', spill?.pathOpacity ?? 0.15)
       ;(map.getSource('spill-paths') as GeoJSONSource).setData(spill?.paths ?? empty)
