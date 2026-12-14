@@ -930,6 +930,10 @@ export interface GisLayer {
   fields?: string[]
   /** Browser viewer: the layer's features (no server to fetch them from). */
   data?: FeatureCollection
+  /** Browser viewer, DEM layers: their files inside the project's gis/ folder (the desktop's layers.json fields). */
+  preview_rel?: string
+  bounds_rel?: string
+  source_rel?: string
 }
 
 export type ImportFeaturesResult = {
@@ -1332,6 +1336,8 @@ export const api = {
     request<T>(`/api/model/tools/${tool}`, { method: 'POST', body: JSON.stringify(body) }),
   siteDem: (resolution_m: number) =>
     request<{ file: string; width: number; height: number; vertical_unit: string; note: string | null }>('/api/site-data/dem', { method: 'POST', body: JSON.stringify({ resolution_m }) }),
+  /** Online only: how big the DEM would be at each cell size, and which the browser can take. */
+  siteDemSizes: () => request<{ sizes: { resolution_m: number; width: number; height: number; mb: number; ok: boolean }[]; area_km2: number }>('/api/site-data/dem/sizes'),
   siteImpervious: (download: boolean) =>
     request<SiteImpervious>('/api/site-data/impervious', download ? { method: 'POST' } : undefined),
   siteImperviousApply: (ids?: string[]) => request<{ changed: string[] }>('/api/site-data/impervious/apply', { method: 'POST', body: JSON.stringify({ ids: ids ?? null }) }),

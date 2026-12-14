@@ -10,7 +10,7 @@ import { fingerprint } from '../lib/fingerprint'
 import { buildProfile, getObject, networkPayload, NotFound, simulationWindow } from './inp'
 import { OutError } from './out'
 import { parseReport, summarize } from './rpt'
-import { addGisVectorLayer, addGisWebLayer, getProject, makeCurrent, outOf, patchGisLayer, removeGisLayer, removeResult, setCrs, setProjectFile, updateResult, type ResultSet } from './store'
+import { addGisVectorLayer, addGisWebLayer, getProject, gisPreviewPng, makeCurrent, outOf, patchGisLayer, removeGisLayer, removeResult, setCrs, setProjectFile, updateResult, type ResultSet } from './store'
 import type { FeatureCollection } from 'geojson'
 import type { GisWebSource } from '../api/client'
 import T from './tables.json'
@@ -893,6 +893,31 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         await showResultsFor(q2?.scenario?.id ?? 'base', q2?.storm?.id ?? 'model')
       }
       return r
+    }
+    // A DEM layer's hillshade, drawn by the map as an image.
+    if (p && method === 'GET' && seg[0] === 'gis' && seg[1] === 'preview' && seg[3] === 'hillshade.png') {
+      const png = gisPreviewPng(seg[2]!)
+      if (!png) return err(404, 'Preview not found')
+      return { status: 200, json: null, binary: { body: png.slice().buffer as ArrayBuffer, headers: { 'Content-Type': 'image/png' } } }
+    }
+    // Site data (US): downloaded by the page from USGS, MRLC and USDA (viewer/siteData.ts).
+    if (p && seg[0] === 'site-data') {
+      const sd = await import('./siteData')
+      const ids = (body as { ids?: string[] | null } | null)?.ids ?? null
+      const sub = seg.slice(1).join('/')
+      try {
+        if (method === 'GET' && sub === 'dem/sizes') return ok(await sd.demSizes())
+        if (method === 'POST' && sub === 'dem') return ok(await sd.downloadDem(Number((body as { resolution_m?: number })?.resolution_m ?? 3)))
+        if (sub === 'impervious') return ok(method === 'POST' ? await sd.downloadImpervious() : await sd.imperviousSummary())
+        if (method === 'POST' && sub === 'impervious/apply') return ok(await sd.applyImpervious(ids))
+        if (sub === 'soils') return ok(method === 'POST' ? await sd.downloadSoils() : await sd.soilsSummary())
+        if (method === 'POST' && sub === 'soils/apply') return ok(await sd.applySoils(ids))
+      } catch (e) {
+        if (e instanceof sd.SiteError) return err(e.status, e.message)
+        throw e
+      }
+      // 2D roughness from land cover edits the 2D mesh, which only the desktop app holds and runs.
+      return err(501, DESKTOP_ONLY)
     }
     // Pages that open the project first (the desktop needs it): here it is always open.
     if (method === 'POST' && path === '/api/projects/open' && p) return ok(projectInfo())

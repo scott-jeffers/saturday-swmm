@@ -9,6 +9,7 @@
  * and after a call the model is read back into the store.
  */
 import { baseInpText, getProject, RAIN_FILE, setFromBackend } from '../store'
+import { isSiteFile } from '../siteStore'
 
 type Res = { status: number; body: string; ctype: string }
 let worker: Worker | null = null
@@ -82,7 +83,8 @@ async function sync(): Promise<void> {
   // The whole folder as saved in this browser (scenarios, restore points, storms…), then
   // the open model on top: the base .inp, or the scenario's when one is open.
   const active = p.activeInp ?? p.inpName
-  const kept = fresh ? Object.entries(p.projectFiles ?? {}).map(([path, data]) => ({ path: `${ROOT}/${path}`, data })) : []
+  // Site data and DEM rasters stay out: the editor never reads them and they can be tens of MB.
+  const kept = fresh ? Object.entries(p.projectFiles ?? {}).filter(([path]) => !isSiteFile(path)).map(([path, data]) => ({ path: `${ROOT}/${path}`, data })) : []
   // A scenario open in a project that lost its base copy (saved before it was kept): put
   // the base back from what the scenarios remember, so the editor can open the folder.
   const base = fresh && active !== p.inpName && !p.projectFiles?.[p.inpName] ? baseInpText(p) : null

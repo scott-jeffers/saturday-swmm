@@ -95,3 +95,20 @@ def test_nlcd_mean_counts_zero_percent_cells(tmp_path: Path):
         assert cells == 100 and abs(mean - 40.0) < 1e-6
         # a sliver smaller than a cell still gets a value
         assert nlcd_mean(src, box(10, 10, 20, 20)) is not None
+
+
+def test_site_values_write_precomputed_values(tmp_path: Path):
+    """Saturday-SWMM Online works the values out in the page and only asks the editor to write them."""
+    c, _proj = _open(tmp_path)
+    r = c.post("/api/model/site-values", json={"section": "SUBCATCHMENTS", "values": {"S1": {"4": "42.5"}}, "label": "Set % impervious from NLCD for 1 subcatchments"}, headers=H)
+    assert r.status_code == 200, r.text
+    assert r.json()["changed"] == ["S1"]
+    rows = c.get("/api/model/sections/SUBCATCHMENTS").json()["rows"]
+    assert next(x for x in rows if x["values"][0] == "S1")["values"][4] == "42.5"
+    assert c.get("/api/edits").json()["undo"][0].startswith("Set % impervious from NLCD")
+    r = c.post("/api/model/site-values", json={"section": "INFILTRATION", "values": {"S1": {"1": "3", "2": "0.1", "3": "4", "4": "7", "5": "0"}}, "width": 6}, headers=H)
+    assert r.status_code == 200, r.text
+    bad = c.post("/api/model/site-values", json={"section": "CONDUITS", "values": {"C1": {"1": "x"}}}, headers=H)
+    assert bad.status_code == 422
+    bad = c.post("/api/model/site-values", json={"section": "SUBCATCHMENTS", "values": {"S1": {"4": "1 ; x"}}}, headers=H)
+    assert bad.status_code == 422
