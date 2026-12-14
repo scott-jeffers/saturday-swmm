@@ -50,6 +50,11 @@ function stopsFor(css?: readonly { t: number; c: string }[]): Stops {
   return s
 }
 
+/** The colour stops depthToRgba uses (0–1 channels), for the shader that colours on the graphics chip. */
+export function rampStops(palette?: readonly { t: number; c: string }[]): readonly { t: number; c: readonly [number, number, number, number] }[] {
+  return stopsFor(palette)
+}
+
 function lerp(
   a: [number, number, number, number],
   b: [number, number, number, number],
