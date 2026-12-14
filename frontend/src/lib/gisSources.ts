@@ -85,34 +85,59 @@ export function layerNameFromUrl(url: string) {
 /**
  * Features of an ArcGIS feature layer, in lon/lat, optionally within a
  * lon/lat box. Pages through the service up to `max` features.
+ *
+ * Coordinates come rounded to 6 decimals (about 10 cm). Some services (FEMA's
+ * flood zones) fail with a server error when a page of detailed polygons is
+ * too big: then pages get smaller and the shapes are simplified to about a
+ * metre, which is plenty for a background layer.
  */
 export async function fetchArcgisFeatures(
   url: string,
   bbox?: [number, number, number, number],
   max = 10000,
-): Promise<{ fc: FeatureCollection; truncated: boolean }> {
+  fetchFn: typeof fetch = (...a) => fetch(...a),
+): Promise<{ fc: FeatureCollection; truncated: boolean; simplified: boolean }> {
   const base = url.trim().replace(/\?.*$/, '').replace(/\/+$/, '')
   const features: Feature[] = []
   let offset = 0
   let truncated = false
+  let simplified = false
+  let pageSize = 2000
   for (;;) {
     const q = new URLSearchParams({
       where: '1=1',
       outFields: '*',
       outSR: '4326',
       f: 'geojson',
+      geometryPrecision: '6',
       resultOffset: String(offset),
-      resultRecordCount: '2000',
+      resultRecordCount: String(pageSize),
     })
+    if (simplified) q.set('maxAllowableOffset', '0.00001')
     if (bbox) {
       q.set('geometry', bbox.join(','))
       q.set('geometryType', 'esriGeometryEnvelope')
       q.set('inSR', '4326')
       q.set('spatialRel', 'esriSpatialRelIntersects')
     }
-    const r = await fetch(`${base}/query?${q}`)
+    const r = await fetchFn(`${base}/query?${q}`)
+    let j: (FeatureCollection & { error?: { code?: number; message?: string }; properties?: { exceededTransferLimit?: boolean }; exceededTransferLimit?: boolean }) | null = null
+    if (r.ok) {
+      try {
+        j = await r.json()
+      } catch {
+        j = null
+      }
+    }
+    const failed = !r.ok || !j || (j.error && (j.error.code == null || j.error.code >= 500))
+    if (failed && (!simplified || pageSize > 100)) {
+      // Too much at once for the server: simplify, then ask for fewer at a time.
+      if (!simplified) simplified = true
+      else pageSize = Math.max(100, Math.floor(pageSize / 4))
+      continue
+    }
     if (!r.ok) throw new Error(`The service answered ${r.status}`)
-    const j = (await r.json()) as FeatureCollection & { error?: { message?: string }; properties?: { exceededTransferLimit?: boolean }; exceededTransferLimit?: boolean }
+    if (!j) throw new Error('The service didn’t send features (is this a feature layer address?)')
     if (j.error) throw new Error(j.error.message || 'The service returned an error')
     const page = (j.features ?? []).filter((f) => f.geometry)
     features.push(...page)
@@ -124,7 +149,67 @@ export async function fetchArcgisFeatures(
     }
     offset += page.length
   }
-  return { fc: { type: 'FeatureCollection', features }, truncated }
+  return { fc: { type: 'FeatureCollection', features }, truncated, simplified }
+}
+
+/**
+ * Whether an ArcGIS map or image service answers at this address. A service
+ * that says it doesn't exist (or isn't a map/image service) gets a message;
+ * a service that can't be asked (blocked from the browser) is given the benefit
+ * of the doubt, since its images may still load.
+ */
+export async function checkArcgisService(url: string, fetchFn: typeof fetch = (...a) => fetch(...a)): Promise<string | null> {
+  const base = url.trim().replace(/\?.*$/, '').replace(/\/+$/, '')
+  if (!/\/(MapServer|ImageServer)$/i.test(base)) {
+    if (/\/FeatureServer$/i.test(base)) return 'Add a layer of the feature service: end the address with /FeatureServer/0 (or another layer number)'
+    return 'An ArcGIS address should end in /MapServer, /ImageServer or a feature layer such as /FeatureServer/0'
+  }
+  let j: { error?: { code?: number; message?: string; details?: string[] } } | null
+  try {
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), 8000)
+    const r = await fetchFn(`${base}?f=json`, { signal: ctl.signal }).finally(() => clearTimeout(timer))
+    if (r.status === 404) return 'No service at this address (the server answered 404)'
+    if (!r.ok) return null
+    j = await r.json()
+  } catch {
+    return null
+  }
+  if (j?.error) {
+    const why = [j.error.message, ...(j.error.details ?? [])].filter(Boolean).join(' ')
+    return /not found|does not exist/i.test(why) ? 'No service at this address: check the folder and service name' : `The service answered: ${why || 'an error'}`
+  }
+  return null
+}
+
+/** Layer names a WMS server offers, from its GetCapabilities document (named layers only). */
+export function wmsLayersFromCapabilities(xml: string): { name: string; title: string }[] {
+  const doc = new DOMParser().parseFromString(xml, 'text/xml')
+  const out: { name: string; title: string }[] = []
+  for (const layer of Array.from(doc.getElementsByTagName('*')).filter((e) => e.localName === 'Layer')) {
+    const own = (tag: string) => Array.from(layer.children).find((c) => c.localName === tag)?.textContent?.trim() ?? ''
+    const name = own('Name')
+    if (name) out.push({ name, title: own('Title') || name })
+  }
+  return out
+}
+
+/** Ask a WMS server which layers it has. Null when it can't be asked from the browser. */
+export async function fetchWmsLayers(url: string, fetchFn: typeof fetch = (...a) => fetch(...a)): Promise<{ name: string; title: string }[] | null> {
+  const base = url.trim().split('?')[0]!
+  const q = new URLSearchParams(url.includes('?') ? url.slice(url.indexOf('?') + 1) : '')
+  const keep = [...q.entries()].filter(([k]) => !/^(service|request|version|layers|styles|format|transparent|width|height|bbox|srs|crs)$/i.test(k))
+  const params = new URLSearchParams([...keep, ['SERVICE', 'WMS'], ['REQUEST', 'GetCapabilities']])
+  try {
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), 10000)
+    const r = await fetchFn(`${base}?${params}`, { signal: ctl.signal }).finally(() => clearTimeout(timer))
+    if (!r.ok) return null
+    const layers = wmsLayersFromCapabilities(await r.text())
+    return layers.length ? layers : null
+  } catch {
+    return null
+  }
 }
 
 // --------------------------------------------------------------------- files
@@ -210,10 +295,34 @@ export async function toLonLat(
   }
 }
 
+/** Parse an XML file (KML, GPX), saying so plainly when it isn't one. */
+function parseXml(text: string, what: 'KML' | 'GPX'): Document {
+  const doc = new DOMParser().parseFromString(text, 'text/xml')
+  const root = doc.documentElement?.localName?.toLowerCase()
+  if (!text.trim() || doc.getElementsByTagName('parsererror').length || root !== what.toLowerCase()) {
+    throw new Error(`This isn’t a ${what} file${root && root !== 'parsererror' && root !== what.toLowerCase() ? ` (it’s ${root === 'html' ? 'a web page' : `<${root}>`})` : ''}`)
+  }
+  return doc
+}
+
 async function kmlToGeoJson(text: string): Promise<FeatureCollection> {
   const { kml } = await import('@tmcw/togeojson')
-  const doc = new DOMParser().parseFromString(text, 'text/xml')
-  return kml(doc) as FeatureCollection
+  return kml(parseXml(text, 'KML')) as FeatureCollection
+}
+
+function parseGeoJson(text: string): FeatureCollection {
+  let j: { type?: unknown; features?: unknown }
+  try {
+    j = JSON.parse(text.replace(/^\uFEFF/, '')) as { type?: unknown; features?: unknown }
+  } catch (e) {
+    const cut = /unexpected end|unterminated/i.test((e as Error).message)
+    throw new Error(cut ? 'This GeoJSON file is cut off (it ends part-way through): download or export it again' : 'This isn’t a GeoJSON file (it isn’t valid JSON)')
+  }
+  if (!j || typeof j !== 'object') throw new Error('This isn’t a GeoJSON file')
+  if (j.type === 'FeatureCollection') return { ...(j as FeatureCollection), features: Array.isArray(j.features) ? (j.features as Feature[]) : [] }
+  if (j.type === 'Feature') return { type: 'FeatureCollection', features: [j as Feature] }
+  if (typeof j.type === 'string' && 'coordinates' in j) return { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: j as unknown as Geometry }] }
+  throw new Error('This JSON file isn’t GeoJSON (no features in it)')
 }
 
 /** Read a vector file in the browser. Returns one or more named layers in lon/lat. */
@@ -221,14 +330,12 @@ export async function readVectorFile(file: File, fallbackCrs?: string | null): P
   const stem = file.name.replace(/\.[^.]+$/, '')
   const ext = file.name.toLowerCase().split('.').pop() ?? ''
   if (ext === 'geojson' || ext === 'json') {
-    const j = JSON.parse(await file.text()) as FeatureCollection | Feature
-    const fc: FeatureCollection = j.type === 'FeatureCollection' ? j : { type: 'FeatureCollection', features: [j as Feature] }
-    return [{ name: stem, ...(await toLonLat(fc, fallbackCrs)) }]
+    return [{ name: stem, ...(await toLonLat(parseGeoJson(await file.text()), fallbackCrs)) }]
   }
   if (ext === 'kml') return [{ name: stem, fc: await kmlToGeoJson(await file.text()) }]
   if (ext === 'gpx') {
     const { gpx } = await import('@tmcw/togeojson')
-    return [{ name: stem, fc: gpx(new DOMParser().parseFromString(await file.text(), 'text/xml')) as FeatureCollection }]
+    return [{ name: stem, fc: gpx(parseXml(await file.text(), 'GPX')) as FeatureCollection }]
   }
   if (ext === 'dxf') {
     // CAD drawings carry no coordinate system: they are read as the project's.
@@ -243,7 +350,9 @@ export async function readVectorFile(file: File, fallbackCrs?: string | null): P
   if (ext === 'kmz' || ext === 'zip') {
     const buf = await file.arrayBuffer()
     const { unzip } = await import('./unzip')
-    const files = await unzip(buf)
+    const files = await unzip(buf).catch((e: Error) => {
+      throw new Error(`This isn’t a readable zip file (${e.message.toLowerCase()})`)
+    })
     const entries = Object.fromEntries(files.map((f) => [f.name, f.data]))
     const strFromU8 = (u: Uint8Array) => new TextDecoder().decode(u)
     const names = Object.keys(entries).filter((n) => !n.startsWith('__MACOSX') && !/(^|\/)\./.test(n))
@@ -251,7 +360,7 @@ export async function readVectorFile(file: File, fallbackCrs?: string | null): P
     if (kmlName) return [{ name: stem, fc: await kmlToGeoJson(strFromU8(entries[kmlName]!)) }]
     const gj = names.find((n) => /\.(geo)?json$/i.test(n))
     if (gj && !names.some((n) => n.toLowerCase().endsWith('.shp'))) {
-      return [{ name: stem, ...(await toLonLat(JSON.parse(strFromU8(entries[gj]!)) as FeatureCollection, fallbackCrs)) }]
+      return [{ name: stem, ...(await toLonLat(parseGeoJson(strFromU8(entries[gj]!)), fallbackCrs)) }]
     }
     if (names.some((n) => n.toLowerCase().endsWith('.shp'))) {
       const shp = (await import('shpjs')).default

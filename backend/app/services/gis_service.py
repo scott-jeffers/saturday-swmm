@@ -58,6 +58,52 @@ def _normalize_epsg(crs: Optional[str]) -> Optional[str]:
     return s
 
 
+_GDAL_PATH_RE = re.compile(r"^\S*[\\/]\S+\.(?:cpp|c|h)(?:, \d+)?:\s*")
+
+
+def _read_error(path: Path, exc: Exception) -> HTTPException:
+    """A read failure as a 400 the user can act on (not a bare 500)."""
+    msg = _GDAL_PATH_RE.sub("", str(exc).strip())
+    # The file was copied into the project under an internal name: don't show that path.
+    msg = re.sub(r"'?\S*" + re.escape(path.name) + r"'?\s*", "", msg).strip(" :") or type(exc).__name__
+    suffix = path.suffix.lower()
+    if suffix == ".shp":
+        missing = [ext for ext in (".shx", ".dbf") if not any(path.with_suffix(e).exists() for e in (ext, ext.upper()))]
+        if missing:
+            return HTTPException(status_code=400, detail=f"The shapefile needs its {' and '.join(missing)} file next to it (and its .prj)")
+    if suffix in (".geojson", ".json"):
+        return HTTPException(status_code=400, detail=f"This isn't valid GeoJSON (the file may be cut off or not GeoJSON at all): {msg[:160]}")
+    if suffix in (".kml", ".gpx", ".gml"):
+        return HTTPException(status_code=400, detail=f"This isn't a readable {suffix[1:].upper()} file: {msg[:160]}")
+    return HTTPException(status_code=400, detail=f"Couldn't read {path.name}: {msg[:200]}")
+
+
+def _strip_dxf_entities(text: str, kinds: set[str]) -> tuple[str, int]:
+    """Drop whole entities (e.g. SPLINE) from an ASCII DXF; GDAL gives up on some of them."""
+    lines = text.splitlines()
+    out: list[str] = []
+    dropped = 0
+    skipping = False
+    for i in range(0, len(lines) - 1, 2):
+        code, value = lines[i], lines[i + 1]
+        if code.strip() == "0":
+            skipping = value.strip().upper() in kinds
+            dropped += int(skipping)
+        if not skipping:
+            out += [code, value]
+    return "\n".join(out) + "\n", dropped
+
+
+def _datasets_in(folder: Path) -> list[Path]:
+    """Readable datasets in an unzipped archive, shapefiles first (any letter case)."""
+    files = [p for p in sorted(folder.rglob("*")) if p.is_file() and not p.name.startswith(".") and "__MACOSX" not in p.parts]
+    by_ext = lambda *exts: [p for p in files if p.suffix.lower() in exts]  # noqa: E731
+    shps = by_ext(".shp")
+    if shps:
+        return shps
+    return by_ext(".gpkg", ".kml", ".fgb", ".gml") + by_ext(".geojson", ".json")
+
+
 class GisService:
     def project_crs(self) -> str:
         try:
@@ -509,7 +555,7 @@ class GisService:
         if suffix not in VECTOR_SUFFIXES:
             raise HTTPException(
                 status_code=400,
-                detail="Unsupported vector file. Use a shapefile (.shp or .zip), GeoJSON, GeoPackage, KML/KMZ, FlatGeobuf or GML.",
+                detail="Unsupported file. Use a shapefile (.shp or .zip), GeoJSON, GeoPackage, KML/KMZ, GPX, CAD (DXF), FlatGeobuf, GML or MapInfo.",
             )
         # Copy the original into the project; a .shp brings its sidecar files.
         if suffix == ".shp":
@@ -522,25 +568,31 @@ class GisService:
 
         work_path = dest_source
         tmp_dir: Optional[tempfile.TemporaryDirectory[str]] = None
+        more: list[Path] = []
+        notes: list[str] = []
         try:
             if suffix in (".zip", ".kmz"):
                 tmp_dir = tempfile.TemporaryDirectory(prefix="swmm_vec_")
-                with zipfile.ZipFile(dest_source, "r") as zf:
-                    zf.extractall(tmp_dir.name)
-                inside = [
-                    p
-                    for ext in (".shp", ".gpkg", ".geojson", ".json", ".kml", ".fgb", ".gml")
-                    for p in sorted(Path(tmp_dir.name).rglob(f"*{ext}"))
-                    if not p.name.startswith(".")
-                ]
+                try:
+                    with zipfile.ZipFile(dest_source, "r") as zf:
+                        zf.extractall(tmp_dir.name)
+                except (zipfile.BadZipFile, OSError) as exc:
+                    raise HTTPException(status_code=400, detail=f"This isn't a readable zip file ({exc})") from exc
+                inside = _datasets_in(Path(tmp_dir.name))
                 if not inside:
                     raise HTTPException(
                         status_code=400,
                         detail="The archive has no shapefile, GeoPackage, GeoJSON or KML in it",
                     )
-                work_path = inside[0]
+                work_path, more = inside[0], inside[1:]
+                if more:
+                    # Several datasets: each becomes a layer named after itself.
+                    layer_name = work_path.stem
 
-            info = pyogrio.read_info(str(work_path))
+            try:
+                info = pyogrio.read_info(str(work_path))
+            except Exception as exc:  # noqa: BLE001
+                raise _read_error(work_path, exc) from exc
             detected = None
             crs_meta = info.get("crs")
             if crs_meta:
@@ -566,6 +618,19 @@ class GisService:
             # Prefer geopandas path; fall back to pyogrio.raw
             geometries: list[Any] = []
             props_list: list[dict[str, Any]] = []
+            if work_path.suffix.lower() == ".dxf":
+                # GDAL stops at the first SPLINE it can't follow (fit-point splines):
+                # read the drawing without them rather than not at all.
+                try:
+                    pyogrio.read_dataframe(str(work_path))
+                except Exception:  # noqa: BLE001
+                    text = work_path.read_text(encoding="utf-8", errors="replace")
+                    cleaned, dropped = _strip_dxf_entities(text, {"SPLINE"})
+                    if dropped:
+                        tmp_dir = tmp_dir or tempfile.TemporaryDirectory(prefix="swmm_vec_")
+                        work_path = Path(tmp_dir.name) / work_path.name
+                        work_path.write_text(cleaned, encoding="utf-8")
+                        notes.append(f"Skipped {dropped} spline{'s' if dropped != 1 else ''} the drawing reader couldn't follow.")
             try:
                 if work_path.suffix.lower() == ".gpx":
                     # GPX holds waypoints, routes and tracks as separate layers: read
@@ -583,11 +648,14 @@ class GisService:
                     geometries = list(gdf.geometry)
                     records = gdf.drop(columns=["geometry"], errors="ignore")
                     props_list = records.to_dict(orient="records")
-            except Exception:
+            except Exception as first_exc:
                 from pyogrio.raw import read as raw_read
                 from shapely import from_wkb
 
-                meta, arrs = raw_read(str(work_path))
+                try:
+                    meta, arrs = raw_read(str(work_path))
+                except Exception as exc:  # noqa: BLE001
+                    raise _read_error(work_path, exc) from first_exc
                 # Last array is typically geometry WKB
                 geom_arr = arrs[-1]
                 geometries = [
@@ -604,6 +672,17 @@ class GisService:
                             pass
                     props_list.append(props)
 
+            if forced is None and in_crs == "EPSG:4326" and work_path.suffix.lower() in (".geojson", ".json"):
+                # GeoJSON is lon/lat by definition, but files written in State Plane or
+                # UTM without a "crs" member are common: read those as the project's.
+                import shapely  # noqa: PLC0415
+
+                live = [g for g in geometries if g is not None and not g.is_empty]
+                if live:
+                    x0, y0, x1, y1 = shapely.total_bounds(live)
+                    if min(x0, y0) < -180 or x1 > 180 or y1 > 90 or y0 < -90:
+                        in_crs = project_crs
+                        notes.append(f"No coordinate system in the file; read as the project's ({project_crs}).")
             to_project = Transformer.from_crs(in_crs, project_crs, always_xy=True)
             to_wgs = Transformer.from_crs(project_crs, "EPSG:4326", always_xy=True)
 
@@ -700,6 +779,18 @@ class GisService:
             if not features:
                 raise HTTPException(status_code=400, detail="No geometries found in this file")
 
+            # The archive's other datasets become layers of their own.
+            added = []
+            for other in more:
+                try:
+                    added.append(self.ingest_vector(str(other), name=other.stem, source_crs=source_crs)["name"])
+                except (HTTPException, NeedsCrsError) as exc:
+                    why = exc.detail if isinstance(exc, HTTPException) else exc.message
+                    notes.append(f"Couldn't add {other.name}: {why}.")
+            if added:
+                notes.append(f"Also added {', '.join(added)} from the same archive.")
+            warning = " ".join([*notes, *([warning] if warning else [])]) or None
+
             fc = {"type": "FeatureCollection", "features": features}
             preview_geojson.write_text(
                 json.dumps(finite_json(fc)), encoding="utf-8", newline="\n"
@@ -744,6 +835,15 @@ class GisService:
             man["layers"].append(entry)
             self._write_manifest(man)
             return self._layer_to_api(entry)
+        except BaseException:
+            # Don't leave the copied file behind in the project for a layer that wasn't added.
+            if dest_source.parent.name == layer_id:
+                shutil.rmtree(dest_source.parent, ignore_errors=True)
+            else:
+                dest_source.unlink(missing_ok=True)
+            for leftover in (preview_geojson, meta_json):
+                leftover.unlink(missing_ok=True)
+            raise
         finally:
             if tmp_dir is not None:
                 tmp_dir.cleanup()
