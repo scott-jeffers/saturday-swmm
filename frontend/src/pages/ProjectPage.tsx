@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileText, FolderOpen, FolderPlus, Map as MapIcon, X } from 'lucide-react'
+import { FileArchive, FileText, GitPullRequest, FolderOpen, FolderPlus, Map as MapIcon, X } from 'lucide-react'
 import { openNewModel } from '../lib/newModel'
 import { api, type ProjectInfo } from '../api/client'
 import { SystemStatusCard } from '../components/SystemStatusCard'
 import { Button, useToast } from '../components/ui'
 import { noteModelOpened } from '../lib/modelOpen'
+import { applyDesktopView } from '../lib/desktopProjectView'
+import { openGitHubDialog } from '../lib/githubProject'
 import { invalidateProjectQueries } from '../lib/projectQueries'
 import { forgetProject, readRecentProjects, rememberProject, timeAgo } from '../lib/recentProjects'
 
@@ -45,7 +47,8 @@ export function ProjectPage({ projectPath, onOpen }: ProjectPageProps) {
         : info.inp_name,
       tone: 'success',
     })
-    navigate('/map')
+    // A project opened from a .zip (or saved with one) comes back with its map view.
+    void applyDesktopView().finally(() => navigate('/map'))
   }
 
   const open = useMutation({
@@ -115,6 +118,25 @@ export function ProjectPage({ projectPath, onOpen }: ProjectPageProps) {
     }
   }
 
+  // A saved project (.zip): the backend unpacks it into a new folder beside it and opens that.
+  const browseZip = async () => {
+    cancelBrowse()
+    const ac = new AbortController()
+    abortRef.current = ac
+    setBrowsing(true)
+    try {
+      const picked = await api.browseFile('Select a saved project (.zip)', ['*.zip'], ac.signal)
+      if (ac.signal.aborted || picked.cancelled || !picked.path) return
+      open.mutate(picked.path)
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') return
+      toast({ title: 'File picker unavailable', description: `${(err as Error).message}. Paste the path of the .zip below and click Open.`, tone: 'danger' })
+    } finally {
+      if (abortRef.current === ac) abortRef.current = null
+      setBrowsing(false)
+    }
+  }
+
   const busy = open.isPending || create.isPending || browsing
 
   const submitOpen = () => {
@@ -137,12 +159,18 @@ export function ProjectPage({ projectPath, onOpen }: ProjectPageProps) {
           <div>
             <h1 className="m-0 text-[22px] font-semibold tracking-[-0.015em] text-fg">Welcome to Saturday-SWMM</h1>
             <p className="mt-1 text-sm text-fg-soft">
-              Open a folder that contains a SWMM <code>.inp</code> file, or start a new model.
+              Open a folder that contains a SWMM <code>.inp</code> file, a saved project (<code>.zip</code>), or start a new model.
             </p>
           </div>
           <div className="flex gap-2">
             <Button variant="primary" disabled={busy} onClick={() => void browse('open')}>
               <FolderOpen className="h-4 w-4" /> Open project…
+            </Button>
+            <Button variant="outline" disabled={busy} onClick={() => void browseZip()} title="A project saved as one .zip, here or in Saturday-SWMM Online. It is unpacked into a new folder beside the .zip and opened.">
+              <FileArchive className="h-4 w-4" /> Open project file…
+            </Button>
+            <Button variant="outline" disabled={busy} onClick={() => openGitHubDialog('open')} title="A project saved to GitHub from Saturday-SWMM: it is copied into Documents/Saturday-SWMM and opened">
+              <GitPullRequest className="h-4 w-4" /> Open from GitHub…
             </Button>
             <Button variant="outline" disabled={busy} onClick={openNewModel}>
               <FolderPlus className="h-4 w-4" /> New model…

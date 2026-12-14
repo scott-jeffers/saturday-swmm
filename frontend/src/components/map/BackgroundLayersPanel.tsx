@@ -21,7 +21,7 @@ import { Button, Dialog, DialogContent, Switch, useToast } from '../ui'
 import { clearCamera } from '../../lib/mapViewStore'
 import { ensureCrs } from '../../lib/projection'
 import { IS_VIEWER } from '../../lib/mode'
-import { DesktopOnly } from '../DesktopOnly'
+import { useDemUpload } from './SiteDataOnline'
 import { cn } from '../../lib/cn'
 import {
   checkArcgisService,
@@ -97,6 +97,8 @@ export function BackgroundLayersPanel({
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [toModel, setToModel] = useState<GisLayer | null>(null)
+  // Online: a DEM GeoTIFF read in the page and kept with the model.
+  const demUpload = useDemUpload()
 
   const layers = useQuery({ queryKey: ['gis-layers', projectPath], queryFn: api.listGisLayers, enabled: Boolean(projectPath) })
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['gis-layers', projectPath] })
@@ -244,16 +246,16 @@ export function BackgroundLayersPanel({
                 setWebOpen(true)
               }}
             />
-            {!IS_VIEWER ? (
-              <MenuItem icon={<Mountain className="h-3.5 w-3.5" />} label="DEM…" hint="GeoTIFF elevation" onClick={() => void pickDesktop('dem')} />
-            ) : (
-              <DesktopOnly what="DEMs" className="w-full">
-                <MenuItem icon={<Mountain className="h-3.5 w-3.5" />} label="DEM…" hint="GeoTIFF elevation" onClick={() => undefined} />
-              </DesktopOnly>
-            )}
+            <MenuItem
+              icon={<Mountain className="h-3.5 w-3.5" />}
+              label="DEM…"
+              hint="GeoTIFF elevation"
+              onClick={() => (IS_VIEWER ? (setAddOpen(false), demUpload.pick()) : void pickDesktop('dem'))}
+            />
             {extra ? <div onClick={() => setAddOpen(false)}>{extra}</div> : null}
           </PopoverMenu>
         ) : null}
+        {IS_VIEWER ? demUpload.element : null}
         <input
           ref={fileInput}
           type="file"

@@ -65,7 +65,8 @@ export function DesktopOnlyBanner({ what, children }: { what: string; children?:
   return (
     <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-border bg-elevated/60 px-4 py-2.5 text-[13px] text-fg-soft" role="note">
       <Monitor className="h-4 w-4 shrink-0 text-muted" aria-hidden />
-      <span className="min-w-0 flex-1">
+      {/* basis: in a narrow panel the link drops under the text instead of squeezing it into a column one word wide */}
+      <span className="min-w-0 flex-1 basis-56">
         <strong className="font-semibold text-fg">{what} works in Saturday-SWMM Desktop.</strong> {children ?? 'Everything is shown so you can look around; the controls that need it are greyed out here.'}
       </span>
       <a href={DOWNLOAD_URL} target="_blank" rel="noreferrer" className="shrink-0 font-medium text-accent-soft hover:underline">
