@@ -22,8 +22,10 @@ import { looksLikeEpanet, takeHandedOff } from './entry'
 import net1 from './examples/Net1.inp?raw'
 import net2 from './examples/Net2.inp?raw'
 import net3 from './examples/Net3.inp?raw'
+import exton from './examples/Exton.inp?raw'
 
 const EXAMPLES = [
+  { name: 'Exton.inp', title: 'Exton, PA', text: exton, about: 'Real streets and lidar ground in Exton: 289 junctions, a tank, two pumps, three PRVs, chlorine. 3 days.' },
   { name: 'Net1.inp', title: 'Net1', text: net1, about: 'Small looped network with a pump, a tank and chlorine decay.' },
   { name: 'Net2.inp', title: 'Net2', text: net2, about: 'One tank, 35 pipes, fluoride tracer.' },
   { name: 'Net3.inp', title: 'Net3', text: net3, about: 'North Marin water district: 2 sources, 3 tanks, 117 pipes.' },
@@ -425,7 +427,7 @@ function StartPanel({ over, onChoose, onExample }: { over: boolean; onChoose: ()
           </Button>
         </div>
         <h2 className="mb-3 mt-9 text-[13px] font-semibold uppercase tracking-wide text-muted">Examples from EPANET</h2>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {EXAMPLES.map((e) => (
             <button
               key={e.name}
@@ -669,7 +671,7 @@ function Inspector(props: { model: EpModel; out: EpanetOut | null; sel: NonNulla
               <LineChart data={data} margin={{ top: 6, right: 8, bottom: 0, left: -12 }}>
                 <CartesianGrid stroke="var(--color-border)" strokeDasharray="3 3" />
                 <XAxis dataKey="t" type="number" domain={['dataMin', 'dataMax']} tick={{ fontSize: 11, fill: 'var(--color-muted)' }} tickFormatter={(h: number) => `${h}`} />
-                <YAxis tick={{ fontSize: 11, fill: 'var(--color-muted)' }} tickFormatter={(v: number) => String(Number(v.toPrecision(3)))} width={52} />
+                <YAxis tick={{ fontSize: 11, fill: 'var(--color-muted)' }} tickFormatter={(v: number) => (Math.abs(v) < 1e-4 ? '0' : String(Number(v.toPrecision(3))))} width={52} />
                 <Tooltip formatter={(v) => fmt(Number(v))} labelFormatter={(h) => `${clock(Number(h) * 3600)} h`} contentStyle={{ fontSize: 12 }} />
                 <ReferenceLine x={out.time(period) / 3600} stroke="var(--color-accent)" />
                 <Line type="linear" dataKey="v" dot={false} stroke="var(--color-accent)" strokeWidth={2} isAnimationActive={false} />

@@ -7,7 +7,7 @@ export type Coloring = { range: [number, number]; abs: boolean; unit: string; la
 export function fmt(v: number | null | undefined): string {
   if (v == null || !Number.isFinite(v)) return '—'
   const a = Math.abs(v)
-  if (a < 1e-6) return '0'
+  if (a < 1e-4) return '0'
   if (a >= 1000) return v.toLocaleString(undefined, { maximumFractionDigits: 0 })
   if (a >= 100) return v.toFixed(1)
   if (a >= 10) return v.toFixed(2)

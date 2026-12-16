@@ -10,6 +10,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Map coloured by pressure, head, demand or water quality at nodes and flow, velocity, head loss or quality in links, with a time slider and playback. Click anything for its results, a graph over time and its input values. Tables of nodes and links at the current time, sortable and filterable. EPANET's report is one click away.
 - Flows are shown in cfs for US models (converted from GPM, MGD and so on); pressure in psi, head in ft.
 - Coordinates: longitude/latitude is recognised; type an EPSG code to put a projected network on a basemap; otherwise it's drawn as a local plan.
+- New example: Exton, PA. Pipes follow the real streets (Chester County road centerlines), ground from USGS lidar, demands from 1,042 building footprints; an elevated tank, a supply pump, a hilltop booster, three PRVs for the low end of town, chlorine decay, 3 days. Built by `scripts/build_exton_epanet_example.py`; the water system itself is invented.
 - The viewer is kept apart from the SWMM app: it has its own page, bundle, engine file and browser storage, and a test fails the build if either side imports the other's code. Viewing only for now: no editing.
 
 **Save to GitHub, and open projects from GitHub**

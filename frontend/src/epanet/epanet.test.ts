@@ -61,12 +61,32 @@ describe('EPANET 2.3 compiled to WebAssembly', () => {
 
   it('runs Net2 and Net3', async () => {
     const m = await mod()
-    for (const n of ['Net2.inp', 'Net3.inp']) {
+    for (const n of ['Net2.inp', 'Net3.inp', 'Exton.inp']) {
       const r = await runEpanetModule(m, ex(n))
       expect(r.exitCode, n).toBe(0)
       const out = new EpanetOut(r.outBuf!)
       expect(out.periods, n).toBeGreaterThan(10)
     }
+  })
+
+  it('Exton: lon/lat coordinates, cfs, pressures in a sane range', async () => {
+    const m = parseEpanet(ex('Exton.inp'))
+    expect(m.options.UNITS).toBe('CFS')
+    const r = await runEpanetModule(await mod(), ex('Exton.inp'))
+    expect(r.exitCode).toBe(0)
+    expect(r.rptText).not.toMatch(/disconnected|Negative pressures/)
+    const out = new EpanetOut(r.outBuf!)
+    let lo = Infinity
+    let hi = -Infinity
+    for (let p = 0; p < out.periods; p++) {
+      out.values('node', 'pressure', p).forEach((v, i) => {
+        if (!/^J\d+$/.test(out.nodeIds[i])) return
+        lo = Math.min(lo, v)
+        hi = Math.max(hi, v)
+      })
+    }
+    expect(lo).toBeGreaterThan(20)
+    expect(hi).toBeLessThan(130)
   })
 
   it('reports a broken model instead of crashing', async () => {
