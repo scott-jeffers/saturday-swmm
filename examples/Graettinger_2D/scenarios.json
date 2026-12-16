@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "id": "base",
+      "name": "100-year, 6-hour (6.05 in)",
+      "parent": null,
+      "inp": "Graettinger_2D.inp",
+      "created": "2026-12-16T00:00:00+00:00",
+      "description": "NOAA Atlas 14 100-year 6-hour rain on the 2D lidar surface, inferred street sewers, no infiltration (frozen or saturated spring ground)."
+    },
+    {
+      "id": "s-2-year",
+      "name": "2-year, 6-hour (2.34 in)",
+      "parent": "base",
+      "inp": "scenarios/2-year/Graettinger_2D.inp",
+      "created": "2026-12-16T00:00:00+00:00",
+      "description": "The same town under the 2-year 6-hour storm."
+    },
+    {
+      "id": "s-10-year",
+      "name": "10-year, 6-hour (3.53 in)",
+      "parent": "base",
+      "inp": "scenarios/10-year/Graettinger_2D.inp",
+      "created": "2026-12-16T00:00:00+00:00",
+      "description": "The same town under the 10-year 6-hour storm."
+    },
+    {
+      "id": "s-500-year",
+      "name": "500-year, 6-hour (8.32 in)",
+      "parent": "base",
+      "inp": "scenarios/500-year/Graettinger_2D.inp",
+      "created": "2026-12-16T00:00:00+00:00",
+      "description": "The same town under the 500-year 6-hour storm."
+    },
+    {
+      "id": "s-bigger-pipes",
+      "name": "Project: every pipe 1.5x larger (100-year)",
+      "parent": "base",
+      "inp": "scenarios/bigger-pipes/Graettinger_2D.inp",
+      "created": "2026-12-16T00:00:00+00:00",
+      "description": "The 100-year storm with every storm sewer 1.5 times its inferred diameter."
+    },
+    {
+      "id": "s-large-area",
+      "name": "Larger area: 4-mile square, 100-year",
+      "parent": "base",
+      "inp": "scenarios/large-area/Graettinger_2D.inp",
+      "created": "2026-12-16T00:00:00+00:00",
+      "description": "The 100-year 6-hour storm on a 4-mile square around town (245,000 cells at 60 ft), built from a 15 ft USGS 3DEP DEM (dem_large_raw.tif, not committed: rebuild with HALF_FT=10500 CELL_FT=60 DEM=dem_large_raw.tif after fetching it)."
+    }
+  ]
+}
