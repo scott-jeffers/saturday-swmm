@@ -8,7 +8,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Plus, FileText, FolderOpen, LibraryBig, Upload, X, GitPullRequest } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
 import { cn } from '../lib/cn'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { EPANET_PATH } from '../epanet/entry'
 import { Button, useToast } from '../components/ui'
 import { DOWNLOAD_URL } from '../lib/mode'
 import { closeProject, getProject, subscribe } from '../viewer/store'
@@ -258,6 +259,9 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
             />
           </div>
         </div>
+        <p className="m-0 mt-3 text-[12.5px] text-fg-soft">
+          Have an EPANET water distribution model? <Link to={EPANET_PATH} className="text-accent hover:underline">Open it in the EPANET viewer</Link> (beta).
+        </p>
 
         {project && (
           <section className="mt-8 rounded-xl border border-border bg-elevated/60 p-4" aria-label="Open files">

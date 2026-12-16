@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer (beta)**
+- Open an EPANET water distribution model (.inp) and it opens in its own EPANET viewer, Online and on the desktop. It runs with EPANET 2.3 (OWA, MIT licence) compiled to WebAssembly, right in the browser, in milliseconds for typical networks. Drop the .out from EPANET with it to see those results instead.
+- Map coloured by pressure, head, demand or water quality at nodes and flow, velocity, head loss or quality in links, with a time slider and playback. Click anything for its results, a graph over time and its input values. Tables of nodes and links at the current time, sortable and filterable. EPANET's report is one click away.
+- Flows are shown in cfs for US models (converted from GPM, MGD and so on); pressure in psi, head in ft.
+- Coordinates: longitude/latitude is recognised; type an EPSG code to put a projected network on a basemap; otherwise it's drawn as a local plan.
+- The viewer is kept apart from the SWMM app: it has its own page, bundle, engine file and browser storage, and a test fails the build if either side imports the other's code. Viewing only for now: no editing.
+
 **Save to GitHub, and open projects from GitHub**
 - Save → Save to GitHub… keeps the project in a GitHub repository you choose, online or on the desktop. Each save is one commit with a message you write, and only the files that changed are sent. The model, scenarios, storms, rain files, saved graphs and profiles, background layers, site data tables and the map view go up, with a short README. Results, restore points (GitHub keeps every save instead) and elevation rasters stay out.
 - The first time, you connect with a GitHub fine-grained token. The dialog walks through making one (about 2 minutes). The token is kept in this browser or app only.

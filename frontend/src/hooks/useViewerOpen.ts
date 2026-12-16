@@ -13,6 +13,7 @@ import { setPref } from '../lib/prefs'
 import { setModelSource, setPendingMapShare } from '../lib/shareLink'
 import { setCompareTarget } from '../lib/compare'
 import { MANIFEST, MAP_STYLE_PREF, markProjectSaved, readSavedRuns, readView, reportPrint, VIEW_FILE, type ProjectView } from '../viewer/projectZip'
+import { EPANET_PATH, epanetFilesIn, handOffToEpanet } from '../epanet/entry'
 import { addFiles, addResultSets, getProject, RAIN_FILE, setCrs, setGisLayersFromFolder, setProjectFiles, ViewerFileError, type ResultSet } from '../viewer/store'
 
 export function useViewerOpen(onOpen: (path: string | null) => void) {
@@ -84,6 +85,14 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
     if (!files.length) {
       setBusy(false)
       return false
+    }
+    // An EPANET model opens in the EPANET viewer, never in the SWMM project.
+    const epanet = await epanetFilesIn(files)
+    if (epanet) {
+      handOffToEpanet(epanet)
+      setBusy(false)
+      navigate(EPANET_PATH)
+      return true
     }
     const hadModel = Boolean(getProject())
     try {
