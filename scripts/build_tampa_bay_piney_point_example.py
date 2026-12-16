@@ -411,7 +411,7 @@ def package() -> None:
         text = re.sub(r"(?m)^REPORT_STEP\s+\S+", f"REPORT_STEP          {step}", (OUT / f"{NAME}.inp").read_text())
         (t / f"{NAME}.inp").write_text(text)
         shutil.copy(OUT / f"{NAME}.2dm", t / f"{NAME}.2dm")
-        shutil.copy(OUT / ".saturday-swmm.json", t / ".saturday-swmm.json")
+        shutil.copy(OUT / "saturday-swmm-project.json", t / "saturday-swmm-project.json")
         # 1D only: drop the 2D sections.
         one_d = re.sub(r"(?ms)^\[2D_[A-Z_]+\].*?(?=^\[|\Z)", "", text)
         (t / "oned.inp").write_text(one_d)
@@ -501,7 +501,7 @@ def main() -> int:
     (OUT / f"{NAME}.inp").write_text(inp_text(tide, [(a, b) for a, b, _ in port], port_len, port_xy, (X0, Y0, X1, Y1)))
     import pyproj
 
-    (OUT / ".saturday-swmm.json").write_text(json.dumps({
+    (OUT / "saturday-swmm-project.json").write_text(json.dumps({
         "crs": CRS, "crs_proj4": pyproj.CRS(CRS).to_proj4(), "crs_source": "user"}, indent=2) + "\n")
     write_gis(PORT)
     if RUN:

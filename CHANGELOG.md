@@ -5,6 +5,24 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Share links keep working**
+- A frozen list of share links (`frontend/e2e/share-links.json`: every example on the site, plain and with a run, comparison, map view and layers, plus the old `#/?share=` form) is checked on every pull request: a fast test that each still reads and that every file its example opens is still there, and a browser test that opens each one and checks the model and run it shows. The website is not published if any of them stops opening, and the live site is checked every morning and after each deploy. A new example needs a link in the list (the test says so). Entries are never edited, only added.
+
+**Run 2D models from Saturday-SWMM Online, on your own computer**
+- Run has an arrow next to it with three places to run: this browser (EPA SWMM 5.2, as before), this computer, and NEER (shown, not available yet). The choice is remembered.
+- "This computer" uses the new Saturday-SWMM Runner: the desktop app started in Runner mode (`Saturday-SWMM Runner` in the Windows download, or `saturday-swmm-runner` after a pipx install on Mac and Linux). It runs OpenSWMM 6 with the 2D surface, on the computer's own cores, and the results come back into the page, 2D included. Nothing goes to a server.
+- A setup dialog in the page walks through it: install for your system, start it, pair. Pairing shows a code that you allow on the Runner's own page, once, so no other website can use it. Only saturday-swmm.com is allowed by default.
+- The Runner's page (http://127.0.0.1:8765/runner) lists pairing requests, runs with progress, and allowed websites.
+- Power runs (the Runs page's scenario × storm grid) go to the Runner too when Run is set to This computer: the model is sent once, and cells run side by side (half the cores, up to 4 at once; `SATURDAY_SWMM_RUNNER_PARALLEL` to change), each with its share of the cores so OpenSWMM's 2D threads don't fight. Two Exton 2D cells took 71 s together instead of about 110 s one after the other. Each cell's results come back as soon as it finishes.
+- The Exton 2D example Online now carries its storm library, so its model rainfall (the cloudburst) runs in the browser and on the Runner.
+
+**A tidier project folder that also opens in SWMMVis**
+- The project's settings (CRS, engine, active scenario and storm, map style) now live in `saturday-swmm-project.json` at the top of the folder, the same file a project .zip has always carried. The folder and its .zip are now the same thing. The old hidden `.saturday-swmm.json` is still read and is retired the first time a project is opened; every example in the repository has been moved over.
+- Runs of a scenario under a storm are kept in a visible `storm-runs/<storm>/` folder beside that scenario's .inp instead of a hidden `.storms/`. Each holds the exact .inp that ran next to its .out and .rpt, so it opens in EPA SWMM as it is. Old `.storms/` folders are moved on first use.
+- Every saved run in `runs/<id>/` now also keeps the exact .inp that ran (its rain, time-series and mesh paths pointed at the same files), the engine version, the storm, and the SHA-256 of the model and every file it read. Two runs with the same hashes and engine ran the same thing, wherever they ran.
+- Coordinates are shared with Caleb Buahin's SWMMVis (OpenSWMM GUI) through its `<model>.oswp` sidecar: setting the CRS here writes it there (everything else SWMMVis saved is kept), and a project that only has a SWMMVis CRS opens here in the right place. The examples now ship with one.
+- Bellinge examples: the engine setting "hybrid" (not a valid value) is now "auto".
+
 **Install Saturday-SWMM Online as an app, and one-click updates**
 - Install it from the start page, the ☰ menu or the website: it gets its own window and a Start menu or Dock icon, with no installer or admin rights. Chrome and Edge install in one click; other browsers get the steps for that browser.
 - The installed app opens .inp files (and saved project .zip files) from the computer: double-click one, or use Open with.

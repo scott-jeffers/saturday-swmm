@@ -1,0 +1,17 @@
+{
+    "schemaVersion": 6,
+    "sessions": [
+        {
+            "inpPath": "Valley_Creek_Spill.inp",
+            "engineVersion": "6.0.0",
+            "layer": {
+                "crsAuthority": "EPSG",
+                "crsCode": 2272
+            }
+        }
+    ],
+    "canvas": {
+        "crsAuthority": "EPSG",
+        "crsCode": 2272
+    }
+}

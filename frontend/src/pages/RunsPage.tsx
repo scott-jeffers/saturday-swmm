@@ -137,7 +137,8 @@ export function RunsPage() {
   const m = matrix.data
   const rows = useMemo(() => (m ? tree(m.scenarios) : []), [m])
   const cellOf = useMemo(() => new Map((m?.cells ?? []).map((c) => [key(c.scenario, c.storm), c])), [m])
-  const runningKey = batch.data?.running ? batch.data.items.find((i) => i.state === 'running') : null
+  // Cells running now: one at a time in this browser, several at once on the Runner.
+  const runningKeys = new Set((batch.data?.running ? batch.data.items.filter((i) => i.state === 'running') : []).map((i) => key(i.scenario, i.storm)))
   const queued = new Set((batch.data?.running ? batch.data.items.filter((i) => i.state === 'waiting') : []).map((i) => key(i.scenario, i.storm)))
   // Runs that failed in the last batch keep saying so (and why) until they are run again.
   const failed = new Map((batch.data?.items ?? []).filter((i) => i.state === 'failed').map((i) => [key(i.scenario, i.storm), i.note ?? 'The run failed']))
@@ -240,7 +241,7 @@ export function RunsPage() {
   /** One run's status, worst first: what the Run log and Problems show. */
   const statusOf = (c: RunCell): { label: string; tone: 'muted' | 'ok' | 'warn' | 'bad'; problem: boolean; note?: string } => {
     const k = key(c.scenario, c.storm)
-    if (runningKey && key(runningKey.scenario, runningKey.storm) === k) return { label: 'Running', tone: 'muted', problem: false }
+    if (runningKeys.has(k)) return { label: 'Running', tone: 'muted', problem: false }
     if (queued.has(k)) return { label: 'Queued', tone: 'muted', problem: false }
     const f = failed.get(k)
     if (f) return { label: 'Failed', tone: 'bad', problem: true, note: f }
@@ -416,7 +417,9 @@ export function RunsPage() {
           {busy && batch.data ? (
             <span className="ml-auto inline-flex items-center gap-1.5 text-muted" aria-live="polite">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Running {batch.data.items.filter((i) => i.state === 'done' || i.state === 'failed').length + 1} of {batch.data.items.length}
+              {batch.data.where === 'computer'
+                ? `On this computer: ${batch.data.items.filter((i) => i.state === 'done' || i.state === 'failed').length} of ${batch.data.items.length} done, ${runningKeys.size} running`
+                : `Running ${batch.data.items.filter((i) => i.state === 'done' || i.state === 'failed').length + 1} of ${batch.data.items.length}`}
             </span>
           ) : null}
         </div>
@@ -479,7 +482,7 @@ export function RunsPage() {
                     const k = key(s.id, st.id)
                     const isActive = m.active.scenario === s.id && m.active.storm === st.id
                     const isTarget = compare.target?.id === c.id
-                    const isRunning = runningKey && runningKey.scenario === s.id && runningKey.storm === st.id
+                    const isRunning = runningKeys.has(key(s.id, st.id))
                     const isQueued = queued.has(k)
                     const failNote = !isRunning && !isQueued ? failed.get(k) : undefined
                     const cont = c.has_results ? continuity(c) : null

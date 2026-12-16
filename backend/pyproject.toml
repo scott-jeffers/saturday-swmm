@@ -22,6 +22,11 @@ dependencies = [
     "pyswmm>=1.5.0",
 ]
 
+[project.scripts]
+# The Saturday-SWMM Runner: lets Saturday-SWMM Online run 2D (OpenSWMM 6) models on this computer.
+saturday-swmm-runner = "app.launcher:runner_main"
+saturday-swmm = "app.launcher:main"
+
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"

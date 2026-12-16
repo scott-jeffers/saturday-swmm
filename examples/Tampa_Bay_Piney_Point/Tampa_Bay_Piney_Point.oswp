@@ -1,0 +1,17 @@
+{
+    "schemaVersion": 6,
+    "sessions": [
+        {
+            "inpPath": "Tampa_Bay_Piney_Point.inp",
+            "engineVersion": "6.0.0",
+            "layer": {
+                "crsAuthority": "EPSG",
+                "crsCode": 2237
+            }
+        }
+    ],
+    "canvas": {
+        "crsAuthority": "EPSG",
+        "crsCode": 2237
+    }
+}

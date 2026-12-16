@@ -10,10 +10,14 @@ when it starts and ends, and how long to keep simulating after it ends.
 specifies". Running a scenario under any other storm never edits the
 scenario's .inp: the run uses a generated copy in a cell folder next to it,
 
-    <scenario dir>/.storms/<storm id>/<model>.inp|.out|.rpt
+    <scenario dir>/storm-runs/<storm id>/<model>.inp|.out|.rpt
 
 in which every rain gage reads the storm's file and the simulation window
 covers the storm plus its after-time. LID reports land beside that copy.
+The folder is visible on purpose: the .inp beside each .out is the exact model
+that produced it and opens in EPA SWMM as it is. Projects saved before
+December 2026 kept these in a hidden ``.storms`` folder; it is renamed the first
+time a cell is used.
 """
 
 from __future__ import annotations
@@ -29,7 +33,9 @@ from fastapi import HTTPException
 
 MODEL = "model"
 STORMS_DIR = "storms"
-CELL_DIR = ".storms"
+CELL_DIR = "storm-runs"
+#: Where storm runs were kept before December 2026 (hidden); moved to CELL_DIR on first use.
+LEGACY_CELL_DIR = ".storms"
 FORMATS = ("VOLUME", "INTENSITY", "CUMULATIVE")
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,59}$")
 _SECTION_RE = re.compile(r"^\s*\[([^\]]+)\]")
@@ -95,6 +101,22 @@ def _interval_minutes(interval: str) -> int:
 
 def _fmt_interval(minutes: int) -> str:
     return f"{minutes // 60}:{minutes % 60:02d}"
+
+
+def cell_dir(scenario_dir: Path, storm: str) -> Path:
+    """``<scenario dir>/storm-runs/<storm>``, moving a pre-December-2026 ``.storms`` cell there first."""
+    d = scenario_dir / CELL_DIR / storm
+    old = scenario_dir / LEGACY_CELL_DIR / storm
+    if not d.exists() and old.is_dir():
+        try:
+            d.parent.mkdir(parents=True, exist_ok=True)
+            old.rename(d)
+            parent = old.parent
+            if parent.is_dir() and not any(parent.iterdir()):
+                parent.rmdir()
+        except OSError:
+            return old  # a file is held open (Windows): keep using the old cell for now
+    return d
 
 
 class StormService:
@@ -275,9 +297,9 @@ class StormService:
 
     def _drop_cells(self, sid: str) -> None:
         for inp in self.scenario_inps().values():
-            d = inp.parent / CELL_DIR / sid
-            if d.is_dir():
-                shutil.rmtree(d, ignore_errors=True)
+            for d in (inp.parent / CELL_DIR / sid, inp.parent / LEGACY_CELL_DIR / sid):
+                if d.is_dir():
+                    shutil.rmtree(d, ignore_errors=True)
 
     # ------------------------------------------------------------ cells
     @staticmethod
@@ -298,7 +320,7 @@ class StormService:
         """(input the engine runs, .out, .rpt) for a scenario's .inp under a storm."""
         if storm == MODEL:
             return inp, inp.with_suffix(".out"), inp.with_suffix(".rpt")
-        d = inp.parent / CELL_DIR / storm
+        d = cell_dir(inp.parent, storm)
         run = d / inp.name
         return run, run.with_suffix(".out"), run.with_suffix(".rpt")
 

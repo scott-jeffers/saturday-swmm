@@ -589,7 +589,7 @@ def write() -> dict[str, Path]:
         ],
     }
     (EX / "scenarios.json").write_text(json.dumps(idx, indent=2) + "\n", encoding="utf-8")
-    (EX / ".saturday-swmm.json").write_text(
+    (EX / "saturday-swmm-project.json").write_text(
         json.dumps(
             {
                 "crs": "EPSG:2272",

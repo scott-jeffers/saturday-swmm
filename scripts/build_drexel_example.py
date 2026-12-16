@@ -656,7 +656,7 @@ def main() -> int:
     print(f"{len(subs)} subcatchments, {len(used) - 1} pipes, outfall at {ground[out]:.1f} ft, max pipe {max(diam.values()) * 12:.0f} in")
 
     EX.mkdir(parents=True, exist_ok=True)
-    (EX / ".saturday-swmm.json").write_text(json.dumps({"crs": CRS}, indent=2) + "\n")
+    (EX / "saturday-swmm-project.json").write_text(json.dumps({"crs": CRS}, indent=2) + "\n")
     base = EX / f"{NAME}.inp"
     base.write_text(write_inp(subs, net, True), encoding="utf-8")
     scen = EX / "scenarios" / "no-lid"

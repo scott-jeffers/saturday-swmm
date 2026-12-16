@@ -530,7 +530,7 @@ def main() -> int:
     shutil.copytree(SRC_DIR / "storms", OUT / "storms", dirs_exist_ok=True)
     for sub in ("gis",):
         shutil.copytree(SRC_DIR / sub, OUT / sub, dirs_exist_ok=True)
-    shutil.copy(SRC_DIR / ".saturday-swmm.json", OUT / ".saturday-swmm.json")
+    shutil.copy(SRC_DIR / "saturday-swmm-project.json", OUT / "saturday-swmm-project.json")
 
     model, coupling = build_inp(Inp(base_text), verts)
     write_2dm(OUT / f"{NAME}.2dm", verts, tris, n, coupling, edges)

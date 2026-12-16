@@ -182,7 +182,7 @@ def main() -> None:
     E.build()
     E.name_links()
     inp = E.OUT / f"{E.NAME}.inp"
-    (E.OUT / ".saturday-swmm.json").write_text(json.dumps({"crs": "EPSG:2272"}, indent=2) + "\n")
+    (E.OUT / "saturday-swmm-project.json").write_text(json.dumps({"crs": "EPSG:2272"}, indent=2) + "\n")
     E.from_g5()
     E.design({})
     E.write_inp(inp)

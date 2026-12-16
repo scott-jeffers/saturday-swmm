@@ -1,0 +1,169 @@
+{
+ "note": "Frozen share links. Never edit or regenerate an entry: add new ones. Each must keep opening (src/lib/shareLinks.frozen.test.ts, e2e/share-links.mjs).",
+ "links": [
+  {
+   "name": "lid: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJsaWQifX0",
+   "inp": "lid-sample.inp",
+   "run": "With LID"
+  },
+  {
+   "name": "lid: alternative shown, compared, map view",
+   "hash": "#/map?share=1zFYwxCgIxEAC_EqZSSGe3tY0gttaKG1zccEduI8iRv0vaYWZ2KrKjCG4vRqYh3JZ0vZzToXT3X7K6avva0rcjmQ_C3eI9DTLrzJ8VYXuEulvovJSJiyPRuo5MIKfxBw",
+   "inp": "lid-sample.inp",
+   "run": "No LID (fully impervious)"
+  },
+  {
+   "name": "1d: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiIxZCJ9fQ",
+   "inp": "bellinge.inp"
+  },
+  {
+   "name": "2d: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiIyZCJ9fQ",
+   "inp": "bellinge-2d.inp"
+  },
+  {
+   "name": "drexel: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJkcmV4ZWwifX0",
+   "inp": "drexel.inp",
+   "run": "With LID"
+  },
+  {
+   "name": "drexel: alternative shown, compared, map view",
+   "hash": "#/map?share=1zFYyxCsIwFAB_JdykkM3tjeIiiKuDOESbaDBtSvIqSsm_S9Y77lZGZMUjDMV_faJZCsI5m9PxYDYPN85LNZoH99tieSNcor66xTL3-j4iVKc-pai-H0LHISFaFt8siuwsT-S6MiHsl5iGOD1NyFnnEietWD5IcKn6dmt_",
+   "inp": "drexel.inp",
+   "run": "No LID (campus today)"
+  },
+  {
+   "name": "phl: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJwaGwifX0",
+   "inp": "philly-sanitary.inp",
+   "run": "Existing system"
+  },
+  {
+   "name": "phl: alternative shown, compared, map view",
+   "hash": "#/map?share=1zFcyxDoIwFEDRX2nu3MTB7Y0aBzZ344D4wIZSSPswEtJ_N6xnODsTsqMIyydSPRnhshaLanNyzalxWd9rZ2FOeEaE2y8UC2lwZSumE57lOF4TQmlNYwymR9Uf3EfE8qrVY8jZMyCPnYRw15S2pe1Gd82qI54v0rexaH3WPw",
+   "inp": "philly-sanitary.inp",
+   "run": "Bustleton I/I reduction"
+  },
+  {
+   "name": "ext: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJleHQifX0",
+   "inp": "exton.inp",
+   "run": "Existing system"
+  },
+  {
+   "name": "ext: alternative shown, compared, map view",
+   "hash": "#/map?share=1zFcyxDoIwFEbhV2n-SZNubHdV4mpCcDEOFW6xoSjpvSBI-u6G9STf2TCANjAIvCiyRQKhHiX8uDXNFGdOKrDoQSiXIBrenZFVlAdYjDt-DiCIU44xKO8Pv2cfQZomzhYKKiw60H3DG4Sbi5FXc0rMvfk65SQvbs1Bk2u4NT59BlNXl8oU5_J6hMUM8i4K50f-Aw",
+   "inp": "exton.inp",
+   "run": "Upsized culverts"
+  },
+  {
+   "name": "ext2d: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJleHQyZCJ9fQ",
+   "inp": "exton-2d.inp",
+   "run": "Existing creek"
+  },
+  {
+   "name": "ext2d: alternative shown, compared, map view",
+   "hash": "#/map?share=1zPcuxCsIwFEDRXwl3Usik25sVnVyCdBCHal9LaFIkfUqh9N-lIK6He2cyMqMIOtmuYfEUhCo2WtyzqPZ4eoTjFEeLQ_fH1zo-MsJYm6YUTde7XblNiJW3Lh5D9p4Ouc0MCMGK1nl0m2s4BXc5H7Z4Pr_8vnwB",
+   "inp": "exton-2d.inp",
+   "run": "Wider creek"
+  },
+  {
+   "name": "gr: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJnciJ9fQ",
+   "inp": "green-roof.inp",
+   "run": "Layered (SWMM style)"
+  },
+  {
+   "name": "gr: alternative shown, compared, map view",
+   "hash": "#/map?share=1zFcwxC4MwEEDhvxLe1EKW0u3mjnVph85RzypGKJfrIJL_LlkffO9gQw4U4WvUiCG8lmFONpZwexBZEZ5pV9MxXN6frgvF96xXIr9m-w2hJNecF9f2mFqeMuL21xpx5F5P",
+   "inp": "green-roof.inp",
+   "run": "Richards 1D"
+  },
+  {
+   "name": "gw: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJndyJ9fQ",
+   "inp": "exton-groundwater.inp"
+  },
+  {
+   "name": "nfk: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJuZmsifX0",
+   "inp": "norfolk-coastal.inp",
+   "run": "King tide, no rain"
+  },
+  {
+   "name": "nfk: alternative shown, compared, map view",
+   "hash": "#/map?share=1zTc0xCsMwEETRqyxTJbBduj1BIK27kEKx17KwLBlp7RTGdw-CFGmHz5sDC-SAQpDGGSejQPAIyZOFQekTbKJ-0n6m3cVdKxjzf8GUMhUXEhhro94LBNWZxhhMmzi2eYwQK5ueDIPcGB7yPJAg6NqRd6bk-pJrpW5Suju_KV3WktdcdbiCsf-E1_kF",
+   "inp": "norfolk-coastal.inp",
+   "run": "King tide with check valves"
+  },
+  {
+   "name": "phr: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJwaHIifX0",
+   "inp": "philly-rivers.inp"
+  },
+  {
+   "name": "ahv: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJhaHYifX0",
+   "inp": "asheville-helene.inp"
+  },
+  {
+   "name": "phc: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJwaGMifX0",
+   "inp": "philly-citywide.inp"
+  },
+  {
+   "name": "tpa: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJ0cGEifX0",
+   "inp": "tampa-bay-piney-point.inp"
+  },
+  {
+   "name": "vc: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJ2YyJ9fQ",
+   "inp": "valley-creek.inp"
+  },
+  {
+   "name": "vcs: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJ2Y3MifX0",
+   "inp": "valley-creek-spill.inp"
+  },
+  {
+   "name": "slid: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJzbGlkIn19",
+   "inp": "storage-lid.inp",
+   "run": "Smart valve"
+  },
+  {
+   "name": "slid: alternative shown, compared, map view",
+   "hash": "#/map?share=1zFcwxCsQwDADBr4St3V2nVwTuBTqsgDk7BFlxE_z34HZh9qEhD4bQa8nMhCPs2nsZtt1nNs-u5STxR_g29diG1mEkrmV_bWENq7WErcOx8lGR8NtmIpDPfAE",
+   "inp": "storage-lid.inp",
+   "run": "Passive underdrain"
+  },
+  {
+   "name": "tour: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJ0b3VyIn19",
+   "inp": "tools-tour.inp",
+   "run": "10-year storm"
+  },
+  {
+   "name": "tour: alternative shown, compared, map view",
+   "hash": "#/map?share=1zVcs7CgMhFEDRrQy3NpBP98psI6QwRAeJn0GfgSDufZgy7YEzSMjAIWjplWmoCNfTz9m6NC01YfggXM7_th3vlRCaVRdjUHdsf7CPiNbupkGRm2FFHoOMcO8hvkNeF1-KbjVkbRi-iLexufmcOw",
+   "inp": "tools-tour.inp",
+   "run": "2-year storm"
+  },
+  {
+   "name": "bgr: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJiZ3IifX0",
+   "inp": "blue-green-roof.inp"
+  },
+  {
+   "name": "drexel: old start-page route",
+   "hash": "#/?share=1jeyJtIjp7ImUiOiJkcmV4ZWwifSwiciI6Ik5vIExJRCAoY2FtcHVzIHRvZGF5KSJ9",
+   "inp": "drexel.inp",
+   "run": "No LID (campus today)"
+  }
+ ]
+}

@@ -30,7 +30,7 @@ def _git(root: Path, *args: str, check: bool = True) -> str:
 
 
 #: What a model version is made of; results, caches and restore points stay out.
-IGNORE = ["*.out", "*.rpt", "**/.storms/", "snapshots/", ".saturday-swmm/", "__pycache__/", "*.tif", "*.ss2d", "*.ss2d.gz"]
+IGNORE = ["*.out", "*.rpt", "**/.storms/", "**/storm-runs/", "snapshots/", ".saturday-swmm/", "__pycache__/", "*.tif", "*.ss2d", "*.ss2d.gz"]
 
 
 def status(root: Path) -> dict[str, Any]:

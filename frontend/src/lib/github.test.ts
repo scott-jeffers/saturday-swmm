@@ -160,7 +160,7 @@ describe('GitHub saving', () => {
 describe('what goes to GitHub', () => {
   it('leaves results, restore points and rasters out', () => {
     expect(['m.inp', 'scenarios/a/m.inp', 'storms/storms.json', 'gis/layers.json', 'site-data/ssurgo_soils.geojson', 'view.json'].every(forGitHub)).toBe(true)
-    expect(['m.out', 'm.rpt', 'runs/x/run.json', 'snapshots/a.inp.z', 'site-data/nlcd.tif', 'gis/source/dem.tif', 'm.ss2d.gz', 'scenarios/a/.storms/s/m.inp'].some(forGitHub)).toBe(false)
+    expect(['m.out', 'm.rpt', 'runs/x/run.json', 'snapshots/a.inp.z', 'site-data/nlcd.tif', 'gis/source/dem.tif', 'm.ss2d.gz', 'scenarios/a/.storms/s/m.inp', 'scenarios/a/storm-runs/s/m.inp'].some(forGitHub)).toBe(false)
   })
   it('only removes files the app writes', () => {
     expect(managed('m.inp') && managed('scenarios/a/m.inp') && managed('graphs.json')).toBe(true)

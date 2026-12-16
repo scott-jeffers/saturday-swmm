@@ -5,6 +5,7 @@
 .DESCRIPTION
   Produces dist\Saturday-SWMM-<version>-win64.zip containing:
     Saturday-SWMM.cmd   launcher (double-click)
+    Saturday-SWMM Runner.cmd   lets Saturday-SWMM Online run 2D models here
     python\             official CPython embeddable distribution + locked deps
     app\                backend package
     ui\                 built web UI
@@ -82,6 +83,7 @@ Copy-Item (Join-Path $Root "VERSION") $Stage
 Copy-Item (Join-Path $Root "VERSION") (Join-Path $Stage "app")
 foreach ($f in "LICENSE", "NOTICE.md", "CHANGELOG.md") { Copy-Item (Join-Path $Root $f) $Stage }
 Copy-Item (Join-Path $PSScriptRoot "Saturday-SWMM.cmd") $Stage
+Copy-Item (Join-Path $PSScriptRoot "Saturday-SWMM Runner.cmd") $Stage
 Copy-Item (Join-Path $PSScriptRoot "README.txt") $Stage
 # Example projects: tracked files only (no previous run outputs).
 $Ex = Join-Path $Stage "examples"

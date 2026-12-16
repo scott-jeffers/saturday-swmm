@@ -11,6 +11,12 @@ No installation needed.
 3. Keep the black console window open while you work. Close it, or use
    Quit in the app, to stop.
 
+Using Saturday-SWMM Online (saturday-swmm.com) instead? Double-click
+Saturday-SWMM Runner.cmd and the website can run 2D models (OpenSWMM 6) on
+this computer, on all its cores. The first time, the Runner's page asks you
+to allow the website: check the code matches and click Allow. Models and
+results stay on this computer. Saturday-SWMM.cmd does the same while it runs.
+
 Windows SmartScreen may warn the first time because the launcher is not
 code-signed: choose "More info" -> "Run anyway".
 

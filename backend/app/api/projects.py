@@ -112,7 +112,7 @@ def current_project() -> ProjectInfo:
 
 @router.put("/crs", response_model=ProjectInfo)
 def set_project_crs(body: ProjectCrsRequest) -> ProjectInfo:
-    """Set the active project's engineering CRS (stored in .saturday-swmm.json)."""
+    """Set the active project's engineering CRS (stored in saturday-swmm-project.json)."""
     return project_service.set_crs(body.crs)
 
 

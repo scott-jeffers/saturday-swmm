@@ -1,0 +1,17 @@
+{
+    "schemaVersion": 6,
+    "sessions": [
+        {
+            "inpPath": "Blue_Green_Roof_Block.inp",
+            "engineVersion": "6.0.0",
+            "layer": {
+                "crsAuthority": "EPSG",
+                "crsCode": 2272
+            }
+        }
+    ],
+    "canvas": {
+        "crsAuthority": "EPSG",
+        "crsCode": 2272
+    }
+}

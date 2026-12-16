@@ -1,0 +1,28 @@
+name: Share links (live site)
+
+# Every morning, and after each deploy: open every frozen share link on saturday-swmm.com,
+# so a link that stops working on the live site (hosting, a cached old file) shows up here.
+on:
+  schedule:
+    - cron: "17 11 * * *"
+  workflow_run:
+    workflows: [Website]
+    types: [completed]
+  workflow_dispatch:
+
+jobs:
+  open:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          npm install --prefix /tmp/pw --no-audit --no-fund playwright@1.63.0
+          /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
+      - run: NODE_PATH=/tmp/pw/node_modules node e2e/share-links.mjs https://saturday-swmm.com/app/

@@ -222,6 +222,7 @@ export async function addRunResult(
   lidReports?: { name: string; text: string }[],
   inpText?: string,
   ran?: { scenario?: { id: string; name: string }; storm?: { id: string; name: string } },
+  twod?: { name: string; buf: ArrayBuffer },
 ) {
   if (!project) return
   const base = project.inpName.replace(/\.[^.]+$/, '')
@@ -237,6 +238,14 @@ export async function addRunResult(
     set.outBuf = outBuf
     set.outName = `${base}.out`
     set.out = new SwmmOut(outBuf)
+  }
+  // 2D results from a run on this computer (OpenSWMM 6), packed as .ss2d.gz by the Runner.
+  if (twod) {
+    try {
+      set.twod = { ...twod, pkg: (await readTwoDPackage(twod.buf)).pkg }
+    } catch {
+      set.twod = null
+    }
   }
   project.results.unshift(set)
   await save()

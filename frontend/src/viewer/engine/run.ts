@@ -10,15 +10,17 @@ import type { RunMessage } from './swmm.worker'
 
 export type BrowserRunState =
   | { status: 'idle' }
-  | { status: 'running'; percent: number; started: number }
-  | { status: 'completed'; seconds: number }
+  | { status: 'running'; percent: number; started: number; where?: 'browser' | 'computer'; message?: string }
+  | { status: 'completed'; seconds: number; where?: 'browser' | 'computer' }
+  | { status: 'cancelled' }
   /** A failed run's report is kept here (for INP text → Report), not among the results. */
-  | { status: 'failed'; error: string; rptText?: string }
+  | { status: 'failed'; error: string; rptText?: string; at?: number }
 
 let state: BrowserRunState = { status: 'idle' }
 const subs = new Set<() => void>()
-const set = (s: BrowserRunState) => {
-  state = s
+/** Shared with runs on this computer (runComputer.ts), so Run shows one state. */
+export const set = (s: BrowserRunState) => {
+  state = s.status === 'failed' ? { ...s, at: s.at ?? Date.now() } : s
   subs.forEach((f) => f())
 }
 export const browserRunState = () => state

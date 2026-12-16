@@ -12,7 +12,10 @@ from app.services.blank_inp import render_blank_inp
 from app.services.fs_utils import atomic_write_text
 
 DEFAULT_PROJECT_CRS = "EPSG:25832"
-SETTINGS_NAME = ".saturday-swmm.json"
+from app.services import project_manifest
+
+# Settings live in the project manifest (saturday-swmm-project.json); see project_manifest.py.
+SETTINGS_NAME = project_manifest.MANIFEST
 # Saved graphs (Graphs tab): kept in the project folder so they travel with it.
 GRAPHS_NAME = "graphs.json"
 # Saved profiles (Profile view): start, end and via nodes of each route.
@@ -119,18 +122,10 @@ class ProjectService:
         return self.require_root() / SETTINGS_NAME
 
     def _read_settings(self) -> dict[str, Any]:
-        path = self._settings_path()
-        if not path.is_file():
-            return {}
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-        except Exception:
-            return {}
+        return project_manifest.read(self.require_root())
 
     def _write_settings(self, data: dict[str, Any]) -> None:
-        path = self._settings_path()
-        atomic_write_text(path, json.dumps(data, indent=2) + "\n")
+        project_manifest.write(self.require_root(), data)
 
     def get_graphs(self) -> list[Any]:
         """The project's saved graphs (a list of graph definitions; the frontend owns their shape)."""
@@ -180,6 +175,9 @@ class ProjectService:
         crs = settings.get("crs")
         if isinstance(crs, str) and crs.strip():
             return _normalize_epsg(crs)
+        oswp = self._oswp_crs()
+        if oswp:
+            return oswp
         try:
             man_path = self._root / "gis" / "layers.json"
             if man_path.is_file():
@@ -190,6 +188,15 @@ class ProjectService:
         except Exception:
             pass
         return DEFAULT_PROJECT_CRS
+
+    def _oswp_crs(self) -> Optional[str]:
+        """The CRS SWMMVis saved in the base model's .oswp sidecar, if any."""
+        try:
+            from app.services import oswp_sidecar
+
+            return oswp_sidecar.read_crs(self.base_inp())
+        except Exception:
+            return None
 
     _crs_area_cache: dict[str, Optional[list[float]]] = {}
 
@@ -233,6 +240,12 @@ class ProjectService:
         settings["crs_proj4"] = proj4
         settings["crs_source"] = "user"
         self._write_settings(settings)
+        try:  # and in the SWMMVis sidecar, so the model opens there in the same place
+            from app.services import oswp_sidecar
+
+            oswp_sidecar.write_crs(self.base_inp(), code)
+        except Exception:
+            pass
         try:
             from app.services.gis_service import gis_service
 
@@ -309,7 +322,7 @@ class ProjectService:
             if "crs_source" not in settings:
                 # Older projects that already stored a CRS count as chosen.
                 gis_has = (self.require_root() / "gis" / "layers.json").is_file()
-                settings["crs_source"] = "user" if had_crs or gis_has else "default"
+                settings["crs_source"] = "user" if had_crs or gis_has or self._oswp_crs() else "default"
                 changed = True
             if changed:
                 self._write_settings(settings)

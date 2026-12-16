@@ -61,6 +61,59 @@ SUMMARY_KEYS = (
 )
 
 
+def engine_version(engine: str) -> Optional[str]:
+    """The installed version of the engine package behind ``engine`` (``openswmm`` or ``pyswmm``)."""
+    from importlib import metadata
+
+    pkg = {"openswmm": "openswmm", "pyswmm": "pyswmm"}.get(engine)
+    if not pkg:
+        return None
+    try:
+        return metadata.version(pkg)
+    except Exception:
+        return None
+
+
+def input_hashes(inp: Path, root: Path) -> dict[str, str]:
+    """SHA-256 of the model and of every input file it names that exists, by path from ``root``.
+
+    Two runs with the same hashes and engine version ran the same thing, wherever they ran."""
+    import hashlib
+    import re as _re
+
+    from app.services.scenario_service import FILE_SECTIONS, _SECTION_RE
+
+    def sha(f: Path) -> str:
+        h = hashlib.sha256()
+        with open(f, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+
+    def rel(f: Path) -> str:
+        try:
+            return f.resolve().relative_to(root.resolve()).as_posix()
+        except ValueError:
+            return f.name
+
+    out = {rel(inp): sha(inp)}
+    cur = None
+    for raw in inp.read_text(encoding="utf-8", errors="replace").splitlines():
+        m = _SECTION_RE.match(raw)
+        if m:
+            cur = m.group(1).strip().upper()
+            continue
+        if cur not in FILE_SECTIONS and not (cur == "2D_OPTIONS" and "MESH" in raw.upper()):
+            continue
+        line = raw.split(";", 1)[0].strip()
+        for tok in _re.findall(r'"[^"]+"|\S+', line):
+            f = Path(tok.strip('"'))
+            f = f if f.is_absolute() else inp.parent / f
+            if f.is_file() and f.resolve() != inp.resolve():
+                out.setdefault(rel(f), sha(f))
+    return out
+
+
 def _slug(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "-", s).strip("-").lower()[:24] or "run"
 
@@ -114,7 +167,13 @@ class RunArchiveService:
         if engine == "flow_accum":
             return
         info = project_service.current()
+        try:
+            run_inp: Optional[Path] = project_service.results_inp()
+        except Exception:
+            run_inp = None
         self._pending = {
+            "run_inp": run_inp,
+            "storm_id": project_service.active_storm_id(),
             "engine": engine,
             "out": project_service.out_path(),
             "rpt": project_service.rpt_path(),
@@ -162,6 +221,16 @@ class RunArchiveService:
 
         if lid_layers_path(out).is_file():
             shutil.copy2(lid_layers_path(out), lid_layers_path(d / out.name))
+        # The exact model that ran, beside its results, with its file references pointed at the
+        # same rain, time-series and mesh files from here: it opens and reruns in EPA SWMM as is.
+        inputs: dict[str, str] = {}
+        run_inp: Optional[Path] = p.get("run_inp")
+        if run_inp is not None and run_inp.is_file():
+            from app.services.scenario_service import _rewrite_file_refs
+
+            text = run_inp.read_text(encoding="utf-8", errors="replace")
+            (d / run_inp.name).write_text(_rewrite_file_refs(text, run_inp.parent, d), encoding="utf-8")
+            inputs = input_hashes(run_inp, root.parent)
         summary = rpt_service.summarize_file(d / rpt.name)
         meta = {
             "id": d.name,
@@ -176,6 +245,11 @@ class RunArchiveService:
             "finished_ns": time.time_ns(),
             "out": out.name,
             "rpt": rpt.name,
+            **({"inp": run_inp.name} if run_inp is not None and (d / run_inp.name).is_file() else {}),
+            "storm_id": p.get("storm_id") or "model",
+            "engine_version": engine_version(p["engine"]),
+            "ran_on": "this computer",
+            "inputs": inputs,
             "summary": {k: summary.get(k) for k in (*SUMMARY_KEYS, "flood_volume_units")},
         }
         (d / "run.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")

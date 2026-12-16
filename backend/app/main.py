@@ -29,6 +29,7 @@ from app.api import (
     openmeteo,
     projects,
     results,
+    runner,
     runs,
     scenarios,
     twod,
@@ -75,6 +76,8 @@ app.add_middleware(
 # Outermost: host allow-list, client header, and no model edits during runs.
 app.add_middleware(EditHistoryMiddleware)  # inside the guard: only accepted requests count
 app.add_middleware(LocalGuardMiddleware)
+# Saturday-SWMM Online may use /api/runner/* (after pairing); nothing else is opened to it.
+app.add_middleware(runner.RunnerCorsMiddleware)
 
 app.include_router(app_info.router)
 app.include_router(projects.router)
@@ -97,6 +100,8 @@ app.include_router(snapshots.router)
 app.include_router(network_tools.router)
 app.include_router(scripts.router)
 app.include_router(site_data.router)
+app.include_router(runner.router)
+app.include_router(runner.page_router)
 
 
 @app.get("/api/health")
