@@ -39,6 +39,21 @@ export const EXAMPLES = {
     'norfolk-coastal/norfolk-coastal.out',
     'norfolk-coastal/norfolk-coastal.ss2d.gz',
   ],
+  // Five runs, each with its own 2D surface; the 100-year storm (the .inp itself) last, so it opens current.
+  grt: [
+    'graettinger-2d/graettinger-2d.inp',
+    'graettinger-2d/graettinger-2d-2-year.rpt',
+    'graettinger-2d/graettinger-2d-2-year.out',
+    'graettinger-2d/graettinger-2d-10-year.rpt',
+    'graettinger-2d/graettinger-2d-10-year.out',
+    'graettinger-2d/graettinger-2d-500-year.rpt',
+    'graettinger-2d/graettinger-2d-500-year.out',
+    'graettinger-2d/graettinger-2d-bigger-pipes.rpt',
+    'graettinger-2d/graettinger-2d-bigger-pipes.out',
+    'graettinger-2d/graettinger-2d.rpt',
+    'graettinger-2d/graettinger-2d.out',
+    'graettinger-2d/graettinger-2d.ss2d.gz',
+  ],
   // One run, no sewers: the two tidal rivers' 2D surface only.
   phr: ['philly-rivers/philly-rivers.inp', 'philly-rivers/philly-rivers.rpt', 'philly-rivers/philly-rivers.out', 'philly-rivers/philly-rivers.ss2d.gz'],
   // One run: Hurricane Helene's flood through Asheville, rain on the 2D surface and SWMM hillsides around it.
@@ -82,6 +97,7 @@ export const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   bgr: 'EPSG:2272',
   tour: 'EPSG:2272',
   nfk: 'EPSG:2284',
+  grt: 'EPSG:3417',
   phr: 'EPSG:2272',
   phc: 'EPSG:2272',
   vc: 'EPSG:2272',
@@ -212,6 +228,16 @@ export const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: s
       { other: '-2100', otherLabel: 'King tide in 2100' },
       { other: '-ophelia', otherLabel: 'Ophelia: surge plus rain' },
       { other: '-gate', otherLabel: 'Ophelia with a tide gate and check valves' },
+    ],
+    lid: false,
+    twod: true,
+  },
+  grt: {
+    dir: 'graettinger-2d', stem: 'graettinger-2d', label: '100-year, 6-hour (6.05 in)', other: '-2-year', otherLabel: '2-year, 6-hour (2.34 in)',
+    more: [
+      { other: '-10-year', otherLabel: '10-year, 6-hour (3.53 in)' },
+      { other: '-500-year', otherLabel: '500-year, 6-hour (8.32 in)' },
+      { other: '-bigger-pipes', otherLabel: 'Every pipe 1.5x larger (100-year)' },
     ],
     lid: false,
     twod: true,

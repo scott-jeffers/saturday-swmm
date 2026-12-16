@@ -88,6 +88,7 @@ function ProjectItems({ project }: { project: ProjectInfo }) {
         ['vc', 'Valley Creek 1D-2D flood'],
         ['vcs', 'Valley Creek tanker spill (2D tracer)'],
         ['nfk', 'Norfolk coastal flooding'],
+        ['grt', 'Graettinger, Iowa 1D-2D flood'],
         ['phr', 'Philadelphia’s two rivers (2D)'],
         ['phc', 'All of Philadelphia (1D-2D)'],
         ['tpa', 'Piney Point release in Tampa Bay (2D)'],

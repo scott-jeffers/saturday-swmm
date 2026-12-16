@@ -83,6 +83,11 @@ const EXAMPLE_CARDS: { key: ExampleKey; thumb: string; title: string; place: str
     tags: ['2D surface mesh', 'Tidal boundary', 'Sea level rise', '6 runs to compare', 'OpenSWMM 6'],
   },
   {
+    key: 'grt', thumb: 'graettinger-2d', title: 'Graettinger, Iowa: a prairie town in a 100-year downpour', place: 'Graettinger, Iowa, United States', size: 'About 27 MB',
+    about: 'Street storm sewers inferred under every town street, on a USGS 3DEP lidar surface. NOAA Atlas 14 6-hour storms (2-, 10-, 100- and 500-year) fall as rain on the 2D surface, plus a run with every pipe 1.5 times larger. Built live for a demo: the sewers are assumed, not the city’s.',
+    tags: ['2D surface mesh', 'Rain on grid', 'Lidar terrain', 'Assumed sewers', '5 runs to compare', 'OpenSWMM 6'],
+  },
+  {
     key: 'gw', thumb: 'exton-groundwater', title: 'Valley Creek groundwater', place: 'Exton, Pennsylvania, United States', size: 'About 21 MB',
     about: 'The Exton valley floor with OpenSWMM 6’s aquifer under the 2D surface. In a 2-year storm rain soaks in, the water table rises, comes back up where it reaches the ground and feeds the creeks for a day after. Colour the map by depth to water table or water table rise.',
     tags: ['2D surface mesh', 'Groundwater under the mesh', 'Lidar terrain', 'OpenSWMM 6'],
