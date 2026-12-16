@@ -306,7 +306,7 @@ def write() -> dict[str, str]:
          "created": "2026-12-09T00:00:00+00:00", "description": desc}
         for sid, name, _, desc in SCENARIOS]}
     (EX / "scenarios.json").write_text(json.dumps(idx, indent=2) + "\n", encoding="utf-8")
-    shutil.copy(DREXEL / ".saturday-swmm.json", EX / ".saturday-swmm.json")
+    shutil.copy(DREXEL / "saturday-swmm-project.json", EX / "saturday-swmm-project.json")
     (EX / "ATTRIBUTION.md").write_text(
         "# Tools tour\n\n"
         "Built by `scripts/build_tools_tour_example.py` from the Drexel campus example (no-LID scenario); see "

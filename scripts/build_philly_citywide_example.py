@@ -2556,7 +2556,7 @@ def package() -> None:
         t = Path(td)
         for ext in (".inp", ".2dm", ".rpt", ".out", ".2d.h5"):
             shutil.copy(OUT / f"{NAME}{ext}", t / f"{NAME}{ext}")
-        shutil.copy(OUT / ".saturday-swmm.json", t / ".saturday-swmm.json")
+        shutil.copy(OUT / "saturday-swmm-project.json", t / "saturday-swmm-project.json")
         subprocess.run([sys.executable, str(REPO / "scripts" / "build_viewer_2d_example.py"), str(t), str(VIEWER), "philly-citywide"], check=True)
     shutil.copy(OUT / "ATTRIBUTION.md", VIEWER / "ATTRIBUTION.md")
 
@@ -2619,7 +2619,7 @@ def main() -> int:
         print(f"  2D: {len(tris):,} cells ({int(wet.sum()):,} open water), {len(coupling)} coupled nodes, "
               f"{sum(1 for v in bcs.values() if v.startswith('TS_STAGE'))} tide edges")
     inp.write_text(text, newline="\n")
-    (OUT / ".saturday-swmm.json").write_text(json.dumps({"crs": CRS, "crs_source": "user"}, indent=2) + "\n")
+    (OUT / "saturday-swmm-project.json").write_text(json.dumps({"crs": CRS, "crs_source": "user"}, indent=2) + "\n")
     print(f"  wrote {inp.relative_to(REPO)}: {len(M.nodes)} nodes, {len(M.links)} links, {len(M.subs)} subcatchments")
     if RUN:
         run(inp)

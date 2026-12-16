@@ -1,0 +1,17 @@
+{
+    "schemaVersion": 6,
+    "sessions": [
+        {
+            "inpPath": "Norfolk_Coastal.inp",
+            "engineVersion": "6.0.0",
+            "layer": {
+                "crsAuthority": "EPSG",
+                "crsCode": 2284
+            }
+        }
+    ],
+    "canvas": {
+        "crsAuthority": "EPSG",
+        "crsCode": 2284
+    }
+}

@@ -38,6 +38,13 @@ def test_archive_and_compare(tmp_path: Path):
     assert len(runs) == 1 and runs[0]["engine"] == "pyswmm" and runs[0]["scenario_name"] == "Base"
     first = runs[0]["id"]
     assert (proj / "runs" / first / "model.out").is_file()
+    # The exact model that ran is kept beside its results, with what it read and the engine version.
+    import json as _json
+
+    meta = _json.loads((proj / "runs" / first / "run.json").read_text())
+    assert meta["inp"] == "model.inp" and (proj / "runs" / first / "model.inp").read_text() == (proj / "model.inp").read_text()
+    assert set(meta["inputs"]) == {"model.inp"} and len(meta["inputs"]["model.inp"]) == 64
+    assert meta["engine_version"] and meta["storm_id"] == "model"
 
     # double the rainfall and run again
     inp = proj / "model.inp"

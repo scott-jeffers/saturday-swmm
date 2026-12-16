@@ -620,7 +620,7 @@ def package() -> None:
         t = Path(td)
         for ext in (".inp", ".2dm", ".rpt", ".out", ".2d.h5"):
             shutil.copy(OUT / f"{NAME}{ext}", t / f"{NAME}{ext}")
-        shutil.copy(OUT / ".saturday-swmm.json", t / ".saturday-swmm.json")
+        shutil.copy(OUT / "saturday-swmm-project.json", t / "saturday-swmm-project.json")
         subprocess.run([sys.executable, str(REPO / "scripts" / "build_viewer_2d_example.py"), str(t), str(VIEWER), "philly-rivers"], check=True)
     shutil.copy(OUT / "ATTRIBUTION.md", VIEWER / "ATTRIBUTION.md")
 
@@ -834,7 +834,7 @@ def main() -> int:
     (OUT / f"{NAME}.inp").write_text(inp_text(tide, series))
     import pyproj
 
-    (OUT / ".saturday-swmm.json").write_text(json.dumps({
+    (OUT / "saturday-swmm-project.json").write_text(json.dumps({
         "crs": CRS, "crs_proj4": pyproj.CRS(CRS).to_proj4(), "crs_source": "user"}, indent=2) + "\n")
     if RUN:
         run(OUT / f"{NAME}.inp")

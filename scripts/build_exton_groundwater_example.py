@@ -307,7 +307,7 @@ def main() -> int:
 
     shutil.copytree(base.SRC_DIR / "storms", OUT / "storms", dirs_exist_ok=True)
     shutil.copytree(base.SRC_DIR / "gis", OUT / "gis", dirs_exist_ok=True)
-    shutil.copy(base.SRC_DIR / ".saturday-swmm.json", OUT / ".saturday-swmm.json")
+    shutil.copy(base.SRC_DIR / "saturday-swmm-project.json", OUT / "saturday-swmm-project.json")
 
     if RUN:
         base.run(OUT / f"{NAME}.inp")

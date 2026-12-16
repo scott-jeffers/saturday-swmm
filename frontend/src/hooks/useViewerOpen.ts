@@ -12,7 +12,7 @@ import { lookupCrs } from '../viewer/router'
 import { setPref } from '../lib/prefs'
 import { setModelSource, setPendingMapShare } from '../lib/shareLink'
 import { setCompareTarget } from '../lib/compare'
-import { MANIFEST, MAP_STYLE_PREF, markProjectSaved, readSavedRuns, readView, reportPrint, VIEW_FILE, type ProjectView } from '../viewer/projectZip'
+import { LEGACY_SETTINGS, MANIFEST, MAP_STYLE_PREF, markProjectSaved, readSavedRuns, readView, reportPrint, VIEW_FILE, type ProjectView } from '../viewer/projectZip'
 import { EPANET_PATH, epanetFilesIn, handOffToEpanet } from '../epanet/entry'
 import { addFiles, addResultSets, getProject, RAIN_FILE, setCrs, setGisLayersFromFolder, setProjectFiles, ViewerFileError, type ResultSet } from '../viewer/store'
 
@@ -66,7 +66,7 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
             // and other hidden run folders, GIS and source data stay out (GIS layers are added on the map).
             const dirs = e.name.split('/').slice(0, -1)
             if (dirs[0] === 'gis' && /\.(json|geojson|png|tiff?)$/i.test(base)) gis[e.name.slice(4)] = e.data
-            if (!/\.(out|rpt)$/i.test(base) && !dirs.some((d) => d.startsWith('.')) && !['gis', 'source', 'runs'].includes(dirs[0] ?? '')) folder[e.name] = e.data
+            if (!/\.(out|rpt)$/i.test(base) && !dirs.some((d) => d.startsWith('.') || d === 'storm-runs') && !['gis', 'source', 'runs'].includes(dirs[0] ?? '')) folder[e.name] = e.data
             continue
           }
           if (base === 'saturday-swmm-review.json') {
@@ -99,21 +99,25 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
       const { added, ignored } = await addFiles(files)
       if (Object.keys(folder).length && added.some((n) => /\.inp$/i.test(n))) {
         // Open on Base: the editor switches to a scenario when asked.
-        const st = folder['.saturday-swmm.json']
-        if (st) {
+        // The settings travel in the project manifest; projects saved before December 2026 also
+        // (or only) have the hidden .saturday-swmm.json. The manifest wins where both name a key.
+        const legacy = folder[LEGACY_SETTINGS]
+        const st = folder[MANIFEST]
+        delete folder[LEGACY_SETTINGS]
+        delete folder[MANIFEST]
+        if (st || legacy) {
           try {
-            const j = JSON.parse(new TextDecoder().decode(st)) as Record<string, unknown>
-            // The project's CRS and map style travel in its settings file.
+            const read = (b: Uint8Array | undefined) => (b ? (JSON.parse(new TextDecoder().decode(b)) as Record<string, unknown>) : {})
+            const j = { ...read(legacy), ...read(st) }
+            // The project's CRS and map style travel in its settings.
             if (typeof j.crs === 'string' && j.crs && !crs) crs = j.crs
             setPref(MAP_STYLE_PREF, j.map_style && typeof j.map_style === 'object' ? JSON.stringify(j.map_style) : '{}')
             j.active_scenario = 'base'
-            folder['.saturday-swmm.json'] = new TextEncoder().encode(JSON.stringify(j, null, 1))
+            folder[MANIFEST] = new TextEncoder().encode(JSON.stringify(j, null, 1))
           } catch {
             /* a damaged settings file is dropped */
-            delete folder['.saturday-swmm.json']
           }
         }
-        delete folder[MANIFEST]
         await setProjectFiles(folder)
         // The results it was saved with, and the map as it was left.
         if (savedRuns.length) await addResultSets(savedRuns)

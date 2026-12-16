@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**A tidier project folder that also opens in SWMMVis**
+- The project's settings (CRS, engine, active scenario and storm, map style) now live in `saturday-swmm-project.json` at the top of the folder, the same file a project .zip has always carried. The folder and its .zip are now the same thing. The old hidden `.saturday-swmm.json` is still read and is retired the first time a project is opened; every example in the repository has been moved over.
+- Runs of a scenario under a storm are kept in a visible `storm-runs/<storm>/` folder beside that scenario's .inp instead of a hidden `.storms/`. Each holds the exact .inp that ran next to its .out and .rpt, so it opens in EPA SWMM as it is. Old `.storms/` folders are moved on first use.
+- Every saved run in `runs/<id>/` now also keeps the exact .inp that ran (its rain, time-series and mesh paths pointed at the same files), the engine version, the storm, and the SHA-256 of the model and every file it read. Two runs with the same hashes and engine ran the same thing, wherever they ran.
+- Coordinates are shared with Caleb Buahin's SWMMVis (OpenSWMM GUI) through its `<model>.oswp` sidecar: setting the CRS here writes it there (everything else SWMMVis saved is kept), and a project that only has a SWMMVis CRS opens here in the right place. The examples now ship with one.
+- Bellinge examples: the engine setting "hybrid" (not a valid value) is now "auto".
+
 **Install Saturday-SWMM Online as an app, and one-click updates**
 - Install it from the start page, the ☰ menu or the website: it gets its own window and a Start menu or Dock icon, with no installer or admin rights. Chrome and Edge install in one click; other browsers get the steps for that browser.
 - The installed app opens .inp files (and saved project .zip files) from the computer: double-click one, or use Open with.

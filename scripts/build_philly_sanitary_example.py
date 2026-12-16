@@ -1107,7 +1107,7 @@ def main() -> None:
             indent=2,
         )
     )
-    (OUT / ".saturday-swmm.json").write_text(json.dumps({"crs": "EPSG:2272"}, indent=2) + "\n")
+    (OUT / "saturday-swmm-project.json").write_text(json.dumps({"crs": "EPSG:2272"}, indent=2) + "\n")
     gis()
     storms()
     viewer_files()

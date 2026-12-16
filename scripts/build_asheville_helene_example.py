@@ -1478,7 +1478,7 @@ def main() -> int:
     (OUT / f"{NAME}.inp").write_text(inp_text(series, labels, rain, markers, hills))
     import pyproj
 
-    (OUT / ".saturday-swmm.json").write_text(json.dumps({
+    (OUT / "saturday-swmm-project.json").write_text(json.dumps({
         "crs": CRS, "crs_proj4": pyproj.CRS(CRS).to_proj4(), "crs_source": "user"}, indent=2) + "\n")
     print(f"  mesh: {len(verts):,} vertices, {len(tris):,} triangles; written {NAME}.inp")
     if RUN:
@@ -1510,7 +1510,7 @@ def package() -> None:
         t = Path(td)
         for ext in (".inp", ".2dm", ".rpt", ".out", ".2d.h5"):
             shutil.copy(OUT / f"{NAME}{ext}", t / f"{NAME}{ext}")
-        shutil.copy(OUT / ".saturday-swmm.json", t / ".saturday-swmm.json")
+        shutil.copy(OUT / "saturday-swmm-project.json", t / "saturday-swmm-project.json")
         subprocess.run([sys.executable, str(REPO / "scripts" / "build_viewer_2d_example.py"), str(t), str(VIEWER), "asheville-helene"], check=True)
     val = checks(OUT / f"{NAME}.2d.h5")
     for dest in (OUT / "gis", VIEWER / "gis"):

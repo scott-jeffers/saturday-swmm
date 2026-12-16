@@ -5,7 +5,9 @@
             -20037508.34,
             48412771.82818792,
             20037508.34
-        ]
+        ],
+        "crsAuthority": "EPSG",
+        "crsCode": 25832
     },
     "schemaVersion": 4,
     "sessions": [
@@ -268,11 +270,12 @@
                 "renderer": {
                     "id": "single",
                     "symbol": {
-                        "layers": [
-                        ],
+                        "layers": [],
                         "opacity": 1
                     }
-                }
+                },
+                "crsAuthority": "EPSG",
+                "crsCode": 25832
             },
             "legendOverlay": {
                 "anchor": "BottomRight",

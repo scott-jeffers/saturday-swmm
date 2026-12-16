@@ -81,7 +81,7 @@ def test_storm_library_and_cells(project: Path) -> None:
     project_service.set_active_storm(s["id"])
     assert project_service.current().storm_name == "10-year 24-hr"
     run = project_service.run_inp()
-    assert run == project / ".storms" / s["id"] / "demo.inp"
+    assert run == project / "storm-runs" / s["id"] / "demo.inp"
     assert project_service.out_path() == run.with_suffix(".out")
     text = run.read_text(encoding="utf-8")
     assert "storms/10-year-24-hr.dat" in text and "END_TIME             02:15:00" in text
@@ -99,7 +99,7 @@ def test_storm_library_and_cells(project: Path) -> None:
     # deleting the storm drops its results and falls back to the model's rainfall
     storm_service.delete(s["id"])
     assert project_service.active_storm_id() == MODEL
-    assert not (project / ".storms" / s["id"]).exists()
+    assert not (project / "storm-runs" / s["id"]).exists()
     with pytest.raises(HTTPException):
         storm_service.delete(MODEL)
 
@@ -113,3 +113,16 @@ def test_storm_text_returns_the_rain_file(project: Path) -> None:
         storm_service.text(MODEL)
     with pytest.raises(HTTPException):
         storm_service.text("nope")
+
+
+def test_legacy_hidden_storm_cell_moves_to_storm_runs(tmp_path):
+    """A pre-December-2026 project's .storms/<storm> cell is moved to the visible storm-runs/ on use."""
+    from app.services.storm_service import cell_dir
+
+    old = tmp_path / ".storms" / "s1"
+    old.mkdir(parents=True)
+    (old / "m.out").write_bytes(b"x")
+    d = cell_dir(tmp_path, "s1")
+    assert d == tmp_path / "storm-runs" / "s1"
+    assert (d / "m.out").read_bytes() == b"x"
+    assert not (tmp_path / ".storms").exists()

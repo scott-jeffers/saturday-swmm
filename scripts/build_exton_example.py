@@ -1963,7 +1963,7 @@ def main() -> None:
     build()
     name_links()
     inp = OUT / f"{NAME}.inp"
-    (OUT / ".saturday-swmm.json").write_text(json.dumps({"crs": "EPSG:2272"}, indent=2) + "\n")
+    (OUT / "saturday-swmm-project.json").write_text(json.dumps({"crs": "EPSG:2272"}, indent=2) + "\n")
     # provisional hydraulics so the file is valid for the Site data tools
     from_g5()
     design({})

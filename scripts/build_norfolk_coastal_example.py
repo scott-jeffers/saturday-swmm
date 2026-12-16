@@ -692,7 +692,7 @@ def package(sid: str) -> None:
         shutil.copy(mesh, t / f"{NAME}.2dm")
         for ext in (".rpt", ".out", ".2d.h5"):
             shutil.copy(folder / f"{NAME}{ext}", t / f"{NAME}{ext}")
-        shutil.copy(OUT / ".saturday-swmm.json", t / ".saturday-swmm.json")
+        shutil.copy(OUT / "saturday-swmm-project.json", t / "saturday-swmm-project.json")
         subprocess.run([sys.executable, str(REPO / "scripts" / "build_viewer_2d_example.py"), str(t), str(VIEWER), name], check=True)
     if sid != "base":
         # The browser needs the model only once; scenarios load as result sets beside it.
@@ -769,7 +769,7 @@ def main() -> int:
     paths = write_models(nodes, links, verts, tris, n, coupling, edges, sea_edges, wet)
     import pyproj
 
-    (OUT / ".saturday-swmm.json").write_text(json.dumps({
+    (OUT / "saturday-swmm-project.json").write_text(json.dumps({
         "crs": CRS, "crs_proj4": pyproj.CRS(CRS).to_proj4(), "crs_source": "user"}, indent=2) + "\n")
     write_gis(nodes, links, src)
 

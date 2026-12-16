@@ -26,7 +26,7 @@ FORMAT = 1
 #: Never packed: caches and Git's own folder.
 SKIP_DIRS = {"__pycache__", ".git", ".saturday-swmm-runs"}
 #: Folders that hold only results (saved runs, storm runs).
-RESULT_DIRS = {"runs", ".storms"}
+RESULT_DIRS = {"runs", "storm-runs", ".storms"}
 #: Files that are results.
 RESULT_SUFFIXES = (".out", ".rpt", ".ss2d", ".ss2d.gz", ".2d.h5", ".lidnodes.json")
 
@@ -63,8 +63,8 @@ def package_files(root: Path, *, results: bool) -> list[Path]:
         rel = p.relative_to(root)
         if any(part in SKIP_DIRS for part in rel.parts):
             continue
-        if rel.as_posix() == MANIFEST:
-            continue  # written fresh
+        if rel.as_posix() in (MANIFEST, ".saturday-swmm.json"):
+            continue  # written fresh, with the settings folded in
         if not results and _is_result(rel):
             continue
         if "snapshots" in rel.parts and p.name.split(".")[0] in auto:
@@ -88,13 +88,17 @@ def write_package(root: Path, inp: Path, *, results: bool, crs: Optional[str] = 
             + (", or save it without results" if results else ""),
         )
     top = root.name or inp.stem
+    from app.services import project_manifest
+
+    # The folder's own manifest (settings) goes in, brought up to date with what this .zip holds.
     manifest = {
+        **{k: v for k, v in project_manifest.read(root).items() if v is not None},
         "format": FORMAT,
         "app": "Saturday-SWMM Desktop",
         "app_version": APP_VERSION,
         "saved": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "model": inp.relative_to(root).as_posix() if inp.is_relative_to(root) else inp.name,
-        "crs": crs,
+        **({"crs": crs} if crs else {}),
         "results": results,
         "runs": sum(1 for p in files if p.name == "run.json" and p.parent.parent == root / "runs"),
         "two_d": any(p.name.lower().endswith((".ss2d", ".ss2d.gz", ".2d.h5")) for p in files),

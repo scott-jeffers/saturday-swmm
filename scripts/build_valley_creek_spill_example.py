@@ -92,7 +92,7 @@ def write_model() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"{NAME}.inp").write_text(model_text())
     shutil.copy(SRC / "Valley_Creek.2dm", OUT / f"{NAME}.2dm")
-    shutil.copy(SRC / ".saturday-swmm.json", OUT / ".saturday-swmm.json")
+    shutil.copy(SRC / "saturday-swmm-project.json", OUT / "saturday-swmm-project.json")
     shutil.copytree(SRC / "storms", OUT / "storms", dirs_exist_ok=True)
 
 

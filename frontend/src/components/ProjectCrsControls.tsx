@@ -77,7 +77,7 @@ export function ProjectCrsControls({ projectPath, className, onApplied }: Projec
         compact
       />
       <p className="text-[10px] text-muted">
-        Engineering coordinates for this project. Stored in .saturday-swmm.json.
+        Engineering coordinates for this project. Stored in saturday-swmm-project.json.
       </p>
     </div>
   )

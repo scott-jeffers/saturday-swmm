@@ -38,7 +38,7 @@ describe('project .zip', () => {
   it('carries the CRS in the settings file', async () => {
     await openScenario()
     getProject()!.crs = 'EPSG:2272'
-    const s = projectFolderFiles().find((f) => f.path === '.saturday-swmm.json')!
+    const s = projectFolderFiles().find((f) => f.path === 'saturday-swmm-project.json')!
     expect(JSON.parse(dec(s.data)).crs).toBe('EPSG:2272')
   })
 

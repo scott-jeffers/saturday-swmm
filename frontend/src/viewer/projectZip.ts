@@ -22,7 +22,8 @@ function save(name: string, blob: Blob) {
 
 const enc = new TextEncoder()
 const dec = new TextDecoder()
-export const SETTINGS = '.saturday-swmm.json'
+/** Where the settings were kept before December 2026; still read, never written. */
+export const LEGACY_SETTINGS = '.saturday-swmm.json'
 /** This browser's map style (colours, sizes) for the open model. */
 export const MAP_STYLE_PREF = 'map-style:browser'
 /** Whether the project .zip carries the background GIS layers ('1', the default) or not ('0'). */
@@ -31,6 +32,8 @@ export const ZIP_GIS_PREF = 'zip-gis'
 export const ZIP_RESULTS_PREF = 'zip-results'
 /** What a saved project holds, written at its top (the desktop app writes the same file). */
 export const MANIFEST = 'saturday-swmm-project.json'
+/** The project settings (CRS, engine, active scenario and storm, map style) live in the manifest. */
+export const SETTINGS = MANIFEST
 /** The map as it was when the project was saved: camera, layers, run shown, time step. */
 export const VIEW_FILE = 'view.json'
 /** Saved results, one folder per run, as the desktop app keeps them. */
@@ -41,14 +44,16 @@ export const PROJECT_FORMAT = 1
  *  so both come back when the .zip is opened again (the desktop app reads the same keys). */
 function settingsFile(p: ViewerProject): string {
   let j: Record<string, unknown> = {}
-  const kept = p.projectFiles?.[SETTINGS]
-  if (kept) {
+  for (const name of [LEGACY_SETTINGS, SETTINGS]) {
+    const kept = p.projectFiles?.[name]
+    if (!kept) continue
     try {
-      j = JSON.parse(dec.decode(kept)) as Record<string, unknown>
+      j = { ...j, ...(JSON.parse(dec.decode(kept)) as Record<string, unknown>) }
     } catch {
-      j = {}
+      /* a damaged settings file is left out */
     }
   }
+  j.format = PROJECT_FORMAT
   if (p.crs) {
     j.crs = p.crs
     if (p.proj4) j.crs_proj4 = p.proj4
@@ -92,6 +97,7 @@ export function projectFolderFiles(opts: { gis?: boolean } = {}): { path: string
   if (base !== null) files.set(p.inpName, base)
   files.set(p.activeInp ?? p.inpName, p.inpText)
   for (const r of p.rainFiles ?? []) files.set(r.name, r.text)
+  files.delete(LEGACY_SETTINGS)
   files.set(SETTINGS, settingsFile(p))
   if (opts.gis) for (const f of gisFiles(p.gisLayers)) files.set(f.path, f.data)
   return [...files].map(([path, data]) => ({ path, data }))
@@ -276,13 +282,21 @@ export function projectBundleFiles(opts: { gis?: boolean; results?: boolean } = 
   const view = currentView(p)
   if (view) files.push({ path: VIEW_FILE, data: JSON.stringify(view, null, 1) })
   const runs = results.filter((f) => f.path.endsWith('/run.json')).length
+  const settings = (() => {
+    try {
+      return JSON.parse(settingsFile(p)) as Record<string, unknown>
+    } catch {
+      return {}
+    }
+  })()
   const manifest = {
+    ...settings,
     format: PROJECT_FORMAT,
     app: 'Saturday-SWMM Online',
     app_version: APP_VERSION,
     saved: new Date().toISOString(),
     model: p.inpName,
-    crs: p.crs,
+    crs: p.crs ?? settings.crs,
     results: Boolean(opts.results),
     runs,
     two_d: Boolean(opts.results && (p.twod?.buf || p.results.some((r) => r.twod?.buf))),
@@ -342,7 +356,7 @@ export function isFolderProject(): boolean {
 /** A fingerprint of the whole project folder, to tell whether the last .zip saved is still current. */
 export function projectFingerprint(): string {
   return projectFolderFiles()
-    .filter((f) => !f.path.startsWith('snapshots/') && f.path !== '.saturday-swmm.json')
+    .filter((f) => !f.path.startsWith('snapshots/') && f.path !== LEGACY_SETTINGS && f.path !== MANIFEST)
     .sort((a, b) => (a.path < b.path ? -1 : 1))
     .map((f) => `${f.path}:${crc32(typeof f.data === 'string' ? enc.encode(f.data) : f.data).toString(36)}`)
     .join('|')

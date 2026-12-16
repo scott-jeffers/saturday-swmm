@@ -316,7 +316,7 @@ export async function loadFolder(opts: { token: string; repo: string; branch: st
 /** What a GitHub save leaves out: restore points (Git keeps the history), results, rasters. */
 export function forGitHub(path: string): boolean {
   const p = path.toLowerCase()
-  if (p.startsWith('snapshots/') || p.startsWith('runs/') || p.split('/').includes('.storms')) return false
+  if (p.startsWith('snapshots/') || p.startsWith('runs/') || p.split('/').some((d) => d === '.storms' || d === 'storm-runs')) return false
   if (p.startsWith('gis/source/')) return false
   return !/\.(out|rpt|ss2d|ss2d\.gz|2d\.h5|tif|tiff|lidnodes\.json)$/.test(p)
 }

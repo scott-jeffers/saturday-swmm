@@ -22,7 +22,7 @@ def test_project_crs_default_and_persist(tmp_path: Path) -> None:
     info = svc.open_project(str(tmp_path))
     assert info.crs == DEFAULT_PROJECT_CRS
     assert info.crs_proj4
-    settings = json.loads((tmp_path / ".saturday-swmm.json").read_text(encoding="utf-8"))
+    settings = json.loads((tmp_path / "saturday-swmm-project.json").read_text(encoding="utf-8"))
     assert settings["crs"] == DEFAULT_PROJECT_CRS
     assert settings["crs_proj4"]
 

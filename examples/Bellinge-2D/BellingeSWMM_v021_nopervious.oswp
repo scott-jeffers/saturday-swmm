@@ -14,7 +14,9 @@
             6131847.875689538,
             588651.3093208044,
             6136676.447310461
-        ]
+        ],
+        "crsAuthority": "EPSG",
+        "crsCode": 25832
     },
     "schemaVersion": 4,
     "sessions": [
@@ -277,11 +279,12 @@
                 "renderer": {
                     "id": "single",
                     "symbol": {
-                        "layers": [
-                        ],
+                        "layers": [],
                         "opacity": 1
                     }
-                }
+                },
+                "crsAuthority": "EPSG",
+                "crsCode": 25832
             },
             "legendOverlay": {
                 "anchor": "BottomRight",
@@ -524,7 +527,7 @@
             ],
             "results2DLayers": [
                 {
-                    "dryDepth": 1e-04,
+                    "dryDepth": 0.0001,
                     "maxDepth": 0.01,
                     "maxVelocity": 1,
                     "name": "2D Results",
@@ -538,8 +541,7 @@
                                 "style": {
                                     "classification": {
                                         "binner": {
-                                            "manualBreaks": [
-                                            ],
+                                            "manualBreaks": [],
                                             "method": 0,
                                             "nBins": 5
                                         },
@@ -568,8 +570,7 @@
                                     "attribute": "depth",
                                     "classification": {
                                         "binner": {
-                                            "manualBreaks": [
-                                            ],
+                                            "manualBreaks": [],
                                             "method": 0,
                                             "nBins": 8
                                         },
@@ -595,8 +596,7 @@
                                     "attribute": "depth",
                                     "classification": {
                                         "binner": {
-                                            "manualBreaks": [
-                                            ],
+                                            "manualBreaks": [],
                                             "method": 0,
                                             "nBins": 8
                                         },
@@ -624,8 +624,7 @@
                                     "belowMinColor": "#00000000",
                                     "classification": {
                                         "binner": {
-                                            "manualBreaks": [
-                                            ],
+                                            "manualBreaks": [],
                                             "method": 0,
                                             "nBins": 8
                                         },
@@ -691,8 +690,7 @@
                                     "baseLevel": 0,
                                     "classification": {
                                         "binner": {
-                                            "manualBreaks": [
-                                            ],
+                                            "manualBreaks": [],
                                             "method": 0,
                                             "nBins": 8
                                         },
@@ -743,8 +741,7 @@
                                 "style": {
                                     "classification": {
                                         "binner": {
-                                            "manualBreaks": [
-                                            ],
+                                            "manualBreaks": [],
                                             "method": 0,
                                             "nBins": 5
                                         },
@@ -764,7 +761,7 @@
                                     "colorByMagnitude": true,
                                     "colorClassCount": 0,
                                     "colorRampName": "viridis",
-                                    "dryDepthCutoff": 1e-04,
+                                    "dryDepthCutoff": 0.0001,
                                     "glyphLengthMaxPx": 44,
                                     "glyphLengthMinPx": 20,
                                     "glyphLengthScalePxPerMps": 20,

@@ -39,7 +39,7 @@ def create_snapshot(body: SnapshotCreate) -> dict:
             files.append(root / extra)
         for d in ("scenarios", "storms"):
             if (root / d).is_dir():
-                files += [p for p in (root / d).rglob("*") if p.is_file() and p.suffix.lower() in (".inp", ".json", ".dat", ".txt") and ".storms" not in p.parts]
+                files += [p for p in (root / d).rglob("*") if p.is_file() and p.suffix.lower() in (".inp", ".json", ".dat", ".txt") and ".storms" not in p.parts and "storm-runs" not in p.parts]
         files += [p for p in root.glob("*") if p.is_file() and p.suffix.lower() in (".dat", ".txt", ".csv") and p.stat().st_size < 50_000_000]
         meta = {**meta, "git": git_service.commit(root, files, body.label or meta["label"])}
     return meta
