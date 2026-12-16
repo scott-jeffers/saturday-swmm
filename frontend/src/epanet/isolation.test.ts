@@ -29,6 +29,16 @@ const SHARED = [
   'components/map/layers/buildings',
   'components/map/layers/topo',
   'lib/mapRegistry',
+  'components/map/layers/haze',
+  'components/map/layers/bridges',
+  'components/map/layers/PipeFlowLayer',
+  'components/map/layers/GisBackgroundLayer',
+  'components/map/layers/demSampler',
+  'components/map/PlaceSearch',
+  'components/map/GraduatedEditor',
+  'lib/graduated',
+  'lib/gisSources',
+  'lib/mapRecorder',
 ]
 /** What a shared block must never pull in, even indirectly: SWMM model, project, results and share-link code. */
 const SWMM_STATE = [

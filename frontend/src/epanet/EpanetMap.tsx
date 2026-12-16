@@ -21,6 +21,28 @@ import { MapLabels } from '../components/map/MapLabels'
 import { MeasureTool, type MeasureResult } from '../components/map/MeasureTool'
 import { groundMetres } from '../components/map/cursorReadout'
 import { setCurrentMap, getCurrentMap } from '../lib/mapRegistry'
+import { followTilt, syncHaze } from '../components/map/layers/haze'
+import { PIPE_FLOW_LAYER_ID, PipeFlowLayer } from '../components/map/layers/PipeFlowLayer'
+import { syncGisBackgroundLayers } from '../components/map/layers/GisBackgroundLayer'
+import { groundSampler } from '../components/map/layers/demSampler'
+import { groundAt, hasTerrain } from '../components/map/layers/terrain'
+import {
+  BRIDGE_FILTER,
+  BRIDGES_LAYER,
+  BRIDGES_PROBE_LAYER,
+  BRIDGES_SOURCE,
+  bridgeLinesFromFeatures,
+  bridgeMinZoom,
+  bridgePaint,
+  buildBridges,
+  groundPoints,
+  linesKey,
+  withDrawnGround,
+  type BridgeProps,
+} from '../components/map/layers/bridges'
+
+/** A layer added with "Add a layer" (the SWMM map's GIS layer shape). */
+export type ExtraLayer = Parameters<typeof syncGisBackgroundLayers>[1][number]
 
 export type Selection = { kind: 'node' | 'link'; id: string } | null
 
@@ -86,10 +108,36 @@ type Props = {
   onMeasure: (r: MeasureResult | null) => void
   /** Crosshair cursor while the page waits for a node to be picked. */
   picking: boolean
+  haze: boolean
+  bridges: boolean
+  /** Animated arrows along links in the direction of flow, sized by flow. */
+  flowArrows: boolean
+  /** Signed flows in link order (for the arrows), or null. */
+  linkFlows: Float32Array | null
+  extraLayers: ExtraLayer[]
+  /** The map, once made (for the map buttons, bookmarks and recording). */
+  onMap?: (m: MapLibreMap | null) => void
 }
 
 function colorExpr(c: Coloring | null, fallback: maplibregl.ExpressionSpecification): maplibregl.ExpressionSpecification {
   if (!c) return fallback
+  const has = ['==', ['typeof', ['feature-state', 'v']], 'number']
+  const val = c.abs ? ['abs', ['feature-state', 'v']] : ['feature-state', 'v']
+  const s = c.scale
+  if (s) {
+    let e: unknown
+    if (s.mode === 'continuous') {
+      const [lo, hi] = s.edges
+      const stops: (number | string)[] = []
+      s.colors.forEach((col, i) => stops.push(lo + ((hi - lo || 1) * i) / (s.colors.length - 1), col))
+      e = ['interpolate', ['linear'], val, ...stops]
+    } else {
+      const parts: (number | string)[] = [s.colors[0]]
+      for (let i = 1; i < s.colors.length; i++) parts.push(s.edges[i], s.colors[i])
+      e = parts.length > 1 ? ['step', val, ...parts] : ['literal', s.colors[0]]
+    }
+    return ['case', has, e, fallback] as unknown as maplibregl.ExpressionSpecification
+  }
   const [lo, hi] = c.range
   const span = hi - lo || 1
   const stops: (number | string)[] = []
@@ -97,6 +145,12 @@ function colorExpr(c: Coloring | null, fallback: maplibregl.ExpressionSpecificat
   const v = c.abs ? ['abs', ['feature-state', 'v']] : ['feature-state', 'v']
   return ['case', ['==', ['typeof', ['feature-state', 'v']], 'number'], ['interpolate', ['linear'], v, ...stops], fallback] as unknown as maplibregl.ExpressionSpecification
 }
+
+/**
+ * The style is in and the network drawn. (isStyleLoaded() also waits for every
+ * tile source, so it stays false while a basemap host is slow or blocked.)
+ */
+const styleIn = (m: MapLibreMap) => m.isStyleLoaded() || Boolean(m.getLayer('ep-links'))
 
 const kindFilter = (kinds: string[]) => ['in', ['get', 'kind'], ['literal', kinds]] as unknown as maplibregl.FilterSpecification
 
@@ -124,6 +178,7 @@ export function EpanetMap(p: Props) {
     map.current = m
     setCurrentMap(m)
     ;(window as unknown as { __epMap?: MapLibreMap }).__epMap = m
+    latest.current.onMap?.(m)
     m.on('click', (e) => {
       if (latest.current.tool) return
       const hits = m.queryRenderedFeatures([
@@ -166,6 +221,7 @@ export function EpanetMap(p: Props) {
       labels.current?.destroy()
       labels.current = null
       if (getCurrentMap() === m) setCurrentMap(null)
+      latest.current.onMap?.(null)
       m.remove()
       map.current = null
       ready.current = false
@@ -298,6 +354,7 @@ export function EpanetMap(p: Props) {
     applyHighlight()
     applyRefs()
     applyLabels()
+    applyExtraLayers()
     setStyleGen((n) => n + 1)
   }
 
@@ -378,7 +435,7 @@ export function EpanetMap(p: Props) {
     syncTopo(m, placed && basemap === 'topo', 'ep-links-sel', us)
     syncHillshade(m, placed && hillshade, light)
     syncTerrain(m, placed && terrain3d, 1.5)
-    const want3d = placed && (terrain3d || buildings)
+    const want3d = placed && (terrain3d || buildings || latest.current.bridges)
     if (placed && buildings) {
       if (!m.getSource('ofm')) m.addSource('ofm', { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors' })
       if (!m.getLayer('buildings-3d')) {
@@ -430,8 +487,155 @@ export function EpanetMap(p: Props) {
   }, [p.selected])
   useEffect(applyVisible, [p.visible])
   useEffect(applyHighlight, [p.highlight])
-  useEffect(applyRefs, [p.placed, p.hillshade, p.terrain3d, p.buildings, p.us])
+  useEffect(applyRefs, [p.placed, p.hillshade, p.terrain3d, p.buildings, p.bridges, p.us])
   useEffect(applyLabels, [p.labels])
+
+  // Layers added with "Add a layer": drawn by the SWMM map's own GIS layer code, under the network.
+  function applyExtraLayers() {
+    const m = map.current
+    if (!m || !ready.current) return
+    syncGisBackgroundLayers(m, latest.current.extraLayers)
+  }
+  useEffect(applyExtraLayers, [p.extraLayers])
+
+  // Haze and depth blur (fog in MapLibre, blur bands that follow the tilt).
+  const hazeEl = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const m = map.current
+    if (!m) return
+    const light = isLightBasemap(background(p.basemap, p.theme))
+    const go = () => syncHaze(m, p.haze, light)
+    if (styleIn(m)) go()
+    else m.once('style.load', go)
+  }, [p.haze, p.basemap, p.theme, styleGen])
+  useEffect(() => {
+    const m = map.current
+    if (!m || !hazeEl.current || !p.haze) return
+    return followTilt(m, hazeEl.current)
+  }, [p.haze])
+
+  // Flow arrows: the SWMM map's flow-line layer, fed EPANET flows.
+  const flowLayer = useRef<PipeFlowLayer | null>(null)
+  const flowOn = p.flowArrows && !!p.linkFlows
+  useEffect(() => {
+    const m = map.current
+    if (!m || !flowOn) return
+    const layer = new PipeFlowLayer()
+    flowLayer.current = layer
+    const place = () => {
+      if (m.getLayer(PIPE_FLOW_LAYER_ID) || !m.getLayer('ep-marks')) return
+      m.addLayer(layer, 'ep-marks')
+      feedFlows()
+    }
+    place()
+    m.on('styledata', place)
+    return () => {
+      m.off('styledata', place)
+      if (m.getLayer(PIPE_FLOW_LAYER_ID)) m.removeLayer(PIPE_FLOW_LAYER_ID)
+      flowLayer.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flowOn, styleGen])
+  function feedFlows() {
+    const layer = flowLayer.current
+    const g = geom.current
+    if (!layer || !g) return
+    const { linkFlows, linkOrder, visible, basemap, theme } = latest.current
+    const fc: GeoJSON.FeatureCollection = {
+      type: 'FeatureCollection',
+      features: g.linkFeatures.map((f) => ({ ...f, properties: { ...f.properties, link_kind: f.properties!.kind } })),
+    }
+    // Flow as a share of the largest flow in the run, signed by direction (from → to is positive).
+    let max = 0
+    if (linkFlows) for (const q of linkFlows) max = Math.max(max, Math.abs(q))
+    const idx = new Map(linkOrder.map((id, i) => [id, i]))
+    const ratios = new Float32Array(fc.features.length)
+    fc.features.forEach((f, i) => {
+      const q = linkFlows?.[idx.get(String(f.properties!.id)) ?? -1] ?? 0
+      ratios[i] = max > 0 ? Math.max(-1, Math.min(1, (q / max) * 1.6)) : 0
+    })
+    layer.setPipes(fc)
+    layer.setFlows(ratios)
+    layer.setKinds(LINK_KINDS.filter((k) => visible[k]))
+    layer.setOptions({ light: isLightBasemap(background(basemap, theme)), still: !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches })
+  }
+  useEffect(feedFlows, [p.linkFlows, p.visible, p.basemap, p.theme, p.model, p.toLngLat])
+
+  // 3D bridges: the SWMM map's bridge builder over OpenFreeMap's bridge lines, on 3DEP-free Terrarium ground.
+  useEffect(() => {
+    const m = map.current
+    if (!m) return
+    const on = p.bridges && p.placed
+    if (!on) {
+      for (const id of [BRIDGES_LAYER, BRIDGES_PROBE_LAYER]) if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', 'none')
+      return
+    }
+    let alive = true
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let lastKey = ''
+    let built: GeoJSON.FeatureCollection<GeoJSON.Polygon, BridgeProps> | null = null
+    const exag = p.terrain3d ? 1.5 : 1
+    const push = () => {
+      const src = m.getSource(BRIDGES_SOURCE) as maplibregl.GeoJSONSource | undefined
+      if (!alive || !built || !src) return
+      src.setData(withDrawnGround(built, exag, hasTerrain(m) ? (lng, lat) => groundAt(m, lng, lat) : undefined))
+    }
+    const rebuild = async () => {
+      timer = null
+      if (!alive || !m.getSource('ofm') || m.getZoom() < bridgeMinZoom(DEFAULT_BUILDING_STYLE)) return
+      const lines = bridgeLinesFromFeatures(m.querySourceFeatures('ofm', { sourceLayer: 'transportation', filter: BRIDGE_FILTER }) as unknown as Parameters<typeof bridgeLinesFromFeatures>[0])
+      const key = linesKey(lines)
+      if (key === lastKey) return
+      const ground = await groundSampler(groundPoints(lines))
+      if (!alive) return
+      lastKey = key
+      built = buildBridges(lines, ground)
+      push()
+    }
+    const schedule = () => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => void rebuild(), 350)
+    }
+    const onData = (e: { sourceId?: string; tile?: unknown }) => e.sourceId === 'ofm' && e.tile && schedule()
+    const setup = () => {
+      if (!alive) return
+      const light = isLightBasemap(background(latest.current.basemap, latest.current.theme))
+      if (!m.getSource('ofm')) m.addSource('ofm', { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors' })
+      if (!m.getSource(BRIDGES_SOURCE)) m.addSource(BRIDGES_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+      const minzoom = bridgeMinZoom(DEFAULT_BUILDING_STYLE)
+      if (!m.getLayer(BRIDGES_PROBE_LAYER)) m.addLayer({ id: BRIDGES_PROBE_LAYER, type: 'line', source: 'ofm', 'source-layer': 'transportation', minzoom, filter: BRIDGE_FILTER, paint: { 'line-opacity': 0 } }, 'ep-links-sel')
+      else m.setLayoutProperty(BRIDGES_PROBE_LAYER, 'visibility', 'visible')
+      const paint = bridgePaint(light, exag)
+      if (!m.getLayer(BRIDGES_LAYER)) m.addLayer({ id: BRIDGES_LAYER, type: 'fill-extrusion', source: BRIDGES_SOURCE, minzoom, paint }, m.getLayer('buildings-3d') ? 'buildings-3d' : 'ep-links-sel')
+      else {
+        m.setLayoutProperty(BRIDGES_LAYER, 'visibility', 'visible')
+        for (const [k, v] of Object.entries(paint)) m.setPaintProperty(BRIDGES_LAYER, k, v as never)
+      }
+      lastKey = ''
+      push()
+      schedule()
+    }
+    if (m.getLayer('ep-links-sel')) setup()
+    else m.once('idle', setup)
+    m.on('sourcedata', onData)
+    m.on('moveend', schedule)
+    // A basemap change drops the layers with the old style.
+    const again = () => m.once('idle', setup)
+    m.on('style.load', again)
+    if (!tilted.current && m.getPitch() < 20) {
+      m.dragRotate.enable()
+      m.easeTo({ pitch: 55, duration: 700 })
+      tilted.current = true
+    }
+    return () => {
+      alive = false
+      if (timer) clearTimeout(timer)
+      m.off('sourcedata', onData)
+      m.off('moveend', schedule)
+      m.off('style.load', again)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.bridges, p.placed, p.terrain3d])
 
   // Zoom to an element (Find, Problems, the table).
   useEffect(() => {
@@ -468,7 +672,13 @@ export function EpanetMap(p: Props) {
   // MapLibre makes its container position: relative, so the container fills a positioned wrapper.
   return (
     <div className="absolute inset-0">
-      <div ref={el} className="h-full w-full" data-testid="epanet-map" />
+      <div ref={el} className="network-map-canvas h-full w-full" data-testid="epanet-map" />
+      {p.haze && (
+        <div ref={hazeEl} className="map-tiltshift pointer-events-none absolute inset-0 z-[1]" aria-hidden>
+          <div className="map-tiltshift-far" />
+          <div className="map-tiltshift-near" />
+        </div>
+      )}
       {readout && (
         <div className="pointer-events-none absolute bottom-9 left-2 z-10 rounded-md border border-border bg-elevated/90 px-2 py-1 font-mono text-[11.5px] tabular-nums text-fg-soft shadow-sm" data-testid="epanet-readout">
           {readout}

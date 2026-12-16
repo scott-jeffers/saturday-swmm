@@ -15,15 +15,20 @@ import { bounds, nodeCounts, parseEpanet, type EpModel } from './inp'
 import { clock, EpanetOut, EpanetOutError, LINK_VARS, NODE_VARS, STATUS_TEXT, type LinkVar, type NodeVar } from './out'
 import { runEpanet } from './engine/run'
 import { findCrs, looksLikeLngLat, transformFor, type Placement, type ToLngLat } from './geo'
-import { EpanetMap, KIND_COLOR, type Basemap, type Focus, type Highlight, type Kind, type MapTool, type Selection } from './EpanetMap'
+import { EpanetMap, KIND_COLOR, type ExtraLayer, type Basemap, type Focus, type Highlight, type Kind, type MapTool, type Selection } from './EpanetMap'
 import { fmt, RAMP, type Coloring } from './colors'
 import { KIND_NAME, qualityLabel, TO_CFS, VAR_LABEL } from './labels'
 import { download, shortestPath, toCsv, traceDownstream } from './analysis'
 import { FindBox, LayersPanel, measureText, ToolsMenu, ToolStrip, type ToolAction } from './mapPanels'
+import { AddLayerDialog, ExtraLayersList, MapButtons, PlaceBox, startRecording } from './mapExtras'
+import type { Map as MapLibreMap } from 'maplibre-gl'
+import type { MapRecording } from '../lib/mapRecorder'
+import { gradLegend, gradScale, type Graduated, type GradScale } from '../lib/graduated'
+import { GradLegend } from '../components/map/GraduatedEditor'
 import { GraphsView, ProblemsView, ProfileView } from './views'
 import { PrintMapDialog } from '../components/map/PrintMapDialog'
 import type { MeasureResult } from '../components/map/MeasureTool'
-import { loadSaved, save } from './store'
+import { loadExtras, loadSaved, save, saveExtras, type Bookmark } from './store'
 import { EPANET_EXAMPLES, looksLikeEpanet, takeEpanetExample, takeHandedOff } from './entry'
 import net1 from './examples/Net1.inp?raw'
 import net2 from './examples/Net2.inp?raw'
@@ -108,6 +113,19 @@ export default function EpanetPage() {
   const [printOpen, setPrintOpen] = useState(false)
   const [showReport, setShowReport] = useState(false)
   const [over, setOver] = useState(false)
+  const [haze, setHaze] = useState(true)
+  const [bridges, setBridges] = useState(false)
+  const [flowArrows, setFlowArrows] = useState(true)
+  const [nodeGrad, setNodeGrad] = useState<Graduated | null>(null)
+  const [linkGrad, setLinkGrad] = useState<Graduated | null>(null)
+  const [extraLayers, setExtraLayers] = useState<ExtraLayer[]>([])
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([])
+  const [extrasFor, setExtrasFor] = useState<string | null>(null)
+  const [mapObj, setMapObj] = useState<MapLibreMap | null>(null)
+  const [addOpen, setAddOpen] = useState(false)
+  const [placeOpen, setPlaceOpen] = useState(false)
+  const [recording, setRecording] = useState<MapRecording | null>(null)
+  const mapBox = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
 
   const us = loaded ? ['CFS', 'GPM', 'MGD', 'IMGD', 'AFD'].includes((loaded.model.options.UNITS ?? 'GPM').toUpperCase()) : true
@@ -205,6 +223,28 @@ export default function EpanetPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Added layers and bookmarks are kept per model, in this browser.
+  const modelName = loaded?.name ?? null
+  useEffect(() => {
+    setExtrasFor(null)
+    setExtraLayers([])
+    setBookmarks([])
+    if (!modelName) return
+    let live = true
+    void loadExtras(modelName).then((x) => {
+      if (!live) return
+      setExtraLayers(x.layers as ExtraLayer[])
+      setBookmarks(x.bookmarks)
+      setExtrasFor(modelName)
+    })
+    return () => {
+      live = false
+    }
+  }, [modelName])
+  useEffect(() => {
+    if (extrasFor && extrasFor === modelName) void saveExtras(extrasFor, { layers: extraLayers, bookmarks })
+  }, [extrasFor, modelName, extraLayers, bookmarks])
+
   // Coordinates → longitude/latitude for the map.
   useEffect(() => {
     if (!loaded) return
@@ -228,17 +268,58 @@ export default function EpanetPage() {
   const nv = nodeVar === 'quality' && !hasQuality ? 'none' : nodeVar
   const lv = linkVar === 'quality' && !hasQuality ? 'none' : linkVar
 
+  const nodeScale = useMemo(() => (out && nv !== 'none' && nodeGrad ? scaleOver(out, 'node', nv, false, nodeGrad) : null), [out, nv, nodeGrad])
+  const linkScale = useMemo(() => (out && lv !== 'none' && linkGrad ? scaleOver(out, 'link', lv, lv === 'flow', linkGrad) : null), [out, lv, linkGrad])
   const nodeColoring = useMemo<Coloring | null>(
-    () => (out && nv !== 'none' ? { range: out.range('node', nv), abs: false, unit: out.unit('node', nv), label: nv === 'quality' ? qualityLabel(out) : VAR_LABEL[nv] } : null),
-    [out, nv],
+    () => (out && nv !== 'none' ? { range: out.range('node', nv), abs: false, unit: out.unit('node', nv), label: nv === 'quality' ? qualityLabel(out) : VAR_LABEL[nv], scale: nodeScale } : null),
+    [out, nv, nodeScale],
   )
   const linkColoring = useMemo<Coloring | null>(
-    () => (out && lv !== 'none' ? { range: out.range('link', lv, lv === 'flow'), abs: lv === 'flow', unit: out.unit('link', lv), label: lv === 'quality' ? qualityLabel(out) : VAR_LABEL[lv] } : null),
-    [out, lv],
+    () => (out && lv !== 'none' ? { range: out.range('link', lv, lv === 'flow'), abs: lv === 'flow', unit: out.unit('link', lv), label: lv === 'quality' ? qualityLabel(out) : VAR_LABEL[lv], scale: linkScale } : null),
+    [out, lv, linkScale],
   )
   const p = out ? Math.min(period, out.periods - 1) : 0
   const nodeValues = useMemo(() => (out && nv !== 'none' ? out.values('node', nv, p) : null), [out, nv, p])
   const linkValues = useMemo(() => (out && lv !== 'none' ? out.values('link', lv, p) : null), [out, lv, p])
+  const linkFlows = useMemo(() => (out && flowArrows ? out.values('link', 'flow', p) : null), [out, flowArrows, p])
+  // The network's extent in longitude/latitude (for Add a layer and the whole-network button).
+  const extent = useMemo<[number, number, number, number] | null>(() => {
+    const b = loaded && toLngLat && placement.kind !== 'local' ? bounds(loaded.model) : null
+    if (!b || !toLngLat) return null
+    const c = [toLngLat([b[0], b[1]]), toLngLat([b[2], b[3]]), toLngLat([b[0], b[3]]), toLngLat([b[2], b[1]])]
+    return [Math.min(...c.map((x) => x[0])), Math.min(...c.map((x) => x[1])), Math.max(...c.map((x) => x[0])), Math.max(...c.map((x) => x[1]))]
+  }, [loaded, toLngLat, placement])
+  const fitAll = () => {
+    if (!mapObj || !loaded || !toLngLat) return
+    const b = bounds(loaded.model)
+    if (!b) return
+    const c = [toLngLat([b[0], b[1]]), toLngLat([b[2], b[3]])]
+    mapObj.fitBounds(
+      [
+        [Math.min(c[0][0], c[1][0]), Math.min(c[0][1], c[1][1])],
+        [Math.max(c[0][0], c[1][0]), Math.max(c[0][1], c[1][1])],
+      ],
+      { padding: 50, maxZoom: 18, duration: 600, pitch: mapObj.getPitch(), bearing: 0 },
+    )
+  }
+  const toggleRecording = async () => {
+    if (recording) {
+      const r = recording
+      setRecording(null)
+      const blob = await r.stop()
+      if (blob) {
+        const a = document.createElement('a')
+        a.href = URL.createObjectURL(blob)
+        a.download = `${(loaded?.name ?? 'map').replace(/\.inp$/i, '')}-map.webm`
+        a.click()
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+      } else setNotice('The recording came out empty.')
+      return
+    }
+    const r = startRecording(mapBox.current)
+    if (!r) setNotice('This browser can’t record the map. Try Chrome, Edge or Firefox.')
+    else setRecording(r)
+  }
 
   const nodeOpts: [NodeVar | 'none', string][] = [['none', 'Type'], ...COLOUR_NODE.filter((v) => v !== 'quality' || hasQuality).map((v) => [v, v === 'quality' ? qualityLabel(out) : VAR_LABEL[v]] as [NodeVar, string])]
   const linkOpts: [LinkVar | 'none', string][] = [['none', 'Type'], ...COLOUR_LINK.filter((v) => v !== 'quality' || hasQuality).map((v) => [v, v === 'quality' ? qualityLabel(out) : VAR_LABEL[v]] as [LinkVar, string])]
@@ -284,7 +365,9 @@ export default function EpanetPage() {
       return
     }
     setTool(null)
-    if (t === 'print') setPrintOpen(true)
+    if (t === 'place') setPlaceOpen(true)
+    else if (t === 'record') void toggleRecording()
+    else if (t === 'print') setPrintOpen(true)
     else if (t === 'trace') {
       if (selected?.kind === 'node') setTraceFrom(selected.id)
       else setPick('trace')
@@ -445,11 +528,22 @@ export default function EpanetPage() {
               setTerrain3d={setTerrain3d}
               buildings={buildings}
               setBuildings={setBuildings}
+              haze={haze}
+              setHaze={setHaze}
+              bridges={bridges}
+              setBridges={setBridges}
+              flowArrows={flowArrows}
+              setFlowArrows={setFlowArrows}
+              nodeGrad={nodeGrad}
+              setNodeGrad={setNodeGrad}
+              linkGrad={linkGrad}
+              setLinkGrad={setLinkGrad}
+              added={<ExtraLayersList layers={extraLayers} setLayers={setExtraLayers} onAdd={() => setAddOpen(true)} />}
               onClose={() => setLayersOpen(false)}
             />
           )}
           <div className="relative min-w-0 flex-1">
-            <div className={cn('absolute inset-0', view !== 'map' && 'invisible opacity-0')} aria-hidden={view !== 'map'}>
+            <div ref={mapBox} className={cn('absolute inset-0', view !== 'map' && 'invisible opacity-0')} aria-hidden={view !== 'map'}>
               {toLngLat && (
                 <EpanetMap
                   model={loaded.model}
@@ -476,8 +570,15 @@ export default function EpanetPage() {
                   tool={tool}
                   onMeasure={setMeasure}
                   picking={pick != null}
+                  haze={haze}
+                  bridges={bridges}
+                  flowArrows={flowArrows}
+                  linkFlows={linkFlows}
+                  extraLayers={extraLayers}
+                  onMap={setMapObj}
                 />
               )}
+              <MapButtons map={mapObj} onFit={fitAll} bookmarks={bookmarks} setBookmarks={setBookmarks} />
               <div className="pointer-events-none absolute left-3 right-14 top-3 z-10 flex flex-col gap-2">
                 <div className="flex items-start gap-2">
                   {!layersOpen && (
@@ -497,6 +598,17 @@ export default function EpanetPage() {
                   </div>
                 </div>
                 <div className="pointer-events-auto flex max-w-xl flex-col gap-2">
+                  {placeOpen && <PlaceBox map={mapObj} onClose={() => setPlaceOpen(false)} />}
+                  {recording && (
+                    <ToolStrip onClose={() => void toggleRecording()}>
+                      <span className="mr-1.5 inline-block h-2 w-2 animate-pulse rounded-full bg-red-500 align-middle" />
+                      Recording the map. Move it, play the results, then{' '}
+                      <button type="button" className="font-medium text-accent underline-offset-2 hover:underline" onClick={() => void toggleRecording()}>
+                        stop and save the video
+                      </button>
+                      .
+                    </ToolStrip>
+                  )}
                   {tool && (
                     <ToolStrip onClose={() => setTool(null)}>
                       <span className="font-medium">{tool === 'area' ? 'Measure area' : 'Measure distance'}:</span> {measureText(tool, measure, us)}
@@ -532,6 +644,17 @@ export default function EpanetPage() {
                 </div>
               </div>
               <Legend nodeColoring={nodeColoring} linkColoring={linkColoring} />
+              <AddLayerDialog
+                open={addOpen}
+                onClose={() => setAddOpen(false)}
+                onAdd={(l, note) => {
+                  setExtraLayers((ls) => [...ls, l])
+                  if (note) setNotice(note)
+                }}
+                extent={extent}
+                crs={placement.kind === 'epsg' ? placement.code : placement.kind === 'lnglat' ? 'EPSG:4326' : null}
+                count={extraLayers.length}
+              />
             </div>
             {view === 'table' && <ResultsTable model={loaded.model} out={out} period={p} flowFactor={us ? (TO_CFS[modelFlow] ?? 1) : 1} flowUnit={flowUnit} name={loaded.name} onPick={goTo} />}
             {view === 'profile' && (
@@ -722,11 +845,7 @@ function Legend({ nodeColoring, linkColoring }: { nodeColoring: Coloring | null;
         {what}: {c.label}
         {c.unit ? ` (${c.unit})` : ''}
       </span>
-      <span className="h-2 w-full rounded" style={{ background: ramp }} />
-      <span className="flex justify-between font-mono text-[10.5px] tabular-nums text-muted">
-        <span>{fmt(c.range[0])}</span>
-        <span>{fmt(c.range[1])}</span>
-      </span>
+      {c.scale ? <GradLegend rows={gradLegend(c.scale)} /> : <Ramp ramp={ramp} c={c} />}
     </div>
   )
   return (
@@ -734,16 +853,45 @@ function Legend({ nodeColoring, linkColoring }: { nodeColoring: Coloring | null;
       <span className="sr-only">Legend</span>
       {nodeColoring && row(nodeColoring, 'Nodes')}
       {linkColoring && row(linkColoring, linkColoring.abs ? 'Links, either direction' : 'Links')}
-      <div className="flex flex-wrap gap-x-3 gap-y-1">
-        {(['junction', 'tank', 'reservoir', 'pump', 'valve'] as const).map((k) => (
-          <span key={k} className="inline-flex items-center gap-1 text-[11px] text-fg-soft">
-            <span className="h-2.5 w-2.5 rounded-full" style={{ background: KIND_COLOR[k] }} />
-            {KIND_NAME[k]}
-          </span>
-        ))}
-      </div>
+      <KindKey />
     </div>
   )
+}
+
+function Ramp({ ramp, c }: { ramp: string; c: Coloring }) {
+  return (
+    <>
+      <span className="h-2 w-full rounded" style={{ background: ramp }} />
+      <span className="flex justify-between font-mono text-[10.5px] tabular-nums text-muted">
+        <span>{fmt(c.range[0])}</span>
+        <span>{fmt(c.range[1])}</span>
+      </span>
+    </>
+  )
+}
+
+function KindKey() {
+  return (
+    <div className="flex flex-wrap gap-x-3 gap-y-1">
+      {(['junction', 'tank', 'reservoir', 'pump', 'valve'] as const).map((k) => (
+        <span key={k} className="inline-flex items-center gap-1 text-[11px] text-fg-soft">
+          <span className="h-2.5 w-2.5 rounded-full" style={{ background: KIND_COLOR[k] }} />
+          {KIND_NAME[k]}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+/** A colour scale over the whole run (sampled to at most ~60 report times), so colours mean the same at every time. */
+function scaleOver(out: EpanetOut, what: 'node' | 'link', v: NodeVar | LinkVar, abs: boolean, g: Graduated): GradScale | null {
+  const vals: number[] = []
+  const step = Math.max(1, Math.ceil(out.periods / 60))
+  for (let t = 0; t < out.periods; t += step) {
+    const a = out.values(what, v, t)
+    for (let i = 0; i < a.length; i++) vals.push(abs ? Math.abs(a[i]) : a[i])
+  }
+  return gradScale(vals, g)
 }
 
 function Summary({ loaded, out, run, us, flowUnit, onRun }: { loaded: Loaded; out: EpanetOut | null; run: RunState; us: boolean; flowUnit: string; onRun: () => void }) {
