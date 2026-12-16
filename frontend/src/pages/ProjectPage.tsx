@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileArchive, FileText, GitPullRequest, FolderOpen, FolderPlus, Map as MapIcon, X } from 'lucide-react'
 import { openNewModel } from '../lib/newModel'
+import { EPANET_PATH } from '../epanet/entry'
 import { api, type ProjectInfo } from '../api/client'
 import { SystemStatusCard } from '../components/SystemStatusCard'
 import { Button, useToast } from '../components/ui'
@@ -160,6 +161,9 @@ export function ProjectPage({ projectPath, onOpen }: ProjectPageProps) {
             <h1 className="m-0 text-[22px] font-semibold tracking-[-0.015em] text-fg">Welcome to Saturday-SWMM</h1>
             <p className="mt-1 text-sm text-fg-soft">
               Open a folder that contains a SWMM <code>.inp</code> file, a saved project (<code>.zip</code>), or start a new model.
+            </p>
+            <p className="m-0 mt-1 text-[12.5px] text-fg-soft">
+              Have an EPANET water distribution model? <Link to={EPANET_PATH} className="text-accent hover:underline">Open it in the EPANET viewer</Link> (beta).
             </p>
           </div>
           <div className="flex gap-2">

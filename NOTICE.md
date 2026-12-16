@@ -29,6 +29,8 @@ Saturday-SWMM's spill tracking (`backend/app/services/particle_tracer.py`) is a 
 **EPA SWMM 5 via PySWMM** — [pyswmm/pyswmm](https://github.com/pyswmm/pyswmm) (BSD-2-Clause) and [`swmm-toolkit`](https://github.com/pyswmm/swmm-python) (CC0 / public domain). The EPA SWMM 5 engine is public domain (U.S. EPA). Used by the "EPA SWMM 5" engine.
 
 
+**EPANET 2.3** — [OpenWaterAnalytics/EPANET](https://github.com/OpenWaterAnalytics/EPANET) (MIT). Compiled to WebAssembly by `tools/wasm/build-epanet-wasm.sh` for the EPANET viewer. The example networks Net1, Net2 and Net3 ship with it. Copyright (c) 2019 the EPANET authors (see the repository's AUTHORS and LICENSE).
+
 ## Portable release
 
 The Windows portable zip bundles the official **CPython** embeddable distribution (PSF License) and the exact Python packages listed in `backend/requirements-windows.lock`, each under its own license (kept in `python/Lib/site-packages/*.dist-info`).

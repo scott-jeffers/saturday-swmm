@@ -7,6 +7,7 @@ import { IS_VIEWER } from './lib/mode'
 import { NewModelDialog } from './components/NewModelDialog'
 import { MapPage } from './pages/MapPage'
 import { ShareLinkOpener } from './components/ShareLinkOpener'
+import { EPANET_PATH } from './epanet/entry'
 
 // Secondary pages load on first visit so the app starts faster
 // (the code editor, charts and storm tools are large).
@@ -35,6 +36,8 @@ const OverviewPage = lazy(() => import('./pages/OverviewPage').then((m) => ({ de
 const ScenariosPage = lazy(() => import('./pages/ScenariosPage').then((m) => ({ default: m.ScenariosPage })))
 const ConsolePage = lazy(() => import('./pages/ConsolePage').then((m) => ({ default: m.ConsolePage })))
 const DesignPage = lazy(() => import('./pages/DesignPage').then((m) => ({ default: m.DesignPage })))
+// The EPANET viewer stands alone (own page, own bundle, outside the SWMM shell): see epanet/entry.ts.
+const EpanetPage = lazy(() => import('./epanet/EpanetPage'))
 const AboutPage = lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })))
 
 function PageFallback() {
@@ -234,10 +237,25 @@ function AppInner() {
   )
 }
 
+/** EPANET has its own full-screen page; everything else is the SWMM app. */
+function AppRoot() {
+  const { pathname } = useLocation()
+  if (pathname === EPANET_PATH || pathname.startsWith(`${EPANET_PATH}/`)) {
+    return (
+      <PageErrorBoundary resetKey="epanet">
+        <Suspense fallback={<PageFallback />}>
+          <EpanetPage />
+        </Suspense>
+      </PageErrorBoundary>
+    )
+  }
+  return <AppInner />
+}
+
 export default function App() {
   return (
     <ToastProvider>
-      <AppInner />
+      <AppRoot />
       {EditorStatus && (
         <Suspense fallback={null}>
           <EditorStatus />
