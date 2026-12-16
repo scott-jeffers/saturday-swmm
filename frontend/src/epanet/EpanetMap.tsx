@@ -2,13 +2,25 @@
  * The EPANET network on a MapLibre map: pipes, pumps and valves as lines,
  * junctions, tanks and reservoirs as dots. Results colour them through
  * feature state, so stepping through time never re-tiles the network.
+ *
+ * Basemaps, terrain shading, 3D terrain and buildings, labels, measuring and
+ * the ground readout come from the SWMM map's own engine-neutral tools (listed
+ * in isolation.test.ts), used as they are.
  */
-import { useEffect, useRef } from 'react'
-import maplibregl, { type Map as MapLibreMap, type StyleSpecification } from 'maplibre-gl'
+import { useEffect, useRef, useState } from 'react'
+import maplibregl, { type Map as MapLibreMap } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { EpModel } from './inp'
 import type { ToLngLat } from './geo'
 import { RAMP, type Coloring } from './colors'
+import { emptyStyle, isLightBasemap, type MapBackground } from '../components/map/MapCanvas'
+import { syncHillshade, syncTerrain } from '../components/map/layers/terrain'
+import { syncTopo } from '../components/map/layers/topo'
+import { applyBuildingStyle, buildingMinZoom, buildingPaint, DEFAULT_BUILDING_STYLE } from '../components/map/layers/buildings'
+import { MapLabels } from '../components/map/MapLabels'
+import { MeasureTool, type MeasureResult } from '../components/map/MeasureTool'
+import { groundMetres } from '../components/map/cursorReadout'
+import { setCurrentMap, getCurrentMap } from '../lib/mapRegistry'
 
 export type Selection = { kind: 'node' | 'link'; id: string } | null
 
@@ -20,22 +32,29 @@ export const KIND_COLOR: Record<string, string> = {
   pump: '#ea580c',
   valve: '#16a34a',
 }
+export const NODE_KINDS = ['junction', 'tank', 'reservoir'] as const
+export const LINK_KINDS = ['pipe', 'pump', 'valve'] as const
+export type Kind = (typeof NODE_KINDS)[number] | (typeof LINK_KINDS)[number]
 
-const AERIAL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-const GREY = (t: 'light' | 'dark') =>
-  `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${t === 'light' ? 'Light' : 'Dark'}_Gray_Base/MapServer/tile/{z}/{y}/{x}`
+export type Basemap = 'none' | 'light' | 'dark' | 'osm' | 'topo' | 'satellite' | 'hybrid'
+export const BASEMAPS: [Basemap, string][] = [
+  ['none', 'None'],
+  ['light', 'Light grey'],
+  ['dark', 'Dark grey'],
+  ['osm', 'Streets (OpenStreetMap)'],
+  ['topo', 'Topo with contours'],
+  ['satellite', 'Aerial photo'],
+  ['hybrid', 'Aerial with roads'],
+]
 
-export type Basemap = 'none' | 'streets' | 'aerial'
+export type MapTool = 'distance' | 'area' | null
+export type Highlight = { nodes: Set<string>; links: Set<string> } | null
+export type Focus = { kind: 'node' | 'link'; id: string; seq: number } | null
 
-function style(basemap: Basemap, theme: 'light' | 'dark'): StyleSpecification {
-  const bg = theme === 'light' ? '#eef1f5' : '#0b1220'
-  const sources: StyleSpecification['sources'] = {}
-  const layers: StyleSpecification['layers'] = [{ id: 'bg', type: 'background', paint: { 'background-color': bg } }]
-  if (basemap !== 'none') {
-    sources.base = { type: 'raster', tiles: [basemap === 'aerial' ? AERIAL : GREY(theme)], tileSize: 256, maxzoom: basemap === 'aerial' ? 19 : 16, attribution: '© Esri' }
-    layers.push({ id: 'base', type: 'raster', source: 'base' })
-  }
-  return { version: 8, sources, layers }
+const HL = '#a21caf'
+
+function background(basemap: Basemap, theme: 'light' | 'dark'): MapBackground {
+  return basemap === 'none' ? (theme === 'light' ? 'projected-light' : 'projected') : basemap
 }
 
 type Props = {
@@ -44,6 +63,7 @@ type Props = {
   basemap: Basemap
   /** On the earth (lon/lat or a named CRS), not a local plan. */
   placed: boolean
+  us: boolean
   theme: 'light' | 'dark'
   /** Per-feature values in feature order (nodes, links), or null to colour by kind. */
   nodeColoring: Coloring | null
@@ -55,6 +75,17 @@ type Props = {
   /** Feature order: the model's nodes and links, as given to the map. */
   nodeOrder: string[]
   linkOrder: string[]
+  visible: Record<Kind, boolean>
+  labels: boolean
+  hillshade: boolean
+  terrain3d: boolean
+  buildings: boolean
+  highlight: Highlight
+  focus: Focus
+  tool: MapTool
+  onMeasure: (r: MeasureResult | null) => void
+  /** Crosshair cursor while the page waits for a node to be picked. */
+  picking: boolean
 }
 
 function colorExpr(c: Coloring | null, fallback: maplibregl.ExpressionSpecification): maplibregl.ExpressionSpecification {
@@ -67,20 +98,34 @@ function colorExpr(c: Coloring | null, fallback: maplibregl.ExpressionSpecificat
   return ['case', ['==', ['typeof', ['feature-state', 'v']], 'number'], ['interpolate', ['linear'], v, ...stops], fallback] as unknown as maplibregl.ExpressionSpecification
 }
 
+const kindFilter = (kinds: string[]) => ['in', ['get', 'kind'], ['literal', kinds]] as unknown as maplibregl.FilterSpecification
+
+type Geom = { nodeFeatures: GeoJSON.Feature[]; linkFeatures: GeoJSON.Feature[]; markFeatures: GeoJSON.Feature[] }
+
 export function EpanetMap(p: Props) {
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<MapLibreMap | null>(null)
   const ready = useRef(false)
   const latest = useRef(p)
   latest.current = p
+  const [styleGen, setStyleGen] = useState(0)
+  const [readout, setReadout] = useState<string | null>(null)
 
   // Create the map once.
   useEffect(() => {
-    const m = new maplibregl.Map({ container: el.current!, style: style(p.basemap, p.theme), attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false })
+    const m = new maplibregl.Map({
+      container: el.current!,
+      style: emptyStyle(background(p.basemap, p.theme)),
+      attributionControl: { compact: true },
+      dragRotate: false,
+      pitchWithRotate: true,
+    })
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
     map.current = m
+    setCurrentMap(m)
     ;(window as unknown as { __epMap?: MapLibreMap }).__epMap = m
     m.on('click', (e) => {
+      if (latest.current.tool) return
       const hits = m.queryRenderedFeatures([
         [e.point.x - 6, e.point.y - 6],
         [e.point.x + 6, e.point.y + 6],
@@ -89,10 +134,38 @@ export function EpanetMap(p: Props) {
       latest.current.onSelect(h ? { kind: h.layer.id === 'ep-nodes' ? 'node' : 'link', id: String(h.properties.id) } : null)
     })
     for (const l of ['ep-nodes', 'ep-links', 'ep-marks']) {
-      m.on('mouseenter', l, () => (m.getCanvas().style.cursor = 'pointer'))
-      m.on('mouseleave', l, () => (m.getCanvas().style.cursor = ''))
+      m.on('mouseenter', l, () => {
+        if (!latest.current.tool) m.getCanvas().style.cursor = 'pointer'
+      })
+      m.on('mouseleave', l, () => {
+        if (!latest.current.tool) m.getCanvas().style.cursor = latest.current.picking ? 'crosshair' : ''
+      })
     }
+    // Ground under the pointer, from the same elevation tiles as terrain shading.
+    let raf = 0
+    let last: maplibregl.LngLat | null = null
+    const show = () => {
+      raf = 0
+      if (!last || !latest.current.placed) return setReadout(null)
+      const { lng, lat } = last
+      const g = groundMetres(lng, lat, m.getZoom(), () => !raf && (raf = requestAnimationFrame(show)))
+      const us = latest.current.us
+      const ground = g == null ? (g === undefined ? 'Ground …' : '') : `Ground ${Math.round(us ? g / 0.3048 : g).toLocaleString()} ${us ? 'ft' : 'm'}`
+      setReadout([ground, `${lat.toFixed(5)}, ${lng.toFixed(5)}`].filter(Boolean).join(' · '))
+    }
+    m.on('mousemove', (e) => {
+      last = e.lngLat
+      if (!raf) raf = requestAnimationFrame(show)
+    })
+    m.getCanvas().addEventListener('mouseleave', () => {
+      last = null
+      setReadout(null)
+    })
     return () => {
+      if (raf) cancelAnimationFrame(raf)
+      labels.current?.destroy()
+      labels.current = null
+      if (getCurrentMap() === m) setCurrentMap(null)
       m.remove()
       map.current = null
       ready.current = false
@@ -105,14 +178,15 @@ export function EpanetMap(p: Props) {
   useEffect(() => {
     const m = map.current
     if (!m) return
-    if (p.placed && !scale.current) m.addControl((scale.current = new maplibregl.ScaleControl({ unit: 'imperial' })), 'bottom-left')
+    if (p.placed && !scale.current) m.addControl((scale.current = new maplibregl.ScaleControl({ unit: p.us ? 'imperial' : 'metric' })), 'bottom-left')
     if (!p.placed && scale.current) {
       m.removeControl(scale.current)
       scale.current = null
     }
-  }, [p.placed])
+  }, [p.placed, p.us])
 
   // Network geometry and layers: whenever the model or its placement change.
+  const geom = useRef<Geom | null>(null)
   useEffect(() => {
     const m = map.current
     if (!m) return
@@ -152,60 +226,79 @@ export function EpanetMap(p: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.model, p.toLngLat])
 
-  const geom = useRef<{ nodeFeatures: GeoJSON.Feature[]; linkFeatures: GeoJSON.Feature[]; markFeatures: GeoJSON.Feature[] } | null>(null)
   function build() {
-      const m = map.current
-      const g = geom.current
-      if (!m || !g) return
-      const { nodeFeatures, linkFeatures, markFeatures } = g
-      const fc = (f: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: f })
-      for (const l of ['ep-marks', 'ep-nodes', 'ep-links-sel', 'ep-links']) if (m.getLayer(l)) m.removeLayer(l)
-      for (const s of ['ep-n', 'ep-l', 'ep-m']) if (m.getSource(s)) m.removeSource(s)
-      m.addSource('ep-l', { type: 'geojson', data: fc(linkFeatures) })
-      m.addSource('ep-n', { type: 'geojson', data: fc(nodeFeatures) })
-      m.addSource('ep-m', { type: 'geojson', data: fc(markFeatures) })
-      m.addLayer({
-        id: 'ep-links-sel',
-        type: 'line',
-        source: 'ep-l',
-        paint: { 'line-color': '#f59e0b', 'line-width': ['case', ['boolean', ['feature-state', 'sel'], false], 9, 0], 'line-opacity': 0.8 },
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-      })
-      m.addLayer({
-        id: 'ep-links',
-        type: 'line',
-        source: 'ep-l',
-        paint: { 'line-color': KIND_COLOR.pipe, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 15, 3.5, 18, 6] },
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-      })
-      m.addLayer({
-        id: 'ep-marks',
-        type: 'circle',
-        source: 'ep-m',
-        paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3.5, 16, 7],
-          'circle-color': ['match', ['get', 'kind'], 'pump', KIND_COLOR.pump, KIND_COLOR.valve],
-          'circle-stroke-color': '#ffffff',
-          'circle-stroke-width': 1.5,
-        },
-      })
-      m.addLayer({
-        id: 'ep-nodes',
-        type: 'circle',
-        source: 'ep-n',
-        paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, ['match', ['get', 'kind'], 'junction', 2, 5], 16, ['match', ['get', 'kind'], 'junction', 5, 10]],
-          'circle-color': ['match', ['get', 'kind'], 'tank', KIND_COLOR.tank, 'reservoir', KIND_COLOR.reservoir, KIND_COLOR.junction],
-          'circle-stroke-color': ['case', ['boolean', ['feature-state', 'sel'], false], '#f59e0b', ['match', ['get', 'kind'], 'junction', 'rgba(255,255,255,0.7)', '#ffffff']],
-          'circle-stroke-width': ['case', ['boolean', ['feature-state', 'sel'], false], 3, ['match', ['get', 'kind'], 'junction', 0.8, 2]],
-        },
-      })
-      ready.current = true
-      applyColors()
-      applyValues()
-      prevSel.current = null
-      applySelection(null)
-      prevSel.current = latest.current.selected
+    const m = map.current
+    const g = geom.current
+    if (!m || !g) return
+    const { nodeFeatures, linkFeatures, markFeatures } = g
+    const fc = (f: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: f })
+    for (const l of ['ep-marks', 'ep-nodes', 'ep-links', 'ep-links-hl', 'ep-links-sel']) if (m.getLayer(l)) m.removeLayer(l)
+    for (const s of ['ep-n', 'ep-l', 'ep-m']) if (m.getSource(s)) m.removeSource(s)
+    m.addSource('ep-l', { type: 'geojson', data: fc(linkFeatures) })
+    m.addSource('ep-n', { type: 'geojson', data: fc(nodeFeatures) })
+    m.addSource('ep-m', { type: 'geojson', data: fc(markFeatures) })
+    m.addLayer({
+      id: 'ep-links-sel',
+      type: 'line',
+      source: 'ep-l',
+      paint: { 'line-color': '#f59e0b', 'line-width': ['case', ['boolean', ['feature-state', 'sel'], false], 9, 0], 'line-opacity': 0.8 },
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+    })
+    m.addLayer({
+      id: 'ep-links-hl',
+      type: 'line',
+      source: 'ep-l',
+      paint: { 'line-color': HL, 'line-width': ['case', ['boolean', ['feature-state', 'hl'], false], 8, 0], 'line-opacity': 0.55 },
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+    })
+    m.addLayer({
+      id: 'ep-links',
+      type: 'line',
+      source: 'ep-l',
+      paint: { 'line-color': KIND_COLOR.pipe, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 15, 3.5, 18, 6] },
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+    })
+    m.addLayer({
+      id: 'ep-marks',
+      type: 'circle',
+      source: 'ep-m',
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3.5, 16, 7],
+        'circle-color': ['match', ['get', 'kind'], 'pump', KIND_COLOR.pump, KIND_COLOR.valve],
+        'circle-stroke-color': '#ffffff',
+        'circle-stroke-width': 1.5,
+      },
+    })
+    m.addLayer({
+      id: 'ep-nodes',
+      type: 'circle',
+      source: 'ep-n',
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, ['match', ['get', 'kind'], 'junction', 2, 5], 16, ['match', ['get', 'kind'], 'junction', 5, 10]],
+        'circle-color': ['match', ['get', 'kind'], 'tank', KIND_COLOR.tank, 'reservoir', KIND_COLOR.reservoir, KIND_COLOR.junction],
+        'circle-stroke-color': [
+          'case',
+          ['boolean', ['feature-state', 'sel'], false],
+          '#f59e0b',
+          ['boolean', ['feature-state', 'hl'], false],
+          HL,
+          ['match', ['get', 'kind'], 'junction', 'rgba(255,255,255,0.7)', '#ffffff'],
+        ],
+        'circle-stroke-width': ['case', ['boolean', ['feature-state', 'sel'], false], 3, ['boolean', ['feature-state', 'hl'], false], 2.5, ['match', ['get', 'kind'], 'junction', 0.8, 2]],
+      },
+    })
+    ready.current = true
+    applyColors()
+    applyValues()
+    applyVisible()
+    prevSel.current = null
+    applySelection(null)
+    prevSel.current = latest.current.selected
+    prevHl.current = null
+    applyHighlight()
+    applyRefs()
+    applyLabels()
+    setStyleGen((n) => n + 1)
   }
 
   // Basemap / theme: a new style, then the network again.
@@ -217,7 +310,7 @@ export function EpanetMap(p: Props) {
     lastStyle.current = styleKey
     ready.current = false
     m.once('style.load', build)
-    m.setStyle(style(p.basemap, p.theme), { diff: false })
+    m.setStyle(emptyStyle(background(p.basemap, p.theme)), { diff: false })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [styleKey])
 
@@ -236,6 +329,17 @@ export function EpanetMap(p: Props) {
     for (let i = 0; i < nodeOrder.length; i++) m.setFeatureState({ source: 'ep-n', id: i }, { v: nodeValues ? nodeValues[i] : null })
     for (let i = 0; i < linkOrder.length; i++) m.setFeatureState({ source: 'ep-l', id: i }, { v: linkValues ? linkValues[i] : null })
   }
+  function applyVisible() {
+    const m = map.current
+    if (!m || !ready.current) return
+    const v = latest.current.visible
+    const nodes = NODE_KINDS.filter((k) => v[k])
+    const links = LINK_KINDS.filter((k) => v[k])
+    m.setFilter('ep-nodes', kindFilter(nodes))
+    for (const l of ['ep-links', 'ep-links-sel', 'ep-links-hl']) m.setFilter(l, kindFilter(links))
+    m.setFilter('ep-marks', kindFilter(links))
+    applyLabels()
+  }
   const prevSel = useRef<Selection>(null)
   function applySelection(prev: Selection) {
     const m = map.current
@@ -245,6 +349,78 @@ export function EpanetMap(p: Props) {
     if (prev && fid(prev) >= 0) m.setFeatureState({ source: prev.kind === 'node' ? 'ep-n' : 'ep-l', id: fid(prev) }, { sel: false })
     if (selected && fid(selected) >= 0) m.setFeatureState({ source: selected.kind === 'node' ? 'ep-n' : 'ep-l', id: fid(selected) }, { sel: true })
   }
+  const prevHl = useRef<{ n: number[]; l: number[] } | null>(null)
+  function applyHighlight() {
+    const m = map.current
+    if (!m || !ready.current) return
+    const { highlight, nodeOrder, linkOrder } = latest.current
+    for (const i of prevHl.current?.n ?? []) m.setFeatureState({ source: 'ep-n', id: i }, { hl: false })
+    for (const i of prevHl.current?.l ?? []) m.setFeatureState({ source: 'ep-l', id: i }, { hl: false })
+    const n: number[] = []
+    const l: number[] = []
+    if (highlight) {
+      nodeOrder.forEach((id, i) => highlight.nodes.has(id) && n.push(i))
+      linkOrder.forEach((id, i) => highlight.links.has(id) && l.push(i))
+    }
+    for (const i of n) m.setFeatureState({ source: 'ep-n', id: i }, { hl: true })
+    for (const i of l) m.setFeatureState({ source: 'ep-l', id: i }, { hl: true })
+    prevHl.current = { n, l }
+  }
+
+  // Reference layers: terrain shading, 3D terrain and buildings, and the Topo basemap's own layers.
+  const tilted = useRef(false)
+  function applyRefs() {
+    const m = map.current
+    if (!m || !ready.current) return
+    const { placed, hillshade, terrain3d, buildings, basemap, theme, us } = latest.current
+    const bg = background(basemap, theme)
+    const light = isLightBasemap(bg)
+    syncTopo(m, placed && basemap === 'topo', 'ep-links-sel', us)
+    syncHillshade(m, placed && hillshade, light)
+    syncTerrain(m, placed && terrain3d, 1.5)
+    const want3d = placed && (terrain3d || buildings)
+    if (placed && buildings) {
+      if (!m.getSource('ofm')) m.addSource('ofm', { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors' })
+      if (!m.getLayer('buildings-3d')) {
+        const before = ['measure-fill'].find((id) => m.getLayer(id))
+        m.addLayer(
+          { id: 'buildings-3d', type: 'fill-extrusion', source: 'ofm', 'source-layer': 'building', minzoom: buildingMinZoom(DEFAULT_BUILDING_STYLE), paint: buildingPaint(DEFAULT_BUILDING_STYLE, light, false) },
+          before,
+        )
+      } else {
+        m.setLayoutProperty('buildings-3d', 'visibility', 'visible')
+        applyBuildingStyle(m, 'buildings-3d', DEFAULT_BUILDING_STYLE, light, false)
+      }
+    } else if (m.getLayer('buildings-3d')) m.setLayoutProperty('buildings-3d', 'visibility', 'none')
+    // 3D only reads when tilted: allow tilting while it's on, and tilt once when it's first turned on.
+    if (want3d) {
+      m.dragRotate.enable()
+      if (!tilted.current && m.getPitch() < 20) m.easeTo({ pitch: 55, duration: 700 })
+      tilted.current = true
+    } else {
+      m.dragRotate.disable()
+      if (tilted.current) m.easeTo({ pitch: 0, bearing: 0, duration: 500 })
+      tilted.current = false
+    }
+  }
+
+  // Labels: IDs drawn on a canvas over the map once zoomed in (no font tiles needed).
+  const labels = useRef<MapLabels | null>(null)
+  function applyLabels() {
+    const m = map.current
+    const g = geom.current
+    if (!m || !g) return
+    const { labels: on, visible, basemap, theme } = latest.current
+    if (!on) {
+      labels.current?.destroy()
+      labels.current = null
+      return
+    }
+    if (!labels.current) labels.current = new MapLabels(m)
+    labels.current.setLight(isLightBasemap(background(basemap, theme)))
+    const fc = (f: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: f.filter((x) => visible[x.properties!.kind as Kind]) })
+    labels.current.setData(fc(g.nodeFeatures), fc(g.linkFeatures))
+  }
 
   useEffect(applyColors, [p.nodeColoring, p.linkColoring])
   useEffect(applyValues, [p.nodeValues, p.linkValues])
@@ -252,11 +428,52 @@ export function EpanetMap(p: Props) {
     applySelection(prevSel.current)
     prevSel.current = p.selected
   }, [p.selected])
+  useEffect(applyVisible, [p.visible])
+  useEffect(applyHighlight, [p.highlight])
+  useEffect(applyRefs, [p.placed, p.hillshade, p.terrain3d, p.buildings, p.us])
+  useEffect(applyLabels, [p.labels])
+
+  // Zoom to an element (Find, Problems, the table).
+  useEffect(() => {
+    const m = map.current
+    const g = geom.current
+    if (!m || !g || !p.focus) return
+    const list = p.focus.kind === 'node' ? g.nodeFeatures : g.linkFeatures
+    const f = list.find((x) => x.properties!.id === p.focus!.id)
+    if (!f) return
+    if (f.geometry.type === 'Point') m.easeTo({ center: f.geometry.coordinates as [number, number], zoom: Math.max(m.getZoom(), 16), duration: 600 })
+    else if (f.geometry.type === 'LineString') {
+      const cs = f.geometry.coordinates as [number, number][]
+      const b = cs.reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [Infinity, Infinity, -Infinity, -Infinity])
+      m.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 120, maxZoom: 17.5, duration: 600 })
+    }
+  }, [p.focus])
+
+  // Measuring: the SWMM map's measure tool, as it is.
+  useEffect(() => {
+    const m = map.current
+    if (!m || !p.tool) return
+    const t = new MeasureTool(m, p.tool, (r) => latest.current.onMeasure(r))
+    return () => {
+      t.destroy()
+      latest.current.onMeasure(null)
+    }
+  }, [p.tool, styleGen])
+
+  useEffect(() => {
+    const m = map.current
+    if (m && !p.tool) m.getCanvas().style.cursor = p.picking ? 'crosshair' : ''
+  }, [p.picking, p.tool])
 
   // MapLibre makes its container position: relative, so the container fills a positioned wrapper.
   return (
     <div className="absolute inset-0">
       <div ref={el} className="h-full w-full" data-testid="epanet-map" />
+      {readout && (
+        <div className="pointer-events-none absolute bottom-9 left-2 z-10 rounded-md border border-border bg-elevated/90 px-2 py-1 font-mono text-[11.5px] tabular-nums text-fg-soft shadow-sm" data-testid="epanet-readout">
+          {readout}
+        </div>
+      )}
     </div>
   )
 }
