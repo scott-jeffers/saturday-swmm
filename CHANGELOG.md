@@ -5,11 +5,17 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Run in NEER, with your own NEER API key**
+- The arrow next to Run now offers Run in NEER: the model (with the storm, rain files and 2D mesh it reads) goes to NEER's servers, runs there, and the report and output come back as a run, like any other. 2D models run on NEER's OpenSWMM 6 preview; their 2D surface results stay in NEER for now. Power runs on the Runs page go to NEER too, all cells at once.
+- A key dialog explains how to get a free key (a free account at app.neer.ai comes with about 5 hours of simulation a month; Account › API keys), checks the key with NEER, and says how it is kept: in this browser only (this tab, or this device if you tick Remember), sent only to NEER, never in a project, share link or GitHub save. Saturday-SWMM has no server and never sees it. Forget key removes it.
+- NEER's API only answers its own website for now, so from saturday-swmm.com the requests go through the Saturday-SWMM Runner on your computer, which passes the key to NEER for each request and keeps nothing. It only reaches NEER's API and the upload addresses NEER hands out.
+- The new Graettinger 2D example has its share links in the frozen list.
+
 **Share links keep working**
 - A frozen list of share links (`frontend/e2e/share-links.json`: every example on the site, plain and with a run, comparison, map view and layers, plus the old `#/?share=` form) is checked on every pull request: a fast test that each still reads and that every file its example opens is still there, and a browser test that opens each one and checks the model and run it shows. The website is not published if any of them stops opening, and the live site is checked every morning and after each deploy. A new example needs a link in the list (the test says so). Entries are never edited, only added.
 
 **Run 2D models from Saturday-SWMM Online, on your own computer**
-- Run has an arrow next to it with three places to run: this browser (EPA SWMM 5.2, as before), this computer, and NEER (shown, not available yet). The choice is remembered.
+- Run has an arrow next to it with three places to run: this browser (EPA SWMM 5.2, as before), this computer, and NEER. The choice is remembered.
 - "This computer" uses the new Saturday-SWMM Runner: the desktop app started in Runner mode (`Saturday-SWMM Runner` in the Windows download, or `saturday-swmm-runner` after a pipx install on Mac and Linux). It runs OpenSWMM 6 with the 2D surface, on the computer's own cores, and the results come back into the page, 2D included. Nothing goes to a server.
 - A setup dialog in the page walks through it: install for your system, start it, pair. Pairing shows a code that you allow on the Runner's own page, once, so no other website can use it. Only saturday-swmm.com is allowed by default.
 - The Runner's page (http://127.0.0.1:8765/runner) lists pairing requests, runs with progress, and allowed websites.

@@ -11,7 +11,7 @@ from typing import Any, Optional
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 from app.services.runner_service import allowed_origins, is_local_origin, runner_service
 
@@ -112,6 +112,41 @@ def file(jid: str, name: str, request: Request, x_runner_token: Optional[str] = 
     return FileResponse(runner_service.file(jid, name), media_type="application/octet-stream")
 
 
+@router.api_route("/neer/{path:path}", methods=["GET", "POST", "PATCH", "DELETE"], include_in_schema=False)
+async def neer(
+    path: str,
+    request: Request,
+    x_runner_token: Optional[str] = Header(default=None),
+    x_neer_key: Optional[str] = Header(default=None),
+) -> Response:
+    """NEER's API for a paired page that NEER doesn't answer itself (services/neer_relay.py).
+    The page's NEER key comes in X-NEER-Key, goes on to NEER, and is kept nowhere."""
+    import asyncio
+
+    from app.services import neer_relay
+
+    runner_service.require(x_runner_token, _origin(request))
+    body = await request.body() if request.method in ("POST", "PATCH") else None
+    status, data, ctype = await asyncio.to_thread(neer_relay.forward, request.method, path, request.url.query, x_neer_key or "", body)
+    return Response(content=data, status_code=status, media_type=ctype)
+
+
+@router.put("/neer-part", include_in_schema=False)
+async def neer_part(request: Request, url: str = Query(...), x_runner_token: Optional[str] = Header(default=None)) -> JSONResponse:
+    """One part of a NEER upload, to the signed address NEER gave for it (and only such an address)."""
+    import asyncio
+
+    from app.services import neer_relay
+
+    runner_service.require(x_runner_token, _origin(request))
+    status, etag = await asyncio.to_thread(neer_relay.put_part, url, await request.body())
+    if status == 403:
+        raise HTTPException(status_code=403, detail="Not an upload address NEER gave out")
+    if status >= 300 or not etag:
+        raise HTTPException(status_code=502, detail=f"NEER's storage answered {status}")
+    return JSONResponse({"etag": etag})
+
+
 page_router = APIRouter()
 
 
@@ -127,7 +162,7 @@ class RunnerCorsMiddleware:
     """CORS and Chrome's Local Network Access for ``/api/runner/*`` only, and only for
     allowed websites. Outermost, so even refusals reach the page readable."""
 
-    ALLOW_HEADERS = "Content-Type, X-Saturday-SWMM, X-Runner-Token"
+    ALLOW_HEADERS = "Content-Type, X-Saturday-SWMM, X-Runner-Token, X-NEER-Key"
 
     def __init__(self, app: Any) -> None:
         self.app = app
@@ -147,7 +182,7 @@ class RunnerCorsMiddleware:
         ]
         if scope.get("method") == "OPTIONS" and "access-control-request-method" in headers:
             out = cors + [
-                (b"access-control-allow-methods", b"GET, POST, DELETE, OPTIONS"),
+                (b"access-control-allow-methods", b"GET, POST, PUT, PATCH, DELETE, OPTIONS"),
                 (b"access-control-allow-headers", self.ALLOW_HEADERS.encode()),
                 (b"access-control-max-age", b"600"),
                 (b"content-length", b"0"),

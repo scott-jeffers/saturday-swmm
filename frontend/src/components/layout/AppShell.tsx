@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { browserRunState, subscribeBrowserRun } from '../../viewer/engine/run'
-import { runWherever } from '../../viewer/engine/runComputer'
+import { runPlace, runWherever } from '../../viewer/engine/runComputer'
+import { neerKey } from '../../lib/neer'
 import { RunPlaceMenu, useRunPlace } from '../RunPlaceMenu'
 import { Logo } from './Logo'
 import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router-dom'
@@ -284,13 +285,22 @@ function BrowserRunButton() {
   const stale = hasResults && !notRunHere && resultPrint != null && resultPrint !== print
   const place = useRunPlace()
   const go = async () => {
+    if (runPlace() === 'neer' && !neerKey()) {
+      window.dispatchEvent(new Event('saturday-swmm-neer-key'))
+      return
+    }
     await runWherever()
     const st = browserRunState()
     void qc.invalidateQueries()
     if (st.status === 'completed')
       toast({
         title: `Run finished in ${st.seconds < 1 ? 'under a second' : `${st.seconds.toFixed(1)} s`}`,
-        description: st.where === 'computer' ? 'Run on this computer by the Saturday-SWMM Runner. Results are here, 2D included.' : 'EPA SWMM 5.2, run in this browser. Nothing was uploaded.',
+        description:
+          st.where === 'computer'
+            ? 'Run on this computer by the Saturday-SWMM Runner. Results are here, 2D included.'
+            : st.where === 'neer'
+              ? `Run on NEER with your API key. ${st.note ?? ''}`.trim()
+              : 'EPA SWMM 5.2, run in this browser. Nothing was uploaded.',
         tone: 'success',
       })
     if (st.status === 'failed')
@@ -336,7 +346,9 @@ function BrowserRunButton() {
               ? 'You changed the model after the last run: the results shown are from before. Run to update them.'
               : place === 'computer'
                 ? 'Run the model on this computer with the Saturday-SWMM Runner (OpenSWMM 6, 2D included). Nothing is uploaded.'
-                : 'Run the model with EPA SWMM 5.2 in this browser. Nothing is uploaded.'
+                : place === 'neer'
+                  ? 'Run the model on NEER’s servers with your NEER API key. The model is uploaded to your NEER account.'
+                  : 'Run the model with EPA SWMM 5.2 in this browser. Nothing is uploaded.'
       }
     >
       <button

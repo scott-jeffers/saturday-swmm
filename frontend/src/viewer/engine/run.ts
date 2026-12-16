@@ -8,10 +8,13 @@ import { backendStarted, callBackend } from '../py/backend'
 import { simulationWindow } from '../inp'
 import type { RunMessage } from './swmm.worker'
 
+/** Where a run goes: this browser, the Runner on this computer, or NEER's servers. */
+export type RunWhere = 'browser' | 'computer' | 'neer'
+
 export type BrowserRunState =
   | { status: 'idle' }
-  | { status: 'running'; percent: number; started: number; where?: 'browser' | 'computer'; message?: string }
-  | { status: 'completed'; seconds: number; where?: 'browser' | 'computer' }
+  | { status: 'running'; percent: number; started: number; where?: RunWhere; message?: string }
+  | { status: 'completed'; seconds: number; where?: RunWhere; note?: string }
   | { status: 'cancelled' }
   /** A failed run's report is kept here (for INP text → Report), not among the results. */
   | { status: 'failed'; error: string; rptText?: string; at?: number }
@@ -48,6 +51,31 @@ export function withoutEnd(text: string): string {
   return text.replace(/^[ \t]*\[END\][ \t]*\r?\n?/gim, '')
 }
 
+/**
+ * The model text a run uses and the rain files it reads by name: under a storm from the
+ * project's storm list, the model with that storm's rain wired in (as the desktop's run
+ * copy does); the editor prepares it.
+ */
+export async function runInput(): Promise<
+  | { text: string; files: { name: string; text: string }[]; ran?: { scenario?: { id: string; name: string }; storm?: { id: string; name: string } } }
+  | { error: string }
+> {
+  const p = getProject()
+  if (!p) return { error: 'Open a model first' }
+  let text = p.inpText
+  let files = p.rainFiles ?? []
+  let ran: { scenario?: { id: string; name: string }; storm?: { id: string; name: string } } | undefined
+  if (p.storm && p.storm.id !== 'model' && (backendStarted() || Object.keys(p.projectFiles ?? {}).some((k) => k.startsWith('storms/')))) {
+    const r = await callBackend('POST', '/api/storms/run-input', '', null).catch((e: Error) => ({ status: 500, json: { detail: e.message } }))
+    if (r.status >= 400) return { error: (r.json as { detail?: string })?.detail ?? 'Couldn’t prepare the storm for this run' }
+    const j = r.json as { text: string; files: { name: string; text: string }[]; scenario: { id: string; name: string }; storm: { id: string; name: string } }
+    text = j.text
+    files = [...files.filter((f) => !j.files.some((g) => g.name === f.name)), ...j.files]
+    ran = { scenario: j.scenario, storm: j.storm }
+  }
+  return { text, files, ran }
+}
+
 export async function runInBrowser(): Promise<void> {
   const p = getProject()
   if (!p) throw new Error('Open a model first')
@@ -59,22 +87,12 @@ export async function runInBrowser(): Promise<void> {
   set({ status: 'running', percent: 0, started: Date.now() })
   // As on the desktop, a version is kept automatically before each run (History), once the editor is up.
   if (backendStarted()) await callBackend('POST', '/api/snapshots/before-run', '', null).catch(() => undefined)
-  // Under a storm from the project's storm list, the model runs with that storm's rain
-  // wired in (as the desktop's run copy does); the editor prepares it.
-  let runText = p.inpText
-  let files = p.rainFiles ?? []
-  let ran: { scenario?: { id: string; name: string }; storm?: { id: string; name: string } } | undefined
-  if (p.storm && p.storm.id !== 'model' && (backendStarted() || Object.keys(p.projectFiles ?? {}).some((k) => k.startsWith('storms/')))) {
-    const r = await callBackend('POST', '/api/storms/run-input', '', null).catch((e: Error) => ({ status: 500, json: { detail: e.message } }))
-    if (r.status >= 400) {
-      set({ status: 'failed', error: (r.json as { detail?: string })?.detail ?? 'Couldn’t prepare the storm for this run' })
-      return
-    }
-    const j = r.json as { text: string; files: { name: string; text: string }[]; scenario: { id: string; name: string }; storm: { id: string; name: string } }
-    runText = j.text
-    files = [...files.filter((f) => !j.files.some((g) => g.name === f.name)), ...j.files]
-    ran = { scenario: j.scenario, storm: j.storm }
+  const prep = await runInput()
+  if ('error' in prep) {
+    set({ status: 'failed', error: prep.error })
+    return
   }
+  const { text: runText, files, ran } = prep
   const worker = new Worker(new URL('./swmm.worker.ts', import.meta.url), { type: 'module' })
   await new Promise<void>((resolve) => {
     worker.onmessage = async (e: MessageEvent<RunMessage>) => {

@@ -164,6 +164,18 @@
    "hash": "#/?share=1jeyJtIjp7ImUiOiJkcmV4ZWwifSwiciI6Ik5vIExJRCAoY2FtcHVzIHRvZGF5KSJ9",
    "inp": "drexel.inp",
    "run": "No LID (campus today)"
+  },
+  {
+   "name": "grt: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJncnQifX0",
+   "inp": "graettinger-2d.inp",
+   "run": "100-year, 6-hour (6.05 in)"
+  },
+  {
+   "name": "grt: alternative shown, compared, map view",
+   "hash": "#/map?share=1zXYw5CoAwEEWvEn6lECWuRW4TYVwwLoxjIeLdTcDK7i-Pd2OBvUGwGFjwaHCIZXaRY63abNxOVkmZV7Wa1hQac7gLY35Am5vmA_bo64IVhxPyfhKK2j7OvYcVPil0ga2eFw",
+   "inp": "graettinger-2d.inp",
+   "run": "2-year, 6-hour (2.34 in)"
   }
  ]
 }

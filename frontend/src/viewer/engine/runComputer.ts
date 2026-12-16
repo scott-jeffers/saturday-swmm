@@ -12,14 +12,16 @@ import { makeZipCompressed } from '../../lib/zip'
 import { cancelJob, getJob, jobFile, RunnerError, submitJob } from '../../lib/runner'
 import { browserRunState, runInBrowser, set } from './run'
 import { findRunner } from '../../lib/runner'
+import { runOnNeer } from './runNeer'
 
 /** Where Run runs, remembered on this device. */
-export type RunPlace = 'browser' | 'computer'
+export type RunPlace = 'browser' | 'computer' | 'neer'
 const PLACE_KEY = 'saturday-swmm-run-place'
 const placeSubs = new Set<() => void>()
 export function runPlace(): RunPlace {
   try {
-    return localStorage.getItem(PLACE_KEY) === 'computer' ? 'computer' : 'browser'
+    const v = localStorage.getItem(PLACE_KEY)
+    return v === 'computer' || v === 'neer' ? v : 'browser'
   } catch {
     return 'browser'
   }
@@ -142,9 +144,10 @@ function engineName(engine?: string): string {
   return engine === 'openswmm' ? 'OpenSWMM 6' : engine === 'pyswmm' ? 'EPA SWMM 5.2' : 'The engine'
 }
 
-/** Run where Run is set to run: in this browser, or on the Runner on this computer. */
+/** Run where Run is set to run: in this browser, on the Runner on this computer, or on NEER. */
 export async function runWherever(): Promise<void> {
   if (browserRunState().status === 'running') return
+  if (runPlace() === 'neer') return runOnNeer()
   if (runPlace() !== 'computer') return runInBrowser()
   set({ status: 'running', percent: 0, started: Date.now(), where: 'computer', message: 'Looking for the Runner on this computer' })
   const h = await findRunner()
