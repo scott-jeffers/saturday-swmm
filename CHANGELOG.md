@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: edit, save and share models**
+- Edit on the map: add junctions, tanks and reservoirs (elevation from the ground where terrain is loaded), draw pipes with bends, pumps and valves, split a pipe by dropping a junction on it, drag nodes to move them, delete (with the links and every line that names them). Undo and redo (Ctrl Z, Ctrl Shift Z). EPANET re-runs after each change, in a fraction of a second.
+- Edit any element's inputs in the inspector (demands shown and typed in cfs for US models), with pattern and curve pickers.
+- Model setup: title, flow units, head loss formula, quality, demand multiplier and model, times, and the controls, rules, patterns and curves as text.
+- Edits change only the lines they must in the .inp, so comments and sections the viewer doesn't show are kept. Save .inp downloads it; the model is also kept in this browser.
+- Share: copies a link. An unedited example links to the example; anything else carries the whole model in the link (frozen link tests keep both forms working).
+
 **EPANET viewer: the rest of the SWMM map features**
 - Add a layer: web services (tiles, WMS, ArcGIS REST) and GIS files (GeoJSON, zipped shapefile, KML, GPX, GeoPackage, DXF), kept per model with show/hide, order, opacity and remove.
 - 3D bridges, haze and depth blur, animated flow arrows sized by flow, and a colour editor for results (ramps, classes by natural breaks, quantile, equal or pretty, or a smooth gradient), with the classes in the legend.

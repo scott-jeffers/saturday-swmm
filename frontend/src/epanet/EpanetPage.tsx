@@ -5,16 +5,16 @@
  * isolation.test.ts.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
-import { Link } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, Download, FileText, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Waypoints, X } from 'lucide-react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { AlertTriangle, ArrowLeft, Download, FileText, Pencil, Settings2, Share2, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Waypoints, X } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Button } from '../components/ui'
 import { cn } from '../lib/cn'
 import { useResolvedTheme } from '../lib/theme'
-import { bounds, nodeCounts, parseEpanet, type EpModel } from './inp'
+import { bounds, nodeCounts, parseEpanet, type EpModel, type LinkKind, type XY } from './inp'
 import { clock, EpanetOut, EpanetOutError, LINK_VARS, NODE_VARS, STATUS_TEXT, type LinkVar, type NodeVar } from './out'
 import { runEpanet } from './engine/run'
-import { findCrs, looksLikeLngLat, transformFor, type Placement, type ToLngLat } from './geo'
+import { findCrs, looksLikeLngLat, transformFor, type Placement, type ToLngLat, type Transform } from './geo'
 import { EpanetMap, KIND_COLOR, type ExtraLayer, type Basemap, type Focus, type Highlight, type Kind, type MapTool, type Selection } from './EpanetMap'
 import { fmt, RAMP, type Coloring } from './colors'
 import { KIND_NAME, qualityLabel, TO_CFS, VAR_LABEL } from './labels'
@@ -29,6 +29,10 @@ import { GraphsView, ProblemsView, ProfileView } from './views'
 import { PrintMapDialog } from '../components/map/PrintMapDialog'
 import type { MeasureResult } from '../components/map/MeasureTool'
 import { loadExtras, loadSaved, save, saveExtras, type Bookmark } from './store'
+import { addLink, addNode, deleteLinks, deleteNodes, ID_PREFIX, metresBetween, moveNode, nextId, setAttr, setOption, setSectionBody, setTitle, splitPipe, type EditResult } from './edit'
+import { AttrEditor, EditBar, ModelSetupDialog, namesIn, TOOL_HINT, type EditTool, type SetupChanges } from './editing'
+import { MAX_LINK, readShare, shareHash } from './share'
+import type { EditClick } from './EpanetMap'
 import { EPANET_EXAMPLES, looksLikeEpanet, takeEpanetExample, takeHandedOff } from './entry'
 import net1 from './examples/Net1.inp?raw'
 import net2 from './examples/Net2.inp?raw'
@@ -43,7 +47,8 @@ const EXAMPLE_TEXT: Record<string, { name: string; text: string }> = {
 }
 const EXAMPLES = EPANET_EXAMPLES.map((e) => ({ ...e, ...EXAMPLE_TEXT[e.key] }))
 
-type Loaded = { name: string; text: string; model: EpModel }
+/** `base`: the bounds when opened (a local plan stays centred there while editing); `example`: the example's key until it's edited. */
+type Loaded = { name: string; text: string; model: EpModel; base: [number, number, number, number] | null; example: string | null }
 type RunState = { status: 'idle' } | { status: 'running' } | { status: 'done'; seconds: number | null; fromFile: boolean } | { status: 'failed'; error: string }
 
 const COLOUR_NODE: NodeVar[] = ['pressure', 'head', 'demand', 'quality']
@@ -87,7 +92,8 @@ export default function EpanetPage() {
   const [run, setRun] = useState<RunState>({ status: 'idle' })
   const [notice, setNotice] = useState<string | null>(null)
   const [placement, setPlacement] = useState<Placement>({ kind: 'local' })
-  const [toLngLat, setToLngLat] = useState<ToLngLat | null>(null)
+  const [xf, setXf] = useState<Transform | null>(null)
+  const toLngLat: ToLngLat | null = xf?.to ?? null
   const [basemap, setBasemap] = useState<Basemap>('none')
   const [period, setPeriod] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -126,15 +132,30 @@ export default function EpanetPage() {
   const [placeOpen, setPlaceOpen] = useState(false)
   const [recording, setRecording] = useState<MapRecording | null>(null)
   const mapBox = useRef<HTMLDivElement>(null)
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [editing, setEditing] = useState(false)
+  const [editTool, setEditTool] = useState<EditTool>('select')
+  const [past, setPast] = useState<string[]>([])
+  const [future, setFuture] = useState<string[]>([])
+  const [draft, setDraft] = useState<{ kind: LinkKind; from: string; pts: [number, number][] } | null>(null)
+  const [setupOpen, setSetupOpen] = useState(false)
+  const [toast, setToast] = useState<string | null>(null)
+  const runTimer = useRef(0)
+  const lastPipe = useRef<{ Diameter?: number; Roughness?: number }>({})
   const input = useRef<HTMLInputElement>(null)
 
   const us = loaded ? ['CFS', 'GPM', 'MGD', 'IMGD', 'AFD'].includes((loaded.model.options.UNITS ?? 'GPM').toUpperCase()) : true
   const modelFlow = (loaded?.model.options.UNITS ?? 'GPM').toUpperCase()
   const flowUnit = us ? 'cfs' : modelFlow
 
+  // Only the latest run's results count (edits can start runs faster than they finish).
+  const runSeq = useRef(0)
   const runModel = useCallback(async (text: string) => {
+    const seq = ++runSeq.current
     setRun({ status: 'running' })
     const r = await runEpanet(text)
+    if (seq !== runSeq.current) return
     setRpt(r.run?.rptText ?? '')
     if (!r.ok) {
       setOut(null)
@@ -151,9 +172,12 @@ export default function EpanetPage() {
   }, [])
 
   const openModel = useCallback(
-    async (name: string, text: string, outBuf: ArrayBuffer | null, crs: string | null) => {
+    async (name: string, text: string, outBuf: ArrayBuffer | null, crs: string | null, example: string | null = null) => {
       const model = parseEpanet(text)
-      setLoaded({ name, text, model })
+      setLoaded({ name, text, model, base: bounds(model), example })
+      setPast([])
+      setFuture([])
+      setDraft(null)
       setSelected(null)
       setPinned([])
       setProfFrom('')
@@ -169,7 +193,7 @@ export default function EpanetPage() {
       const pl: Placement = crs?.startsWith('EPSG:') ? { kind: 'epsg', code: crs } : crs === 'local' ? { kind: 'local' } : looksLikeLngLat(b) ? { kind: 'lnglat' } : { kind: 'local' }
       setPlacement(pl)
       setBasemap(pl.kind === 'local' ? 'none' : 'light')
-      void save({ name, inpText: text, crs: pl.kind === 'epsg' ? pl.code : pl.kind, outBuf })
+      void save({ name, inpText: text, crs: pl.kind === 'epsg' ? pl.code : pl.kind, outBuf, example })
       if (outBuf) {
         try {
           const o = new EpanetOut(outBuf)
@@ -209,7 +233,20 @@ export default function EpanetPage() {
   useEffect(() => {
     const ex = EXAMPLES.find((e) => e.key === takeEpanetExample())
     if (ex) {
-      void openModel(ex.name, ex.text, null, null)
+      void openModel(ex.name, ex.text, null, null, ex.key)
+      return
+    }
+    if (location.search) {
+      void readShare(location.search)
+        .then((sh) => {
+          if (!sh) return
+          navigate('/epanet', { replace: true })
+          const e = EXAMPLES.find((x) => x.key === sh.example)
+          if (e) void openModel(e.name, e.text, null, sh.crs, e.key)
+          else if (sh.inp) void openModel(nameFrom(sh.inp), sh.inp, null, sh.crs)
+          else setNotice('This share link names an example this version doesn’t have.')
+        })
+        .catch(() => setNotice('This share link is damaged: it may have been cut short when it was sent.'))
       return
     }
     const handed = takeHandedOff()
@@ -218,7 +255,7 @@ export default function EpanetPage() {
       return
     }
     void loadSaved().then((s) => {
-      if (s) void openModel(s.name, s.inpText, s.outBuf, s.crs)
+      if (s) void openModel(s.name, s.inpText, s.outBuf, s.crs, s.example ?? null)
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -249,11 +286,211 @@ export default function EpanetPage() {
   useEffect(() => {
     if (!loaded) return
     let live = true
-    void transformFor(placement, bounds(loaded.model)).then((f) => live && setToLngLat(() => f))
+    void transformFor(placement, loaded.base).then((f) => live && setXf(f))
     return () => {
       live = false
     }
-  }, [loaded, placement])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded?.name, loaded?.base, placement])
+
+  // Editing: every change is new .inp text. Undo keeps the old text.
+  const loadedRef = useRef(loaded)
+  loadedRef.current = loaded
+  const crsText = placement.kind === 'epsg' ? placement.code : placement.kind
+  const setText = (text: string) => {
+    const l = loadedRef.current
+    if (!l) return
+    const model = parseEpanet(text)
+    const next = { ...l, text, model, example: null }
+    loadedRef.current = next
+    setLoaded(next)
+    setOut(null)
+    setRun({ status: 'running' })
+    runSeq.current++
+    void save({ name: l.name, inpText: text, crs: crsText, outBuf: null, example: null })
+    window.clearTimeout(runTimer.current)
+    runTimer.current = window.setTimeout(() => void runModel(text), 250)
+  }
+  const commit = (r: EditResult): boolean => {
+    const l = loadedRef.current
+    if (!l) return false
+    if ('error' in r) {
+      setNotice(r.error)
+      return false
+    }
+    if (r.text === l.text) return false
+    setPast((p) => [...p.slice(-99), l.text])
+    setFuture([])
+    setNotice(null)
+    setText(r.text)
+    return true
+  }
+  const undo = () => {
+    const l = loadedRef.current
+    if (!l || !past.length) return
+    setFuture((f) => [l.text, ...f])
+    setPast((p) => p.slice(0, -1))
+    setText(past[past.length - 1])
+  }
+  const redo = () => {
+    const l = loadedRef.current
+    if (!l || !future.length) return
+    setPast((p) => [...p, l.text])
+    setFuture((f) => f.slice(1))
+    setText(future[0])
+  }
+  const us0 = loaded ? ['CFS', 'GPM', 'MGD', 'IMGD', 'AFD'].includes((loaded.model.options.UNITS ?? 'GPM').toUpperCase()) : true
+  /** Ground under a click, in the model's length units, else the nearest node's elevation. */
+  const elevationAt = (e: EditClick, xy: XY): number => {
+    if (e.ground != null) return Math.round((us0 ? e.ground / 0.3048 : e.ground) * 10) / 10
+    let best = Infinity
+    let el = 0
+    for (const [id, c] of loadedRef.current?.model.coords ?? []) {
+      const d = Math.hypot(c[0] - xy[0], c[1] - xy[1])
+      const n = loadedRef.current!.model.nodes.get(id)
+      if (d < best && n && typeof n.attrs.Elevation === 'number') {
+        best = d
+        el = n.attrs.Elevation
+      }
+    }
+    return el
+  }
+  const lengthOf = (pts: [number, number][]): number => {
+    if (!xf) return 100
+    let len = 0
+    for (let i = 1; i < pts.length; i++) {
+      if (placement.kind !== 'local') len += metresBetween(pts[i - 1], pts[i]) / (us0 ? 0.3048 : 1)
+      else {
+        const a = xf.from(pts[i - 1])
+        const b = xf.from(pts[i])
+        len += Math.hypot(b[0] - a[0], b[1] - a[1])
+      }
+    }
+    return Math.max(1, Math.round(len * 10) / 10)
+  }
+  const nodeLngLat = (id: string): [number, number] | null => {
+    const c = loadedRef.current?.model.coords.get(id)
+    return c && xf ? xf.to(c) : null
+  }
+  const pipeDefaults = () => {
+    const hl = (loadedRef.current?.model.options.HEADLOSS ?? 'H-W').toUpperCase()
+    return {
+      Diameter: lastPipe.current.Diameter ?? (us0 ? 8 : 200),
+      Roughness: lastPipe.current.Roughness ?? (hl === 'D-W' ? (us0 ? 0.5 : 0.15) : hl === 'C-M' ? 0.012 : 130),
+    }
+  }
+  const onEditClick = (e: EditClick) => {
+    const l = loadedRef.current
+    if (!l || !xf) return
+    const m = l.model
+    const xy = xf.from(e.lngLat)
+    const t = editTool
+    if (t === 'junction' || t === 'tank' || t === 'reservoir') {
+      if (e.node) {
+        setSelected({ kind: 'node', id: e.node })
+        return
+      }
+      const id = nextId(m, ID_PREFIX[t])
+      const elev = elevationAt(e, xy)
+      if (t === 'junction' && e.link && m.links.get(e.link)?.kind === 'pipe') {
+        if (commit(splitPipe(l.text, m, e.link, id, xy, fractionAlong(m, e.link, xy), elev))) setSelected({ kind: 'node', id })
+        return
+      }
+      const attrs: Record<string, number> = t === 'reservoir' ? { 'Total head': Math.round(elev + (us0 ? 50 : 15)) } : { Elevation: elev }
+      if (commit(addNode(l.text, t, id, xy, attrs))) setSelected({ kind: 'node', id })
+      return
+    }
+    if (t === 'pipe' || t === 'pump' || t === 'valve') {
+      if (!draft) {
+        if (e.node) {
+          setDraft({ kind: t, from: e.node, pts: [nodeLngLat(e.node) ?? e.lngLat] })
+          return
+        }
+        if (t !== 'pipe') {
+          setNotice(`Start a ${t} on a node.`)
+          return
+        }
+        // A pipe can start anywhere: a new junction there.
+        const id = nextId(m, 'J')
+        if (commit(addNode(l.text, 'junction', id, xy, { Elevation: elevationAt(e, xy) }))) setDraft({ kind: t, from: id, pts: [e.lngLat] })
+        return
+      }
+      const end = e.node
+      if (!end) {
+        if (draft.kind === 'pipe') setDraft({ ...draft, pts: [...draft.pts, e.lngLat] })
+        return
+      }
+      if (end === draft.from) return
+      const pts = [...draft.pts, nodeLngLat(end) ?? e.lngLat]
+      const id = nextId(m, ID_PREFIX[draft.kind])
+      const verts = draft.pts.slice(1).map((p) => xf.from(p))
+      const attrs: Record<string, number | string> = draft.kind === 'pipe' ? { Length: lengthOf(pts), ...pipeDefaults() } : draft.kind === 'valve' ? { Diameter: pipeDefaults().Diameter, Type: 'PRV', Setting: us0 ? 50 : 35 } : {}
+      if (commit(addLink(l.text, draft.kind, id, draft.from, end, verts, attrs))) setSelected({ kind: 'link', id })
+      setDraft(null)
+    }
+  }
+  const onMoveNode = (id: string, ll: [number, number]) => {
+    const l = loadedRef.current
+    if (!l || !xf) return
+    commit(moveNode(l.text, id, xf.from(ll)))
+  }
+  const deleteSelected = () => {
+    const l = loadedRef.current
+    if (!l || !selected) return
+    if (commit(selected.kind === 'node' ? deleteNodes(l.text, l.model, [selected.id]) : deleteLinks(l.text, l.model, [selected.id]))) setSelected(null)
+  }
+  const applySetup = (c: SetupChanges) => {
+    const l = loadedRef.current
+    if (!l) return
+    let r: EditResult = { text: l.text }
+    if (c.title != null) r = setTitle(r.text, c.title)
+    for (const o of c.options) if (!('error' in r)) r = setOption(r.text, o.sec, o.key, o.value)
+    for (const s of c.sections) if (!('error' in r)) r = setSectionBody(r.text, s.sec, s.body)
+    commit(r)
+  }
+  const onSetAttr = (sel: NonNullable<Selection>, attr: string, v: number | string) => {
+    const l = loadedRef.current
+    if (!l) return
+    if (commit(setAttr(l.text, l.model, sel, attr, v)) && sel.kind === 'link' && l.model.links.get(sel.id)?.kind === 'pipe' && (attr === 'Diameter' || attr === 'Roughness') && typeof v === 'number') lastPipe.current[attr] = v
+  }
+  // Esc cancels a link being drawn; leaving edit mode drops it.
+  useEffect(() => {
+    if (!draft) return
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setDraft(null)
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [draft])
+  useEffect(() => {
+    if (!editing) setDraft(null)
+  }, [editing])
+  useEffect(() => setDraft(null), [editTool])
+  useEffect(() => {
+    if (!toast) return
+    const t = window.setTimeout(() => setToast(null), 4000)
+    return () => window.clearTimeout(t)
+  }, [toast])
+
+  const share = async () => {
+    const l = loadedRef.current
+    if (!l) return
+    const hash = await shareHash(l.example ? { example: l.example, crs: placement.kind === 'epsg' ? placement.code : null } : { inp: l.text, crs: placement.kind === 'epsg' ? placement.code : null })
+    const url = `${window.location.origin}${window.location.pathname}${hash}`
+    if (url.length > MAX_LINK) {
+      setNotice(`This model is too big for a link (${Math.round(url.length / 1000)} KB). Use Save .inp and send the file instead.`)
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(url)
+      setToast(l.example ? 'Link copied. It opens this example.' : 'Link copied. The whole model is in the link: anyone who opens it gets this version.')
+    } catch {
+      window.prompt('Copy this link', url)
+    }
+  }
+  const downloadInp = () => {
+    const l = loadedRef.current
+    if (!l) return
+    download(l.name.replace(/\.inp$/i, '') + '.inp', l.text, 'text/plain')
+  }
 
   // Playback.
   useEffect(() => {
@@ -412,7 +649,7 @@ export default function EpanetPage() {
       setBasemap((b) => (b === 'none' ? 'light' : b))
     }
     const crs = !v || /^local$/i.test(v) ? 'local' : /^(4326|EPSG:4326)/i.test(v) ? 'lnglat' : `EPSG:${v.replace(/^EPSG:/i, '')}`
-    void save({ name: loaded.name, inpText: loaded.text, crs, outBuf: null })
+    void save({ name: loaded.name, inpText: loaded.text, crs, outBuf: null, example: loaded.example })
   }
 
   const close = () => {
@@ -469,6 +706,22 @@ export default function EpanetPage() {
               ))}
             </span>
           )}
+          {loaded && (
+            <>
+              <Button variant={editing ? 'primary' : 'outline'} onClick={() => setEditing((e) => !e)} aria-pressed={editing}>
+                <Pencil className="h-4 w-4" /> Edit
+              </Button>
+              <Button variant="ghost" onClick={() => setSetupOpen(true)}>
+                <Settings2 className="h-4 w-4" /> Model setup
+              </Button>
+              <Button variant="ghost" onClick={downloadInp} title="Download the model as an EPANET .inp file">
+                <Download className="h-4 w-4" /> Save .inp
+              </Button>
+              <Button variant="ghost" onClick={() => void share()} title="Copy a link that opens this model">
+                <Share2 className="h-4 w-4" /> Share
+              </Button>
+            </>
+          )}
           {loaded && rpt && (
             <Button variant="ghost" onClick={() => setShowReport(true)}>
               <FileText className="h-4 w-4" /> Report
@@ -501,7 +754,7 @@ export default function EpanetPage() {
       )}
 
       {!loaded ? (
-        <StartPanel over={over} onChoose={() => input.current?.click()} onExample={(e) => void openModel(e.name, e.text, null, null)} />
+        <StartPanel over={over} onChoose={() => input.current?.click()} onExample={(e) => void openModel(e.name, e.text, null, null, e.key)} />
       ) : (
         <main className="flex min-h-0 flex-1">
           {view === 'map' && layersOpen && (
@@ -576,6 +829,11 @@ export default function EpanetPage() {
                   linkFlows={linkFlows}
                   extraLayers={extraLayers}
                   onMap={setMapObj}
+                  fitKey={`${loaded.name}|${placement.kind === 'epsg' ? placement.code : placement.kind}`}
+                  editTool={editing && view === 'map' ? editTool : null}
+                  onEditClick={onEditClick}
+                  onMoveNode={onMoveNode}
+                  draft={draft?.pts ?? null}
                 />
               )}
               <MapButtons map={mapObj} onFit={fitAll} bookmarks={bookmarks} setBookmarks={setBookmarks} />
@@ -597,6 +855,24 @@ export default function EpanetPage() {
                     <ToolsMenu onTool={onTool} hasResults={Boolean(out)} placed={placement.kind !== 'local'} />
                   </div>
                 </div>
+                {editing && (
+                  <div className="flex flex-col items-start gap-2">
+                    <EditBar
+                      tool={editTool}
+                      setTool={setEditTool}
+                      canUndo={past.length > 0}
+                      canRedo={future.length > 0}
+                      onUndo={undo}
+                      onRedo={redo}
+                      canDelete={Boolean(selected)}
+                      onDelete={deleteSelected}
+                      onDone={() => setEditing(false)}
+                    />
+                    <div className="pointer-events-auto rounded-md bg-elevated/90 px-2 py-1 text-[12px] text-fg-soft shadow-sm" role="status">
+                      {draft ? `${draft.kind === 'pipe' ? 'Pipe' : draft.kind === 'pump' ? 'Pump' : 'Valve'} from ${draft.from}: ${draft.kind === 'pipe' ? 'click to add bends, then click the end node.' : 'click the end node.'} Esc cancels.` : TOOL_HINT[editTool]}
+                    </div>
+                  </div>
+                )}
                 <div className="pointer-events-auto flex max-w-xl flex-col gap-2">
                   {placeOpen && <PlaceBox map={mapObj} onClose={() => setPlaceOpen(false)} />}
                   {recording && (
@@ -713,6 +989,10 @@ export default function EpanetPage() {
                 modelFlow={modelFlow}
                 flowUnit={flowUnit}
                 onClose={() => setSelected(null)}
+                editing={editing}
+                onSet={(a, v) => onSetAttr(selected, a, v)}
+                patterns={namesIn(loaded.text, 'PATTERNS')}
+                curves={namesIn(loaded.text, 'CURVES')}
                 pinned={pinned.some((x) => x.kind === selected.kind && x.id === selected.id)}
                 onPin={() => pin(selected)}
                 onTrace={
@@ -742,7 +1022,7 @@ export default function EpanetPage() {
         </main>
       )}
 
-      {loaded && out && (
+      {loaded && out ? (
         <footer className="flex items-center gap-3 border-t border-border bg-elevated px-3 py-2">
           <Button variant="ghost" size="icon" onClick={() => setPlaying((x) => !x)} aria-label={playing ? 'Pause' : 'Play'}>
             {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
@@ -765,8 +1045,32 @@ export default function EpanetPage() {
           </select>
           <span className="w-24 text-right font-mono text-[12.5px] tabular-nums text-fg-soft">{clock(out.time(p))} h</span>
         </footer>
+      ) : loaded && (past.length > 0 || future.length > 0) ? (
+        // While an edit re-runs (or can't run), the bar stays so the map doesn't jump.
+        <footer className="flex h-[49px] items-center gap-3 border-t border-border bg-elevated px-4 text-[12.5px]" role="status">
+          {run.status === 'failed' ? (
+            <>
+              <AlertTriangle className="h-4 w-4 shrink-0 text-danger" />
+              <span className="min-w-0 flex-1 truncate">EPANET can’t run this version yet: {run.error}</span>
+              {rpt && (
+                <button type="button" className="shrink-0 text-accent underline-offset-2 hover:underline" onClick={() => setShowReport(true)}>
+                  See the report
+                </button>
+              )}
+            </>
+          ) : (
+            <span className="text-fg-soft">Running EPANET…</span>
+          )}
+        </footer>
+      ) : null}
+
+      {toast && (
+        <div className="fixed bottom-16 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-fg px-4 py-2 text-[13px] text-surface shadow-lg" role="status">
+          {toast}
+        </div>
       )}
 
+      {loaded && <ModelSetupDialog open={setupOpen} onClose={() => setSetupOpen(false)} model={loaded.model} text={loaded.text} onApply={applySetup} />}
       {loaded && (
         <PrintMapDialog
           open={printOpen}
@@ -957,6 +1261,10 @@ function Inspector(props: {
   modelFlow: string
   flowUnit: string
   onClose: () => void
+  editing: boolean
+  onSet: (attr: string, v: number | string) => void
+  patterns: string[]
+  curves: string[]
   pinned: boolean
   onPin: () => void
   onTrace?: () => void
@@ -1067,6 +1375,18 @@ function Inspector(props: {
 
       <section>
         <h3 className="m-0 mb-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-muted">Input</h3>
+        {props.editing ? (
+          <AttrEditor
+            kind={el.kind}
+            attrs={el.attrs}
+            unit={(a) => attrUnit(el.kind === 'tank' && a === 'Diameter' ? 'Tank diameter' : a, us, flowUnit)}
+            show={(a, v) => (typeof v === 'number' ? String(Number((a === 'Base demand' ? v * flowFactor : v).toPrecision(7))) : v)}
+            toModel={(a, v) => (a === 'Base demand' ? v / flowFactor : v)}
+            onSet={props.onSet}
+            patterns={props.patterns}
+            curves={props.curves}
+          />
+        ) : (
         <table className="w-full text-[12.5px]">
           <tbody>
             {attrs.map(([k, v, u]) => (
@@ -1080,6 +1400,7 @@ function Inspector(props: {
             ))}
           </tbody>
         </table>
+        )}
       </section>
     </div>
   )
@@ -1189,4 +1510,31 @@ function ResultsTable({ model, out, period, flowFactor, flowUnit, name, onPick }
       </div>
     </div>
   )
+}
+
+/** A name for a model opened from a share link: its title, else "Shared model". */
+function nameFrom(text: string): string {
+  const t = parseEpanet(text).title.split(/\s{2,}|\.\s/)[0]?.trim().slice(0, 40).replace(/[^\w\- ]+/g, '')
+  return `${t || 'Shared model'}.inp`
+}
+
+/** How far along a pipe (0..1, by length on the map) a point lies, for splitting it there. */
+function fractionAlong(m: EpModel, linkId: string, p: XY): number {
+  const l = m.links.get(linkId)
+  const a = l && m.coords.get(l.from)
+  const b = l && m.coords.get(l.to)
+  if (!l || !a || !b) return 0.5
+  const pts = [a, ...(m.vertices.get(linkId) ?? []), b]
+  let total = 0
+  let best = { d: Infinity, at: 0 }
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1]
+    const [x1, y1] = pts[i]
+    const len = Math.hypot(x1 - x0, y1 - y0)
+    const t = len ? Math.max(0, Math.min(1, ((p[0] - x0) * (x1 - x0) + (p[1] - y0) * (y1 - y0)) / (len * len))) : 0
+    const d = Math.hypot(x0 + t * (x1 - x0) - p[0], y0 + t * (y1 - y0) - p[1])
+    if (d < best.d) best = { d, at: total + t * len }
+    total += len
+  }
+  return total ? Math.max(0.01, Math.min(0.99, best.at / total)) : 0.5
 }
