@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { VitePWA } from 'vite-plugin-pwa'
 import { execSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -101,6 +102,75 @@ export default defineConfig(({ mode }) => ({
         exampleMeshFiles(fileURLToPath(new URL('./dist-viewer/examples', import.meta.url)))
       },
     },
+    // Saturday-SWMM Online as an installable app (service worker + manifest). New
+    // versions wait for a quiet moment or the Update button (lib/pwa.ts).
+    mode === 'viewer' &&
+      VitePWA({
+        registerType: 'prompt',
+        injectRegister: false,
+        includeAssets: ['favicon.svg', 'favicon-32.png', 'apple-touch-icon.png'],
+        manifest: {
+          name: 'Saturday-SWMM',
+          short_name: 'Saturday-SWMM',
+          description: 'Open, edit and run SWMM models on a map. Runs in your browser and never uploads your files.',
+          theme_color: '#18252D',
+          background_color: '#F5F6F4',
+          display: 'standalone',
+          start_url: '/app/',
+          scope: '/app/',
+          id: '/app/',
+          icons: [
+            { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
+            { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
+            { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          ],
+          // The installed app opens SWMM models and saved projects from the computer.
+          file_handlers: [
+            {
+              action: '/app/',
+              accept: {
+                'application/x-swmm-inp': ['.inp'],
+                'application/zip': ['.zip'],
+              },
+            },
+          ],
+          // Opening another model reuses the open window.
+          launch_handler: { client_mode: ['focus-existing', 'auto'] },
+          categories: ['productivity', 'utilities', 'education'],
+        } as Record<string, unknown>,
+        workbox: {
+          // When the person presses Update, the new version takes over the open window.
+          clientsClaim: true,
+          // The app and both engines (about 12 MB) are kept for offline use. The code
+          // editor's language workers are cached the first time the editor opens.
+          globPatterns: ['index.html', '*.{svg,png,ico}', 'assets/**/*.{js,css,wasm,ttf,woff2}', 'examples/thumbs/*.svg'],
+          globIgnores: ['**/*.worker-*.js', '**/editor.api-*.js', '**/toggleHighContrast-*'],
+          maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+          navigateFallback: 'index.html',
+          runtimeCaching: [
+            {
+              // Hashed build files never change: whatever wasn't kept up front is kept once used.
+              urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/app/assets/'),
+              handler: 'CacheFirst',
+              options: { cacheName: 'ss-assets', expiration: { maxEntries: 200 } },
+            },
+            {
+              // Examples, the model library, the CRS list and sounds keep their names between
+              // versions: fetch fresh when online, and use the last copy offline.
+              urlPattern: ({ url, sameOrigin }) =>
+                sameOrigin && /^\/app\/(examples|library|swmm-cat|audio|pyodide)\/|^\/app\/crs-epsg\.json$/.test(url.pathname),
+              handler: 'NetworkFirst',
+              options: { cacheName: 'ss-data', networkTimeoutSeconds: 20, expiration: { maxEntries: 400 } },
+            },
+            {
+              // The in-browser Python (Pyodide) comes from jsDelivr under a versioned path.
+              urlPattern: ({ url }) => url.hostname === 'cdn.jsdelivr.net' && url.pathname.includes('/pyodide/'),
+              handler: 'CacheFirst',
+              options: { cacheName: 'ss-pyodide', expiration: { maxEntries: 120 } },
+            },
+          ],
+        },
+      }),
     // The viewer's example data (public/examples) and its in-browser Python
     // backend (public/pyodide) are only for the website.
     mode !== 'viewer' && {

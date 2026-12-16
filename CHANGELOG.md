@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Install Saturday-SWMM Online as an app, and one-click updates**
+- Install it from the start page, the ☰ menu or the website: it gets its own window and a Start menu or Dock icon, with no installer or admin rights. Chrome and Edge install in one click; other browsers get the steps for that browser.
+- The installed app opens .inp files (and saved project .zip files) from the computer: double-click one, or use Open with.
+- It works offline once loaded: the app and both engines (about 12 MB) are kept, and examples are kept once opened. The basemap still needs a connection.
+- New versions go in on their own when nothing would be disturbed: just after opening, with no model open, or while the app is in the background. Otherwise a green Update button shows in the top bar. The model, its runs and the page you were on come back after the update, with a note and a link to what's new.
+- saturday-swmm.com: the hero now offers three ways to run it (in the browser, as an app, Desktop for Windows), and the top bar has an Install button.
+
 **EPANET viewer (beta)**
 - Open an EPANET water distribution model (.inp) and it opens in its own EPANET viewer, Online and on the desktop. It runs with EPANET 2.3 (OWA, MIT licence) compiled to WebAssembly, right in the browser, in milliseconds for typical networks. Drop the .out from EPANET with it to see those results instead.
 - Map coloured by pressure, head, demand or water quality at nodes and flow, velocity, head loss or quality in links, with a time slider and playback. Click anything for its results, a graph over time and its input values. Tables of nodes and links at the current time, sortable and filterable. EPANET's report is one click away.

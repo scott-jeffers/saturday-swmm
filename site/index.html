@@ -71,6 +71,22 @@
   .btn-quiet:hover { background: var(--paper-2); }
   .btn svg { width: 18px; height: 18px; flex: none; }
   .release-note { flex-basis: 100%; max-width: none; margin: 4px 0 0; font-size: 0.9rem; color: var(--ink-soft); }
+  /* Three ways to run it: browser, installed app (recommended), Windows desktop */
+  .ways { display: grid; grid-template-columns: 1fr 1.15fr 1fr; gap: 16px; margin-top: 34px; max-width: 1112px; }
+  .way { display: flex; flex-direction: column; border: 2px solid var(--rule); border-radius: 18px; padding: 20px 22px 22px; }
+  .way.rec { border-color: var(--ink); background: #fff; box-shadow: 0 10px 30px -14px rgba(24, 37, 45, .35); }
+  .way h2 { margin: 0; font-size: 1.15rem; line-height: 1.3; letter-spacing: 0; font-variation-settings: normal; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+  .way .tag { font-size: .72rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #fff; background: var(--water-deep); padding: 3px 8px; border-radius: 99px; }
+  .way ul { flex: 1; margin: 8px 0 16px; padding: 0; list-style: none; color: var(--ink-soft); font-size: .95rem; }
+  .way li { position: relative; padding-left: 22px; margin: 5px 0; }
+  .way li::before { content: ""; position: absolute; left: 2px; top: .42em; width: 10px; height: 6px; border-left: 2px solid var(--water); border-bottom: 2px solid var(--water); transform: rotate(-45deg); }
+  .way .btn { justify-content: center; padding: 12px 18px; }
+  .way .note { margin: 10px 0 0; font-size: .84rem; color: var(--ink-soft); max-width: none; }
+  @media (max-width: 900px) { .ways { grid-template-columns: 1fr; } .way.rec { order: -1; } }
+  .top nav a.install { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border: 2px solid var(--ink); border-radius: 999px; color: var(--ink); font-weight: 600; }
+  .top nav a.install:hover { background: var(--paper-2); text-decoration: none; }
+  .top nav a.install svg { width: 16px; height: 16px; }
+  @media (max-width: 640px) { .top nav a.install { display: none; } }
 
 
   /* ---- content sections ---- */
@@ -189,6 +205,7 @@
     <a class="keep" href="/learn/">Learn</a>
     <a href="/manual/">SWMM manual</a>
     <a class="keep gh" href="https://github.com/scott-jeffers/saturday-swmm">GitHub</a>
+    <a class="install" href="/app/#/?install=1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 13V7M15 10l-3 3-3-3"/><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M12 17v4M8 21h8"/></svg>Install</a>
     <a class="keep app" href="/app/">Open<span class="the"> the</span> app</a>
   </nav>
 </header>
@@ -196,14 +213,45 @@
 <main>
   <section class="wrap hero" aria-labelledby="hero-title">
     <h1 id="hero-title">Open, edit and run SWMM models</h1>
-    <p class="lede">Saturday-SWMM shows a SWMM <code>.inp</code> on a map, runs it with OpenSWMM&nbsp;6 or EPA&nbsp;SWMM&nbsp;5, and reads back the <code>.rpt</code> and <code>.out</code>: flooding, surcharge, depths and flows by node and link. Scenarios are ordinary <code>.inp</code> files. It is open source under the GPL and needs no installation.</p>
-    <div class="actions">
-      <a class="btn btn-primary" href="/app/">Open Saturday-SWMM Online</a>
-      <a class="btn btn-quiet" id="download" href="https://github.com/scott-jeffers/saturday-swmm/releases/latest">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>
-        Download for Windows
-      </a>
-      <p class="release-note" id="release-note">Saturday-SWMM Desktop, a portable zip for Windows 10 and 11 (64-bit). Mac and Linux users can <a href="https://github.com/scott-jeffers/saturday-swmm#run-from-source">run it from source</a>.</p>
+    <p class="lede">Show a SWMM <code>.inp</code> on a map, run it with EPA&nbsp;SWMM&nbsp;5 or OpenSWMM&nbsp;6, and read back the <code>.rpt</code> and <code>.out</code>: flooding, surcharge, depths and flows by node and link. Scenarios are ordinary <code>.inp</code> files. Free and open source under the GPL, and your models never leave your computer.</p>
+    <div class="ways" aria-label="Ways to run Saturday-SWMM">
+      <div class="way">
+        <h2>In your browser</h2>
+        <ul>
+          <li>Nothing to install</li>
+          <li>Run 1D models with EPA SWMM 5.2</li>
+          <li>Review 2D flooding results</li>
+        </ul>
+        <a class="btn btn-quiet" href="/app/">Open Saturday-SWMM Online
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+        </a>
+      </div>
+      <div class="way rec">
+        <h2>As an app <span class="tag">Recommended</span></h2>
+        <ul>
+          <li>The same app in its own window, with a Start menu or Dock icon</li>
+          <li>Double-click an <code>.inp</code> to open it</li>
+          <li>Keeps working offline and updates itself with one click</li>
+        </ul>
+        <a class="btn btn-primary" href="/app/#/?install=1">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 13V7M15 10l-3 3-3-3"/><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M12 17v4M8 21h8"/></svg>
+          Install the app
+        </a>
+        <p class="note">Chrome or Edge on Windows, Mac, Linux and ChromeOS. In Safari on a Mac: File › Add to Dock. No installer or admin rights.</p>
+      </div>
+      <div class="way">
+        <h2>Desktop for Windows</h2>
+        <ul>
+          <li>Run 2D flooding with OpenSWMM 6</li>
+          <li>Projects as folders with Git history</li>
+          <li>Both engines, side by side</li>
+        </ul>
+        <a class="btn btn-quiet" id="download" href="https://github.com/scott-jeffers/saturday-swmm/releases/latest">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>
+          Download for Windows
+        </a>
+        <p class="note" id="release-note">Saturday-SWMM Desktop, a portable zip for Windows 10 and 11 (64-bit). Mac and Linux: <a href="https://github.com/scott-jeffers/saturday-swmm#run-from-source">run it from source</a>.</p>
+      </div>
     </div>
   </section>
 
@@ -416,8 +464,8 @@
       const mb = Math.round(zip.size / 1e6);
       const v = String(rel.tag_name || "").replace(/^v/, "");
       $("release-note").innerHTML =
-        `Version ${v}${/^0\./.test(v) ? " (alpha)" : ""}, a ${mb} MB portable zip for Windows 10 and 11 (64-bit). ` +
-        `<a href="${rel.html_url}">What's new</a>. Mac and Linux users can ` +
+        `Version ${v}${/^0\./.test(v) ? " (alpha)" : ""}, a ${mb} MB portable zip for Windows 10 and 11. ` +
+        `<a href="${rel.html_url}">What's new</a>. Mac and Linux: ` +
         `<a href="https://github.com/scott-jeffers/saturday-swmm#run-from-source">run it from source</a>.`;
     })
     .catch(() => {});
