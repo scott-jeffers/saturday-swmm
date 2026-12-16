@@ -8,8 +8,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Plus, FileText, FolderOpen, LibraryBig, Upload, X, GitPullRequest } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
 import { cn } from '../lib/cn'
+import { getPref, setPref } from '../lib/prefs'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { EPANET_PATH } from '../epanet/entry'
+import { EPANET_EXAMPLES, EPANET_PATH, handOffEpanetExample } from '../epanet/entry'
 import { Button, useToast } from '../components/ui'
 import { DOWNLOAD_URL } from '../lib/mode'
 import { closeProject, getProject, subscribe } from '../viewer/store'
@@ -141,6 +142,13 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
   const [busy, setBusy] = useState(false)
   const [opening, setOpening] = useState<ExampleKey | null>(null)
   const [filter, setFilter] = useState('all')
+  // Which family of examples shows: SWMM (stormwater and sewers) or EPANET (water distribution).
+  const [family, setFamily] = useState<'swmm' | 'epanet'>(() => (getPref('examples-family', 'swmm') === 'epanet' ? 'epanet' : 'swmm'))
+  const pickFamily = (f: 'swmm' | 'epanet') => {
+    setFamily(f)
+    setFilter('all')
+    setPref('examples-family', f)
+  }
   const input = useRef<HTMLInputElement>(null)
 
   // A model kept from an earlier visit counts as open, so the map and every page work straight away.
@@ -318,6 +326,33 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
             <h2 id="examples-h" className="m-0 text-[15px] font-semibold text-fg">Examples</h2>
             {project && <span className="text-[11.5px] text-muted">Opening one replaces the model open now</span>}
           </div>
+          <div className="mb-3 flex flex-wrap items-center gap-3">
+            <span className="inline-flex rounded-lg border border-border-strong bg-elevated p-0.5" role="tablist" aria-label="Kind of model">
+              {([
+                ['swmm', 'SWMM', 'Stormwater and sewers'],
+                ['epanet', 'EPANET', 'Water distribution'],
+              ] as const).map(([id, name, sub]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={family === id}
+                  onClick={() => pickFamily(id)}
+                  className={cn('flex h-9 items-center gap-2 rounded-md px-3 text-[13px]', family === id ? 'bg-accent-fill text-white shadow-sm' : 'text-fg-soft hover:text-fg')}
+                >
+                  <span className="font-semibold">{name}</span>
+                  <span className={cn('text-[12px]', family === id ? 'text-white/80' : 'text-muted')}>{sub}</span>
+                </button>
+              ))}
+            </span>
+            <span className="text-[12px] text-muted">
+              {family === 'epanet' ? 'Opens in the EPANET viewer (beta). Runs with EPANET 2.3 in your browser.' : `${EXAMPLE_CARDS.length} examples`}
+            </span>
+          </div>
+          {family === 'epanet' ? (
+            <EpanetExamples filter={filter} setFilter={setFilter} onOpen={(key) => { handOffEpanetExample(key); navigate(EPANET_PATH) }} />
+          ) : (
+          <>
           <div role="group" aria-label="Filter the examples" className="mb-3 flex flex-wrap gap-1.5">
             {EXAMPLE_FILTERS.map((f) => (
               <button
@@ -369,6 +404,8 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
           <p className="m-0 mt-2 text-[11px] text-muted">
             Bellinge data: <a className="underline hover:text-fg" href="https://doi.org/10.11583/DTU.c.5029124">Pedersen et al. (2021)</a>, CC BY 4.0.
           </p>
+          </>
+          )}
         </section>
 
         <section className="mt-6 flex flex-wrap items-center gap-4 rounded-xl border border-border bg-elevated p-4" aria-label="Model library">
@@ -406,5 +443,67 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
         </section>
       </div>
     </div>
+  )
+}
+
+/** The EPANET tab of the examples: cards that open in the EPANET viewer. */
+const EPANET_FILTERS: { id: string; label: string; test: (e: (typeof EPANET_EXAMPLES)[number]) => boolean }[] = [
+  { id: 'all', label: 'All', test: () => true },
+  { id: 'real', label: 'Real places', test: (e) => e.real },
+  { id: 'tutorial', label: 'EPANET tutorials', test: (e) => e.key.startsWith('net') },
+]
+
+function EpanetExamples({ filter, setFilter, onOpen }: { filter: string; setFilter: (f: string) => void; onOpen: (key: string) => void }) {
+  const f = EPANET_FILTERS.find((x) => x.id === filter) ?? EPANET_FILTERS[0]
+  return (
+    <>
+      <div role="group" aria-label="Filter the EPANET examples" className="mb-3 flex flex-wrap gap-1.5">
+        {EPANET_FILTERS.map((x) => (
+          <button
+            key={x.id}
+            type="button"
+            aria-pressed={f.id === x.id}
+            onClick={() => setFilter(x.id)}
+            className={cn(
+              'h-7 rounded-full border px-3 text-[12px] transition-colors',
+              f.id === x.id ? 'border-accent bg-accent/10 font-medium text-accent-soft' : 'border-border bg-elevated text-fg-soft hover:border-border-strong hover:text-fg',
+            )}
+          >
+            {x.label}
+          </button>
+        ))}
+      </div>
+      <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
+        {EPANET_EXAMPLES.filter(f.test).map((x) => (
+          <li key={x.key}>
+            <button
+              type="button"
+              onClick={() => onOpen(x.key)}
+              className="group flex h-full w-full flex-col overflow-hidden rounded-xl border border-border bg-elevated text-left transition-[border-color,box-shadow] hover:border-accent/60 hover:shadow-[var(--shadow-panel)]"
+            >
+              <span className="relative block aspect-[5/2] w-full overflow-hidden border-b border-border bg-[#eef2f5]">
+                <img src={`${import.meta.env.BASE_URL}examples/thumbs/${x.thumb}.svg`} alt="" className="example-thumb h-full w-full object-cover" loading="lazy" />
+              </span>
+              <span className="flex flex-1 flex-col p-3.5">
+                <span className="flex items-baseline justify-between gap-2">
+                  <span className="text-[14px] font-semibold text-fg group-hover:text-accent-soft">{x.title}</span>
+                  <span className="shrink-0 text-[11.5px] text-muted">{x.size}</span>
+                </span>
+                <span className="text-[11.5px] text-muted">{x.place}</span>
+                <span className="mt-1.5 line-clamp-3 text-[12.5px] leading-relaxed text-fg-soft" title={x.about}>{x.about}</span>
+                <span className="mt-auto flex flex-wrap gap-1.5 pt-2.5">
+                  {x.tags.map((t) => (
+                    <span key={t} className="rounded-full bg-fg/[0.06] px-2 py-0.5 text-[11px] text-fg-soft">{t}</span>
+                  ))}
+                </span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="m-0 mt-2 text-[11px] text-muted">
+        Net1, Net2 and Net3 ship with EPANET (MIT licence). Exton’s water system is invented for teaching; its streets, ground and buildings are real.
+      </p>
+    </>
   )
 }

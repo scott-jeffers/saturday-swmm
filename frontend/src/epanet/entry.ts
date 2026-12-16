@@ -32,3 +32,39 @@ export async function epanetFilesIn(files: File[]): Promise<File[] | null> {
   }
   return null
 }
+
+/** EPANET examples for the start page's EPANET tab (thumbnails in public/examples/thumbs). */
+export type EpanetExampleCard = { key: string; thumb: string; title: string; place: string; size: string; about: string; tags: string[]; real: boolean }
+export const EPANET_EXAMPLES: EpanetExampleCard[] = [
+  {
+    key: 'exton', thumb: 'epanet-exton', title: 'Exton water system', place: 'Exton, Pennsylvania, United States', size: 'Under 1 MB', real: true,
+    about: 'Real streets, lidar ground and 1,042 buildings in Exton village, on an invented water system: an elevated tank, a supply pump, a hilltop booster and three PRVs for the low end of town. Chlorine decay over 3 days.',
+    tags: ['289 junctions', 'Tank, pumps, PRVs', 'Chlorine'],
+  },
+  {
+    key: 'net1', thumb: 'epanet-net1', title: 'Net1', place: 'EPANET tutorial network', size: 'Under 1 MB', real: false,
+    about: 'The classic EPANET example: a looped grid fed by a pumped river source with one elevated tank, and chlorine decay over a day.',
+    tags: ['9 junctions', 'Pump and tank', 'Chlorine'],
+  },
+  {
+    key: 'net2', thumb: 'epanet-net2', title: 'Net2', place: 'EPANET tutorial network', size: 'Under 1 MB', real: false,
+    about: 'A gravity-fed system with one tank and a 55-hour fluoride tracer study, used to show calibration against field samples.',
+    tags: ['35 junctions', 'Tank', 'Fluoride tracer'],
+  },
+  {
+    key: 'net3', thumb: 'epanet-net3', title: 'Net3', place: 'North Marin Water District, California', size: 'Under 1 MB', real: true,
+    about: 'Two sources, a lake and a river, three tanks and two pumps. Trace how much of each house’s water comes from the lake over the day.',
+    tags: ['92 junctions', '2 sources, 3 tanks', 'Source trace'],
+  },
+]
+
+/** An example picked on the start page, waiting for the EPANET page to open it. */
+let pendingExample: string | null = null
+export function handOffEpanetExample(key: string): void {
+  pendingExample = key
+}
+export function takeEpanetExample(): string | null {
+  const k = pendingExample
+  pendingExample = null
+  return k
+}

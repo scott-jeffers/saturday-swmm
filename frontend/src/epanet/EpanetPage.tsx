@@ -18,18 +18,19 @@ import { findCrs, looksLikeLngLat, transformFor, type Placement, type ToLngLat }
 import { EpanetMap, KIND_COLOR, type Basemap, type Selection } from './EpanetMap'
 import { fmt, RAMP, type Coloring } from './colors'
 import { loadSaved, save } from './store'
-import { looksLikeEpanet, takeHandedOff } from './entry'
+import { EPANET_EXAMPLES, looksLikeEpanet, takeEpanetExample, takeHandedOff } from './entry'
 import net1 from './examples/Net1.inp?raw'
 import net2 from './examples/Net2.inp?raw'
 import net3 from './examples/Net3.inp?raw'
 import exton from './examples/Exton.inp?raw'
 
-const EXAMPLES = [
-  { name: 'Exton.inp', title: 'Exton, PA', text: exton, about: 'Real streets and lidar ground in Exton: 289 junctions, a tank, two pumps, three PRVs, chlorine. 3 days.' },
-  { name: 'Net1.inp', title: 'Net1', text: net1, about: 'Small looped network with a pump, a tank and chlorine decay.' },
-  { name: 'Net2.inp', title: 'Net2', text: net2, about: 'One tank, 35 pipes, fluoride tracer.' },
-  { name: 'Net3.inp', title: 'Net3', text: net3, about: 'North Marin water district: 2 sources, 3 tanks, 117 pipes.' },
-]
+const EXAMPLE_TEXT: Record<string, { name: string; text: string }> = {
+  exton: { name: 'Exton.inp', text: exton },
+  net1: { name: 'Net1.inp', text: net1 },
+  net2: { name: 'Net2.inp', text: net2 },
+  net3: { name: 'Net3.inp', text: net3 },
+}
+const EXAMPLES = EPANET_EXAMPLES.map((e) => ({ ...e, ...EXAMPLE_TEXT[e.key] }))
 
 type Loaded = { name: string; text: string; model: EpModel }
 type RunState = { status: 'idle' } | { status: 'running' } | { status: 'done'; seconds: number | null; fromFile: boolean } | { status: 'failed'; error: string }
@@ -159,6 +160,11 @@ export default function EpanetPage() {
 
   // First visit: files handed over from the start page, else the model kept from last time.
   useEffect(() => {
+    const ex = EXAMPLES.find((e) => e.key === takeEpanetExample())
+    if (ex) {
+      void openModel(ex.name, ex.text, null, null)
+      return
+    }
     const handed = takeHandedOff()
     if (handed) {
       void openFiles(handed)
