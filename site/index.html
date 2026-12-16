@@ -94,6 +94,16 @@
   .lightbox::backdrop { background: rgba(8, 12, 18, .78); }
   .lightbox video { display: block; width: 100%; border-radius: 14px; }
   .lightbox .close { position: absolute; top: -44px; right: 0; width: 36px; height: 36px; border-radius: 50%; border: 0; background: #fff; color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer; }
+  /* Works on: every platform, the visitor's own marked (script sets html[data-os]) */
+  .works { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 22px; font-size: .9rem; }
+  .works-label { color: var(--ink-soft); margin-right: 4px; }
+  .os { padding: 4px 11px; border: 1.5px solid var(--rule); border-radius: 99px; color: var(--ink-soft); }
+  html[data-os="win"] .os[data-os="win"], html[data-os="mac"] .os[data-os="mac"], html[data-os="linux"] .os[data-os="linux"],
+  html[data-os="cros"] .os[data-os="cros"], html[data-os="mobile"] .os[data-os="mobile"] { background: var(--ink); border-color: var(--ink); color: var(--paper); font-weight: 600; }
+  .works-you { margin: 10px 0 0; font-size: .9rem; color: var(--ink-soft); }
+  html:not([data-os="win"]) .only-win, html[data-os="win"] .not-win { display: none !important; }
+  html:not([data-os="win"]) .desk-link { display: none; }
+  html:not([data-os]) .not-win { display: none !important; }
   .desktop { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
   .desktop .note { font-size: .88rem; color: var(--ink-soft); margin: 0; }
   @media (max-width: 760px) { .desktop { flex-direction: column; align-items: flex-start; } }
@@ -211,6 +221,24 @@
     .steps li::after { display: none; }
   }
 </style>
+<script>
+/* Which computer is this? Marks it in "Works on" and adapts the download parts. */
+(() => {
+  const ua = navigator.userAgent, p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+  const os = /iPhone|iPad|iPod|Android/.test(ua) || (/Mac/.test(p) && navigator.maxTouchPoints > 1) ? "mobile"
+    : /CrOS/.test(ua) ? "cros" : /Win/.test(p) ? "win" : /Mac/.test(p) ? "mac" : /Linux/.test(p) ? "linux" : "";
+  if (!os) return;
+  document.documentElement.dataset.os = os;
+  const say = {
+    win: "On Windows: the app, or Saturday-SWMM Desktop for 2D runs.",
+    mac: "On your Mac: install the app from Chrome or Edge, or in Safari with File › Add to Dock.",
+    linux: "On Linux: install the app from Chrome or Edge.",
+    cros: "On your Chromebook: install the app from Chrome.",
+    mobile: "On a phone or tablet: open it in the browser, or add it to your Home Screen.",
+  }[os];
+  addEventListener("DOMContentLoaded", () => { const el = document.getElementById("works-you"); el.textContent = say; el.hidden = false; });
+})();
+</script>
 </head>
 <body>
 <header class="wrap top">
@@ -233,6 +261,15 @@
       <a class="btn btn-quiet" href="/app/#/?install=1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 13V7M15 10l-3 3-3-3"/><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M12 17v4M8 21h8"/></svg> Install it</a>
       <a class="desk-link" href="#desktop">Windows desktop with 2D runs ↓</a>
     </div>
+    <div class="works" aria-label="Platforms">
+      <span class="works-label">Works on</span>
+      <span class="os" data-os="win">Windows</span>
+      <span class="os" data-os="mac">Mac</span>
+      <span class="os" data-os="linux">Linux</span>
+      <span class="os" data-os="cros">ChromeOS</span>
+      <span class="os" data-os="mobile">iPad and phones</span>
+    </div>
+    <p class="works-you" id="works-you" hidden></p>
   </section>
 
   <section class="wrap hero-screen" aria-label="Recording of the app">
@@ -339,9 +376,10 @@
     <div>
       <h2 id="desktop-title">Saturday-SWMM Desktop</h2>
       <p class="intro">Runs 2D flooding with OpenSWMM 6 and keeps projects as folders with Git history. Unzip, double-click <code>Saturday-SWMM.cmd</code>, done.</p>
-      <p class="note" id="release-note">A portable zip for Windows 10 and 11. Mac and Linux: <a href="https://github.com/scott-jeffers/saturday-swmm#run-from-source">run it from source</a>.</p>
+      <p class="note not-win">Desktop is Windows-only for now. On this computer, <a href="/app/#/?install=1">install the app</a> above, or <a href="https://github.com/scott-jeffers/saturday-swmm#run-from-source">run Desktop from source</a>.</p>
+      <p class="note only-win" id="release-note">A portable zip for Windows 10 and 11. Mac and Linux: <a href="https://github.com/scott-jeffers/saturday-swmm#run-from-source">run it from source</a>.</p>
     </div>
-    <a class="btn btn-quiet" id="download" href="https://github.com/scott-jeffers/saturday-swmm/releases/latest">
+    <a class="btn btn-quiet only-win" id="download" href="https://github.com/scott-jeffers/saturday-swmm/releases/latest">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>
       Download for Windows
     </a>
@@ -370,7 +408,8 @@
     <h2 id="closing-title">Try it now</h2>
     <div class="actions">
       <a class="btn btn-primary" href="/app/">Open the app</a>
-      <a class="btn btn-quiet" data-download href="https://github.com/scott-jeffers/saturday-swmm/releases/latest">Download for Windows</a>
+      <a class="btn btn-quiet only-win" data-download href="https://github.com/scott-jeffers/saturday-swmm/releases/latest">Download for Windows</a>
+      <a class="btn btn-quiet not-win" href="/app/#/?install=1">Install the app</a>
     </div>
   </section>
 </main>
