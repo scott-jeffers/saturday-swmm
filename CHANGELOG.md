@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Share links keep working**
+- A frozen list of share links (`frontend/e2e/share-links.json`: every example on the site, plain and with a run, comparison, map view and layers, plus the old `#/?share=` form) is checked on every pull request: a fast test that each still reads and that every file its example opens is still there, and a browser test that opens each one and checks the model and run it shows. The website is not published if any of them stops opening, and the live site is checked every morning and after each deploy. A new example needs a link in the list (the test says so). Entries are never edited, only added.
+
 **Run 2D models from Saturday-SWMM Online, on your own computer**
 - Run has an arrow next to it with three places to run: this browser (EPA SWMM 5.2, as before), this computer, and NEER (shown, not available yet). The choice is remembered.
 - "This computer" uses the new Saturday-SWMM Runner: the desktop app started in Runner mode (`Saturday-SWMM Runner` in the Windows download, or `saturday-swmm-runner` after a pipx install on Mac and Linux). It runs OpenSWMM 6 with the 2D surface, on the computer's own cores, and the results come back into the page, 2D included. Nothing goes to a server.

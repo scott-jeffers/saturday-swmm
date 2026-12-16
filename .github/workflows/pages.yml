@@ -55,6 +55,15 @@ jobs:
           npx vitest run src/viewer
           npm run build:viewer
           cp -r dist-viewer ../site/app
+      # Never publish a site on which an old share link (or a demo model) no longer opens.
+      - name: Open every share link before publishing
+        working-directory: frontend
+        run: |
+          npm install --prefix /tmp/pw --no-audit --no-fund playwright@1.63.0
+          /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
+          (cd ../site && python -m http.server 4173 >/dev/null 2>&1 &)
+          sleep 2
+          NODE_PATH=/tmp/pw/node_modules node e2e/share-links.mjs http://localhost:4173/app/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
