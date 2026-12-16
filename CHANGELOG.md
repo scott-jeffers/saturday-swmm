@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: the map tools from the SWMM side**
+- A Layers panel: show or hide junctions, tanks, reservoirs, pipes, pumps and valves (with counts), IDs as labels, colour by, terrain shading, 3D terrain and 3D buildings, and the same basemaps as the SWMM map (light and dark grey, streets, topo with contours, aerial, aerial with roads).
+- Find by ID (Ctrl F), a Tools menu (measure distance and area, profile between two nodes, trace downstream of a node, print or export the map), and the ground elevation and coordinates under the pointer.
+- New tabs: Profile (hydraulic grade against the ground along the shortest pipe path, with its lowest and highest over the run), Graphs (pin several nodes or links and compare them on one chart) and Problems (negative, low and high pressure and fast water, with limits you can change; click a row to see it on the map at its worst time).
+- CSV download for the table, graphs and problems, and a play speed.
+- These reuse the SWMM map's own measure, labels, terrain, buildings, basemap and print code as it is. The isolation test now also checks that none of those shared pieces reaches SWMM project, results or share-link code.
+
 **Run in NEER, with your own NEER API key**
 - The arrow next to Run now offers Run in NEER: the model (with the storm, rain files and 2D mesh it reads) goes to NEER's servers, runs there, and the report and output come back as a run, like any other. 2D models run on NEER's OpenSWMM 6 preview; their 2D surface results stay in NEER for now. Power runs on the Runs page go to NEER too, all cells at once.
 - A key dialog explains how to get a free key (a free account at app.neer.ai comes with about 5 hours of simulation a month; Account › API keys), checks the key with NEER, and says how it is kept: in this browser only (this tab, or this device if you tick Remember), sent only to NEER, never in a project, share link or GitHub save. Saturday-SWMM has no server and never sees it. Forget key removes it.

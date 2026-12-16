@@ -88,12 +88,15 @@ export function PrintMapDialog({
   defaultTitle,
   defaultSubtitle,
   us,
+  credit = 'Basemap © OpenStreetMap contributors. Model results: EPA SWMM / OpenSWMM.',
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
   defaultTitle: string
   defaultSubtitle: string
   us: boolean
+  /** The small credit line under the map (the EPANET viewer names EPANET here). */
+  credit?: string
 }) {
   const { toast } = useToast()
   const [cap, setCap] = useState<Capture | null>(null)
@@ -186,7 +189,7 @@ export function PrintMapDialog({
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 24, marginTop: 8, fontSize: 10.5, color: '#444' }}>
         <span style={{ whiteSpace: 'pre-wrap' }}>{notes}</span>
-        <span style={{ flexShrink: 0 }}>Basemap © OpenStreetMap contributors. Model results: EPA SWMM / OpenSWMM.</span>
+        <span style={{ flexShrink: 0 }}>{credit}</span>
       </div>
     </div>
   )

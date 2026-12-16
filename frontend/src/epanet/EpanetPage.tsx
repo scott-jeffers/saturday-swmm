@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, FileText, FolderOpen, Map as MapIcon, Pause, Play, Table2, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Download, FileText, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Waypoints, X } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Button } from '../components/ui'
 import { cn } from '../lib/cn'
@@ -15,8 +15,14 @@ import { bounds, nodeCounts, parseEpanet, type EpModel } from './inp'
 import { clock, EpanetOut, EpanetOutError, LINK_VARS, NODE_VARS, STATUS_TEXT, type LinkVar, type NodeVar } from './out'
 import { runEpanet } from './engine/run'
 import { findCrs, looksLikeLngLat, transformFor, type Placement, type ToLngLat } from './geo'
-import { EpanetMap, KIND_COLOR, type Basemap, type Selection } from './EpanetMap'
+import { EpanetMap, KIND_COLOR, type Basemap, type Focus, type Highlight, type Kind, type MapTool, type Selection } from './EpanetMap'
 import { fmt, RAMP, type Coloring } from './colors'
+import { KIND_NAME, qualityLabel, TO_CFS, VAR_LABEL } from './labels'
+import { download, shortestPath, toCsv, traceDownstream } from './analysis'
+import { FindBox, LayersPanel, measureText, ToolsMenu, ToolStrip, type ToolAction } from './mapPanels'
+import { GraphsView, ProblemsView, ProfileView } from './views'
+import { PrintMapDialog } from '../components/map/PrintMapDialog'
+import type { MeasureResult } from '../components/map/MeasureTool'
 import { loadSaved, save } from './store'
 import { EPANET_EXAMPLES, looksLikeEpanet, takeEpanetExample, takeHandedOff } from './entry'
 import net1 from './examples/Net1.inp?raw'
@@ -35,22 +41,8 @@ const EXAMPLES = EPANET_EXAMPLES.map((e) => ({ ...e, ...EXAMPLE_TEXT[e.key] }))
 type Loaded = { name: string; text: string; model: EpModel }
 type RunState = { status: 'idle' } | { status: 'running' } | { status: 'done'; seconds: number | null; fromFile: boolean } | { status: 'failed'; error: string }
 
-const VAR_LABEL: Record<string, string> = {
-  demand: 'Demand',
-  head: 'Head',
-  pressure: 'Pressure',
-  quality: 'Quality',
-  flow: 'Flow',
-  velocity: 'Velocity',
-  headloss: 'Head loss',
-  status: 'Status',
-  setting: 'Setting',
-  reaction: 'Reaction rate',
-  friction: 'Friction factor',
-}
 const COLOUR_NODE: NodeVar[] = ['pressure', 'head', 'demand', 'quality']
 const COLOUR_LINK: LinkVar[] = ['flow', 'velocity', 'headloss', 'quality']
-const KIND_NAME: Record<string, string> = { junction: 'Junction', reservoir: 'Reservoir', tank: 'Tank', pipe: 'Pipe', pump: 'Pump', valve: 'Valve' }
 
 /** Units of the input attributes the inspector shows. */
 function attrUnit(key: string, us: boolean, flow: string): string {
@@ -61,12 +53,26 @@ function attrUnit(key: string, us: boolean, flow: string): string {
   if (key === 'Base demand') return flow
   return ''
 }
-const TO_CFS: Record<string, number> = { CFS: 1, GPM: 1 / 448.831169, MGD: 1.5472286, IMGD: 1.8581441, AFD: 0.50416667 }
-
-function qualityLabel(out: EpanetOut | null): string {
-  if (!out) return 'Quality'
-  return out.qualityKind === 'age' ? 'Water age' : out.qualityKind === 'trace' ? 'Source trace' : out.chemName || 'Chemical'
+type View = 'map' | 'table' | 'profile' | 'graphs' | 'problems'
+const VIEWS: { id: View; label: string; icon: React.ReactNode }[] = [
+  { id: 'map', label: 'Map', icon: <MapIcon className="h-3.5 w-3.5" /> },
+  { id: 'table', label: 'Table', icon: <Table2 className="h-3.5 w-3.5" /> },
+  { id: 'profile', label: 'Profile', icon: <Spline className="h-3.5 w-3.5" /> },
+  { id: 'graphs', label: 'Graphs', icon: <LineChartIcon className="h-3.5 w-3.5" /> },
+  { id: 'problems', label: 'Problems', icon: <AlertTriangle className="h-3.5 w-3.5" /> },
+]
+const ALL_VISIBLE: Record<Kind, boolean> = { junction: true, tank: true, reservoir: true, pipe: true, pump: true, valve: true }
+const SPEEDS = [0.5, 1, 2, 4]
+const BASEMAP_CREDIT: Record<Basemap, string> = {
+  none: 'No basemap',
+  light: 'Basemap © Esri, HERE, Garmin, OpenStreetMap contributors',
+  dark: 'Basemap © Esri, HERE, Garmin, OpenStreetMap contributors',
+  osm: 'Basemap © OpenStreetMap contributors',
+  topo: 'Basemap © OpenFreeMap, OpenMapTiles, OpenStreetMap contributors',
+  satellite: 'Imagery © Esri',
+  hybrid: 'Imagery © Esri',
 }
+type Pick = 'from' | 'to' | 'trace' | null
 
 export default function EpanetPage() {
   const theme = useResolvedTheme()
@@ -83,7 +89,23 @@ export default function EpanetPage() {
   const [nodeVar, setNodeVar] = useState<NodeVar | 'none'>('pressure')
   const [linkVar, setLinkVar] = useState<LinkVar | 'none'>('flow')
   const [selected, setSelected] = useState<Selection>(null)
-  const [view, setView] = useState<'map' | 'table'>('map')
+  const [view, setView] = useState<View>('map')
+  const [speed, setSpeed] = useState(1)
+  const [visible, setVisible] = useState(ALL_VISIBLE)
+  const [labels, setLabels] = useState(false)
+  const [hillshade, setHillshade] = useState(false)
+  const [terrain3d, setTerrain3d] = useState(false)
+  const [buildings, setBuildings] = useState(false)
+  const [layersOpen, setLayersOpen] = useState(true)
+  const [focus, setFocus] = useState<Focus>(null)
+  const [tool, setTool] = useState<MapTool>(null)
+  const [measure, setMeasure] = useState<MeasureResult | null>(null)
+  const [pick, setPick] = useState<Pick>(null)
+  const [profFrom, setProfFrom] = useState('')
+  const [profTo, setProfTo] = useState('')
+  const [traceFrom, setTraceFrom] = useState<string | null>(null)
+  const [pinned, setPinned] = useState<NonNullable<Selection>[]>([])
+  const [printOpen, setPrintOpen] = useState(false)
   const [showReport, setShowReport] = useState(false)
   const [over, setOver] = useState(false)
   const input = useRef<HTMLInputElement>(null)
@@ -115,13 +137,20 @@ export default function EpanetPage() {
       const model = parseEpanet(text)
       setLoaded({ name, text, model })
       setSelected(null)
+      setPinned([])
+      setProfFrom('')
+      setProfTo('')
+      setTraceFrom(null)
+      setPick(null)
+      setTool(null)
+      setVisible(ALL_VISIBLE)
       setPeriod(0)
       setPlaying(false)
       setNotice(null)
       const b = bounds(model)
       const pl: Placement = crs?.startsWith('EPSG:') ? { kind: 'epsg', code: crs } : crs === 'local' ? { kind: 'local' } : looksLikeLngLat(b) ? { kind: 'lnglat' } : { kind: 'local' }
       setPlacement(pl)
-      setBasemap(pl.kind === 'local' ? 'none' : 'streets')
+      setBasemap(pl.kind === 'local' ? 'none' : 'light')
       void save({ name, inpText: text, crs: pl.kind === 'epsg' ? pl.code : pl.kind, outBuf })
       if (outBuf) {
         try {
@@ -189,9 +218,9 @@ export default function EpanetPage() {
   // Playback.
   useEffect(() => {
     if (!playing || !out) return
-    const t = window.setInterval(() => setPeriod((p) => (p + 1 >= out.periods ? 0 : p + 1)), 400)
+    const t = window.setInterval(() => setPeriod((p) => (p + 1 >= out.periods ? 0 : p + 1)), 400 / speed)
     return () => window.clearInterval(t)
-  }, [playing, out])
+  }, [playing, out, speed])
 
   const nodeOrder = useMemo(() => (out ? out.nodeIds : loaded ? [...loaded.model.nodes.keys()] : []), [out, loaded])
   const linkOrder = useMemo(() => (out ? out.linkIds : loaded ? [...loaded.model.links.keys()] : []), [out, loaded])
@@ -211,6 +240,69 @@ export default function EpanetPage() {
   const nodeValues = useMemo(() => (out && nv !== 'none' ? out.values('node', nv, p) : null), [out, nv, p])
   const linkValues = useMemo(() => (out && lv !== 'none' ? out.values('link', lv, p) : null), [out, lv, p])
 
+  const nodeOpts: [NodeVar | 'none', string][] = [['none', 'Type'], ...COLOUR_NODE.filter((v) => v !== 'quality' || hasQuality).map((v) => [v, v === 'quality' ? qualityLabel(out) : VAR_LABEL[v]] as [NodeVar, string])]
+  const linkOpts: [LinkVar | 'none', string][] = [['none', 'Type'], ...COLOUR_LINK.filter((v) => v !== 'quality' || hasQuality).map((v) => [v, v === 'quality' ? qualityLabel(out) : VAR_LABEL[v]] as [LinkVar, string])]
+
+  // Tools: the profile path and a downstream trace are drawn over the network.
+  const profilePath = useMemo(() => (loaded && profFrom && profTo ? shortestPath(loaded.model, profFrom, profTo) : null), [loaded, profFrom, profTo])
+  const trace = useMemo(() => (loaded && out && traceFrom ? traceDownstream(loaded.model, out, p, traceFrom) : null), [loaded, out, p, traceFrom])
+  const highlight = useMemo<Highlight>(() => {
+    if (trace) return trace
+    if (profilePath) return { nodes: new Set(profilePath.map((s) => s.node)), links: new Set(profilePath.flatMap((s) => (s.link ? [s.link] : []))) }
+    return null
+  }, [trace, profilePath])
+
+  const onMapSelect = (s: Selection) => {
+    setSelected(s)
+    if (!pick || s?.kind !== 'node') return
+    if (pick === 'trace') {
+      setTraceFrom(s.id)
+      setPick(null)
+    } else if (pick === 'from') {
+      setProfFrom(s.id)
+      if (profTo && profTo !== s.id) {
+        setPick(null)
+        setView('profile')
+      } else setPick('to')
+    } else {
+      setProfTo(s.id)
+      if (profFrom && profFrom !== s.id) {
+        setPick(null)
+        setView('profile')
+      } else setPick('from')
+    }
+  }
+  const goTo = (s: NonNullable<Selection>) => {
+    setSelected(s)
+    setFocus({ ...s, seq: Date.now() })
+    setView('map')
+  }
+  const onTool = (t: ToolAction) => {
+    setPick(null)
+    if (t === 'distance' || t === 'area') {
+      setTool(t)
+      return
+    }
+    setTool(null)
+    if (t === 'print') setPrintOpen(true)
+    else if (t === 'trace') {
+      if (selected?.kind === 'node') setTraceFrom(selected.id)
+      else setPick('trace')
+    } else if (t === 'profile') {
+      setTraceFrom(null)
+      if (selected?.kind === 'node') {
+        setProfFrom(selected.id)
+        setProfTo('')
+        setPick('to')
+      } else {
+        setProfFrom('')
+        setProfTo('')
+        setPick('from')
+      }
+    }
+  }
+  const pin = (s: NonNullable<Selection>) => setPinned((ps) => (ps.some((x) => x.kind === s.kind && x.id === s.id) ? ps : [...ps, s]))
+
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
     setOver(false)
@@ -225,7 +317,7 @@ export default function EpanetPage() {
       setBasemap('none')
     } else if (/^(4326|EPSG:4326|lon|lng)/i.test(v)) {
       setPlacement({ kind: 'lnglat' })
-      setBasemap((b) => (b === 'none' ? 'streets' : b))
+      setBasemap((b) => (b === 'none' ? 'light' : b))
     } else {
       const c = await findCrs(v)
       if (!c) {
@@ -234,7 +326,7 @@ export default function EpanetPage() {
       }
       setNotice(null)
       setPlacement({ kind: 'epsg', code: c.code })
-      setBasemap((b) => (b === 'none' ? 'streets' : b))
+      setBasemap((b) => (b === 'none' ? 'light' : b))
     }
     const crs = !v || /^local$/i.test(v) ? 'local' : /^(4326|EPSG:4326)/i.test(v) ? 'lnglat' : `EPSG:${v.replace(/^EPSG:/i, '')}`
     void save({ name: loaded.name, inpText: loaded.text, crs, outBuf: null })
@@ -278,17 +370,18 @@ export default function EpanetPage() {
         <span className="ml-auto flex items-center gap-2">
           {loaded && (
             <span className="inline-flex rounded-md border border-border-strong p-0.5" role="tablist">
-              {(['map', 'table'] as const).map((v) => (
+              {VIEWS.map((v) => (
                 <button
-                  key={v}
+                  key={v.id}
                   type="button"
                   role="tab"
-                  aria-selected={view === v}
-                  onClick={() => setView(v)}
-                  className={cn('inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-[12.5px]', view === v ? 'bg-accent-fill text-white' : 'text-fg-soft hover:text-fg')}
+                  aria-selected={view === v.id}
+                  onClick={() => setView(v.id)}
+                  className={cn('inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-[12.5px]', view === v.id ? 'bg-accent-fill text-white' : 'text-fg-soft hover:text-fg')}
                 >
-                  {v === 'map' ? <MapIcon className="h-3.5 w-3.5" /> : <Table2 className="h-3.5 w-3.5" />}
-                  {v === 'map' ? 'Map' : 'Table'}
+                  {v.icon}
+                  {v.label}
+                  {v.id === 'graphs' && pinned.length > 0 && <span className={cn('rounded-full px-1.5 text-[10.5px]', view === v.id ? 'bg-white/25' : 'bg-fg/10')}>{pinned.length}</span>}
                 </button>
               ))}
             </span>
@@ -327,51 +420,203 @@ export default function EpanetPage() {
       {!loaded ? (
         <StartPanel over={over} onChoose={() => input.current?.click()} onExample={(e) => void openModel(e.name, e.text, null, null)} />
       ) : (
-        <div className="flex min-h-0 flex-1">
+        <main className="flex min-h-0 flex-1">
+          {view === 'map' && layersOpen && (
+            <LayersPanel
+              model={loaded.model}
+              visible={visible}
+              setVisible={(k, v) => setVisible((x) => ({ ...x, [k]: v }))}
+              labels={labels}
+              setLabels={setLabels}
+              hasResults={Boolean(out)}
+              nodeVar={nv}
+              linkVar={lv}
+              setNodeVar={setNodeVar}
+              setLinkVar={setLinkVar}
+              nodeOpts={nodeOpts}
+              linkOpts={linkOpts}
+              placement={placement}
+              setCrs={(c) => void setCrs(c)}
+              basemap={basemap}
+              setBasemap={setBasemap}
+              hillshade={hillshade}
+              setHillshade={setHillshade}
+              terrain3d={terrain3d}
+              setTerrain3d={setTerrain3d}
+              buildings={buildings}
+              setBuildings={setBuildings}
+              onClose={() => setLayersOpen(false)}
+            />
+          )}
           <div className="relative min-w-0 flex-1">
-            <div className={cn('absolute inset-0', view !== 'map' && 'invisible')}>
+            <div className={cn('absolute inset-0', view !== 'map' && 'invisible opacity-0')} aria-hidden={view !== 'map'}>
               {toLngLat && (
                 <EpanetMap
                   model={loaded.model}
                   toLngLat={toLngLat}
                   basemap={basemap}
                   placed={placement.kind !== 'local'}
+                  us={us}
                   theme={theme}
                   nodeColoring={nodeColoring}
                   linkColoring={linkColoring}
                   nodeValues={nodeValues}
                   linkValues={linkValues}
                   selected={selected}
-                  onSelect={setSelected}
+                  onSelect={onMapSelect}
                   nodeOrder={nodeOrder}
                   linkOrder={linkOrder}
+                  visible={visible}
+                  labels={labels}
+                  hillshade={hillshade}
+                  terrain3d={terrain3d}
+                  buildings={buildings}
+                  highlight={highlight}
+                  focus={focus}
+                  tool={tool}
+                  onMeasure={setMeasure}
+                  picking={pick != null}
                 />
               )}
-              <MapControls
-                placement={placement}
-                basemap={basemap}
-                setBasemap={setBasemap}
-                setCrs={setCrs}
-                nodeVar={nv}
-                linkVar={lv}
-                setNodeVar={setNodeVar}
-                setLinkVar={setLinkVar}
-                hasResults={Boolean(out)}
-                hasQuality={hasQuality}
-                qualityName={qualityLabel(out)}
-              />
+              <div className="pointer-events-none absolute left-3 right-14 top-3 z-10 flex flex-col gap-2">
+                <div className="flex items-start gap-2">
+                  {!layersOpen && (
+                    <button
+                      type="button"
+                      onClick={() => setLayersOpen(true)}
+                      className="pointer-events-auto inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-elevated/95 px-3 text-[12.5px] font-medium shadow-md backdrop-blur"
+                    >
+                      <Layers className="h-4 w-4" /> Layers
+                    </button>
+                  )}
+                  <div className="pointer-events-auto">
+                    <FindBox model={loaded.model} onFind={goTo} active={view === 'map'} />
+                  </div>
+                  <div className="pointer-events-auto ml-auto">
+                    <ToolsMenu onTool={onTool} hasResults={Boolean(out)} placed={placement.kind !== 'local'} />
+                  </div>
+                </div>
+                <div className="pointer-events-auto flex max-w-xl flex-col gap-2">
+                  {tool && (
+                    <ToolStrip onClose={() => setTool(null)}>
+                      <span className="font-medium">{tool === 'area' ? 'Measure area' : 'Measure distance'}:</span> {measureText(tool, measure, us)}
+                    </ToolStrip>
+                  )}
+                  {pick && (
+                    <ToolStrip onClose={() => setPick(null)}>
+                      {pick === 'trace' ? 'Click a node to trace the water downstream of it.' : pick === 'from' ? 'Profile: click the node to start from.' : `Profile from ${profFrom}: click the node to end at.`}
+                    </ToolStrip>
+                  )}
+                  {trace && traceFrom && (
+                    <ToolStrip onClose={() => setTraceFrom(null)}>
+                      <span className="font-medium">Downstream of {traceFrom}</span> at {clock(out!.time(p))} h:{' '}
+                      {trace.links.size === 0 ? 'no water flows away from it at this time.' : `${trace.links.size} links and ${trace.nodes.size - 1} nodes, following the flow at this time.`}
+                    </ToolStrip>
+                  )}
+                  {!trace && profilePath && !pick && (
+                    <ToolStrip
+                      onClose={() => {
+                        setProfFrom('')
+                        setProfTo('')
+                      }}
+                    >
+                      <span className="font-medium">
+                        Profile {profFrom} → {profTo}
+                      </span>{' '}
+                      along {profilePath.length - 1} links.{' '}
+                      <button type="button" className="text-accent underline-offset-2 hover:underline" onClick={() => setView('profile')}>
+                        See the profile
+                      </button>
+                    </ToolStrip>
+                  )}
+                </div>
+              </div>
               <Legend nodeColoring={nodeColoring} linkColoring={linkColoring} />
             </div>
-            {view === 'table' && <ResultsTable model={loaded.model} out={out} period={p} flowFactor={us ? (TO_CFS[modelFlow] ?? 1) : 1} flowUnit={flowUnit} onPick={(s) => { setSelected(s); setView('map') }} />}
+            {view === 'table' && <ResultsTable model={loaded.model} out={out} period={p} flowFactor={us ? (TO_CFS[modelFlow] ?? 1) : 1} flowUnit={flowUnit} name={loaded.name} onPick={goTo} />}
+            {view === 'profile' && (
+              <ProfileView
+                model={loaded.model}
+                out={out}
+                period={p}
+                us={us}
+                from={profFrom}
+                to={profTo}
+                setFrom={setProfFrom}
+                setTo={setProfTo}
+                picking={pick === 'from' || pick === 'to' ? pick : null}
+                onPick={(w) => {
+                  setTraceFrom(null)
+                  setTool(null)
+                  setPick(w)
+                  setView('map')
+                }}
+              />
+            )}
+            {view === 'graphs' && (
+              <GraphsView
+                out={out}
+                period={p}
+                pinned={pinned}
+                selected={selected}
+                onPin={pin}
+                onUnpin={(s) => setPinned((ps) => ps.filter((x) => !(x.kind === s.kind && x.id === s.id)))}
+                onClear={() => setPinned([])}
+                name={loaded.name}
+              />
+            )}
+            {view === 'problems' && (
+              <ProblemsView
+                model={loaded.model}
+                out={out}
+                us={us}
+                name={loaded.name}
+                onPick={(s, at) => {
+                  setPeriod(at)
+                  setPlaying(false)
+                  goTo(s)
+                }}
+              />
+            )}
           </div>
           <aside className="flex w-[340px] shrink-0 flex-col overflow-y-auto border-l border-border bg-elevated">
             {selected ? (
-              <Inspector model={loaded.model} out={out} sel={selected} period={p} us={us} modelFlow={modelFlow} flowUnit={flowUnit} onClose={() => setSelected(null)} />
+              <Inspector
+                model={loaded.model}
+                out={out}
+                sel={selected}
+                period={p}
+                us={us}
+                modelFlow={modelFlow}
+                flowUnit={flowUnit}
+                onClose={() => setSelected(null)}
+                pinned={pinned.some((x) => x.kind === selected.kind && x.id === selected.id)}
+                onPin={() => pin(selected)}
+                onTrace={
+                  selected.kind === 'node' && out
+                    ? () => {
+                        setTraceFrom(selected.id)
+                        setView('map')
+                      }
+                    : undefined
+                }
+                onProfile={
+                  selected.kind === 'node'
+                    ? () => {
+                        setTraceFrom(null)
+                        setProfFrom(selected.id)
+                        setProfTo('')
+                        setPick('to')
+                        setView('map')
+                      }
+                    : undefined
+                }
+              />
             ) : (
               <Summary loaded={loaded} out={out} run={run} us={us} flowUnit={flowUnit} onRun={() => void runModel(loaded.text)} />
             )}
           </aside>
-        </div>
+        </main>
       )}
 
       {loaded && out && (
@@ -388,8 +633,26 @@ export default function EpanetPage() {
             className="flex-1 accent-[var(--color-accent)]"
             aria-label="Time"
           />
+          <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} className="h-7 rounded-md border border-border-strong bg-elevated px-1 text-[12px]" aria-label="Play speed" title="Play speed">
+            {SPEEDS.map((x) => (
+              <option key={x} value={x}>
+                {x}×
+              </option>
+            ))}
+          </select>
           <span className="w-24 text-right font-mono text-[12.5px] tabular-nums text-fg-soft">{clock(out.time(p))} h</span>
         </footer>
+      )}
+
+      {loaded && (
+        <PrintMapDialog
+          open={printOpen}
+          onOpenChange={setPrintOpen}
+          defaultTitle={loaded.model.title || loaded.name}
+          defaultSubtitle={out ? `EPANET results at ${clock(out.time(p))} h` : 'EPANET network'}
+          us={us}
+          credit={`${placement.kind === 'local' ? '' : `${BASEMAP_CREDIT[basemap]}. `}Model results: EPANET 2.3 (OWA).`}
+        />
       )}
 
       {showReport && (
@@ -451,71 +714,6 @@ function StartPanel({ over, onChoose, onExample }: { over: boolean; onChoose: ()
   )
 }
 
-function Select<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
-  return (
-    <label className="flex items-center justify-between gap-2 text-[12px] text-fg-soft">
-      {label}
-      <select value={value} onChange={(e) => onChange(e.target.value as T)} className="h-7 rounded-md border border-border-strong bg-elevated px-1.5 text-[12px] text-fg">
-        {options.map(([v, t]) => (
-          <option key={v} value={v}>
-            {t}
-          </option>
-        ))}
-      </select>
-    </label>
-  )
-}
-
-function MapControls(props: {
-  placement: Placement
-  basemap: Basemap
-  setBasemap: (b: Basemap) => void
-  setCrs: (c: string) => void
-  nodeVar: NodeVar | 'none'
-  linkVar: LinkVar | 'none'
-  setNodeVar: (v: NodeVar | 'none') => void
-  setLinkVar: (v: LinkVar | 'none') => void
-  hasResults: boolean
-  hasQuality: boolean
-  qualityName: string
-}) {
-  const crsText = props.placement.kind === 'epsg' ? props.placement.code : props.placement.kind === 'lnglat' ? 'EPSG:4326' : 'local'
-  const [crs, setCrsText] = useState(crsText)
-  useEffect(() => setCrsText(crsText), [crsText])
-  const geo = props.placement.kind !== 'local'
-  const nodeOpts: [NodeVar | 'none', string][] = [['none', 'Type'], ...COLOUR_NODE.filter((v) => v !== 'quality' || props.hasQuality).map((v) => [v, v === 'quality' ? props.qualityName : VAR_LABEL[v]] as [NodeVar, string])]
-  const linkOpts: [LinkVar | 'none', string][] = [['none', 'Type'], ...COLOUR_LINK.filter((v) => v !== 'quality' || props.hasQuality).map((v) => [v, v === 'quality' ? props.qualityName : VAR_LABEL[v]] as [LinkVar, string])]
-  return (
-    <div className="absolute left-3 top-3 z-10 flex w-56 flex-col gap-2 rounded-xl border border-border bg-elevated/95 p-3 shadow-md backdrop-blur">
-      {props.hasResults && (
-        <>
-          <Select label="Nodes" value={props.nodeVar} options={nodeOpts} onChange={props.setNodeVar} />
-          <Select label="Links" value={props.linkVar} options={linkOpts} onChange={props.setLinkVar} />
-          <span className="h-px bg-border" />
-        </>
-      )}
-      <form
-        className="flex items-center justify-between gap-2 text-[12px] text-fg-soft"
-        onSubmit={(e) => {
-          e.preventDefault()
-          props.setCrs(crs)
-        }}
-        title="EPANET files don’t say what their coordinates are. Give an EPSG code (e.g. 2272) to place the network on a basemap, or 'local'."
-      >
-        Coordinates
-        <input
-          value={crs}
-          onChange={(e) => setCrsText(e.target.value)}
-          onBlur={() => crs !== crsText && props.setCrs(crs)}
-          className="h-7 w-24 rounded-md border border-border-strong bg-elevated px-1.5 text-[12px] text-fg"
-          aria-label="Coordinate system (EPSG code or local)"
-        />
-      </form>
-      {geo && <Select label="Basemap" value={props.basemap} options={[['none', 'None'], ['streets', 'Grey canvas'], ['aerial', 'Aerial photo']]} onChange={props.setBasemap} />}
-    </div>
-  )
-}
-
 function Legend({ nodeColoring, linkColoring }: { nodeColoring: Coloring | null; linkColoring: Coloring | null }) {
   const ramp = `linear-gradient(to right, ${RAMP.join(', ')})`
   const row = (c: Coloring, what: string) => (
@@ -532,7 +730,8 @@ function Legend({ nodeColoring, linkColoring }: { nodeColoring: Coloring | null;
     </div>
   )
   return (
-    <div className="absolute bottom-8 right-3 z-10 flex w-56 flex-col gap-2 rounded-xl border border-border bg-elevated/95 p-3 shadow-md backdrop-blur">
+    <div className="map-overlay absolute bottom-8 right-3 z-10 flex w-56 flex-col gap-2 rounded-xl border border-border bg-elevated/95 p-3 shadow-md backdrop-blur" data-testid="epanet-legend">
+      <span className="sr-only">Legend</span>
       {nodeColoring && row(nodeColoring, 'Nodes')}
       {linkColoring && row(linkColoring, linkColoring.abs ? 'Links, either direction' : 'Links')}
       <div className="flex flex-wrap gap-x-3 gap-y-1">
@@ -601,7 +800,20 @@ function Summary({ loaded, out, run, us, flowUnit, onRun }: { loaded: Loaded; ou
   )
 }
 
-function Inspector(props: { model: EpModel; out: EpanetOut | null; sel: NonNullable<Selection>; period: number; us: boolean; modelFlow: string; flowUnit: string; onClose: () => void }) {
+function Inspector(props: {
+  model: EpModel
+  out: EpanetOut | null
+  sel: NonNullable<Selection>
+  period: number
+  us: boolean
+  modelFlow: string
+  flowUnit: string
+  onClose: () => void
+  pinned: boolean
+  onPin: () => void
+  onTrace?: () => void
+  onProfile?: () => void
+}) {
   const { model, out, sel, period, us, modelFlow, flowUnit } = props
   const el = sel.kind === 'node' ? model.nodes.get(sel.id) : model.links.get(sel.id)
   const vars = (sel.kind === 'node' ? NODE_VARS : LINK_VARS).filter((v) => v !== 'quality' || (out && out.qualityKind !== 'none'))
@@ -636,6 +848,23 @@ function Inspector(props: { model: EpModel; out: EpanetOut | null; sel: NonNulla
         <button type="button" onClick={props.onClose} className="text-muted hover:text-fg" aria-label="Close inspector">
           <X className="h-4 w-4" />
         </button>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {out && (
+          <Button variant="outline" size="sm" onClick={props.onPin} disabled={props.pinned}>
+            <Pin className="h-3.5 w-3.5" /> {props.pinned ? 'In Graphs' : 'Add to Graphs'}
+          </Button>
+        )}
+        {props.onProfile && (
+          <Button variant="outline" size="sm" onClick={props.onProfile}>
+            <Spline className="h-3.5 w-3.5" /> Profile from here
+          </Button>
+        )}
+        {props.onTrace && (
+          <Button variant="outline" size="sm" onClick={props.onTrace}>
+            <Waypoints className="h-3.5 w-3.5" /> Trace downstream
+          </Button>
+        )}
       </div>
 
       {out && index >= 0 && (
@@ -710,7 +939,7 @@ function Inspector(props: { model: EpModel; out: EpanetOut | null; sel: NonNulla
 
 const MAX_ROWS = 3000
 
-function ResultsTable({ model, out, period, flowFactor, flowUnit, onPick }: { model: EpModel; out: EpanetOut | null; period: number; flowFactor: number; flowUnit: string; onPick: (s: Selection) => void }) {
+function ResultsTable({ model, out, period, flowFactor, flowUnit, name, onPick }: { model: EpModel; out: EpanetOut | null; period: number; flowFactor: number; flowUnit: string; name: string; onPick: (s: NonNullable<Selection>) => void }) {
   const [kind, setKind] = useState<'node' | 'link'>('node')
   const [filter, setFilter] = useState('')
   const [sort, setSort] = useState<{ col: number; desc: boolean }>({ col: 0, desc: false })
@@ -766,6 +995,18 @@ function ResultsTable({ model, out, period, flowFactor, flowUnit, onPick }: { mo
         <span className="ml-auto text-[12px] text-muted">
           {rows.length.toLocaleString()} rows{out ? `, results at ${clock(out.time(period))} h` : ''}
         </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            const head = cols.map((c) => (c.unit ? `${c.name} (${c.unit})` : c.name))
+            const body = rows.map((r) => r.map((v, i) => (i === statusCol && typeof v === 'number' ? (STATUS_TEXT[Math.round(v)] ?? v) : v)))
+            const when = out ? `-${clock(out.time(period)).replace(':', 'h')}` : ''
+            download(`${name.replace(/\.inp$/i, '')}-${kind === 'node' ? 'nodes' : 'links'}${when}.csv`, toCsv([head, ...body]))
+          }}
+        >
+          <Download className="h-3.5 w-3.5" /> CSV
+        </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full border-collapse text-[12.5px]">
