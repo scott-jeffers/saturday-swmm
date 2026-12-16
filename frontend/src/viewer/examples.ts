@@ -202,7 +202,7 @@ export const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: s
   phl: { dir: 'philly-sanitary', stem: 'philly-sanitary', label: 'Existing system', other: '-rehab', otherLabel: 'Bustleton I/I reduction', lid: false },
   ext: { dir: 'exton', stem: 'exton', label: 'Existing system', other: '-culverts', otherLabel: 'Upsized culverts', lid: false },
   // The alternative has its own 2D results: <stem><other>.ss2d.gz.
-  ext2d: { dir: 'exton-2d', stem: 'exton-2d', label: 'Existing creek', other: '-wider', otherLabel: 'Wider creek', lid: false, twod: true },
+  ext2d: { dir: 'exton-2d', stem: 'exton-2d', label: 'Existing creek', other: '-wider', otherLabel: 'Wider creek', storms: true, lid: false, twod: true },
   // Storage-node LIDs have no per-unit LID reports, so lid is false.
   gr: { dir: 'green-roof', stem: 'green-roof', label: 'Layered (SWMM style)', other: '-richards', otherLabel: 'Richards 1D', lid: false },
   nfk: {

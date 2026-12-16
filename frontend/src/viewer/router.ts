@@ -6,6 +6,7 @@
  */
 
 import { browserRunState, runInBrowser } from './engine/run'
+import { cancelComputerRun, runPlace, runWherever } from './engine/runComputer'
 import { fingerprint } from '../lib/fingerprint'
 import { buildProfile, getObject, networkPayload, NotFound, simulationWindow } from './inp'
 import { OutError } from './out'
@@ -620,8 +621,10 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         case '/api/runs/current': {
           const br = browserRunState()
           if (br.status === 'running')
-            return ok({ status: 'running', engine: 'pyswmm', progress: br.percent, message: 'EPA SWMM 5.2 running in this browser' })
-          if (br.status === 'failed' && !current()?.outBuf)
+            return ok({ status: 'running', engine: br.where === 'computer' ? 'openswmm' : 'pyswmm', progress: br.percent, message: br.message ?? 'EPA SWMM 5.2 running in this browser' })
+          if (br.status === 'cancelled' && !current()?.outBuf) return ok({ status: 'cancelled', engine: null, progress: 0, message: 'Run stopped' })
+          // A failed run shows until results newer than it are on screen (e.g. "the Runner isn't running").
+          if (br.status === 'failed' && (!current()?.outBuf || (br.at ?? 0) > Date.parse(`${current()!.added}Z`)))
             return ok({ status: 'failed', engine: 'pyswmm', progress: 0, message: 'Run failed', error: br.error })
           return ok(
             current()?.outBuf
@@ -875,9 +878,15 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
       return ok({ runs: archived(), keep_unpinned: 0 })
     }
     // Start a run (the desktop's Run): here EPA SWMM 5.2 runs in the page; /api/runs/current follows it.
+    // Or, when Run is set to "This computer", on the Saturday-SWMM Runner there (engine/runComputer.ts).
     if (p && method === 'POST' && path === '/api/runs') {
-      if (browserRunState().status !== 'running') void runInBrowser()
-      return ok({ status: 'running', engine: 'pyswmm', progress: 0, message: 'EPA SWMM 5.2 running in this browser' })
+      if (browserRunState().status !== 'running') void runWherever()
+      const where = runPlace() === 'computer'
+      return ok({ status: 'running', engine: where ? 'openswmm' : 'pyswmm', progress: 0, message: where ? 'Starting on this computer' : 'EPA SWMM 5.2 running in this browser' })
+    }
+    if (p && method === 'DELETE' && path === '/api/runs/current') {
+      await cancelComputerRun()
+      return ok({ status: 'cancelled', engine: null, progress: 0, message: 'Stopping' })
     }
     // A cross-section across the 2D mesh (the desktop's /api/2d/section).
     if (p && path === '/api/2d/section' && method === 'POST') {

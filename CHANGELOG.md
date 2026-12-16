@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Run 2D models from Saturday-SWMM Online, on your own computer**
+- Run has an arrow next to it with three places to run: this browser (EPA SWMM 5.2, as before), this computer, and NEER (shown, not available yet). The choice is remembered.
+- "This computer" uses the new Saturday-SWMM Runner: the desktop app started in Runner mode (`Saturday-SWMM Runner` in the Windows download, or `saturday-swmm-runner` after a pipx install on Mac and Linux). It runs OpenSWMM 6 with the 2D surface, on the computer's own cores, and the results come back into the page, 2D included. Nothing goes to a server.
+- A setup dialog in the page walks through it: install for your system, start it, pair. Pairing shows a code that you allow on the Runner's own page, once, so no other website can use it. Only saturday-swmm.com is allowed by default.
+- The Runner's page (http://127.0.0.1:8765/runner) lists pairing requests, runs with progress, and allowed websites.
+- The Exton 2D example Online now carries its storm library, so its model rainfall (the cloudburst) runs in the browser and on the Runner.
+
 **A tidier project folder that also opens in SWMMVis**
 - The project's settings (CRS, engine, active scenario and storm, map style) now live in `saturday-swmm-project.json` at the top of the folder, the same file a project .zip has always carried. The folder and its .zip are now the same thing. The old hidden `.saturday-swmm.json` is still read and is retired the first time a project is opened; every example in the repository has been moved over.
 - Runs of a scenario under a storm are kept in a visible `storm-runs/<storm>/` folder beside that scenario's .inp instead of a hidden `.storms/`. Each holds the exact .inp that ran next to its .out and .rpt, so it opens in EPA SWMM as it is. Old `.storms/` folders are moved on first use.

@@ -104,6 +104,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="saturday-swmm", description=__doc__.splitlines()[0])
     ap.add_argument("--port", type=int, default=int(os.environ.get("SATURDAY_SWMM_PORT", DEFAULT_PORT)))
     ap.add_argument("--no-browser", action="store_true", help="don't open a browser window")
+    ap.add_argument(
+        "--runner",
+        action="store_true",
+        help="start as the Saturday-SWMM Runner: run models for Saturday-SWMM Online on this computer "
+        "(opens the Runner page, where you allow the website to use it)",
+    )
     ap.add_argument("--wait-for-port", action="store_true", help=argparse.SUPPRESS)  # used by in-app restart
     args = ap.parse_args(argv)
 
@@ -116,14 +122,14 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     existing = None if args.wait_for_port else _probe(args.port)
     if existing:
-        url = f"http://127.0.0.1:{args.port}/"
+        url = f"http://127.0.0.1:{args.port}/" + ("runner" if args.runner else "")
         print(f"Saturday-SWMM {existing.get('version')} is already running at {url}")
         if not args.no_browser:
             open_browser(url)
         return 0
 
     port = _pick_port(args.port)
-    url = f"http://127.0.0.1:{port}/"
+    url = f"http://127.0.0.1:{port}/" + ("runner" if args.runner else "")
 
     # Make `import app` work when started from the portable folder.
     root = Path(__file__).resolve().parents[1]
@@ -135,18 +141,26 @@ def main(argv: Optional[list[str]] = None) -> int:
     from app.ui_static import find_ui_dir
     from app.version import APP_VERSION
 
-    if find_ui_dir() is None:
+    if find_ui_dir() is None and not args.runner:
         print(
             "Web UI not found. In a source checkout run `npm run build` in frontend/ first,\n"
             "or use start-dev.ps1 for the Vite dev server."
         )
 
     print("=" * 64)
-    print(f"  Saturday-SWMM {APP_VERSION}")
-    print(f"  Open {url} in your browser")
-    print("  Keep this window open while you work. Close it (or use Quit")
-    print("  in the app) to stop Saturday-SWMM.")
-    print("=" * 64, flush=True)
+    if args.runner:
+        print(f"  Saturday-SWMM Runner {APP_VERSION}")
+        print("  Runs models for Saturday-SWMM Online on this computer.")
+        print(f"  Pairing requests and runs: {url}")
+        print("  Keep this window open while you work. Close it to stop.")
+        print("=" * 64, flush=True)
+    else:
+        print(f"  Saturday-SWMM {APP_VERSION}")
+    if not args.runner:
+        print(f"  Open {url} in your browser")
+        print("  Keep this window open while you work. Close it (or use Quit")
+        print("  in the app) to stop Saturday-SWMM.")
+        print("=" * 64, flush=True)
 
     if not args.no_browser:
         threading.Thread(target=_open_when_ready, args=(url, port), daemon=True).start()
@@ -171,3 +185,8 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def runner_main() -> int:
+    """``saturday-swmm-runner``: the Runner on its own (pip/pipx install, Mac and Linux too)."""
+    return main(["--runner", *sys.argv[1:]])
