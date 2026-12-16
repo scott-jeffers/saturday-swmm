@@ -139,13 +139,15 @@ export function forgetPairing() {
   store(TOKEN_KEY, null)
 }
 
+/** Queue a run of the project folder (a .zip), or with no zip and `like`, of the same folder as an earlier run. */
 export async function submitJob(
   port: number,
-  zip: Blob,
-  opts: { scenario: string; storm: string; engine?: string; label?: string },
+  zip: Blob | null,
+  opts: { scenario: string; storm: string; engine?: string; label?: string; like?: string },
 ): Promise<RunnerJob> {
   const q = new URLSearchParams({ scenario: opts.scenario, storm: opts.storm, engine: opts.engine ?? 'auto', label: opts.label ?? '' })
-  return call(port, 'POST', `/jobs?${q}`, zip, { 'Content-Type': 'application/zip' })
+  if (opts.like) q.set('like', opts.like)
+  return call(port, 'POST', `/jobs?${q}`, zip ?? undefined, zip ? { 'Content-Type': 'application/zip' } : {})
 }
 
 export const getJob = (port: number, id: string) => call<RunnerJob>(port, 'GET', `/jobs/${encodeURIComponent(id)}`)

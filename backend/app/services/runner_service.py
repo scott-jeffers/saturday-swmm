@@ -41,6 +41,16 @@ from fastapi import HTTPException
 DEFAULT_ORIGINS = ("https://saturday-swmm.com", "https://www.saturday-swmm.com")
 #: Finished jobs kept on disk (results fetched or not); older ones are deleted.
 KEEP_JOBS = 30
+
+
+def parallel_runs() -> int:
+    """How many runs go at once (a power run's scenario x storm cells): half the cores, up to 4,
+    or SATURDAY_SWMM_RUNNER_PARALLEL."""
+    try:
+        n = int(os.environ.get("SATURDAY_SWMM_RUNNER_PARALLEL", "0"))
+    except ValueError:
+        n = 0
+    return max(1, n or min(4, (os.cpu_count() or 2) // 2))
 #: Largest model package accepted (the model, scenarios, storms and a 2D mesh; no results).
 MAX_PACKAGE_BYTES = 2_000_000_000
 #: A pairing request nobody answered expires.
@@ -90,7 +100,7 @@ class RunnerService:
         self._tokens: dict[str, dict[str, Any]] = {}  # token -> {origin, at}
         self._jobs: dict[str, dict[str, Any]] = {}  # id -> {dir, proc, queued_at, ...}
         self._queue: deque[str] = deque()
-        self._worker: Optional[threading.Thread] = None
+        self._workers: list[threading.Thread] = []
         self._tokens_path: Optional[Path] = None
 
     # ------------------------------------------------------------- pairing
@@ -210,9 +220,14 @@ class RunnerService:
             "paired": self.token_ok(token, origin) if not is_local_origin(origin) else True,
             "running": running,
             "queued": queued,
+            "parallel": parallel_runs(),
         }
 
-    def submit(self, data: bytes, *, scenario: str, storm: str, engine: str, label: str = "") -> dict[str, Any]:
+    def submit(self, data: bytes, *, scenario: str, storm: str, engine: str, label: str = "", like: str = "") -> dict[str, Any]:
+        """Queue a run of the project folder sent as a .zip, or (``like``, no body) of the same
+        folder as an earlier run: a power run sends the model once for all its cells."""
+        if like and not data:
+            return self._submit_like(like, scenario=scenario, storm=storm, engine=engine, label=label)
         if len(data) > MAX_PACKAGE_BYTES:
             raise HTTPException(status_code=413, detail="The model package is too large")
         if engine not in ("auto", "openswmm", "pyswmm"):
@@ -242,9 +257,25 @@ class RunnerService:
         if not any(proj.glob("*.inp")):
             shutil.rmtree(d, ignore_errors=True)
             raise HTTPException(status_code=400, detail="The package has no model (.inp) at its top")
+        return self._queue_job(jid, d, scenario=scenario, storm=storm, engine=engine, label=label)
+
+    def _submit_like(self, like: str, *, scenario: str, storm: str, engine: str, label: str) -> dict[str, Any]:
+        if engine not in ("auto", "openswmm", "pyswmm"):
+            raise HTTPException(status_code=400, detail=f"Unknown engine {engine!r}")
+        src = self._get(like)["dir"] / "package"
+        if not src.is_dir():
+            raise HTTPException(status_code=404, detail="That run's model is no longer kept: send the model again")
+        jid = datetime.now().strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3)
+        d = _jobs_root() / jid
+        shutil.copytree(src, d / "project")
+        return self._queue_job(jid, d, scenario=scenario, storm=storm, engine=engine, label=label)
+
+    def _queue_job(self, jid: str, d: Path, *, scenario: str, storm: str, engine: str, label: str) -> dict[str, Any]:
+        # A clean copy of the folder as sent, for later runs "like" this one (the run writes into project/).
+        shutil.copytree(d / "project", d / "package")
         job = {"scenario": scenario or "base", "storm": storm or "model", "engine": engine, "label": label}
         (d / "job.json").write_text(json.dumps(job, indent=1), encoding="utf-8")
-        (d / "status.json").write_text(json.dumps({"status": "queued", "progress": 0.0, "message": "Waiting for the run before it"}), encoding="utf-8")
+        (d / "status.json").write_text(json.dumps({"status": "queued", "progress": 0.0, "message": "Waiting for a free slot"}), encoding="utf-8")
         with self._lock:
             self._jobs[jid] = {"dir": d, "state": "queued", "proc": None, **job}
             self._queue.append(jid)
@@ -252,15 +283,18 @@ class RunnerService:
         return self.job(jid)
 
     def _kick(self) -> None:
-        if self._worker is None or not self._worker.is_alive():
-            self._worker = threading.Thread(target=self._work, name="runner-jobs", daemon=True)
-            self._worker.start()
+        self._workers = [w for w in self._workers if w.is_alive()]
+        busy = sum(1 for j in self._jobs.values() if j.get("state") == "running")
+        while len(self._workers) < min(parallel_runs(), busy + len(self._queue)):
+            w = threading.Thread(target=self._work, name=f"runner-jobs-{len(self._workers)}", daemon=True)
+            self._workers.append(w)
+            w.start()
 
     def _work(self) -> None:
         while True:
             with self._lock:
                 if not self._queue:
-                    self._worker = None
+                    self._workers = [w for w in self._workers if w is not threading.current_thread()]
                     return
                 jid = self._queue.popleft()
                 j = self._jobs.get(jid)
@@ -269,6 +303,12 @@ class RunnerService:
                 j["state"] = "running"
             root = Path(__file__).resolve().parents[2]
             env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(root), os.environ.get("PYTHONPATH", "")]).rstrip(os.pathsep)}
+            # OpenSWMM's 2D solver is multithreaded (OpenMP): runs side by side share the cores
+            # instead of each taking all of them, which slows every run many times over.
+            share = str(max(1, (os.cpu_count() or 1) // parallel_runs()))
+            env.setdefault("OMP_NUM_THREADS", share)
+            env.setdefault("OMP_WAIT_POLICY", "PASSIVE")
+            env["SATURDAY_SWMM_RUN_THREADS"] = share  # runner_job caps the model's THREADS option
             log = open(j["dir"] / "job.log", "wb")
             try:
                 proc = subprocess.Popen([sys.executable, "-m", "app.runner_job", str(j["dir"])], cwd=str(root), env=env, stdout=log, stderr=subprocess.STDOUT)

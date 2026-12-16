@@ -79,11 +79,13 @@ async def submit(
     storm: str = Query(default="model"),
     engine: str = Query(default="auto"),
     label: str = Query(default=""),
+    like: str = Query(default=""),
     x_runner_token: Optional[str] = Header(default=None),
 ) -> dict[str, Any]:
-    """Run a model: the body is the project folder as a .zip (no results needed)."""
+    """Run a model: the body is the project folder as a .zip (no results needed), or empty with
+    ``like`` = an earlier run's id to run the same folder again (another scenario or storm)."""
     runner_service.require(x_runner_token, _origin(request))
-    return runner_service.submit(await request.body(), scenario=scenario, storm=storm, engine=engine, label=label)
+    return runner_service.submit(await request.body(), scenario=scenario, storm=storm, engine=engine, label=label, like=like)
 
 
 @router.get("/jobs")

@@ -39,6 +39,29 @@ export function subscribeRunPlace(f: () => void) {
   }
 }
 
+/**
+ * The project folder to send, with each scenario's rain files where its .inp looks for them.
+ * The desktop keeps a copy beside a scenario's .inp (scenarios/<id>/storms/...); a project made
+ * or opened here may only have the one at the top of the folder, which is copied in.
+ */
+function folderForRunner(): { path: string; data: Uint8Array | string }[] {
+  const folder = projectFolderFiles()
+  const have = new Map(folder.map((f) => [f.path.toLowerCase(), f]))
+  for (const m of missingInputFiles(folder)) {
+    if (/^([a-z]:)?[\\/]/i.test(m.file) || !m.inp.includes('/')) continue
+    const ref = m.file.replace(/\\/g, '/').replace(/^\.\//, '')
+    const top = have.get(ref.toLowerCase())
+    if (!top) continue
+    const path = `${m.inp.slice(0, m.inp.lastIndexOf('/'))}/${ref}`
+    if (!have.has(path.toLowerCase())) {
+      const copy = { path, data: top.data }
+      folder.push(copy)
+      have.set(path.toLowerCase(), copy)
+    }
+  }
+  return folder
+}
+
 let active: { port: number; id: string } | null = null
 let cancelled = false
 
@@ -67,7 +90,7 @@ export async function runOnComputer(port: number, claimed = false): Promise<void
     if (backendStarted()) await callBackend('POST', '/api/snapshots/before-run', '', null).catch(() => undefined)
     // A 2D model's mesh file comes along (an example's is fetched from the website first).
     if (meshPlace(p)?.kind === 'missing') await ensureMesh()
-    const folder = projectFolderFiles()
+    const folder = folderForRunner()
     // Say which file is missing here, rather than send the model to fail there.
     const missing = missingInputFiles(folder).filter((m) => m.inp === (p.activeInp ?? p.inpName))
     if (missing.length) {
@@ -136,3 +159,97 @@ export async function runWherever(): Promise<void> {
 
 /** A run on this computer is going (it can be stopped). */
 export const computerRunActive = () => active !== null
+
+export type ComputerCell = {
+  scenario: { id: string; name: string; inp?: string }
+  storm: { id: string; name: string }
+  /** Updated as the cell moves: the Runs page shows it. */
+  state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'
+  progress: number
+  note: string | null
+}
+
+/**
+ * A power run on this computer: the project folder goes to the Runner once, every
+ * scenario × storm cell is queued there (it runs several at once), and each cell's
+ * results come back as soon as it finishes. `stop()` true cancels what hasn't finished.
+ */
+export async function runCellsOnComputer(port: number, cells: ComputerCell[], stop: () => boolean): Promise<void> {
+  const p = getProject()
+  if (!p || !cells.length) return
+  const fail = (note: string) => cells.forEach((c) => c.state === 'waiting' && ((c.state = 'failed'), (c.note = note)))
+  if (meshPlace(p)?.kind === 'missing') await ensureMesh()
+  const folder = folderForRunner()
+  const inps = new Set(cells.map((c) => c.scenario.inp).filter(Boolean))
+  const missing = missingInputFiles(folder).filter((m) => inps.has(m.inp))
+  if (missing.length) return fail(`The model reads ${[...new Set(missing.map((m) => m.file))].join(', ')}, which isn’t in this browser.`)
+  const texts = new Map(folder.map((f) => [f.path, f.data]))
+  const zip = await makeZipCompressed(folder)
+  const jobs: (string | null)[] = []
+  for (const c of cells) {
+    try {
+      const opts = { scenario: c.scenario.id, storm: c.storm.id, label: `${c.scenario.name} · ${c.storm.name}` }
+      const first = jobs.find(Boolean)
+      jobs.push((first ? await submitJob(port, null, { ...opts, like: first }) : await submitJob(port, zip, opts)).id)
+    } catch (e) {
+      jobs.push(null)
+      c.state = 'failed'
+      c.note = (e as Error).message
+    }
+  }
+  let cancelSent = false
+  for (;;) {
+    const open = cells.map((c, i) => [c, jobs[i]] as const).filter(([c, id]) => id && (c.state === 'waiting' || c.state === 'running'))
+    if (!open.length) return
+    if (stop() && !cancelSent) {
+      cancelSent = true
+      await Promise.all(open.map(([, id]) => cancelJob(port, id!).catch(() => undefined)))
+    }
+    await sleep(1000)
+    for (const [c, id] of open) {
+      let j
+      try {
+        j = await getJob(port, id!)
+      } catch (e) {
+        c.state = 'failed'
+        c.note = (e as Error).message
+        continue
+      }
+      if (j.status === 'queued') c.note = j.ahead ? `Waiting for a free slot (${j.ahead} ahead)` : 'Next in line'
+      else if (j.status === 'running') {
+        c.state = 'running'
+        c.progress = Math.min(99, j.progress ?? 0)
+        c.note = null
+      } else if (j.status === 'cancelled') c.state = 'cancelled'
+      else if (j.status === 'failed') {
+        c.state = 'failed'
+        c.note = j.error ?? 'Failed'
+      } else {
+        try {
+          const files = j.files ?? []
+          const get = (re: RegExp) => {
+            const n = files.find((f) => re.test(f))
+            return n ? jobFile(port, id!, n).then((b) => ({ n, b })) : Promise.resolve(null)
+          }
+          const [rpt, out, twod] = await Promise.all([get(/\.rpt$/i), get(/\.out$/i), get(/\.ss2d(\.gz)?$/i)])
+          const inp = c.scenario.inp ? texts.get(c.scenario.inp) : undefined
+          await addRunResult(
+            rpt ? new TextDecoder().decode(rpt.b) : '',
+            out?.b ?? null,
+            '',
+            undefined,
+            typeof inp === 'string' ? inp : inp ? new TextDecoder().decode(inp) : undefined,
+            { scenario: { id: c.scenario.id, name: c.scenario.name }, storm: c.storm },
+            twod ? { name: twod.n, buf: twod.b } : undefined,
+          )
+          c.state = 'done'
+          c.progress = 100
+          c.note = null
+        } catch (e) {
+          c.state = 'failed'
+          c.note = (e as Error).message
+        }
+      }
+    }
+  }
+}

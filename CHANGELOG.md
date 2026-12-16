@@ -10,6 +10,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - "This computer" uses the new Saturday-SWMM Runner: the desktop app started in Runner mode (`Saturday-SWMM Runner` in the Windows download, or `saturday-swmm-runner` after a pipx install on Mac and Linux). It runs OpenSWMM 6 with the 2D surface, on the computer's own cores, and the results come back into the page, 2D included. Nothing goes to a server.
 - A setup dialog in the page walks through it: install for your system, start it, pair. Pairing shows a code that you allow on the Runner's own page, once, so no other website can use it. Only saturday-swmm.com is allowed by default.
 - The Runner's page (http://127.0.0.1:8765/runner) lists pairing requests, runs with progress, and allowed websites.
+- Power runs (the Runs page's scenario × storm grid) go to the Runner too when Run is set to This computer: the model is sent once, and cells run side by side (half the cores, up to 4 at once; `SATURDAY_SWMM_RUNNER_PARALLEL` to change), each with its share of the cores so OpenSWMM's 2D threads don't fight. Two Exton 2D cells took 71 s together instead of about 110 s one after the other. Each cell's results come back as soon as it finishes.
 - The Exton 2D example Online now carries its storm library, so its model rainfall (the cloudburst) runs in the browser and on the Runner.
 
 **A tidier project folder that also opens in SWMMVis**

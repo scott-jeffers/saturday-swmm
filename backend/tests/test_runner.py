@@ -73,7 +73,7 @@ def test_pairing_is_required(client):
     assert client.get("/api/runner/jobs", headers={"Origin": "https://evil.example", "X-Runner-Token": token}).status_code == 403
 
 
-def test_job_runs_and_returns_results(client, tmp_path):
+def test_job_runs_and_returns_results(client, tmp_path, monkeypatch):
     token = _pair(client)
     hdr = {**H, "Origin": SITE, "X-Runner-Token": token}
     buf = io.BytesIO()
@@ -97,6 +97,22 @@ def test_job_runs_and_returns_results(client, tmp_path):
     # A path that climbs out of the package was never written.
     assert not list((tmp_path / "jobs").rglob("escape.txt"))
 
+    # A power run sends the model once: later cells run "like" the first, two at a time.
+    monkeypatch.setenv("SATURDAY_SWMM_RUNNER_PARALLEL", "2")
+    ids = [client.post(f"/api/runner/jobs?engine=pyswmm&like={jid}&label=again", headers=hdr).json()["id"] for _ in range(2)]
+    assert client.get("/api/runner/hello", headers=hdr).json()["parallel"] == 2
+    from app.services import runner_service as rs
+
+    assert len([w for w in rs.runner_service._workers if w.is_alive()]) == 2
+    for i in ids:
+        for _ in range(600):
+            st = client.get(f"/api/runner/jobs/{i}", headers=hdr).json()
+            if st["status"] in ("completed", "failed", "cancelled"):
+                break
+            time.sleep(0.2)
+        assert st["status"] == "completed", st
+    assert client.post("/api/runner/jobs?like=nope", headers=hdr).status_code == 404
+
 
 def test_other_local_pages_are_refused_and_allowed_local_sites_must_pair(client, monkeypatch):
     # Another page on this computer (another port) can't use the Runner or approve pairings.
@@ -111,3 +127,14 @@ def test_other_local_pages_are_refused_and_allowed_local_sites_must_pair(client,
     assert client.get("/api/runner/hello", headers=test_site).json()["paired"] is False
     assert client.get("/api/runner/jobs", headers=test_site).status_code == 401
     assert client.get("/api/runner/pending", headers=test_site).status_code == 403
+
+
+def test_side_by_side_runs_share_the_cores(tmp_path):
+    from app.runner_job import cap_threads
+
+    (tmp_path / "s").mkdir()
+    (tmp_path / "m.inp").write_bytes(b"[OPTIONS]\r\nTHREADS              8\r\nFLOW_UNITS CFS\r\n")
+    (tmp_path / "s" / "m.inp").write_bytes(b"[OPTIONS]\nthreads 1\n")
+    cap_threads(tmp_path, "2")
+    assert (tmp_path / "m.inp").read_bytes() == b"[OPTIONS]\r\nTHREADS              2\r\nFLOW_UNITS CFS\r\n"
+    assert (tmp_path / "s" / "m.inp").read_bytes() == b"[OPTIONS]\nthreads 1\n"

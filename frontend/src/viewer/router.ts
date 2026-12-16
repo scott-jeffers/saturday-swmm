@@ -6,7 +6,8 @@
  */
 
 import { browserRunState, runInBrowser } from './engine/run'
-import { cancelComputerRun, runPlace, runWherever } from './engine/runComputer'
+import { cancelComputerRun, runCellsOnComputer, runPlace, runWherever, type ComputerCell } from './engine/runComputer'
+import { findRunner } from '../lib/runner'
 import { fingerprint } from '../lib/fingerprint'
 import { buildProfile, getObject, networkPayload, NotFound, simulationWindow } from './inp'
 import { OutError } from './out'
@@ -271,11 +272,51 @@ async function showResultsFor(scenario: string, storm: string) {
 
 type BatchItem = { scenario: string; storm: string; state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'; progress: number; note: string | null }
 const batch: { running: boolean; items: BatchItem[]; cancelled: boolean } = { running: false, items: [], cancelled: false }
-const batchStatus = () => ({ running: batch.running, items: batch.items.map((i) => ({ ...i, progress: i.state === 'running' && browserRunState().status === 'running' ? (browserRunState() as { percent: number }).percent : i.progress })) })
+/** A power run on this computer: its cells, updated by runCellsOnComputer. */
+let computerCells: ComputerCell[] | null = null
+const batchStatus = () => ({
+  running: batch.running,
+  where: computerCells ? 'computer' : 'browser',
+  items: computerCells
+    ? computerCells.map((c) => ({ scenario: c.scenario.id, storm: c.storm.id, state: c.state, progress: c.progress, note: c.note }))
+    : batch.items.map((i) => ({ ...i, progress: i.state === 'running' && browserRunState().status === 'running' ? (browserRunState() as { percent: number }).percent : i.progress })),
+})
+
+/** The cells on the Runner on this computer, several at once; the model is sent once. */
+async function startComputerBatch(cells: { scenario: string; storm: string }[]) {
+  const h = await findRunner()
+  if (!h?.paired)
+    throw Object.assign(new Error(h ? 'Pair this page with the Runner first: the arrow next to Run → This computer.' : 'The Saturday-SWMM Runner isn’t running on this computer. Start it, or set Run to This browser.'), { status: 409 })
+  const start = await scenariosAndStorms()
+  const scen = new Map(start.scenarios.map((x) => [x.id, x]))
+  const storm = new Map(start.storms.map((x) => [x.id, x]))
+  computerCells = cells.map((c) => {
+    const s = scen.get(c.scenario)
+    return {
+      scenario: { id: c.scenario, name: s?.name ?? c.scenario, inp: s?.inp },
+      storm: { id: c.storm, name: storm.get(c.storm)?.name ?? c.storm },
+      state: 'waiting',
+      progress: 0,
+      note: null,
+    }
+  })
+  batch.items = []
+  batch.running = true
+  batch.cancelled = false
+  void runCellsOnComputer(h.port, computerCells, () => batch.cancelled)
+    .catch((e) => computerCells?.forEach((c) => c.state === 'waiting' && ((c.state = 'failed'), (c.note = (e as Error).message))))
+    .finally(async () => {
+      await showResultsFor(start.activeScenario, start.activeStorm)
+      batch.running = false
+    })
+  return batchStatus()
+}
 
 /** Run scenario × storm cells one after another in this page, then go back to the one that was open. */
 async function startBatch(cells: { scenario: string; storm: string }[]) {
   if (batch.running || browserRunState().status === 'running') throw Object.assign(new Error('A run is already in progress'), { status: 409 })
+  if (runPlace() === 'computer') return startComputerBatch(cells)
+  computerCells = null
   const start = await scenariosAndStorms()
   batch.items = cells.map((c) => ({ ...c, state: 'waiting', progress: 0, note: null }))
   batch.running = true

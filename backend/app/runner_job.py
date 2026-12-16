@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
+import re
 import shutil
 import sys
 import time
@@ -33,6 +35,25 @@ def _write(path: Path, data: dict[str, Any]) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
     tmp.replace(path)
+
+
+_THREADS = re.compile(rb"^([ \t]*THREADS[ \t]+)(\d+)", re.IGNORECASE | re.MULTILINE)
+
+
+def cap_threads(project: Path, share: str | None) -> None:
+    """Runs side by side share the cores: a model's [OPTIONS] THREADS above its share is lowered
+    in this run's copy (the results don't depend on it)."""
+    if not share or not share.isdigit():
+        return
+    n = int(share)
+    for inp in project.rglob("*.inp"):
+        try:
+            data = inp.read_bytes()
+        except OSError:
+            continue
+        new = _THREADS.sub(lambda m: m.group(1) + str(min(int(m.group(2)), n)).encode(), data)
+        if new != data:
+            inp.write_bytes(new)
 
 
 def run(job_dir: Path) -> int:
@@ -51,6 +72,7 @@ def run(job_dir: Path) -> int:
         from app.main import app
 
         proj = job_dir / "project"
+        cap_threads(proj, os.environ.get("SATURDAY_SWMM_RUN_THREADS"))
         c = TestClient(app, base_url="http://127.0.0.1:8000")
         r = c.post("/api/projects/open", json={"path": str(proj)}, headers=H)
         if r.status_code != 200:
