@@ -41,8 +41,9 @@ for (const link of links.filter((l) => !only || only.test(l.name))) {
     )
     const toast = await page.getByText(/Couldn’t open the shared model|isn’t here any more/).count()
     if (toast) problem = 'the page says it couldn’t open the model'
-    await page.waitForTimeout(1500) // the browser store is written in batches
-    const p = await page.evaluate(
+    // The browser store is written in batches, and a big model (with 2D results) takes a while
+    // to write on a busy CI machine: look for it for up to 30 s rather than once.
+    const readStore = () => page.evaluate(
       () =>
         new Promise((res) => {
           const r = indexedDB.open('saturday-swmm-viewer')
@@ -58,6 +59,11 @@ for (const link of links.filter((l) => !only || only.test(l.name))) {
           }
         }),
     )
+    let p = null
+    for (let waited = 0; !p && waited <= 30_000; waited += 1000) {
+      await page.waitForTimeout(1000)
+      p = await readStore()
+    }
     if (!problem && !p) problem = 'no model in the browser store'
     else if (!problem && p.inp !== link.inp) problem = `opened ${p.inp}, expected ${link.inp}`
     else if (!problem && link.run && p.run !== link.run) problem = `shows run "${p.run}", expected "${link.run}"`
