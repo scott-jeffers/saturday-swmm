@@ -71,18 +71,32 @@
   .btn-quiet:hover { background: var(--paper-2); }
   .btn svg { width: 18px; height: 18px; flex: none; }
   .release-note { flex-basis: 100%; max-width: none; margin: 4px 0 0; font-size: 0.9rem; color: var(--ink-soft); }
-  /* Three ways to run it: browser, installed app (recommended), Windows desktop */
-  .ways { display: grid; grid-template-columns: 1fr 1.15fr 1fr; gap: 16px; margin-top: 34px; max-width: 1112px; }
-  .way { display: flex; flex-direction: column; border: 2px solid var(--rule); border-radius: 18px; padding: 20px 22px 22px; }
-  .way.rec { border-color: var(--ink); background: #fff; box-shadow: 0 10px 30px -14px rgba(24, 37, 45, .35); }
-  .way h2 { margin: 0; font-size: 1.15rem; line-height: 1.3; letter-spacing: 0; font-variation-settings: normal; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
-  .way .tag { font-size: .72rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #fff; background: var(--water-deep); padding: 3px 8px; border-radius: 99px; }
-  .way ul { flex: 1; margin: 8px 0 16px; padding: 0; list-style: none; color: var(--ink-soft); font-size: .95rem; }
-  .way li { position: relative; padding-left: 22px; margin: 5px 0; }
-  .way li::before { content: ""; position: absolute; left: 2px; top: .42em; width: 10px; height: 6px; border-left: 2px solid var(--water); border-bottom: 2px solid var(--water); transform: rotate(-45deg); }
-  .way .btn { justify-content: center; padding: 12px 18px; }
-  .way .note { margin: 10px 0 0; font-size: .84rem; color: var(--ink-soft); max-width: none; }
-  @media (max-width: 900px) { .ways { grid-template-columns: 1fr; } .way.rec { order: -1; } }
+  /* hero: short, then the video */
+  .hero h1 { max-width: none; font-size: clamp(2.2rem, 4.3vw, 3.7rem); }
+  .hero .lede { max-width: 46ch; margin-top: 18px; }
+  .hero .actions { margin-top: 24px; }
+  .hero-screen { padding-top: 34px; }
+  .actions .btn svg { width: 18px; height: 18px; }
+  .desk-link { color: var(--ink-soft); font-size: .95rem; margin-left: 6px; }
+  /* wall of clips: each plays while on screen; click for full size */
+  .wall { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 26px; }
+  .tile { position: relative; display: block; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: #11161d; cursor: zoom-in;
+          aspect-ratio: 16 / 10; box-shadow: 0 14px 30px -18px rgba(24, 37, 45, .6); }
+  .tile video { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .4s; }
+  .tile:hover video { transform: scale(1.03); }
+  .tile .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 14px 11px; text-align: left; color: #fff;
+               background: linear-gradient(transparent, rgba(8, 12, 18, .82)); display: flex; flex-direction: column; gap: 1px; }
+  .tile .cap b { font-size: 1rem; font-weight: 650; }
+  .tile .cap span { font-size: .8rem; opacity: .75; }
+  @media (max-width: 900px) { .wall { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 560px) { .wall { grid-template-columns: 1fr; } }
+  .lightbox { width: min(1200px, 94vw); padding: 0; border: 0; border-radius: 14px; background: #0b0f14; overflow: visible; }
+  .lightbox::backdrop { background: rgba(8, 12, 18, .78); }
+  .lightbox video { display: block; width: 100%; border-radius: 14px; }
+  .lightbox .close { position: absolute; top: -44px; right: 0; width: 36px; height: 36px; border-radius: 50%; border: 0; background: #fff; color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer; }
+  .desktop { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+  .desktop .note { font-size: .88rem; color: var(--ink-soft); margin: 0; }
+  @media (max-width: 760px) { .desktop { flex-direction: column; align-items: flex-start; } }
   .top nav a.install { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border: 2px solid var(--ink); border-radius: 999px; color: var(--ink); font-weight: 600; }
   .top nav a.install:hover { background: var(--paper-2); text-decoration: none; }
   .top nav a.install svg { width: 16px; height: 16px; }
@@ -213,45 +227,11 @@
 <main>
   <section class="wrap hero" aria-labelledby="hero-title">
     <h1 id="hero-title">Open, edit and run SWMM models</h1>
-    <p class="lede">Show a SWMM <code>.inp</code> on a map, run it with EPA&nbsp;SWMM&nbsp;5 or OpenSWMM&nbsp;6, and read back the <code>.rpt</code> and <code>.out</code>: flooding, surcharge, depths and flows by node and link. Scenarios are ordinary <code>.inp</code> files. Free and open source under the GPL, and your models never leave your computer.</p>
-    <div class="ways" aria-label="Ways to run Saturday-SWMM">
-      <div class="way">
-        <h2>In your browser</h2>
-        <ul>
-          <li>Nothing to install</li>
-          <li>Run 1D models with EPA SWMM 5.2</li>
-          <li>Review 2D flooding results</li>
-        </ul>
-        <a class="btn btn-quiet" href="/app/">Open Saturday-SWMM Online
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-        </a>
-      </div>
-      <div class="way rec">
-        <h2>As an app <span class="tag">Recommended</span></h2>
-        <ul>
-          <li>The same app in its own window, with a Start menu or Dock icon</li>
-          <li>Double-click an <code>.inp</code> to open it</li>
-          <li>Keeps working offline and updates itself with one click</li>
-        </ul>
-        <a class="btn btn-primary" href="/app/#/?install=1">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 13V7M15 10l-3 3-3-3"/><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M12 17v4M8 21h8"/></svg>
-          Install the app
-        </a>
-        <p class="note">Chrome or Edge on Windows, Mac, Linux and ChromeOS. In Safari on a Mac: File › Add to Dock. No installer or admin rights.</p>
-      </div>
-      <div class="way">
-        <h2>Desktop for Windows</h2>
-        <ul>
-          <li>Run 2D flooding with OpenSWMM 6</li>
-          <li>Projects as folders with Git history</li>
-          <li>Both engines, side by side</li>
-        </ul>
-        <a class="btn btn-quiet" id="download" href="https://github.com/scott-jeffers/saturday-swmm/releases/latest">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>
-          Download for Windows
-        </a>
-        <p class="note" id="release-note">Saturday-SWMM Desktop, a portable zip for Windows 10 and 11 (64-bit). Mac and Linux: <a href="https://github.com/scott-jeffers/saturday-swmm#run-from-source">run it from source</a>.</p>
-      </div>
+    <p class="lede">On a map, in your browser. Free and open source, and your models never leave your computer.</p>
+    <div class="actions">
+      <a class="btn btn-primary" href="/app/">Open the app</a>
+      <a class="btn btn-quiet" href="/app/#/?install=1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 13V7M15 10l-3 3-3-3"/><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M12 17v4M8 21h8"/></svg> Install it</a>
+      <a class="desk-link" href="#desktop">Windows desktop with 2D runs ↓</a>
     </div>
   </section>
 
@@ -264,103 +244,64 @@
         <button class="play" type="button" hidden aria-label="Play the recording"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></span></button>
       </div>
       <figcaption>
-        <p><strong>The Drexel University campus in Philadelphia,</strong> with green roofs and bioretention, during a 6-hour design storm. Pipes colour by flow and particles move with it. This is Saturday-SWMM Online in the browser, no installation, recorded as is.</p>
+        <p><strong>Drexel campus, Philadelphia,</strong> in a 6-hour storm. Recorded in the app.</p>
         <button class="quiet-btn" type="button" id="hero-toggle">Pause</button>
       </figcaption>
     </figure>
   </section>
 
 
-  <section class="wrap" id="tour" aria-labelledby="tour-title">
-    <h2 id="tour-title">See it working</h2>
-    <p class="intro">Recordings of the app itself, not mock-ups. Pick a chapter, or let them play through.</p>
-    <div class="tour">
-      <div class="chapters" role="tablist" aria-label="Tour chapters">
-        <button class="chapter" role="tab" id="ch-edit" aria-controls="tour-screen" aria-selected="true" data-src="/media/edit.mp4" data-poster="/media/edit.jpg">
-          <h3>Edit, then run</h3>
-          <p>Change a pipe in the inspector, press Run, and EPA SWMM 5.2 solves the model inside the page. The map recolours with the new peaks.</p>
-          <span class="where">In Saturday-SWMM Online, on the Drexel campus model</span>
-        </button>
-        <button class="chapter" role="tab" id="ch-profile" aria-controls="tour-screen" aria-selected="false" data-src="/media/profile.mp4" data-poster="/media/profile.jpg">
-          <h3>Follow the water down the line</h3>
-          <p>Open a profile beside the map and play the storm through it. Water fills the pipes and drains away, next to the run you compare against.</p>
-          <span class="where">In Saturday-SWMM Online, on the LID sample</span>
-        </button>
-        <button class="chapter" role="tab" id="ch-compare" aria-controls="tour-screen" aria-selected="false" data-src="/media/compare.mp4" data-poster="/media/compare.jpg">
-          <h3>Compare two runs</h3>
-          <p>Peak flows with green roofs and bioretention, then one click to the change from the campus as it is today. Blue is where the peak drops.</p>
-          <span class="where">In Saturday-SWMM Online, on the Drexel campus model</span>
-        </button>
-        <button class="chapter" role="tab" id="ch-scen" aria-controls="tour-screen" aria-selected="false" data-src="/media/scenarios.mp4" data-poster="/media/scenarios.jpg">
-          <h3>Scenarios that inherit</h3>
-          <p>Each what-if is a complete <code>.inp</code> that follows its parent. The manager lists what changed; the map marks it in amber.</p>
-          <span class="where">In Saturday-SWMM Desktop, on the Drexel campus model</span>
-        </button>
-      </div>
-      <div class="screen" id="tour-screen" role="tabpanel" aria-labelledby="ch-edit">
-        <video id="tour-video" muted playsinline preload="none" poster="/media/edit.jpg">
-          <source src="/media/edit.mp4" type="video/mp4">
-        </video>
-        <button class="play" type="button" hidden aria-label="Play this chapter"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></span></button>
-      </div>
+  <section class="wrap" id="see" aria-labelledby="see-title">
+    <h2 id="see-title">See it working</h2>
+    <div class="wall">
+      <button class="tile" type="button" data-src="/media/spill.mp4" aria-label="Follow a spill down the creek: play full size">
+        <video muted loop playsinline preload="none" poster="/media/spill.jpg" aria-hidden="true"><source src="/media/spill.mp4" type="video/mp4"></video>
+        <span class="cap"><b>Follow a spill down the creek</b><span>Valley Creek</span></span>
+      </button>
+      <button class="tile" type="button" data-src="/media/tampa-bay.mp4" aria-label="A whole bay on the tides: play full size">
+        <video muted loop playsinline preload="none" poster="/media/tampa-bay.jpg" aria-hidden="true"><source src="/media/tampa-bay.mp4" type="video/mp4"></video>
+        <span class="cap"><b>A whole bay on the tides</b><span>Tampa Bay</span></span>
+      </button>
+      <button class="tile" type="button" data-src="/media/king-tide.mp4" aria-label="King tide up the storm drain: play full size">
+        <video muted loop playsinline preload="none" poster="/media/king-tide.jpg" aria-hidden="true"><source src="/media/king-tide.mp4" type="video/mp4"></video>
+        <span class="cap"><b>King tide up the storm drain</b><span>Norfolk</span></span>
+      </button>
+      <button class="tile" type="button" data-src="/media/hazard-section.mp4" aria-label="Flood hazard and cross-sections: play full size">
+        <video muted loop playsinline preload="none" poster="/media/hazard-section.jpg" aria-hidden="true"><source src="/media/hazard-section.mp4" type="video/mp4"></video>
+        <span class="cap"><b>Flood hazard and cross-sections</b><span>Exton 2D</span></span>
+      </button>
+      <button class="tile" type="button" data-src="/media/edit.mp4" aria-label="Edit, then run: play full size">
+        <video muted loop playsinline preload="none" poster="/media/edit.jpg" aria-hidden="true"><source src="/media/edit.mp4" type="video/mp4"></video>
+        <span class="cap"><b>Edit, then run</b><span>Drexel campus</span></span>
+      </button>
+      <button class="tile" type="button" data-src="/media/profile.mp4" aria-label="Follow the water down the line: play full size">
+        <video muted loop playsinline preload="none" poster="/media/profile.jpg" aria-hidden="true"><source src="/media/profile.mp4" type="video/mp4"></video>
+        <span class="cap"><b>Follow the water down the line</b><span>LID sample</span></span>
+      </button>
+      <button class="tile" type="button" data-src="/media/compare.mp4" aria-label="Compare two runs: play full size">
+        <video muted loop playsinline preload="none" poster="/media/compare.jpg" aria-hidden="true"><source src="/media/compare.mp4" type="video/mp4"></video>
+        <span class="cap"><b>Compare two runs</b><span>Drexel campus</span></span>
+      </button>
+      <button class="tile" type="button" data-src="/media/trace-lasso.mp4" aria-label="Where the water comes from: play full size">
+        <video muted loop playsinline preload="none" poster="/media/trace-lasso.jpg" aria-hidden="true"><source src="/media/trace-lasso.mp4" type="video/mp4"></video>
+        <span class="cap"><b>Where the water comes from</b><span>Drexel campus</span></span>
+      </button>
+      <button class="tile" type="button" data-src="/media/library.mp4" aria-label="Old SWMM 4 decks, running again: play full size">
+        <video muted loop playsinline preload="none" poster="/media/library.jpg" aria-hidden="true"><source src="/media/library.mp4" type="video/mp4"></video>
+        <span class="cap"><b>Old SWMM 4 decks, running again</b><span>Model library</span></span>
+      </button>
     </div>
-  </section>
-
-  <section class="wrap" id="new" aria-labelledby="new-title">
-    <h2 id="new-title">New lately</h2>
-    <p class="intro">Spills you can follow, tides, flood hazard and an old SWMM 4 deck brought back to life. All recorded in Saturday-SWMM Online.</p>
-    <div class="tour">
-      <div class="chapters" role="tablist" aria-label="New features">
-        <button class="chapter" role="tab" id="new-spill" aria-controls="new-screen" aria-selected="true" data-src="/media/spill.mp4" data-poster="/media/spill.jpg">
-          <h3>Follow a spill down the creek</h3>
-          <p>A made-up tanker spill at US 202 rides a 100-year cloudburst down Valley Creek. Trails are see-through and darken with age; switch to a comet tail to see only the recent path.</p>
-          <span class="where">On the Valley Creek spill example</span>
-        </button>
-        <button class="chapter" role="tab" id="new-tampa-bay" aria-controls="new-screen" aria-selected="false" data-src="/media/tampa-bay.mp4" data-poster="/media/tampa-bay.jpg">
-          <h3>A whole bay on the tides</h3>
-          <p>The Piney Point release of April 2021, carried by three weeks of tides across Tampa Bay on a 47,849-cell 2D mesh.</p>
-          <span class="where">On the Tampa Bay example</span>
-        </button>
-        <button class="chapter" role="tab" id="new-hazard-section" aria-controls="new-screen" aria-selected="false" data-src="/media/hazard-section.mp4" data-poster="/media/hazard-section.jpg">
-          <h3>Flood hazard and cross-sections</h3>
-          <p>Colour the 2D surface by flood hazard class, add depth contours and velocity arrows, then draw a line to see ground and water across the valley.</p>
-          <span class="where">On the Exton 2D example</span>
-        </button>
-        <button class="chapter" role="tab" id="new-trace-lasso" aria-controls="new-screen" aria-selected="false" data-src="/media/trace-lasso.mp4" data-poster="/media/trace-lasso.jpg">
-          <h3>Where the water comes from</h3>
-          <p>Right-click an outfall to see which pipes feed it, by share of flow and travel time. Then lasso a group of manholes to change them all at once.</p>
-          <span class="where">On the Drexel campus model</span>
-        </button>
-        <button class="chapter" role="tab" id="new-inspector" aria-controls="new-screen" aria-selected="false" data-src="/media/inspector.mp4" data-poster="/media/inspector.jpg">
-          <h3>Results first</h3>
-          <p>Click a pipe or a manhole and the inspector leads with how it did: peak flow in cfs, how full it got, and the whole run in a sparkline. A quick graph opens over the map.</p>
-          <span class="where">On the Drexel campus model</span>
-        </button>
-        <button class="chapter" role="tab" id="new-library" aria-controls="new-screen" aria-selected="false" data-src="/media/library.mp4" data-poster="/media/library.jpg">
-          <h3>Old decks, running again</h3>
-          <p>Bob Dickinson’s library includes 170 old SWMM 4 EXTRAN models converted to SWMM 5. Search for one, open it and run it, all in the browser.</p>
-          <span class="where">In the model library</span>
-        </button>
-        <button class="chapter" role="tab" id="new-king-tide" aria-controls="new-screen" aria-selected="false" data-src="/media/king-tide.mp4" data-poster="/media/king-tide.jpg">
-          <h3>King tide up the storm drain</h3>
-          <p>Seawater pushes in at an outfall, rides the pipes inland and bubbles out of the inlets onto the street, then drains back as the tide falls. Purple is in the pipes, orange on the street.</p>
-          <span class="where">On the Norfolk coastal example</span>
-        </button>
-      </div>
-      <div class="screen" id="new-screen" role="tabpanel" aria-labelledby="new-spill">
-        <video muted playsinline preload="none" poster="/media/spill.jpg">
-          <source src="/media/spill.mp4" type="video/mp4">
-        </video>
-        <button class="play" type="button" hidden aria-label="Play this chapter"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg></span></button>
-      </div>
-    </div>
+    <dialog class="lightbox" id="lightbox" aria-label="Recording">
+      <video controls playsinline></video>
+      <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    </dialog>
   </section>
 
   <section class="wrap" id="learn" aria-labelledby="learn-title">
     <div class="teaser">
       <div>
         <h2 id="learn-title">Learn it a minute at a time</h2>
-        <p class="intro">Short how-to videos take you from opening an example to drawing your own model, reading results and tracking a spill. Here's one: follow the water from a manhole to the outfall with a profile.</p>
+        <p class="intro">Short how-tos, from opening an example to tracking a spill.</p>
         <div class="actions">
           <a class="btn btn-primary" href="/learn/">Watch the how-to videos</a>
         </div>
@@ -375,44 +316,42 @@
 
   <section class="wrap" id="engines" aria-labelledby="engines-title">
     <h2 id="engines-title">Two SWMM engines, one model</h2>
-    <p class="intro">Saturday-SWMM picks the engine for each model, and you can switch any time. Runs, live map colouring, time series and profiles work the same with each, so you can check one engine's results against the other.</p>
+    <p class="intro">Switch any time; runs, maps and profiles work the same with each.</p>
     <table class="engines">
       <thead><tr><th scope="col">Engine</th><th scope="col">What it is</th><th scope="col">Use it for</th></tr></thead>
       <tbody>
         <tr>
           <th scope="row">EPA SWMM 5.2<span class="default">Default for 1D models</span></th>
-          <td>The reference EPA SWMM engine, run through PySWMM on your computer, or compiled for the browser in Saturday-SWMM Online.</td>
-          <td>Design and permit work: it is the engine most standards are written around.</td>
+          <td>The reference engine, in your browser or through PySWMM.</td>
+          <td>Design and permit work.</td>
         </tr>
         <tr>
           <th scope="row">OpenSWMM 6<span class="default">Used for 2D models</span></th>
-          <td>The community continuation of EPA SWMM by Caleb Buahin (HydroCouple), with a built-in 2D overland solver. Still a pre-release.</td>
-          <td>Pipe networks with 2D surface flooding on a mesh.</td>
+          <td>Caleb Buahin’s continuation of SWMM with 2D overland flow. Pre-release.</td>
+          <td>2D street and floodplain flooding.</td>
         </tr>
       </tbody>
     </table>
   </section>
 
-  <section class="wrap" id="viewer" aria-labelledby="viewer-title">
-<h2 id="viewer-title">Or look at a model without installing anything</h2>
-<p class="intro"><a href="/app/">Saturday-SWMM Online</a> opens an <code>.inp</code> with its <code>.rpt</code> and <code>.out</code> from any SWMM 5 or OpenSWMM run: the network on a map, properties, report tables, peak colours, charts, profiles and run comparisons. You can edit the model and run it there too, with EPA SWMM 5.2 compiled to WebAssembly, including scenarios, design storms and the run grid. The files stay in your browser and are never uploaded. 2D flooding, site data downloads and Git need Saturday-SWMM Desktop.</p>
-</section>
-<section class="wrap" id="start" aria-labelledby="start-title">
-    <h2 id="start-title">Running in a minute</h2>
-    <ol class="steps">
-      <li><h3>Download and unzip</h3><p>Unzip the folder anywhere you can write to, such as Documents. It carries its own Python, so it won't touch anything already on your computer.</p></li>
-      <li><h3>Double-click Saturday-SWMM.cmd</h3><p>The app opens in your browser on its own. Keep the small console window open while you work; closing it, or Quit in the app, stops it.</p></li>
-      <li><h3>Open your project folder</h3><p>Any folder with a SWMM <code>.inp</code> file, or one of the bundled examples. Results are written next to it as the usual <code>.rpt</code> and <code>.out</code>.</p></li>
-    </ol>
+<span id="start"></span>
+  <section class="wrap desktop" id="desktop" aria-labelledby="desktop-title">
+    <div>
+      <h2 id="desktop-title">Saturday-SWMM Desktop</h2>
+      <p class="intro">Runs 2D flooding with OpenSWMM 6 and keeps projects as folders with Git history. Unzip, double-click <code>Saturday-SWMM.cmd</code>, done.</p>
+      <p class="note" id="release-note">A portable zip for Windows 10 and 11. Mac and Linux: <a href="https://github.com/scott-jeffers/saturday-swmm#run-from-source">run it from source</a>.</p>
+    </div>
+    <a class="btn btn-quiet" id="download" href="https://github.com/scott-jeffers/saturday-swmm/releases/latest">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>
+      Download for Windows
+    </a>
   </section>
 
   <section class="wrap" aria-labelledby="local-title">
     <div class="split">
       <div>
         <h2 id="local-title">Your models stay on your machine</h2>
-        <p>Saturday-SWMM is a web app that runs locally. The engine, your <code>.inp</code> files and every result stay on your computer; the server only answers to that computer. There are no accounts, no uploads and no usage tracking. The only things fetched from the internet are map tiles, storm data you ask for, and the update check.</p>
-<p>The app tells you when a newer Saturday-SWMM, OpenSWMM or EPA SWMM engine is out. One click installs it, and one click undoes it if a model behaves differently.</p>
-        <p>It's free software under the GPL-3.0, and every release is built from tagged source with pinned dependencies, so you can see exactly what you are running.</p>
+        <p>No accounts, no uploads, no tracking. Free software under the GPL-3.0, built from tagged source.</p>
       </div>
       <div>
         <h2>Built on</h2>
@@ -428,10 +367,9 @@
   </section>
 
   <section class="wrap closing" aria-labelledby="closing-title">
-    <h2 id="closing-title">Try it on the Bellinge example</h2>
-    <p class="intro">The download comes with a small sample model and the Bellinge network from Odense, Denmark, in 1D and 2D. Open either from the Projects page with one click.</p>
+    <h2 id="closing-title">Try it now</h2>
     <div class="actions">
-      <a class="btn btn-primary" href="/app/">Open Bellinge in Saturday-SWMM Online</a>
+      <a class="btn btn-primary" href="/app/">Open the app</a>
       <a class="btn btn-quiet" data-download href="https://github.com/scott-jeffers/saturday-swmm/releases/latest">Download for Windows</a>
     </div>
   </section>
@@ -504,39 +442,17 @@
   tv2.addEventListener("ended", () => { tv2.currentTime = 3; tv2.play().catch(() => {}); });
   if (!reduce) inView(tv2, () => { tv2.preload = "auto"; tv2.play().catch(() => {}); }, () => tv2.pause());
 
-  /* tours: each .tour has chapter tabs and one screen */
-  document.querySelectorAll(".tour").forEach((tour) => {
-    const ts = tour.querySelector(".screen"), tv = ts.querySelector("video");
-    const tabs = [...tour.querySelectorAll(".chapter")];
-    const tb = playBtn(ts, tv);
-    let cur = 0, visible = false, started = false;
-    const select = (i, autoplay) => {
-      cur = (i + tabs.length) % tabs.length;
-      tabs.forEach((t, k) => { t.setAttribute("aria-selected", String(k === cur)); t.tabIndex = k === cur ? 0 : -1; t.style.setProperty("--p", 0); });
-      const t = tabs[cur];
-      ts.setAttribute("aria-labelledby", t.id);
-      tv.poster = t.dataset.poster; tv.src = t.dataset.src; tv.load();
-      if (autoplay) tv.play().catch(() => { tb.hidden = false; });
-    };
-    tabs.forEach((t, i) => {
-      t.addEventListener("click", () => { tb.hidden = true; select(i, true); started = true; });
-      t.addEventListener("keydown", (e) => {
-        const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
-        if (!d) return;
-        e.preventDefault(); select(cur + d, !reduce); tabs[cur].focus();
-      });
-    });
-    tv.addEventListener("timeupdate", () => { if (tv.duration) tabs[cur].style.setProperty("--p", (tv.currentTime / tv.duration).toFixed(3)); });
-    tv.addEventListener("play", () => { tb.hidden = true; });
-    tv.addEventListener("ended", () => { tabs[cur].style.setProperty("--p", 1); if (!reduce && visible) select(cur + 1, true); });
-    if (reduce) tb.hidden = false;
-    inView(ts, () => {
-      visible = true;
-      if (reduce) return;
-      if (!started) { started = true; tv.preload = "auto"; }
-      tv.play().catch(() => { tb.hidden = false; });
-    }, () => { visible = false; tv.pause(); });
+  /* wall: each tile loops while on screen; click opens it full size */
+  document.querySelectorAll(".tile").forEach((t) => {
+    const v = t.querySelector("video");
+    if (!reduce) inView(t, () => { v.preload = "auto"; v.play().catch(() => {}); }, () => v.pause());
   });
+  const lb = document.getElementById("lightbox"), lv = lb.querySelector("video");
+  document.querySelectorAll(".tile").forEach((t) => t.addEventListener("click", () => {
+    lv.src = t.dataset.src; lb.showModal(); lv.play().catch(() => {});
+  }));
+  lb.addEventListener("close", () => { lv.pause(); lv.removeAttribute("src"); lv.load(); });
+  lb.addEventListener("click", (e) => { if (e.target === lb) lb.close(); });
 })();
 </script>
 </body>

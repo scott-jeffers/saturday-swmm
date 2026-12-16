@@ -24,7 +24,7 @@ import { readMeshZ, sectionAlong, TriangleGrid } from './twodSection'
 
 declare const __APP_VERSION__: string
 const VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'
-export const DOWNLOAD_URL = 'https://saturday-swmm.com/#start'
+export const DOWNLOAD_URL = 'https://saturday-swmm.com/#desktop'
 export const DESKTOP_ONLY = 'This needs Saturday-SWMM Desktop, which runs SWMM on your computer.'
 
 export type Reply = { status: number; json: unknown; binary?: { body: ArrayBuffer; headers: Record<string, string> }; text?: string }
