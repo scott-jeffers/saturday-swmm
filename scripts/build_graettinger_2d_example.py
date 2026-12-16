@@ -35,14 +35,17 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[1]
 NAME = "Graettinger_2D"
-OUT = REPO / "examples" / NAME
-SITE = OUT / "site-data"
+BASE = REPO / "examples" / NAME
+TAG = os.environ.get("TAG", "")
+OUT = BASE / "scenarios" / TAG if TAG else BASE
+SITE = BASE / "site-data"
 RUN = "--no-run" not in sys.argv
 CRS = "EPSG:3417"
 CENTER = (-94.7508, 43.2372)
 CELL_FT = float(os.environ.get("CELL_FT", 50))
-HALF_FT = 5200.0          # half-width of the mesh square around town
-RAIN_IN = 6.05            # Atlas 14 100-yr 6-hr
+HALF_FT = float(os.environ.get("HALF_FT", 5200.0))         # half-width of the mesh square around town
+RAIN_IN = float(os.environ.get("RAIN_IN", 6.05))  # Atlas 14 6-hr: 2-yr 2.34, 10-yr 3.53, 100-yr 6.05
+PIPE_UP = float(os.environ.get("PIPE_UP", 1.0))   # scenario: every pipe this many times larger
 RAIN_HOURS = 6
 RUN_HOURS = 8
 BUILDING_N = 0.30
@@ -76,12 +79,14 @@ def sample(z, T, xs, ys):
 
 
 def main() -> int:
+    OUT.mkdir(parents=True, exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
     import rasterio
     from shapely.geometry import LineString, Point, Polygon
     from shapely.prepared import prep
     from shapely.ops import unary_union
 
-    with rasterio.open(SITE / "dem_raw.tif") as s:
+    with rasterio.open(SITE / os.environ.get("DEM", "dem_raw.tif")) as s:
         z = s.read(1).astype("float64") / 0.3048006096  # m -> US ft
         T = s.transform
     tr = to_xy()
@@ -221,9 +226,9 @@ def main() -> int:
     links = []
     for k in order[1:]:
         d, w = par[k]
-        links.append({"id": f"C{len(links) + 1}", "u": names[k], "v": names[d], "len": max(w, 10.0), "d": dia(up[k]),
+        links.append({"id": f"C{len(links) + 1}", "u": names[k], "v": names[d], "len": max(w, 10.0), "d": dia(up[k]) * PIPE_UP,
                       "path": [pos[k], pos[d]]})
-    links.append({"id": "C_OUT", "u": names[low], "v": "OF1", "len": olen, "d": dia(up[low]), "path": [pos[low], (ofx, ofy)]})
+    links.append({"id": "C_OUT", "u": names[low], "v": "OF1", "len": olen, "d": dia(up[low]) * PIPE_UP, "path": [pos[low], (ofx, ofy)]})
     print(f"network: {len(nodes) - 1} junctions, {len(links)} pipes, outfall at ground {og:.1f} ft, invert {oinv:.1f} ft")
 
     # coupling: each junction to the nearest mesh vertex
@@ -288,7 +293,7 @@ def main() -> int:
     L += [f"{l['id']:<8} {l['u']:<8} {l['v']:<8} {l['len']:.1f}  0.013  0  0  0  0" for l in links]
     L += ["", "[XSECTIONS]", ";;Link  Shape  Geom1  Geom2  Geom3  Geom4  Barrels"]
     L += [f"{l['id']:<8} CIRCULAR  {l['d']:.2f}  0  0  0  1" for l in links]
-    L += ["", "[TIMESERIES]", ";; NOAA Atlas 14 Vol 8 v2, 100-yr 6-hr = 6.05 in at Graettinger, centre-peaked (assumed shape), in/hr"] + rain
+    L += ["", "[TIMESERIES]", f";; NOAA Atlas 14 Vol 8 v2, 6-hr storm, {RAIN_IN} in at Graettinger, centre-peaked (assumed shape), in/hr; pipes x{PIPE_UP:g}"] + rain
     L += ["", "[REPORT]", "INPUT      NO", "CONTROLS   NO", "SUBCATCHMENTS ALL", "NODES ALL", "LINKS ALL", "",
           "[MAP]", f"DIMENSIONS {x0:.0f} {y0:.0f} {x1:.0f} {y1:.0f}", "Units      Feet", "",
           "[COORDINATES]", ";;Node  X  Y"]
@@ -310,7 +315,7 @@ def main() -> int:
                       "geometry": {"type": "LineString", "coordinates": [[round(lo1, 6), round(la1, 6)], [round(lo2, 6), round(la2, 6)]]}})
     lo, la = tl.transform(ofx, ofy)
     feats.append({"type": "Feature", "properties": {"id": "OF1", "kind": "outfall", "invert_ft": round(oinv, 1)}, "geometry": {"type": "Point", "coordinates": [round(lo, 6), round(la, 6)]}})
-    (OUT / "gis").mkdir(exist_ok=True)
+    (OUT / "gis").mkdir(parents=True, exist_ok=True)
     (OUT / "gis" / "network.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
     (OUT / "build_summary.json").write_text(json.dumps({"vertices": len(verts), "triangles": len(tris), "junctions": len(nodes) - 1,
                                                          "conduits": len(links), "aoi": AOI, "cell_ft": CELL_FT}, indent=2))
