@@ -23,6 +23,7 @@ import { Activity, Check, History, FlaskConical, Layers,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
+  MonitorDown,
   LayoutDashboard,
   SquareTerminal,
   Loader2,
@@ -62,6 +63,8 @@ import { ProjectCrsControls } from '../ProjectCrsControls'
 import { useBroadcastAudio } from '../../hooks/useBroadcastAudio'
 import { setPref, usePref } from '../../lib/prefs'
 import { MANUAL } from '../../lib/manual'
+import { InstallHeaderButton, InstallHelpDialog, startInstall, UpdateHeaderButton, useJustUpdatedNotice, usePwa } from '../AppInstall'
+import { onLaunchFiles } from '../../lib/pwa'
 
 
 type NavDef = { to: string; label: string; icon: typeof MapIcon; tone?: string; badge?: number; badgeTitle?: string }
@@ -404,6 +407,8 @@ function AppMenu({ hasProject, theme, radio, audioOpen, onRadio, project, onCrs 
   const info = useAppInfo()
   const hoverInfo = usePref('map-hover-info', '1') !== '0'
   const cursorReadout = usePref('map-cursor-readout', '1') !== '0'
+  const pwa = usePwa()
+  const { toast } = useToast()
   const Sep = () => <DM.Separator className="my-1 h-px bg-border" />
   return (
     <DM.Root>
@@ -481,6 +486,12 @@ function AppMenu({ hasProject, theme, radio, audioOpen, onRadio, project, onCrs 
             <CircleHelp className="h-4 w-4 shrink-0" aria-hidden />
             {t('About and updates')}
           </DM.Item>
+          {IS_VIEWER && !pwa.installed && (
+            <DM.Item className={menuItem} onSelect={() => void startInstall(toast)}>
+              <MonitorDown className="h-4 w-4 shrink-0" aria-hidden />
+              {t('Install as an app')}
+            </DM.Item>
+          )}
           {!IS_VIEWER && info.data?.can_quit && (
             <>
               <Sep />
@@ -511,6 +522,10 @@ export function AppShell({
   })
 
   useVersionMismatchNotice()
+  useJustUpdatedNotice()
+  // The installed app was asked to open a file (double-click an .inp): the start page opens it.
+  const navigateToStart = useNavigate()
+  useEffect(() => onLaunchFiles(() => navigateToStart('/')), [navigateToStart])
   const audio = useBroadcastAudio()
   const [audioOpen, setAudioOpen] = useState(false)
   const [crsOpen, setCrsOpen] = useState(false)
@@ -689,6 +704,7 @@ export function AppShell({
         </aside>
         <KeyboardShortcuts enabled={Boolean(projectPath)} />
         <CommandPalette enabled={Boolean(projectPath)} />
+        {IS_VIEWER && <InstallHelpDialog />}
 
         {projectPath && crsOpen && (
           <aside className="flex h-full w-[22rem] shrink-0 flex-col gap-2 overflow-y-auto border-r border-border bg-elevated p-3 scrollbar-none max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:top-12 max-md:z-40 max-md:h-auto max-md:w-full">
@@ -758,6 +774,8 @@ export function AppShell({
                     <span className="mx-1 h-5 w-px bg-border" aria-hidden />
                   </>
                 )}
+                {IS_VIEWER && <UpdateHeaderButton />}
+                {IS_VIEWER && !projectPath && <InstallHeaderButton />}
                 <SideButton label="Search" kbd="Ctrl K" onClick={() => window.dispatchEvent(new Event('saturday-swmm-palette'))} expanded={false} tipSide="bottom" icon={<Search className="h-4 w-4 shrink-0" />} />
                 {!IS_VIEWER && <UpdateNavButton />}
                 <AppMenu hasProject={Boolean(projectPath)} theme={theme} radio={showRadio || audioOpen} audioOpen={audioOpen} onRadio={toggleAudio} project={project.data} onCrs={() => setCrsOpen((o) => !o)} />
@@ -822,6 +840,7 @@ export function AppShell({
             {projectPath && (
               <div className="flex shrink-0 items-center gap-1.5">
                 {audioOpen && <BroadcastControls audio={audio} />}
+                {IS_VIEWER && <UpdateHeaderButton />}
                 <UndoRedoControls />
                 <span className="mx-1 h-5 w-px bg-border max-md:hidden" aria-hidden />
                 {IS_VIEWER ? (

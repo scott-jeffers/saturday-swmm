@@ -17,6 +17,8 @@ import { closeProject, getProject, subscribe } from '../viewer/store'
 import { isExample, openExample as openExampleFiles, type ExampleKey } from '../viewer/examples'
 import { openGitHubDialog } from '../lib/githubProject'
 import { useViewerOpen } from '../hooks/useViewerOpen'
+import { InstallCard } from '../components/AppInstall'
+import { onLaunchFiles, takeLaunchFiles, updateIfIdle } from '../lib/pwa'
 
 /** The example cards: a picture of each network (examples/thumbs, drawn from its .inp) and what's in it. */
 const EXAMPLE_CARDS: { key: ExampleKey; thumb: string; title: string; place: string; size: string; about: string; tags: string[] }[] = [
@@ -158,6 +160,23 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
   }, [Boolean(project)])
 
   const take = (incoming: File[], crs?: string) => openFiles(incoming, crs, setBusy)
+
+  // Back at the start page with nothing open: a waiting update goes in now.
+  useEffect(() => {
+    if (!project) updateIfIdle()
+  }, [project])
+
+  // Files the installed app was asked to open (double-click an .inp, Open with).
+  const takeRef = useRef(take)
+  takeRef.current = take
+  useEffect(() => {
+    const open = () => {
+      const files = takeLaunchFiles()
+      if (files.length) void takeRef.current(files)
+    }
+    open()
+    return onLaunchFiles(open)
+  }, [])
   const [search, setSearch] = useSearchParams()
 
   const openExample = async (kind: ExampleKey): Promise<boolean> => {
@@ -209,6 +228,8 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
           Draw a model on a map or open your own, run 1D models with EPA SWMM 5.2 right here, and review the results,
           including 2D flooding from OpenSWMM 6. Your files stay in this browser and are never uploaded.
         </p>
+
+        <InstallCard />
 
         <div className="grid gap-3 sm:grid-cols-2">
           <button

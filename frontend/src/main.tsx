@@ -25,6 +25,9 @@ if (IS_VIEWER) {
   const { restore } = await import('./viewer/store')
   installViewerFetch()
   await restore()
+  // Install as an app, updates and files opened from the computer (lib/pwa.ts).
+  const { startPwa } = await import('./lib/pwa')
+  startPwa()
 } else {
   installApiFetch()
 }
