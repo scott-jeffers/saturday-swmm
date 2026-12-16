@@ -7,6 +7,8 @@
 
 import { browserRunState, runInBrowser } from './engine/run'
 import { cancelComputerRun, runCellsOnComputer, runPlace, runWherever, type ComputerCell } from './engine/runComputer'
+import { cancelOnNeer, runCellsOnNeer } from './engine/runNeer'
+import { neerKey } from '../lib/neer'
 import { findRunner } from '../lib/runner'
 import { fingerprint } from '../lib/fingerprint'
 import { buildProfile, getObject, networkPayload, NotFound, simulationWindow } from './inp'
@@ -274,9 +276,11 @@ type BatchItem = { scenario: string; storm: string; state: 'waiting' | 'running'
 const batch: { running: boolean; items: BatchItem[]; cancelled: boolean } = { running: false, items: [], cancelled: false }
 /** A power run on this computer: its cells, updated by runCellsOnComputer. */
 let computerCells: ComputerCell[] | null = null
+/** …or on NEER (computerCells then holds NEER's cells). */
+let cellsWhere: 'computer' | 'neer' = 'computer'
 const batchStatus = () => ({
   running: batch.running,
-  where: computerCells ? 'computer' : 'browser',
+  where: computerCells ? cellsWhere : 'browser',
   items: computerCells
     ? computerCells.map((c) => ({ scenario: c.scenario.id, storm: c.storm.id, state: c.state, progress: c.progress, note: c.note }))
     : batch.items.map((i) => ({ ...i, progress: i.state === 'running' && browserRunState().status === 'running' ? (browserRunState() as { percent: number }).percent : i.progress })),
@@ -290,6 +294,7 @@ async function startComputerBatch(cells: { scenario: string; storm: string }[]) 
   const start = await scenariosAndStorms()
   const scen = new Map(start.scenarios.map((x) => [x.id, x]))
   const storm = new Map(start.storms.map((x) => [x.id, x]))
+  cellsWhere = 'computer'
   computerCells = cells.map((c) => {
     const s = scen.get(c.scenario)
     return {
@@ -312,10 +317,44 @@ async function startComputerBatch(cells: { scenario: string; storm: string }[]) 
   return batchStatus()
 }
 
+/** The cells on NEER: each is packed here in turn, then all run at once on NEER's machines. */
+async function startNeerBatch(cells: { scenario: string; storm: string }[]) {
+  if (!neerKey()) throw Object.assign(new Error('Add your NEER API key first: the arrow next to Run → Run in NEER.'), { status: 409 })
+  const start = await scenariosAndStorms()
+  const scen = new Map(start.scenarios.map((x) => [x.id, x]))
+  const storm = new Map(start.storms.map((x) => [x.id, x]))
+  cellsWhere = 'neer'
+  computerCells = cells.map((c) => ({
+    scenario: { id: c.scenario, name: scen.get(c.scenario)?.name ?? c.scenario },
+    storm: { id: c.storm, name: storm.get(c.storm)?.name ?? c.storm },
+    state: 'waiting',
+    progress: 0,
+    note: null,
+  }))
+  batch.items = []
+  batch.running = true
+  batch.cancelled = false
+  const select = async (scenario: string, stormId: string) => {
+    const a = await callBackend('PUT', '/api/scenarios/active', '', { id: scenario })
+    const b = a.status < 400 ? await callBackend('PUT', '/api/storms/active', '', { id: stormId }) : a
+    return b.status < 400
+  }
+  void runCellsOnNeer(computerCells, select, () => batch.cancelled)
+    .catch((e) => computerCells?.forEach((c) => (c.state === 'waiting' || c.state === 'running') && ((c.state = 'failed'), (c.note = (e as Error).message))))
+    .finally(async () => {
+      await callBackend('PUT', '/api/scenarios/active', '', { id: start.activeScenario })
+      await callBackend('PUT', '/api/storms/active', '', { id: start.activeStorm })
+      await showResultsFor(start.activeScenario, start.activeStorm)
+      batch.running = false
+    })
+  return batchStatus()
+}
+
 /** Run scenario × storm cells one after another in this page, then go back to the one that was open. */
 async function startBatch(cells: { scenario: string; storm: string }[]) {
   if (batch.running || browserRunState().status === 'running') throw Object.assign(new Error('A run is already in progress'), { status: 409 })
   if (runPlace() === 'computer') return startComputerBatch(cells)
+  if (runPlace() === 'neer') return startNeerBatch(cells)
   computerCells = null
   const start = await scenariosAndStorms()
   batch.items = cells.map((c) => ({ ...c, state: 'waiting', progress: 0, note: null }))
@@ -922,11 +961,17 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
     // Or, when Run is set to "This computer", on the Saturday-SWMM Runner there (engine/runComputer.ts).
     if (p && method === 'POST' && path === '/api/runs') {
       if (browserRunState().status !== 'running') void runWherever()
-      const where = runPlace() === 'computer'
-      return ok({ status: 'running', engine: where ? 'openswmm' : 'pyswmm', progress: 0, message: where ? 'Starting on this computer' : 'EPA SWMM 5.2 running in this browser' })
+      const where = runPlace()
+      return ok({
+        status: 'running',
+        engine: where === 'computer' ? 'openswmm' : where === 'neer' ? 'neer' : 'pyswmm',
+        progress: 0,
+        message: where === 'computer' ? 'Starting on this computer' : where === 'neer' ? 'Sending the model to NEER' : 'EPA SWMM 5.2 running in this browser',
+      })
     }
     if (p && method === 'DELETE' && path === '/api/runs/current') {
       await cancelComputerRun()
+      await cancelOnNeer()
       return ok({ status: 'cancelled', engine: null, progress: 0, message: 'Stopping' })
     }
     // A cross-section across the 2D mesh (the desktop's /api/2d/section).

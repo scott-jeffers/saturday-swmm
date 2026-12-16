@@ -417,8 +417,8 @@ export function RunsPage() {
           {busy && batch.data ? (
             <span className="ml-auto inline-flex items-center gap-1.5 text-muted" aria-live="polite">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              {batch.data.where === 'computer'
-                ? `On this computer: ${batch.data.items.filter((i) => i.state === 'done' || i.state === 'failed').length} of ${batch.data.items.length} done, ${runningKeys.size} running`
+              {batch.data.where === 'computer' || batch.data.where === 'neer'
+                ? `${batch.data.where === 'neer' ? 'On NEER' : 'On this computer'}: ${batch.data.items.filter((i) => i.state === 'done' || i.state === 'failed').length} of ${batch.data.items.length} done, ${runningKeys.size} running`
                 : `Running ${batch.data.items.filter((i) => i.state === 'done' || i.state === 'failed').length + 1} of ${batch.data.items.length}`}
             </span>
           ) : null}

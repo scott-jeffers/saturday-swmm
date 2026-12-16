@@ -1,7 +1,7 @@
 /**
  * Saturday-SWMM Online: where Run runs. This browser (EPA SWMM 5.2, 1D), this computer
- * (the Saturday-SWMM Runner: OpenSWMM 6 with 2D, models stay on the computer), or NEER
- * (not yet). The Runner dialog walks through installing, starting and pairing it.
+ * (the Saturday-SWMM Runner: OpenSWMM 6 with 2D, models stay on the computer), or NEER's
+ * servers with the person's own API key (NeerDialog). The Runner dialog walks through installing, starting and pairing it.
  */
 import * as DM from '@radix-ui/react-dropdown-menu'
 import { Check, ChevronDown, Cloud, Copy, Globe, Laptop, Loader2, Square } from 'lucide-react'
@@ -11,6 +11,8 @@ import { Button, Dialog, DialogContent } from './ui'
 import { findRunner, requestPairing, runnerEngineLabel, waitForPairing, type RunnerHello } from '../lib/runner'
 import { cancelComputerRun, computerRunActive, runPlace, setRunPlace, subscribeRunPlace, type RunPlace } from '../viewer/engine/runComputer'
 import { meshPlace } from '../viewer/meshFile'
+import { cancelOnNeer, neerRunActive } from '../viewer/engine/runNeer'
+import { NeerDialog, useNeerKey } from './NeerDialog'
 import { getProject, getVersion, subscribe } from '../viewer/store'
 
 const menuItem = 'flex cursor-default items-start gap-2 rounded-md px-2 py-1.5 text-[13px] outline-none data-[highlighted]:bg-fg/[0.06] data-[disabled]:opacity-50'
@@ -46,12 +48,26 @@ export function RunPlaceMenu({ busy }: { busy?: boolean }) {
   const twoD = useSyncExternalStore(subscribe, has2D)
   const [open, setOpen] = useState(false)
   const [setup, setSetup] = useState(false)
+  const [neer, setNeer] = useState(false)
+  const [setupForNeer, setSetupForNeer] = useState(false)
+  const key = useNeerKey()
   const { hello, check } = useRunner(open)
   const ready = Boolean(hello?.paired)
+
+  // Run pressed while set to NEER with no key: ask for one.
+  useEffect(() => {
+    const ask = () => setNeer(true)
+    window.addEventListener('saturday-swmm-neer-key', ask)
+    return () => window.removeEventListener('saturday-swmm-neer-key', ask)
+  }, [])
 
   const choose = (p: RunPlace) => {
     if (p === 'computer' && !ready) {
       setSetup(true)
+      return
+    }
+    if (p === 'neer' && !key) {
+      setNeer(true)
       return
     }
     setRunPlace(p)
@@ -66,17 +82,20 @@ export function RunPlaceMenu({ busy }: { busy?: boolean }) {
             aria-label="Where to run"
             className="inline-flex h-[26px] items-center gap-1 rounded-md border border-border px-1.5 text-[12px] text-fg-soft hover:bg-fg/5 hover:text-fg"
           >
-            {place === 'computer' ? <Laptop className="h-3.5 w-3.5" /> : <Globe className="h-3.5 w-3.5" />}
+            {place === 'computer' ? <Laptop className="h-3.5 w-3.5" /> : place === 'neer' ? <Cloud className="h-3.5 w-3.5" /> : <Globe className="h-3.5 w-3.5" />}
             <ChevronDown className="h-3 w-3 text-muted" />
           </button>
         </DM.Trigger>
         <DM.Portal>
           <DM.Content align="end" sideOffset={4} className="z-50 w-80 rounded-lg border border-border bg-elevated p-1 shadow-[var(--shadow-panel)]">
             <p className="m-0 px-2 py-1.5 text-[11.5px] font-medium uppercase tracking-wide text-muted">Where to run</p>
-            {busy && computerRunActive() && (
+            {busy && (computerRunActive() || neerRunActive()) && (
               <>
-                <DM.Item className={cn(menuItem, 'items-center text-danger')} onSelect={() => void cancelComputerRun()}>
-                  <Square className="h-3.5 w-3.5 fill-current" /> Stop the run on this computer
+                <DM.Item
+                  className={cn(menuItem, 'items-center text-danger')}
+                  onSelect={() => void (neerRunActive() ? cancelOnNeer() : cancelComputerRun())}
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" /> {neerRunActive() ? 'Stop the run on NEER' : 'Stop the run on this computer'}
                 </DM.Item>
                 <DM.Separator className="my-1 h-px bg-border" />
               </>
@@ -107,21 +126,44 @@ export function RunPlaceMenu({ busy }: { busy?: boolean }) {
               </span>
               {place === 'computer' && <Check className="mt-0.5 h-4 w-4 text-accent" />}
             </DM.Item>
-            <DM.Item className={menuItem} disabled>
+            <DM.Item className={menuItem} disabled={busy} onSelect={() => choose('neer')}>
               <Cloud className="mt-0.5 h-4 w-4 shrink-0 text-muted" />
               <span className="min-w-0 flex-1">
                 <span className="block text-fg">Run in NEER</span>
-                <span className="block text-[11.5px] leading-snug text-muted">Big runs on NEER’s servers. Coming later.</span>
+                <span className="block text-[11.5px] leading-snug text-muted">
+                  {key ? 'Big runs on NEER’s servers, with your NEER API key.' : 'Big runs on NEER’s servers. Needs a free NEER API key.'}
+                </span>
               </span>
+              {place === 'neer' && <Check className="mt-0.5 h-4 w-4 text-accent" />}
             </DM.Item>
             <DM.Separator className="my-1 h-px bg-border" />
             <DM.Item className={cn(menuItem, 'items-center')} onSelect={() => setSetup(true)}>
               <span className="pl-6 text-[12.5px] text-fg-soft">Set up the Runner on this computer…</span>
             </DM.Item>
+            <DM.Item className={cn(menuItem, 'items-center')} onSelect={() => setNeer(true)}>
+              <span className="pl-6 text-[12.5px] text-fg-soft">{key ? 'NEER API key…' : 'Add your NEER API key…'}</span>
+            </DM.Item>
           </DM.Content>
         </DM.Portal>
       </DM.Root>
-      <RunnerDialog open={setup} onOpenChange={setSetup} recheck={check} />
+      <RunnerDialog
+        open={setup}
+        onOpenChange={(o) => {
+          setSetup(o)
+          if (!o) setSetupForNeer(false)
+        }}
+        recheck={check}
+        forNeer={setupForNeer}
+      />
+      <NeerDialog
+        open={neer}
+        onOpenChange={setNeer}
+        onSetUpRunner={() => {
+          setNeer(false)
+          setSetupForNeer(true)
+          setSetup(true)
+        }}
+      />
     </>
   )
 }
@@ -129,7 +171,8 @@ export function RunPlaceMenu({ busy }: { busy?: boolean }) {
 type OS = 'windows' | 'mac' | 'linux'
 const guessOS = (): OS => (/Win/i.test(navigator.userAgent) ? 'windows' : /Mac/i.test(navigator.userAgent) ? 'mac' : 'linux')
 
-export function RunnerDialog({ open, onOpenChange, recheck }: { open: boolean; onOpenChange: (o: boolean) => void; recheck: () => Promise<RunnerHello | null> }) {
+export function RunnerDialog({ open, onOpenChange, recheck, forNeer }: { open: boolean; onOpenChange: (o: boolean) => void; recheck: () => Promise<RunnerHello | null>; /** Set up to carry NEER requests: Run stays on NEER. */ forNeer?: boolean }) {
+  const after: RunPlace = forNeer ? 'neer' : 'computer'
   const [os, setOs] = useState<OS>(guessOS)
   const [hello, setHello] = useState<RunnerHello | null | undefined>(undefined)
   const [pair, setPair] = useState<{ code: string } | null>(null)
@@ -166,7 +209,7 @@ export function RunnerDialog({ open, onOpenChange, recheck }: { open: boolean; o
       const answer = await waitForPairing(hello.port, r.id, abort.current.signal)
       setPair(null)
       if (answer === 'approved') {
-        setRunPlace('computer')
+        setRunPlace(after)
         setHello(await recheck())
       } else setError(answer === 'denied' ? 'The Runner said no. Try again, and press Allow on the Runner’s page.' : 'The code expired. Try again.')
     } catch (e) {
@@ -258,13 +301,15 @@ export function RunnerDialog({ open, onOpenChange, recheck }: { open: boolean; o
           <Step n={3} done={false} title="Run" active={step === 3}>
             {step === 3 ? (
               <div className="flex items-center justify-between gap-3">
-                <span className="text-fg-soft">Run now runs on this computer. Change it any time under the arrow next to Run.</span>
+                <span className="text-fg-soft">
+                  {forNeer ? 'Runs now go to NEER through the Runner. It passes your key on and keeps nothing.' : 'Run now runs on this computer. Change it any time under the arrow next to Run.'}
+                </span>
                 <Button
                   variant="primary"
                   size="sm"
                   className="shrink-0 whitespace-nowrap"
                   onClick={() => {
-                    setRunPlace('computer')
+                    setRunPlace(after)
                     onOpenChange(false)
                     window.dispatchEvent(new Event('saturday-swmm-run'))
                   }}

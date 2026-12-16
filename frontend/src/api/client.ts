@@ -1067,7 +1067,7 @@ export type RunMatrix = {
   storms: Storm[]
   cells: RunCell[]
 }
-export type BatchStatus = { running: boolean; /** Online: where the power run goes (the Runner runs several cells at once). */ where?: 'browser' | 'computer'; items: { scenario: string; storm: string; state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'; progress: number; note: string | null }[] }
+export type BatchStatus = { running: boolean; /** Online: where the power run goes (the Runner runs several cells at once). */ where?: 'browser' | 'computer' | 'neer'; items: { scenario: string; storm: string; state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'; progress: number; note: string | null }[] }
 export type RunComparison = {
   a: string
   b: string
