@@ -36,6 +36,8 @@ function vectorInsertBeforeId(map: MapLibreMap): string | undefined {
     'links-hit',
     'nodes-hit',
     'nodes',
+    // The EPANET viewer's network.
+    'ep-links-sel',
   ]) {
     if (map.getLayer(id)) return id
   }

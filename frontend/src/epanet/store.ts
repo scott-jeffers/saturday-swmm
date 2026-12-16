@@ -44,3 +44,35 @@ export async function save(m: SavedModel | null): Promise<void> {
     /* private mode without IndexedDB: the model just isn't kept */
   }
 }
+
+/** A saved map view (bookmark). */
+export type Bookmark = { name: string; center: [number, number]; zoom: number; bearing: number; pitch: number }
+/** Map extras kept per model file: added layers (with their features) and bookmarks. */
+export type MapExtras = { layers: unknown[]; bookmarks: Bookmark[] }
+
+export async function loadExtras(model: string): Promise<MapExtras> {
+  try {
+    const db = await open()
+    return await new Promise((resolve) => {
+      const r = db.transaction('kv').objectStore('kv').get(`extras:${model}`)
+      r.onsuccess = () => resolve((r.result as MapExtras | undefined) ?? { layers: [], bookmarks: [] })
+      r.onerror = () => resolve({ layers: [], bookmarks: [] })
+    })
+  } catch {
+    return { layers: [], bookmarks: [] }
+  }
+}
+
+export async function saveExtras(model: string, x: MapExtras): Promise<void> {
+  try {
+    const db = await open()
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction('kv', 'readwrite')
+      tx.objectStore('kv').put(x, `extras:${model}`)
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => resolve()
+    })
+  } catch {
+    /* not kept */
+  }
+}

@@ -4,7 +4,7 @@
  * nothing here depends on SWMM's layer or project state.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, Layers, PanelLeftClose, Printer, Ruler, Search, Spline, SquareDashed, Waypoints, X } from 'lucide-react'
+import { ChevronDown, Layers, MapPin, Video, PanelLeftClose, Printer, Ruler, Search, Spline, SquareDashed, Waypoints, X } from 'lucide-react'
 import { cn } from '../lib/cn'
 import type { EpModel } from './inp'
 import { nodeCounts } from './inp'
@@ -14,6 +14,7 @@ import { BASEMAPS, KIND_COLOR, LINK_KINDS, NODE_KINDS, type Basemap, type Kind, 
 import { KIND_PLURAL } from './labels'
 import { areaText, distanceText } from './labels'
 import type { MeasureResult } from '../components/map/MeasureTool'
+import { defaultGraduated, GRAD_METHODS, GRAD_PALETTES, rampCss, type Graduated, type GradMethod } from '../lib/graduated'
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -72,6 +73,18 @@ export function LayersPanel(props: {
   setTerrain3d: (v: boolean) => void
   buildings: boolean
   setBuildings: (v: boolean) => void
+  haze: boolean
+  setHaze: (v: boolean) => void
+  bridges: boolean
+  setBridges: (v: boolean) => void
+  flowArrows: boolean
+  setFlowArrows: (v: boolean) => void
+  nodeGrad: Graduated | null
+  setNodeGrad: (g: Graduated | null) => void
+  linkGrad: Graduated | null
+  setLinkGrad: (g: Graduated | null) => void
+  /** The added layers (web services and GIS files). */
+  added: React.ReactNode
   onClose: () => void
 }) {
   const counts = useMemo(() => nodeCounts(props.model), [props.model])
@@ -103,6 +116,11 @@ export function LayersPanel(props: {
         <Section title="Colour by">
           <Select label="Nodes" value={props.nodeVar} options={props.nodeOpts} onChange={props.setNodeVar} />
           <Select label="Links" value={props.linkVar} options={props.linkOpts} onChange={props.setLinkVar} />
+          {props.nodeVar !== 'none' && <ColourStyle what="Node colours" value={props.nodeGrad} onChange={props.setNodeGrad} />}
+          {props.linkVar !== 'none' && <ColourStyle what="Link colours" value={props.linkGrad} onChange={props.setLinkGrad} />}
+          <Check checked={props.flowArrows} onChange={props.setFlowArrows} hint="animated">
+            Flow arrows
+          </Check>
         </Section>
       )}
       <Section title="Reference layers">
@@ -115,8 +133,15 @@ export function LayersPanel(props: {
         <Check checked={placed && props.buildings} onChange={props.setBuildings} disabled={!placed} hint="zoomed in">
           3D buildings
         </Check>
+        <Check checked={placed && props.bridges} onChange={props.setBridges} disabled={!placed} hint="zoomed in">
+          3D bridges
+        </Check>
+        <Check checked={props.haze} onChange={props.setHaze} hint="when tilted">
+          Haze and depth blur
+        </Check>
         {!placed && <p className="m-0 text-[11.5px] leading-snug text-muted">Set the coordinates below to place the network on the earth.</p>}
       </Section>
+      <Section title="Added layers">{props.added}</Section>
       <Section title="Basemap">
         <select value={placed ? props.basemap : 'none'} disabled={!placed} onChange={(e) => props.setBasemap(e.target.value as Basemap)} className="h-8 rounded-md border border-border-strong bg-elevated px-2 text-[12.5px] disabled:opacity-50" aria-label="Basemap">
           {BASEMAPS.map(([v, t]) => (
@@ -248,7 +273,7 @@ export function FindBox({ model, onFind, active }: { model: EpModel; onFind: (s:
   )
 }
 
-export type ToolAction = 'distance' | 'area' | 'profile' | 'trace' | 'print'
+export type ToolAction = 'distance' | 'area' | 'profile' | 'trace' | 'print' | 'place' | 'record'
 
 export function ToolsMenu({ onTool, hasResults, placed }: { onTool: (t: ToolAction) => void; hasResults: boolean; placed: boolean }) {
   const [open, setOpen] = useState(false)
@@ -264,7 +289,9 @@ export function ToolsMenu({ onTool, hasResults, placed }: { onTool: (t: ToolActi
     { id: 'area', label: 'Measure area', icon: <SquareDashed className="h-4 w-4" />, off: placed ? undefined : 'Place the network on the earth first' },
     { id: 'profile', label: 'Profile between two nodes', icon: <Spline className="h-4 w-4" /> },
     { id: 'trace', label: 'Trace downstream of a node', icon: <Waypoints className="h-4 w-4" />, off: hasResults ? undefined : 'Needs results' },
+    { id: 'place', label: 'Go to a place', icon: <MapPin className="h-4 w-4" />, off: placed ? undefined : 'Place the network on the earth first' },
     { id: 'print', label: 'Print or export the map', icon: <Printer className="h-4 w-4" /> },
+    { id: 'record', label: 'Record a video of the map', icon: <Video className="h-4 w-4" /> },
   ]
   return (
     <div ref={ref} className="relative">
@@ -319,3 +346,76 @@ export function measureText(tool: MapTool, r: MeasureResult | null, us: boolean)
   if (tool === 'area') return r.points < 3 ? `${r.points} points: keep clicking.` : `Area ${areaText(r.area_m2, us)} · perimeter ${distanceText(r.distance_m, us)}${r.done ? '' : ' (double-click to finish)'}`
   return `Distance ${distanceText(r.distance_m, us)}${r.done ? '' : ' (double-click to finish)'}`
 }
+
+/**
+ * How results colour the map: the standard ramp, or a palette with classes
+ * (natural breaks, quantile…) or a smooth gradient, like the SWMM layer editor.
+ */
+function ColourStyle({ what, value, onChange }: { what: string; value: Graduated | null; onChange: (g: Graduated | null) => void }) {
+  const [open, setOpen] = useState(false)
+  const g = value ?? DEFAULT_GRAD
+  const set = (patch: Partial<Graduated>) => onChange({ ...g, ...patch })
+  return (
+    <div className="rounded-md border border-border">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-[12px] text-fg-soft hover:text-fg">
+        <span className="h-2.5 w-10 shrink-0 rounded-[2px]" style={{ background: value ? rampCss(value.palette, value.reverse) : 'linear-gradient(90deg,#2c7bb6,#00ccbc,#f9d057,#d7191c)' }} />
+        <span className="flex-1">{what}</span>
+        <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <div className="flex flex-col gap-1.5 border-t border-border px-2 py-2 text-[12px]">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={value == null} onChange={(e) => onChange(e.target.checked ? null : g)} className="h-3.5 w-3.5 accent-[var(--color-accent)]" />
+            Standard ramp
+          </label>
+          {value && (
+            <>
+              <label className="flex items-center gap-2">
+                <span className="w-14 shrink-0 text-fg-soft">Ramp</span>
+                <select value={g.palette} onChange={(e) => set({ palette: e.target.value })} className="h-7 min-w-0 flex-1 rounded-md border border-border-strong bg-elevated px-1 text-[12px]" aria-label={`${what}: ramp`}>
+                  {GRAD_PALETTES.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={Boolean(g.reverse)} onChange={(e) => set({ reverse: e.target.checked })} className="h-3.5 w-3.5 accent-[var(--color-accent)]" />
+                Reverse
+              </label>
+              <div className="flex rounded-md bg-fg/[0.05] p-0.5" role="radiogroup" aria-label={`${what}: style`}>
+                {(['classes', 'continuous'] as const).map((m) => (
+                  <button key={m} type="button" role="radio" aria-checked={g.mode === m} onClick={() => set({ mode: m })} className={cn('flex-1 rounded px-2 py-0.5 text-[11.5px]', g.mode === m ? 'bg-elevated font-medium shadow-sm' : 'text-muted')}>
+                    {m === 'classes' ? 'Classes' : 'Gradient'}
+                  </button>
+                ))}
+              </div>
+              {g.mode === 'classes' && (
+                <>
+                  <label className="flex items-center gap-2">
+                    <span className="w-14 shrink-0 text-fg-soft">Method</span>
+                    <select value={g.method} onChange={(e) => set({ method: e.target.value as GradMethod })} className="h-7 min-w-0 flex-1 rounded-md border border-border-strong bg-elevated px-1 text-[12px]" aria-label={`${what}: method`}>
+                      {GRAD_METHODS.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <span className="w-14 shrink-0 text-fg-soft">Classes</span>
+                    <input type="range" min={2} max={9} value={g.classes} onChange={(e) => set({ classes: Number(e.target.value) })} className="flex-1" aria-label={`${what}: classes`} />
+                    <span className="w-4 text-right tabular-nums">{g.classes}</span>
+                  </label>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export const DEFAULT_GRAD: Graduated = defaultGraduated('')

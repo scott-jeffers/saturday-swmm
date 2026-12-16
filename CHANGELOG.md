@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: the rest of the SWMM map features**
+- Add a layer: web services (tiles, WMS, ArcGIS REST) and GIS files (GeoJSON, zipped shapefile, KML, GPX, GeoPackage, DXF), kept per model with show/hide, order, opacity and remove.
+- 3D bridges, haze and depth blur, animated flow arrows sized by flow, and a colour editor for results (ramps, classes by natural breaks, quantile, equal or pretty, or a smooth gradient), with the classes in the legend.
+- Map buttons for north, 2D/3D, the whole network and saved views (bookmarks), plus Go to a place and Record a video of the map in the Tools menu.
+- The EPANET engine and page are no longer stored for offline use by the installed app, so SWMM users never download them.
+
 **EPANET viewer: the map tools from the SWMM side**
 - A Layers panel: show or hide junctions, tanks, reservoirs, pipes, pumps and valves (with counts), IDs as labels, colour by, terrain shading, 3D terrain and 3D buildings, and the same basemaps as the SWMM map (light and dark grey, streets, topo with contours, aerial, aerial with roads).
 - Find by ID (Ctrl F), a Tools menu (measure distance and area, profile between two nodes, trace downstream of a node, print or export the map), and the ground elevation and coordinates under the pointer.
