@@ -20,6 +20,7 @@ import { applyBuildingStyle, buildingMinZoom, buildingPaint, DEFAULT_BUILDING_ST
 import { MapLabels } from '../components/map/MapLabels'
 import { MeasureTool, type MeasureResult } from '../components/map/MeasureTool'
 import { groundMetres } from '../components/map/cursorReadout'
+import type { EditTool } from './editing'
 import { setCurrentMap, getCurrentMap } from '../lib/mapRegistry'
 import { followTilt, syncHaze } from '../components/map/layers/haze'
 import { PIPE_FLOW_LAYER_ID, PipeFlowLayer } from '../components/map/layers/PipeFlowLayer'
@@ -117,7 +118,19 @@ type Props = {
   extraLayers: ExtraLayer[]
   /** The map, once made (for the map buttons, bookmarks and recording). */
   onMap?: (m: MapLibreMap | null) => void
+  /** The map fits the network when this changes (a new model or placement), not on every edit. */
+  fitKey: string
+  /** Editing: the drawing tool, or null when not editing. */
+  editTool: EditTool | null
+  /** A click while drawing: where, what's under it, and the ground (metres) when terrain is loaded. */
+  onEditClick?: (e: EditClick) => void
+  /** A node dragged to a new place (select tool while editing). */
+  onMoveNode?: (id: string, lngLat: [number, number]) => void
+  /** A link being drawn: its points so far (a dashed line follows the pointer from the last). */
+  draft: [number, number][] | null
 }
+
+export type EditClick = { lngLat: [number, number]; node: string | null; link: string | null; ground: number | null }
 
 function colorExpr(c: Coloring | null, fallback: maplibregl.ExpressionSpecification): maplibregl.ExpressionSpecification {
   if (!c) return fallback
@@ -152,6 +165,8 @@ function colorExpr(c: Coloring | null, fallback: maplibregl.ExpressionSpecificat
  */
 const styleIn = (m: MapLibreMap) => m.isStyleLoaded() || Boolean(m.getLayer('ep-links'))
 
+const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+
 const kindFilter = (kinds: string[]) => ['in', ['get', 'kind'], ['literal', kinds]] as unknown as maplibregl.FilterSpecification
 
 type Geom = { nodeFeatures: GeoJSON.Feature[]; linkFeatures: GeoJSON.Feature[]; markFeatures: GeoJSON.Feature[] }
@@ -164,6 +179,7 @@ export function EpanetMap(p: Props) {
   latest.current = p
   const [styleGen, setStyleGen] = useState(0)
   const [readout, setReadout] = useState<string | null>(null)
+  const dragEnd = useRef(0)
 
   // Create the map once.
   useEffect(() => {
@@ -181,19 +197,76 @@ export function EpanetMap(p: Props) {
     latest.current.onMap?.(m)
     m.on('click', (e) => {
       if (latest.current.tool) return
+      if (Date.now() - dragEnd.current < 250) return
       const hits = m.queryRenderedFeatures([
         [e.point.x - 6, e.point.y - 6],
         [e.point.x + 6, e.point.y + 6],
       ], { layers: ['ep-nodes', 'ep-links', 'ep-marks'].filter((l) => m.getLayer(l)) })
       const h = hits.find((f) => f.layer.id === 'ep-nodes') ?? hits[0]
+      const et = latest.current.editTool
+      if (et && et !== 'select') {
+        const g = groundMetres(e.lngLat.lng, e.lngLat.lat, m.getZoom(), () => {})
+        latest.current.onEditClick?.({
+          lngLat: [e.lngLat.lng, e.lngLat.lat],
+          node: h && h.layer.id === 'ep-nodes' ? String(h.properties.id) : null,
+          link: h && h.layer.id !== 'ep-nodes' ? String(h.properties.id) : null,
+          ground: typeof g === 'number' && latest.current.placed ? g : null,
+        })
+        return
+      }
       latest.current.onSelect(h ? { kind: h.layer.id === 'ep-nodes' ? 'node' : 'link', id: String(h.properties.id) } : null)
+    })
+    // Drag a node to move it (select tool while editing).
+    m.on('mousedown', 'ep-nodes', (e) => {
+      if (latest.current.editTool !== 'select' || !e.features?.length || e.originalEvent.button !== 0) return
+      e.preventDefault()
+      const id = String(e.features[0].properties.id)
+      const g = geom.current
+      if (!g) return
+      const nodeF = g.nodeFeatures.find((f) => f.properties!.id === id)
+      if (!nodeF) return
+      const model = latest.current.model
+      const touching = g.linkFeatures.filter((f) => {
+        const l = model.links.get(String(f.properties!.id))
+        return l && (l.from === id || l.to === id)
+      })
+      let moved: [number, number] | null = null
+      m.getCanvas().style.cursor = 'grabbing'
+      const move = (ev: maplibregl.MapMouseEvent) => {
+        moved = [ev.lngLat.lng, ev.lngLat.lat]
+        ;(nodeF.geometry as GeoJSON.Point).coordinates = moved
+        for (const f of touching) {
+          const l = model.links.get(String(f.properties!.id))!
+          const c = (f.geometry as GeoJSON.LineString).coordinates
+          if (l.from === id) c[0] = moved
+          if (l.to === id) c[c.length - 1] = moved
+        }
+        ;(m.getSource('ep-n') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: g.nodeFeatures })
+        ;(m.getSource('ep-l') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: g.linkFeatures })
+      }
+      m.on('mousemove', move)
+      m.once('mouseup', () => {
+        m.off('mousemove', move)
+        m.getCanvas().style.cursor = ''
+        if (moved) {
+          dragEnd.current = Date.now()
+          latest.current.onMoveNode?.(id, moved)
+        }
+      })
+    })
+    // The link being drawn follows the pointer.
+    m.on('mousemove', (e) => {
+      const d = latest.current.draft
+      const src = m.getSource('ep-draft') as maplibregl.GeoJSONSource | undefined
+      if (!src) return
+      src.setData(d && d.length ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [...d, [e.lngLat.lng, e.lngLat.lat]] } } : EMPTY_FC)
     })
     for (const l of ['ep-nodes', 'ep-links', 'ep-marks']) {
       m.on('mouseenter', l, () => {
-        if (!latest.current.tool) m.getCanvas().style.cursor = 'pointer'
+        if (!latest.current.tool && (!latest.current.editTool || latest.current.editTool === 'select')) m.getCanvas().style.cursor = latest.current.editTool ? 'move' : 'pointer'
       })
       m.on('mouseleave', l, () => {
-        if (!latest.current.tool) m.getCanvas().style.cursor = latest.current.picking ? 'crosshair' : ''
+        if (!latest.current.tool) m.getCanvas().style.cursor = latest.current.picking || (latest.current.editTool && latest.current.editTool !== 'select') ? 'crosshair' : ''
       })
     }
     // Ground under the pointer, from the same elevation tiles as terrain shading.
@@ -243,6 +316,7 @@ export function EpanetMap(p: Props) {
 
   // Network geometry and layers: whenever the model or its placement change.
   const geom = useRef<Geom | null>(null)
+  const fitted = useRef<string | null>(null)
   useEffect(() => {
     const m = map.current
     if (!m) return
@@ -270,12 +344,13 @@ export function EpanetMap(p: Props) {
       }
     })
     geom.current = { nodeFeatures, linkFeatures, markFeatures }
-    if (m.isStyleLoaded()) build()
+    if (styleIn(m)) build()
     else m.once('style.load', build)
 
-    // Fit the network the first time it's placed (and when the placement changes).
+    // Fit the network the first time it's placed (and when the placement changes), not after edits.
     const pts = nodeFeatures.map((f) => (f.geometry as GeoJSON.Point).coordinates as [number, number])
-    if (pts.length) {
+    if (pts.length && fitted.current !== p.fitKey) {
+      fitted.current = p.fitKey
       const b = pts.reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [Infinity, Infinity, -Infinity, -Infinity])
       m.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 50, duration: 0, maxZoom: 18 })
     }
@@ -288,8 +363,8 @@ export function EpanetMap(p: Props) {
     if (!m || !g) return
     const { nodeFeatures, linkFeatures, markFeatures } = g
     const fc = (f: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: f })
-    for (const l of ['ep-marks', 'ep-nodes', 'ep-links', 'ep-links-hl', 'ep-links-sel']) if (m.getLayer(l)) m.removeLayer(l)
-    for (const s of ['ep-n', 'ep-l', 'ep-m']) if (m.getSource(s)) m.removeSource(s)
+    for (const l of ['ep-draft', 'ep-marks', 'ep-nodes', 'ep-links', 'ep-links-hl', 'ep-links-sel']) if (m.getLayer(l)) m.removeLayer(l)
+    for (const s of ['ep-n', 'ep-l', 'ep-m', 'ep-draft']) if (m.getSource(s)) m.removeSource(s)
     m.addSource('ep-l', { type: 'geojson', data: fc(linkFeatures) })
     m.addSource('ep-n', { type: 'geojson', data: fc(nodeFeatures) })
     m.addSource('ep-m', { type: 'geojson', data: fc(markFeatures) })
@@ -343,6 +418,8 @@ export function EpanetMap(p: Props) {
         'circle-stroke-width': ['case', ['boolean', ['feature-state', 'sel'], false], 3, ['boolean', ['feature-state', 'hl'], false], 2.5, ['match', ['get', 'kind'], 'junction', 0.8, 2]],
       },
     })
+    m.addSource('ep-draft', { type: 'geojson', data: EMPTY_FC })
+    m.addLayer({ id: 'ep-draft', type: 'line', source: 'ep-draft', paint: { 'line-color': '#f59e0b', 'line-width': 2.5, 'line-dasharray': [2, 1.5] } })
     ready.current = true
     applyColors()
     applyValues()
@@ -666,8 +743,13 @@ export function EpanetMap(p: Props) {
 
   useEffect(() => {
     const m = map.current
-    if (m && !p.tool) m.getCanvas().style.cursor = p.picking ? 'crosshair' : ''
-  }, [p.picking, p.tool])
+    if (m && !p.tool) m.getCanvas().style.cursor = p.picking || (p.editTool && p.editTool !== 'select') ? 'crosshair' : ''
+  }, [p.picking, p.tool, p.editTool])
+
+  // Clear the dashed line once a link is finished or cancelled.
+  useEffect(() => {
+    if (!p.draft || !p.draft.length) (map.current?.getSource('ep-draft') as maplibregl.GeoJSONSource | undefined)?.setData(EMPTY_FC)
+  }, [p.draft])
 
   // MapLibre makes its container position: relative, so the container fills a positioned wrapper.
   return (

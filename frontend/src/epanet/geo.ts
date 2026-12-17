@@ -3,11 +3,14 @@
  * is recognised; a projected one can be named by EPSG code; anything else is
  * drawn as a local plan on a blank background.
  */
-import { ensureCrs, projectToWgs84 } from '../lib/projection'
+import { ensureCrs, projectToWgs84, wgs84ToProject } from '../lib/projection'
 import type { XY } from './inp'
 
 export type Placement = { kind: 'lnglat' } | { kind: 'epsg'; code: string } | { kind: 'local' }
 export type ToLngLat = (p: XY) => [number, number]
+/** Map longitude/latitude back to the model's own coordinates (for drawing and moving). */
+export type FromLngLat = (ll: [number, number]) => XY
+export type Transform = { to: ToLngLat; from: FromLngLat }
 
 export function looksLikeLngLat(b: [number, number, number, number] | null): boolean {
   if (!b) return false
@@ -25,6 +28,15 @@ export function localTransform(b: [number, number, number, number] | null): ToLn
   return ([x, y]) => [(x - cx) * k, (y - cy) * k]
 }
 
+function localInverse(b: [number, number, number, number] | null): FromLngLat {
+  if (!b) return (p) => p
+  const [x0, y0, x1, y1] = b
+  const cx = (x0 + x1) / 2
+  const cy = (y0 + y1) / 2
+  const k = 0.05 / Math.max(x1 - x0, y1 - y0, 1e-9)
+  return ([x, y]) => [x / k + cx, y / k + cy]
+}
+
 type CrsRow = [number, string, string, string]
 let catalog: Promise<CrsRow[]> | null = null
 
@@ -37,14 +49,15 @@ export async function findCrs(code: string): Promise<{ code: string; name: strin
   return row ? { code: `EPSG:${row[0]}`, name: row[1], proj4: row[3] } : null
 }
 
-export async function transformFor(p: Placement, b: [number, number, number, number] | null): Promise<ToLngLat> {
-  if (p.kind === 'lnglat') return (xy) => xy
+/** Both ways between the model's coordinates and longitude/latitude. `b`: the bounds a local plan is centred on. */
+export async function transformFor(p: Placement, b: [number, number, number, number] | null): Promise<Transform> {
+  if (p.kind === 'lnglat') return { to: (xy) => xy, from: (ll) => ll }
   if (p.kind === 'epsg') {
     const c = await findCrs(p.code)
     if (c) {
       ensureCrs(c.code, c.proj4)
-      return ([x, y]) => projectToWgs84(x, y, c.code)
+      return { to: ([x, y]) => projectToWgs84(x, y, c.code), from: ([lng, lat]) => wgs84ToProject(lng, lat, c.code) }
     }
   }
-  return localTransform(b)
+  return { to: localTransform(b), from: localInverse(b) }
 }

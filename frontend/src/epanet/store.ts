@@ -3,7 +3,8 @@
  * never touches saved SWMM projects). Results are not stored: EPANET re-runs in
  * milliseconds when the page opens, unless the results came from a file.
  */
-export type SavedModel = { name: string; inpText: string; crs: string | null; outBuf: ArrayBuffer | null }
+/** `example`: the example's key while it's unedited (share links then point at it). */
+export type SavedModel = { name: string; inpText: string; crs: string | null; outBuf: ArrayBuffer | null; example?: string | null }
 
 const DB = 'saturday-swmm-epanet'
 const KEY = 'current'
