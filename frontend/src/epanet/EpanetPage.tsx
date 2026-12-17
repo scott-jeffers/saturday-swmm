@@ -6,13 +6,13 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, FileText, GitBranch, Pencil, Settings2, Share2, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Upload, Waypoints, X, Zap, ChevronDown, ChevronUp } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, FileText, GitBranch, Pencil, Settings2, Share2, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Upload, Waypoints, X, Zap, ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Button } from '../components/ui'
 import { cn } from '../lib/cn'
 import { useResolvedTheme } from '../lib/theme'
 import { bounds, nodeCounts, parseEpanet, type EpModel, type LinkKind, type XY } from './inp'
-import { clock, EpanetOut, EpanetOutError, LINK_VARS, NODE_VARS, STATUS_TEXT, type LinkVar, type NodeVar } from './out'
+import { clock, dayClock, EpanetOut, EpanetOutError, LINK_VARS, NODE_VARS, STATUS_TEXT, type LinkVar, type NodeVar } from './out'
 import { runEpanet, runMany } from './engine/run'
 import { findCrs, looksLikeLngLat, transformFor, type Placement, type ToLngLat, type Transform } from './geo'
 import { EpanetMap, KIND_COLOR, type MapContext, type ExtraLayer, type Basemap, type Focus, type Highlight, type Kind, type MapTool, type Selection } from './EpanetMap'
@@ -100,11 +100,11 @@ function attrUnit(key: string, us: boolean, flow: string): string {
 }
 type View = 'map' | 'table' | 'profile' | 'graphs' | 'problems'
 const VIEWS: { id: View; label: string; icon: React.ReactNode }[] = [
-  { id: 'map', label: 'Map', icon: <MapIcon className="h-3.5 w-3.5" /> },
-  { id: 'table', label: 'Table', icon: <Table2 className="h-3.5 w-3.5" /> },
-  { id: 'profile', label: 'Profile', icon: <Spline className="h-3.5 w-3.5" /> },
-  { id: 'graphs', label: 'Graphs', icon: <LineChartIcon className="h-3.5 w-3.5" /> },
-  { id: 'problems', label: 'Problems', icon: <AlertTriangle className="h-3.5 w-3.5" /> },
+  { id: 'map', label: 'Map', icon: <MapIcon className="h-4 w-4" /> },
+  { id: 'table', label: 'Table', icon: <Table2 className="h-4 w-4" /> },
+  { id: 'profile', label: 'Profile', icon: <Spline className="h-4 w-4" /> },
+  { id: 'graphs', label: 'Graphs', icon: <LineChartIcon className="h-4 w-4" /> },
+  { id: 'problems', label: 'Problems', icon: <AlertTriangle className="h-4 w-4" /> },
 ]
 const ALL_VISIBLE: Record<Kind, boolean> = { junction: true, tank: true, reservoir: true, pipe: true, pump: true, valve: true }
 const SPEEDS = [0.5, 1, 2, 4]
@@ -1532,6 +1532,25 @@ export default function EpanetPage() {
     void save(null)
   }
 
+  // With results and nothing selected or open, the right panel would only repeat the model's counts
+  // (they are in the Report), so it steps aside and the map or table gets the width, as in Saturday-SWMM.
+  const hideAside =
+    Boolean(out) &&
+    run.status === 'done' &&
+    !(editing && multi.size > 1) &&
+    !selected &&
+    !askOpen &&
+    !qualityOpen &&
+    !pumpsOpen &&
+    !qaOpen &&
+    !(designOpen && out) &&
+    !pressureOpen &&
+    !valvesOpen &&
+    !(calib && out) &&
+    !(ops && out) &&
+    !(crit && out) &&
+    !(fireOpen && out) &&
+    !(scen && (scenOpen || scen.compare))
   return (
     <div
       className="flex h-full min-h-0 flex-col bg-surface text-fg"
@@ -1544,40 +1563,55 @@ export default function EpanetPage() {
       }}
       onDrop={onDrop}
     >
-      <header className="flex flex-wrap items-center gap-2 border-b border-border bg-elevated px-3 py-2">
-        <Link to="/" className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] text-fg-soft hover:bg-fg/[0.06] hover:text-fg">
-          <ArrowLeft className="h-4 w-4" aria-hidden /> Saturday-SWMM
+      {/* One bar like Saturday-SWMM's: view tabs on the left, the things you do on the right. */}
+      <header className="flex min-h-12 flex-wrap items-center gap-x-1 border-b border-border bg-elevated px-3">
+        <Link to="/" className="inline-flex h-8 w-8 items-center justify-center rounded-md text-fg-soft hover:bg-fg/[0.06] hover:text-fg" title="Back to Saturday-SWMM" aria-label="Back to Saturday-SWMM">
+          <ArrowLeft className="h-4 w-4" aria-hidden />
         </Link>
-        <span className="mx-1 h-5 w-px bg-border" />
-        <span className="text-[14px] font-semibold">EPANET viewer</span>
-        <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-accent">Beta</span>
-        {loaded && (
-          <span className="ml-1 inline-flex items-center gap-1 truncate text-[13px] text-fg-soft" title={loaded.model.title}>
-            {loaded.name}
-            <button type="button" onClick={close} className="rounded p-0.5 text-muted hover:text-fg" aria-label="Close model">
+        <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-accent" title="EPANET viewer (beta)">
+          EPANET
+        </span>
+        {loaded ? (
+          <span className="mx-1 inline-flex max-w-[180px] items-center gap-1 truncate text-[13px] font-medium" title={loaded.model.title}>
+            <span className="truncate">{loaded.name}</span>
+            <button type="button" onClick={close} className="shrink-0 rounded p-0.5 text-muted hover:text-fg" aria-label="Close model">
               <X className="h-3.5 w-3.5" />
             </button>
           </span>
+        ) : (
+          <span className="mx-1 text-[13px] font-semibold">EPANET viewer</span>
         )}
-        <span className="ml-auto flex items-center gap-2">
-          {loaded && (
-            <span className="inline-flex rounded-md border border-border-strong p-0.5" role="tablist">
-              {VIEWS.map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={view === v.id}
-                  onClick={() => setView(v.id)}
-                  className={cn('inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-[12.5px]', view === v.id ? 'bg-accent-fill text-white' : 'text-fg-soft hover:text-fg')}
-                >
-                  {v.icon}
-                  {v.label}
-                  {v.id === 'graphs' && pinned.length > 0 && <span className={cn('rounded-full px-1.5 text-[10.5px]', view === v.id ? 'bg-white/25' : 'bg-fg/10')}>{pinned.length}</span>}
-                </button>
-              ))}
-            </span>
-          )}
+        {loaded && (
+          <span className="flex h-12 items-stretch" role="tablist">
+            {VIEWS.map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                role="tab"
+                aria-selected={view === v.id}
+                onClick={() => setView(v.id)}
+                className={cn(
+                  'inline-flex items-center gap-2 border-b-2 px-3 text-[13px] font-medium outline-none max-xl:px-2.5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/50',
+                  view === v.id ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg',
+                )}
+              >
+                <span className={view === v.id ? 'text-accent' : ''}>{v.icon}</span>
+                {v.label}
+                {v.id === 'graphs' && pinned.length > 0 && <span className="rounded-full bg-fg/10 px-1.5 text-[10.5px]">{pinned.length}</span>}
+              </button>
+            ))}
+            {!readOnly && !embed && (
+              <button
+                type="button"
+                onClick={() => setSetupOpen(true)}
+                className="inline-flex items-center gap-2 border-b-2 border-transparent px-3 text-[13px] font-medium text-muted outline-none hover:text-fg max-xl:px-2.5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/50"
+              >
+                <Settings2 className="h-4 w-4" /> Model setup
+              </button>
+            )}
+          </span>
+        )}
+        <span className="ml-auto flex items-center gap-1.5 py-1.5">
           {loaded && embed && (
             <a href={window.location.href.split('#')[0] + '#/epanet'} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center rounded-md px-2 text-[13px] text-accent hover:underline">
               Open in Saturday-SWMM
@@ -1585,36 +1619,28 @@ export default function EpanetPage() {
           )}
           {loaded && !embed && (
             <>
+              {scen && scen.items.length > 1 && <ScenarioPicker set={scen} onActive={switchScenario} onCompare={(c) => setScen({ ...scen, compare: c })} />}
               {readOnly ? (
-                <Button variant="outline" onClick={() => setReadOnly(false)} title="The link opened this read only. Edit your own copy here.">
+                <Button variant="outline" size="sm" onClick={() => setReadOnly(false)} title="The link opened this read only. Edit your own copy here.">
                   <Pencil className="h-4 w-4" /> Edit a copy
                 </Button>
               ) : (
-              <Button variant={editing ? 'primary' : 'outline'} onClick={() => setEditing((e) => !e)} aria-pressed={editing} disabled={activeLocked && !editing} title={activeLocked ? 'This scenario is locked' : undefined}>
-                <Pencil className="h-4 w-4" /> Edit
-              </Button>
-              )}
-              {scen && scen.items.length > 1 && <ScenarioPicker set={scen} onActive={switchScenario} onCompare={(c) => setScen({ ...scen, compare: c })} />}
-              <Button variant={scenOpen ? 'primary' : 'ghost'} onClick={() => setScenOpen((o) => !o)} aria-pressed={scenOpen} title="Scenarios and compare">
-                <GitBranch className="h-4 w-4" /> Scenarios
-              </Button>
-              {!readOnly && (
-                <Button variant="ghost" onClick={() => setSetupOpen(true)}>
-                  <Settings2 className="h-4 w-4" /> Model setup
+                <Button variant={editing ? 'primary' : 'ghost'} size="sm" onClick={() => setEditing((e) => !e)} aria-pressed={editing} disabled={activeLocked && !editing} title={activeLocked ? 'This scenario is locked' : 'Edit the model on the map'}>
+                  <Pencil className="h-4 w-4" /> Edit
                 </Button>
               )}
-              <SaveMenu
-                name={loaded.name}
-                dirty={dirtyCount}
-                canWriteBack={Boolean(fileHandle.current)}
-                hasScenario={scen && scen.items.length > 1 ? (scen.items.find((i) => i.id === scen.active)?.name ?? null) : null}
-                hasResults={Boolean(out && (rpt || lastOutBuf.current))}
-                versions={versionCount}
-                onAction={(a) => void onSave(a)}
-              />
+              <Button variant={scenOpen ? 'primary' : 'ghost'} size="sm" onClick={() => setScenOpen((o) => !o)} aria-pressed={scenOpen} title="Scenarios and compare">
+                <GitBranch className="h-4 w-4" /> Scenarios
+              </Button>
+              {out && (
+                <Button variant="ghost" size="sm" onClick={() => setShowReport(true)} title="The run report: summary, tables and engine log">
+                  <FileText className="h-4 w-4" /> Report
+                </Button>
+              )}
+              <span className="mx-1 h-5 w-px bg-border" />
               <div className="relative">
-                <Button variant={shareOpen ? 'primary' : 'ghost'} onClick={() => setShareOpen((x) => !x)} aria-expanded={shareOpen} title="A link that opens this model">
-                  <Share2 className="h-4 w-4" /> Share
+                <Button variant={shareOpen ? 'primary' : 'outline'} size="sm" onClick={() => setShareOpen((x) => !x)} aria-expanded={shareOpen} title="A link that opens this model" aria-label="Share">
+                  <Share2 className="h-4 w-4" />
                 </Button>
                 {shareOpen && (
                   <SharePanel
@@ -1628,15 +1654,19 @@ export default function EpanetPage() {
                   />
                 )}
               </div>
+              <SaveMenu
+                name={loaded.name}
+                dirty={dirtyCount}
+                canWriteBack={Boolean(fileHandle.current)}
+                hasScenario={scen && scen.items.length > 1 ? (scen.items.find((i) => i.id === scen.active)?.name ?? null) : null}
+                hasResults={Boolean(out && (rpt || lastOutBuf.current))}
+                versions={versionCount}
+                onAction={(a) => void onSave(a)}
+              />
             </>
           )}
-          {loaded && out && (
-            <Button variant="ghost" onClick={() => setShowReport(true)}>
-              <FileText className="h-4 w-4" /> Report
-            </Button>
-          )}
           {!embed && (
-            <Button variant="outline" onClick={() => void chooseFiles()}>
+            <Button variant={loaded ? 'ghost' : 'outline'} size="sm" onClick={() => void chooseFiles()} title="Open an EPANET .inp, .out or saved project">
               <FolderOpen className="h-4 w-4" /> Open
             </Button>
           )}
@@ -2017,7 +2047,7 @@ export default function EpanetPage() {
               />
             )}
           </div>
-          <aside className="flex w-[340px] shrink-0 flex-col overflow-y-auto border-l border-border bg-elevated">
+          <aside className={cn('flex w-[340px] shrink-0 flex-col overflow-y-auto border-l border-border bg-elevated', hideAside && 'hidden')}>
             {editing && multi.size > 1 ? (
               <ManyPanel
                 model={loaded.model}
@@ -2300,6 +2330,12 @@ export default function EpanetPage() {
           <Button variant="ghost" size="icon" onClick={() => setPlaying((x) => !x)} aria-label={playing ? 'Pause' : 'Play'}>
             {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
           </Button>
+          <Button variant="ghost" size="icon" onClick={() => setPeriod(Math.max(0, p - 1))} disabled={p <= 0} aria-label="Back one step" title="Back one step">
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          <Button variant="ghost" size="icon" onClick={() => setPeriod(Math.min(out.periods - 1, p + 1))} disabled={p >= out.periods - 1} aria-label="Forward one step" title="Forward one step">
+            <ChevronRight className="h-4 w-4" />
+          </Button>
           <input
             type="range"
             min={0}
@@ -2316,7 +2352,12 @@ export default function EpanetPage() {
               </option>
             ))}
           </select>
-          <span className="w-24 text-right font-mono text-[12.5px] tabular-nums text-fg-soft">{clock(out.time(p))} h</span>
+          <span className="text-right text-[12.5px] tabular-nums text-fg" title={`${clock(out.time(p))} h from the start`}>
+            {dayClock(out.time(p))}
+          </span>
+          <span className="w-28 text-[12px] tabular-nums text-muted">
+            +{clock(out.time(p))} &nbsp;{p + 1}/{out.periods}
+          </span>
         </footer>
       ) : loaded && (past.length > 0 || future.length > 0) ? (
         // While an edit re-runs (or can't run), the bar stays so the map doesn't jump.

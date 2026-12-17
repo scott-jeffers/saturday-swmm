@@ -41,7 +41,7 @@ export function SaveMenu(props: { name: string; dirty: number; canWriteBack: boo
   )
   return (
     <div className="relative" ref={box}>
-      <Button variant="ghost" onClick={() => setOpen((x) => !x)} aria-haspopup="menu" aria-expanded={open} title={props.dirty ? 'Changes not saved to a file' : 'Save'}>
+      <Button variant="outline" size="sm" onClick={() => setOpen((x) => !x)} aria-haspopup="menu" aria-expanded={open} title={props.dirty ? 'Changes not saved to a file' : 'Save'}>
         <Save className="h-4 w-4" /> Save
         {props.dirty > 0 && <span className="h-2 w-2 rounded-full bg-amber-500" aria-label="Changes not saved" />}
         <ChevronDown className="h-3.5 w-3.5 text-muted" />
