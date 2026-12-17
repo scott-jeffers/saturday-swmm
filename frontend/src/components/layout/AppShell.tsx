@@ -39,6 +39,7 @@ import { KeyboardShortcuts } from '../KeyboardShortcuts'
 import { ModelCheckDialog } from '../ModelCheckDialog'
 import { UndoRedoControls } from '../UndoRedo'
 import { IS_VIEWER } from '../../lib/mode'
+import { fullAppLink, isEmbedded } from '../../lib/embed'
 import { PageErrorBoundary } from '../PageErrorBoundary'
 import { useFitLevel } from '../../hooks/useFitLevel'
 import { DesktopOnly } from '../DesktopOnly'
@@ -627,6 +628,7 @@ export function AppShell({
             phone && 'fixed inset-y-0 left-0 z-50 w-64 shadow-2xl',
             phone && !menuOpen && 'hidden',
             !phone && 'hidden',
+            isEmbedded() && 'hidden',
           )}
           aria-label={phone ? 'Menu' : undefined}
         >
@@ -738,7 +740,7 @@ export function AppShell({
         )}
 
         <div className="flex min-w-0 flex-1 flex-col">
-          {!phone && (
+          {!phone && !isEmbedded() && (
             <HeaderFit.Provider value={Math.max(2, headerFit)}>
             <div className="print-hidden relative flex h-12 shrink-0 items-stretch gap-1 border-b border-border bg-elevated pl-3 pr-2">
               <Link to="/" className="mr-1 flex shrink-0 items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent/50" aria-label="Saturday-SWMM: projects" title="Projects">
@@ -809,7 +811,7 @@ export function AppShell({
             </div>
             </HeaderFit.Provider>
           )}
-          {phone && (
+          {phone && !isEmbedded() && (
           <HeaderFit.Provider value={headerFit}>
           <header className="print-hidden relative flex h-12 shrink-0 items-center gap-3 border-b border-border bg-elevated px-4 max-md:gap-1.5 max-md:px-2">
             {phone && (
@@ -881,7 +883,17 @@ export function AppShell({
           </header>
           </HeaderFit.Provider>
           )}
-          <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-hidden outline-none">
+          <main id="main-content" tabIndex={-1} className="relative min-h-0 flex-1 overflow-hidden outline-none">
+            {isEmbedded() && (
+              <a
+                href={fullAppLink()}
+                target="_blank"
+                rel="noopener"
+                className="absolute bottom-[6.5rem] right-3 z-[60] inline-flex items-center gap-1.5 rounded-md border border-border bg-elevated/95 px-2.5 py-1.5 text-[12px] font-medium text-fg shadow-[var(--shadow-panel)] hover:bg-elevated"
+              >
+                <Logo size={16} className="shrink-0" /> Open in Saturday-SWMM
+              </a>
+            )}
             {!phone && projectPath && sectionFor(location.pathname) ? (
               <div className="flex h-full min-h-0">
                 <SectionNav section={sectionFor(location.pathname)!} pathname={location.pathname} />

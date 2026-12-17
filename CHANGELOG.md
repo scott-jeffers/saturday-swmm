@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**SWMM Online: more ways to share**
+- The Share dialog can leave out the view (layers, camera, run, time) for a short link that opens the model as published.
+- QR code for the link, for a slide or a printed plan.
+- Embed: an iframe snippet for a web page. The map opens without the app's bars, with an "Open in Saturday-SWMM" button. Old share links open as before.
+
 **EPANET viewer: Profile opens on a useful path**
 - After a run, Profile opens from the source (the reservoir, else a tank) to the junction with the lowest pressure over the whole run, so there's a profile to read straight away.
 - Quick buttons beside the ends: From the source, To the tank, To the lowest pressure.
