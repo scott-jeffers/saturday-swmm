@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: scenarios and compare**
+- Scenarios: copy the model as a named scenario (2040 growth, a main break…), edit it, and switch between them from the header. Kept per model in this browser.
+- Compare any two: the map colours the change (this scenario minus the other, reds down, blues up, grey within 1 psi), and a Compare panel lists what changed in the inputs (e.g. "Base demand ×1.25 at 3 junctions", "Pipe 111: initial status Open → Closed") and in the results (junctions below 35 psi, lowest pressure, negative pressures, whether a tank empties, peak demand).
+
 **EPANET viewer: edit, save and share models**
 - Edit on the map: add junctions, tanks and reservoirs (elevation from the ground where terrain is loaded), draw pipes with bends, pumps and valves, split a pipe by dropping a junction on it, drag nodes to move them, delete (with the links and every line that names them). Undo and redo (Ctrl Z, Ctrl Shift Z). EPANET re-runs after each change, in a fraction of a second.
 - Edit any element's inputs in the inspector (demands shown and typed in cfs for US models), with pattern and curve pickers.
