@@ -19,7 +19,18 @@ export {
   linearInterpolate,
   type CalculationInputs,
   type StormSubTypes,
+  type StormCategory,
 } from './tr55'
+
+export {
+  builtInCurve,
+  idfDepthInches,
+  chicagoError,
+  DEFAULT_CHICAGO,
+  EXTRA_SUBTYPES,
+  type ChicagoParams,
+  type CurveEntry,
+} from './curves'
 
 export { parseNoaaCsv as parseNoaaPfds } from './noaaParser'
 

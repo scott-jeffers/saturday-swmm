@@ -27,8 +27,13 @@ import { MANUAL } from '../lib/manual'
 import { GageStrip, RainGageList, type GageInfo, type GageSave } from '../components/storm/RainGageList'
 import { SaveToModel } from '../components/storm/SaveToModel'
 import {
+  builtInCurve,
   buildClimateDatBody,
   calculateHyetograph,
+  chicagoError,
+  DEFAULT_CHICAGO,
+  type ChicagoParams,
+  type StormCategory,
   defaultSimulationYear,
   hourlyToStormSteps,
   listStormSubTypes,
@@ -44,8 +49,6 @@ import {
   type OpenMeteoHourlyJson,
   type ParsedOpenMeteoClimate,
 } from '../lib/storm'
-
-type StormCategory = 'SCS' | 'NRCS' | 'Huff'
 
 export function StormPage({ projectPath }: { projectPath: string }) {
   const { toast } = useToast()
@@ -115,6 +118,8 @@ export function StormPage({ projectPath }: { projectPath: string }) {
   // Type II covers most of the US, so it is the usual SCS choice.
   const [subType, setSubType] = useState(subTypes.includes('Type II') ? 'Type II' : (subTypes[0] ?? ''))
   const [durationHr, setDurationHr] = useState(24)
+  /** IDF inputs for a Chicago storm (Purple-Roof's defaults). */
+  const [chicago, setChicago] = useState<ChicagoParams>(DEFAULT_CHICAGO)
   const [timeStepMin, setTimeStepMin] = useState(5)
   const [depthUnits, setDepthUnits] = useState<'us' | 'metric'>('us')
   const [totalDepth, setTotalDepth] = useState(3.0)
@@ -325,8 +330,16 @@ export function StormPage({ projectPath }: { projectPath: string }) {
   useEffect(() => {
     const next = listStormSubTypes[category]
     setSubType((prev) => (next.includes(prev) ? prev : next[0] ?? ''))
-    if (category !== 'SCS') setDurationHr(24)
+    if (category === 'Chicago') setDurationHr(2)
+    else if (category !== 'SCS') setDurationHr(24)
   }, [category])
+
+  // City and Bui storms have a set length.
+  useEffect(() => {
+    if (category !== 'City' && category !== 'Bui') return
+    const own = builtInCurve(category, subType, 24)?.durationHr
+    if (own) setDurationHr(own)
+  }, [category, subType])
 
   useEffect(() => {
     void ensureProjectOpen().catch(() => undefined)
@@ -356,14 +369,24 @@ export function StormPage({ projectPath }: { projectPath: string }) {
     }
   }
 
-  const design: DesignSettings = { noaa: noaaData, durationHr, category, subType, timeStepMin, depthUnits, startLocal, uplift, afterHours }
+  const design: DesignSettings = { noaa: noaaData, durationHr, category, subType, timeStepMin, depthUnits, startLocal, uplift, afterHours, chicago }
+  /** Chicago, Bui and the PWD Water Quality storm set their own depth (storm units, no uplift). */
+  const fixedDepthIn = builtInCurve(category, subType, durationHr, chicago)?.fixedDepthIn ?? null
+  const fixedDepth = fixedDepthIn == null ? null : depthUnits === 'metric' ? fixedDepthIn * 25.4 : fixedDepthIn
+  const chicagoProblem = category === 'Chicago' ? chicagoError(chicago) : null
+  const fixedName = category === 'Chicago' ? `Chicago ${durationHr}-hour` : subType
   const adding = useAddDesignStorms(design, showStorm)
   const climateStorms = useAddDesignStorms({ ...design, durationHr: 24, uplift: 0 })
   const scenarios = useQuery({ queryKey: ['scenarios'], queryFn: api.listScenarios, enabled: Boolean(projectPath), retry: false })
   const activeScenarioName = scenarios.data?.scenarios.find((x) => x.id === scenarios.data?.active)?.name
   // The storm on show: the return period last picked, or the typed depth.
-  const previewDepth = (focusRp != null ? noaaDepth(design, focusRp) : null) ?? totalDepth
-  const previewTitle = focusRp != null && noaaData ? `${focusRp}-year ${durationHr}-hour storm` : `${Number(totalDepth.toFixed(2))} ${depthUnits === 'metric' ? 'mm' : 'in'} ${durationHr}-hour storm`
+  const previewDepth = fixedDepth ?? (focusRp != null ? noaaDepth(design, focusRp) : null) ?? totalDepth
+  const previewTitle =
+    fixedDepth != null
+      ? `${fixedName}: ${fixedDepth.toFixed(depthUnits === 'metric' ? 1 : 2)} ${depthUnits === 'metric' ? 'mm' : 'in'}`
+      : focusRp != null && noaaData
+        ? `${focusRp}-year ${durationHr}-hour storm`
+        : `${Number(totalDepth.toFixed(2))} ${depthUnits === 'metric' ? 'mm' : 'in'} ${durationHr}-hour storm`
 
   // The hyetograph follows the parameters as they change.
   useEffect(() => {
@@ -372,12 +395,13 @@ export function StormPage({ projectPath }: { projectPath: string }) {
       durationInput: durationHr,
       stormCategory: category,
       stormSubType: subType,
+      chicago,
       timeStepMinutes: timeStepMin,
       depthUnit: depthUnits,
       durationUnit: 'hours',
     })
     setResult(calc.detailedData.length ? calc : null)
-  }, [previewDepth, uplift, durationHr, category, subType, timeStepMin, depthUnits])
+  }, [previewDepth, uplift, durationHr, category, subType, timeStepMin, depthUnits, chicago])
 
   // Depths load by themselves on Design storm, once the pin is at the model (or the model has no location).
   const autoFetched = useRef(false)
@@ -405,7 +429,12 @@ export function StormPage({ projectPath }: { projectPath: string }) {
         value: Number(s.intensity.toFixed(4)),
         // Rain fallen by the start of this step.
         cumulative: Number((i ? all[i - 1]!.cumulativeDepth : 0).toFixed(4)),
-      })) ?? [],
+      })).concat(
+        // Close the last step at the storm's end, so short storms show their last block and full depth.
+        result.detailedData.length
+          ? [{ timeHr: Number((result.detailedData[result.detailedData.length - 1]!.timeEnd / 60).toFixed(3)), value: 0, cumulative: Number(result.detailedData[result.detailedData.length - 1]!.cumulativeDepth.toFixed(4)) }]
+          : [],
+      ) ?? [],
     [result],
   )
 
@@ -889,7 +918,8 @@ export function StormPage({ projectPath }: { projectPath: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, raingages.data, timeseriesSection.data, datFiles.data])
 
-  const durationOptions = category === 'SCS' ? [6, 12, 24] : [24]
+  const durationOptions =
+    category === 'SCS' ? [6, 12, 24] : category === 'Chicago' ? [1, 2, 3, 6, 12, 24] : category === 'City' || category === 'Bui' ? [durationHr] : [24]
   const yearOptions = useMemo(() => {
     const y = new Date().getFullYear() - 1
     return Array.from({ length: 15 }, (_, i) => y - i)
@@ -1047,7 +1077,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
     design: (
       <>
         <ViewHeader title="Design storm" back={toStorms} actions={<ManualLink href={MANUAL.rainfall}>In the manual</ManualLink>}>
-          NOAA Atlas 14 storms at the pin, shaped by an SCS or Huff distribution.
+          NOAA Atlas 14 storms at the pin, shaped by an SCS, NRCS, Huff or city distribution, or a Chicago or Bui storm.
         </ViewHeader>
         <TwoPane
           form={
@@ -1070,8 +1100,18 @@ export function StormPage({ projectPath }: { projectPath: string }) {
                   </select>
                 </label>
               </FormSection>
-              <FormSection title="2 · Return periods">
-            {noaaLoading ? (
+              <FormSection title={fixedDepth != null ? '2 · Depth' : '2 · Return periods'}>
+            {fixedDepth != null ? (
+              <p className="m-0 text-[12.5px] text-muted">
+                {category === 'Chicago'
+                  ? 'A Chicago storm takes its depth from the IDF curve below, not from NOAA Atlas 14: '
+                  : 'This storm sets its own depth: '}
+                <span className="tabular-nums text-fg">
+                  {(fixedDepth * (1 + uplift / 100)).toFixed(depthUnits === 'metric' ? 1 : 2)} {depthUnits === 'metric' ? 'mm' : 'in'}
+                </span>
+                {uplift ? ` (with +${uplift} % uplift)` : ''}.
+              </p>
+            ) : noaaLoading ? (
               <p className="m-0 text-[13px] text-muted">Loading NOAA Atlas 14 depths for the model’s location…</p>
             ) : noaaError || !noaaData ? (
               <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
@@ -1112,7 +1152,7 @@ export function StormPage({ projectPath }: { projectPath: string }) {
                 <div className="grid grid-cols-2 gap-x-2 gap-y-2.5">
                   <label className={labelCls}>
                     Duration
-                    <select className={fieldCls} value={durationHr} onChange={(e) => setDurationHr(Number(e.target.value))}>
+                    <select className={fieldCls} value={durationHr} disabled={durationOptions.length < 2} onChange={(e) => setDurationHr(Number(e.target.value))}>
                       {durationOptions.map((d) => (
                         <option key={d} value={d}>{d} hr</option>
                       ))}
@@ -1124,6 +1164,9 @@ export function StormPage({ projectPath }: { projectPath: string }) {
                       <option value="SCS">SCS</option>
                       <option value="NRCS">NRCS</option>
                       <option value="Huff">Huff</option>
+                      <option value="City">City storm</option>
+                      <option value="Chicago">Chicago (IDF)</option>
+                      <option value="Bui">Bui</option>
                     </select>
                   </label>
                   <label className={labelCls}>
@@ -1135,6 +1178,42 @@ export function StormPage({ projectPath }: { projectPath: string }) {
                     </select>
                   </label>
                 </div>
+                {category === 'Chicago' && (
+                  <div className="mt-2.5">
+                    <p className="m-0 mb-1.5 text-[12px] text-muted">
+                      IDF curve <i>i</i> = <i>a</i> / (<i>t</i> + <i>b</i>)<sup><i>c</i></sup>, peak at <i>r</i> of the storm.
+                    </p>
+                    <div className="grid grid-cols-4 gap-x-2 gap-y-2.5">
+                      {(['a', 'b', 'c', 'r'] as const).map((k) => (
+                        <label key={k} className={labelCls}>
+                          <i>{k}</i>
+                          <input
+                            type="number"
+                            step="any"
+                            className={fieldCls}
+                            value={Number.isFinite(chicago[k]) ? chicago[k] : ''}
+                            onChange={(e) => setChicago((c) => ({ ...c, [k]: e.target.value === '' ? NaN : Number(e.target.value) }))}
+                          />
+                        </label>
+                      ))}
+                      <label className={cn(labelCls, 'col-span-2')}>
+                        <i>t</i>, <i>b</i> in
+                        <select className={fieldCls} value={chicago.timeUnits} onChange={(e) => setChicago((c) => ({ ...c, timeUnits: e.target.value as 'min' | 'hr' }))}>
+                          <option value="min">minutes</option>
+                          <option value="hr">hours</option>
+                        </select>
+                      </label>
+                      <label className={cn(labelCls, 'col-span-2')}>
+                        <i>i</i> in
+                        <select className={fieldCls} value={chicago.intensityUnits} onChange={(e) => setChicago((c) => ({ ...c, intensityUnits: e.target.value as 'inhr' | 'mmhr' }))}>
+                          <option value="inhr">in/hr</option>
+                          <option value="mmhr">mm/hr</option>
+                        </select>
+                      </label>
+                    </div>
+                    {chicagoProblem && <p className="m-0 mt-1.5 text-[12px] text-danger">{chicagoProblem}</p>}
+                  </div>
+                )}
               </FormSection>
             </>
           }
@@ -1157,12 +1236,25 @@ export function StormPage({ projectPath }: { projectPath: string }) {
           </Panel>
           <Panel title={<span className="inline-flex items-center gap-2"><CloudRain className="h-4 w-4 text-ic-rain" />4 · Add as storms</span>}>
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="primary" disabled={!chosen.length || !noaaData || adding.busy} onClick={() => void adding.add({ periods: chosen }, false)}>
-                {adding.busy ? 'Adding…' : chosen.length === 1 ? 'Add 1 storm' : `Add ${chosen.length} storms`}
-              </Button>
-              <Button variant="ghost" disabled={!chosen.length || !noaaData || adding.busy} onClick={() => void adding.add({ periods: chosen }, true)}>
-                <Play className="h-3.5 w-3.5" /> Add and run every scenario
-              </Button>
+              {fixedDepth != null ? (
+                <>
+                  <Button variant="primary" disabled={!result || adding.busy} onClick={() => void adding.add({ depth: fixedDepth, name: fixedName }, false)}>
+                    {adding.busy ? 'Adding…' : 'Add 1 storm'}
+                  </Button>
+                  <Button variant="ghost" disabled={!result || adding.busy} onClick={() => void adding.add({ depth: fixedDepth, name: fixedName }, true)}>
+                    <Play className="h-3.5 w-3.5" /> Add and run every scenario
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button variant="primary" disabled={!chosen.length || !noaaData || adding.busy} onClick={() => void adding.add({ periods: chosen }, false)}>
+                    {adding.busy ? 'Adding…' : chosen.length === 1 ? 'Add 1 storm' : `Add ${chosen.length} storms`}
+                  </Button>
+                  <Button variant="ghost" disabled={!chosen.length || !noaaData || adding.busy} onClick={() => void adding.add({ periods: chosen }, true)}>
+                    <Play className="h-3.5 w-3.5" /> Add and run every scenario
+                  </Button>
+                </>
+              )}
             </div>
           </Panel>
           <Disclosure title="More options" hint="Units, time step, climate uplift, start time, or a depth of your own.">

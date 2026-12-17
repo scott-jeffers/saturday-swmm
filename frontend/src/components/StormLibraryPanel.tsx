@@ -8,11 +8,9 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { calculateHyetograph, minutesToSwmmInterval, toSwmmDatFile } from '../lib/storm'
-import type { CalculationResult, NoaaReturnPeriodData } from '../lib/storm'
+import type { CalculationResult, ChicagoParams, NoaaReturnPeriodData, StormCategory } from '../lib/storm'
 import { invalidateProjectQueries } from '../lib/projectQueries'
 import { useToast } from './ui'
-
-type StormCategory = 'SCS' | 'NRCS' | 'Huff'
 
 export type DesignSettings = {
   noaa: NoaaReturnPeriodData[] | null
@@ -26,6 +24,8 @@ export type DesignSettings = {
   uplift: number
   /** Hours a run keeps going after the rain. */
   afterHours: number
+  /** IDF inputs when category is Chicago. */
+  chicago?: ChicagoParams
 }
 
 /** The NOAA depth for a return period at this duration, in the storm's units (no uplift). */
@@ -42,6 +42,8 @@ export function useAddDesignStorms(s: DesignSettings, onAdded?: (lastId: string)
   const [busy, setBusy] = useState(false)
   const unitLabel = s.depthUnits === 'metric' ? 'mm' : 'in'
   const dur = `${s.durationHr}-hour`
+  // "Bui 10 (T=10)", not "Bui Bui 10 (T=10)".
+  const shape = s.subType.startsWith(s.category) ? s.subType : `${s.category} ${s.subType}`
   const tag = s.uplift ? ` +${s.uplift}%` : ''
 
   const save = async (rp: number | null, steps: CalculationResult['detailedData'], depth: number, label: string) => {
@@ -51,7 +53,7 @@ export function useAddDesignStorms(s: DesignSettings, onAdded?: (lastId: string)
       start,
       stationId: 'STORM',
       valueKind: 'depth',
-      comment: `${label}: ${s.category} ${s.subType}, ${depth.toFixed(2)} ${unitLabel}${s.uplift ? ` (includes +${s.uplift} % climate uplift)` : ''}`,
+      comment: `${label}: ${shape}, ${depth.toFixed(2)} ${unitLabel}${s.uplift ? ` (includes +${s.uplift} % climate uplift)` : ''}`,
     })
     return api.createStorm({
       name: label,
@@ -63,7 +65,7 @@ export function useAddDesignStorms(s: DesignSettings, onAdded?: (lastId: string)
       kind: 'design',
       return_period: rp ?? undefined,
       duration_hr: s.durationHr,
-      note: `${rp ? `NOAA Atlas 14 ${rp}-year ${dur}, ` : ''}${s.category} ${s.subType}${s.uplift ? `, +${s.uplift} % climate uplift` : ''}`,
+      note: `${rp ? `NOAA Atlas 14 ${rp}-year ${dur}, ` : ''}${shape}${s.uplift ? `, +${s.uplift} % climate uplift` : ''}`,
     })
   }
 
@@ -73,6 +75,7 @@ export function useAddDesignStorms(s: DesignSettings, onAdded?: (lastId: string)
       durationInput: s.durationHr,
       stormCategory: s.category,
       stormSubType: s.subType,
+      chicago: s.chicago,
       timeStepMinutes: s.timeStepMin,
       depthUnit: s.depthUnits,
       durationUnit: 'hours',
