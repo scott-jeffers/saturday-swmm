@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Design storms: HydroCAD's SCS curves, Chicago, Bui and city storms (from Purple-Roof)**
+- SCS Type I, IA, II and III 24-hr storms, and Type II and III 6-hr and 12-hr, now follow the SCS mass-curve formulas HydroCAD uses. The Type II 24-hr 5-minute peak rose from 1.37 to 1.50 in/hr per inch of rain (about 9 percent), the same as Purple-Roof and HydroCAD.
+- Huff storms use the ISWS Bulletin 75 hourly tables.
+- Fix: Huff Type IV (its first 6 hours) and SCS Type I 12-hr (its first hour) had cells stored as clock times that read as no rain. Both storms now have their full shape.
+- New distributions: City storm (PWD Water Quality 1.7 in 9-hr, Nashville balanced 24-hr), Chicago storm from IDF coefficients, and the four Bui event storms. Chicago, Bui and the PWD storm set their own depth.
+- The hyetograph draws the storm's last time step, which short storms were missing.
+
 **EPANET viewer: Graphs stacked like SWMM's**
 - Charts stack full width, one under the other, sharing the height, with the numbers table under them.
 - The table says when the lowest and highest values happened ("Day 1, 7:00"), and a zoomed window reads in the same clock.

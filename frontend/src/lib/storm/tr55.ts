@@ -1,4 +1,5 @@
 import type { CalculationResult, StormStep } from './types'
+import { builtInCurve, EXTRA_SUBTYPES, type ChicagoParams } from './curves'
 
 // --- Constants ---
 export const INCH_TO_MM = 25.4;
@@ -27,14 +28,22 @@ export type StormSubTypes = {
     SCS: string[];
     NRCS: string[];
     Huff: string[];
+    City: string[];
+    Chicago: string[];
+    Bui: string[];
 };
+
+/** Distribution families. City, Chicago and Bui storms come from ./curves (ported from Purple-Roof). */
+export type StormCategory = keyof StormSubTypes;
 
 // Input parameters specifically for the calculation function
 export interface CalculationInputs {
     totalDepthInput: number;
     durationInput: number; // Now just number, validation happens in App.tsx
-    stormCategory: 'SCS' | 'NRCS' | 'Huff';
+    stormCategory: StormCategory;
     stormSubType: string;
+    /** IDF inputs for a Chicago storm. */
+    chicago?: ChicagoParams;
     timeStepMinutes: number;
     depthUnit: 'us' | 'metric';
     durationUnit: 'hours'; // Fixed to hours
@@ -419,7 +428,7 @@ function preprocessDistributions(sourceDistributions: UnifiedDistributions): Uni
 // --- Parse and Store All Distributions ---
 
 // Initialize structure to hold discovered sub-types
-const discoveredSubTypes: StormSubTypes = { SCS: [], NRCS: [], Huff: [] };
+const discoveredSubTypes: StormSubTypes = { SCS: [], NRCS: [], Huff: [], City: [...EXTRA_SUBTYPES.City], Chicago: [...EXTRA_SUBTYPES.Chicago], Bui: [...EXTRA_SUBTYPES.Bui] };
 
 // Parse each CSV
 const scsDistributions = parseAndProcessStormCsv(scsCsvData, 'SCS', discoveredSubTypes);
@@ -488,8 +497,10 @@ export function calculateHyetograph(inputs: CalculationInputs): CalculationResul
         depthUnit
     } = inputs;
 
-    // Use validated duration (App.tsx ensures it's 24 for NRCS/Huff)
-    const calculationDuration = durationInput;
+    // Analytic and city curves (ported from Purple-Roof) win over the 1-minute CSV tables.
+    // Storms with a set length (City, Bui) use their own duration.
+    const builtIn = builtInCurve(stormCategory, stormSubType, durationInput, inputs.chicago);
+    const calculationDuration = builtIn ? builtIn.durationHr : durationInput;
 
     // Construct the key to look up the correct distribution
     const combinedKey = `${stormCategory}-${stormSubType}-${calculationDuration}HR`;
@@ -503,17 +514,17 @@ export function calculateHyetograph(inputs: CalculationInputs): CalculationResul
         console.error("Invalid numeric inputs provided to calculateHyetograph.", { totalDepth, timeStepMinutes });
         return createEmptyResult();
     }
-     if (!stormDistributions[combinedKey]) {
+     if (!builtIn && !stormDistributions[combinedKey]) {
         console.error(`Calculation Error: Distribution not found for key: ${combinedKey}`);
         // Potentially provide a more specific error message to the user via the result?
         return createEmptyResult(); // Or throw an error?
     }
 
-    const baseData = stormDistributions[combinedKey];
-    const baseTimes = baseData.time_minutes;
-    const baseCumulativeFractions = baseData.cumulative_fraction;
+    const baseData = builtIn ? null : stormDistributions[combinedKey];
+    const fractionAt = (minutes: number): number =>
+        builtIn ? builtIn.curve(minutes / 60) : linearInterpolate(minutes, baseData!.time_minutes, baseData!.cumulative_fraction);
 
-    if (baseTimes.length < 2) {
+    if (baseData && baseData.time_minutes.length < 2) {
          console.error(`Calculation Error: Insufficient data points in distribution for key: ${combinedKey}`);
          return createEmptyResult();
     }
@@ -545,7 +556,7 @@ export function calculateHyetograph(inputs: CalculationInputs): CalculationResul
     for (let i = 1; i < targetTimes.length; i++) {
         const currentTimeMinutes = targetTimes[i];
         // Interpolate cumulative fraction at the current target time using the base distribution
-        const cumulativeFraction = linearInterpolate(currentTimeMinutes, baseTimes, baseCumulativeFractions);
+        const cumulativeFraction = fractionAt(currentTimeMinutes);
         targetCumulativeDepthsInches.push(cumulativeFraction * totalDepthInches);
     }
 
