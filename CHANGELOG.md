@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: isolation valves and shutdown plans**
+- Tools → Isolation valves: place them at every tee (on every leg, or every leg but the largest) or from your GIS layer of valve points (each snapped to the nearest pipe end). They're kept in the .inp's [TAGS] section, which EPANET carries along, and drawn on the map from zoom 14.
+- With valves, a main break shuts what crews would actually shut: the segment between valves. The panel lists the valves to close and prints a shutdown plan (valves with check boxes, pipes shut, junctions without water). Criticality ranks every valve segment, and the panel flags a segment that holds a big share of the system.
+
 **EPANET viewer fixes**
 - Going back to Saturday-SWMM from the EPANET viewer (the header link or the browser's Back) left a blank page: the flow arrows tried to tidy up a map that was already gone. Fixed.
 - The map legend folds away to a small "Legend" button, and stays folded until you open it again.
