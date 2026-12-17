@@ -148,7 +148,7 @@ export function SharePanel(props: {
         'model',
         props.canModel.edited ? 'The model as it is now' : props.canModel.example ? 'The example' : 'The model',
         props.canModel.edited ? 'all edits are in the link' : props.canModel.example ? 'a short link: the example as it ships' : null,
-        !props.canModel.edited && props.canModel.example,
+        true,
       )}
       {check('view', 'This view', props.view)}
       {props.scenarios && check('scenarios', 'Scenarios', props.scenarios)}
