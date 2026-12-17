@@ -8,7 +8,7 @@ import { Activity, Download, Gauge, Image as ImageIcon, LineChart as LineIcon, P
 import { CartesianGrid, ComposedChart, Legend as ChartLegend, Line, ReferenceArea, ReferenceDot, ReferenceLine, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from 'recharts'
 import { cn } from '../lib/cn'
 import type { EpModel } from './inp'
-import { clock, type EpanetOut, type LinkVar, type NodeVar } from './out'
+import { clock, dayClock, type EpanetOut, type LinkVar, type NodeVar } from './out'
 import { fmt } from './colors'
 import { download, toCsv } from './analysis'
 import { varLabel, TO_CFS } from './labels'
@@ -414,7 +414,12 @@ export function GraphsView(props: {
             {!sel && <span className="text-fg-muted">Click an element on the map, then come back to add it.</span>}
           </div>
         )}
-        <div ref={box} className="grid min-h-0 flex-1 [&_.recharts-wrapper]:outline-none [&_svg:focus]:outline-none auto-rows-[minmax(280px,1fr)] grid-cols-1 gap-3 overflow-y-auto p-3 xl:grid-cols-2">
+        <div
+          ref={box}
+          className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 [&_.recharts-wrapper]:outline-none [&_svg:focus]:outline-none"
+          // Charts stacked full width (like SWMM's Graphs) share the height; the numbers table takes what it needs.
+          style={{ gridTemplateRows: `repeat(${Math.max(1, charts.length)}, minmax(240px, 1fr))${timeCharts.length ? ' auto' : ''}` }}
+        >
           {charts.length === 0 && (
             <div className="col-span-full flex items-center justify-center text-[13px] text-muted">
               {show.type === 'saved'
@@ -444,14 +449,16 @@ export function GraphsView(props: {
           )}
           {timeCharts.length > 0 && (
             <section className="rounded-xl border border-border bg-elevated p-3 text-[12.5px]" data-testid="epanet-graph-stats">
-              <h3 className="mb-2 text-[13px] font-semibold">{win ? `From ${clock(t0 * 3600)} to ${clock(t1 * 3600)} h` : 'Over the whole run'}</h3>
+              <h3 className="mb-2 text-[13px] font-semibold">{win ? `From ${dayClock(t0 * 3600)} to ${dayClock(t1 * 3600)}` : 'Over the whole run'}</h3>
               <table className="w-full tabular-nums">
                 <thead className="text-left text-fg-muted">
                   <tr>
                     <th className="py-1 font-medium" />
                     <th className="py-1 text-right font-medium">Lowest</th>
+                    <th className="py-1 pl-3 text-right font-medium">At</th>
                     <th className="py-1 text-right font-medium">Average</th>
                     <th className="py-1 text-right font-medium">Highest</th>
+                    <th className="py-1 pl-3 text-right font-medium">At</th>
                     <th className="py-1 text-right font-medium">Volume</th>
                   </tr>
                 </thead>
@@ -467,8 +474,10 @@ export function GraphsView(props: {
                             {l.label} <span className="text-fg-muted">{l.unit}</span>
                           </td>
                           <td className="py-1 text-right">{fmt(s?.min)}</td>
+                          <td className="py-1 pl-3 text-right text-fg-muted">{s && Number.isFinite(s.minAt) ? dayClock(s.minAt * 3600) : ''}</td>
                           <td className="py-1 text-right">{fmt(s?.mean)}</td>
                           <td className="py-1 text-right">{fmt(s?.max)}</td>
+                          <td className="py-1 pl-3 text-right text-fg-muted">{s && Number.isFinite(s.maxAt) ? dayClock(s.maxAt * 3600) : ''}</td>
                           <td className="py-1 text-right">{s?.volume != null ? `${Math.round(s.volume).toLocaleString()} ft³` : ''}</td>
                         </tr>
                       )

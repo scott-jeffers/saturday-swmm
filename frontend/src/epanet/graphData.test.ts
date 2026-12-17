@@ -25,6 +25,7 @@ describe('Graph data', () => {
     const s = windowStats([0, 1, 2, 3], [1, 2, 3, 4], 1, 2, true)!
     expect(s.min).toBe(2)
     expect(s.max).toBe(3)
+    expect([s.minAt, s.maxAt]).toEqual([1, 2])
     expect(s.volume).toBeCloseTo(2.5 * 3600)
     expect(windowStats([0], [1], 5, 6, false)).toBeNull()
   })

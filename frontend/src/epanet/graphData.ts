@@ -101,20 +101,34 @@ export function pumpPoints(out: EpanetOut, m: EpModel, pump: string): { t: numbe
 }
 
 /** Lowest, average and highest of each series between two hours, and the volume of flows (ft³ for cfs). */
-export function windowStats(t: number[], ys: number[], t0: number, t1: number, flow: boolean): { min: number; mean: number; max: number; volume: number | null } | null {
+export function windowStats(
+  t: number[],
+  ys: number[],
+  t0: number,
+  t1: number,
+  flow: boolean,
+): { min: number; minAt: number; mean: number; max: number; maxAt: number; volume: number | null } | null {
   let lo = Infinity
   let hi = -Infinity
+  let loAt = NaN
+  let hiAt = NaN
   let sum = 0
   let n = 0
   let vol = 0
   for (let k = 0; k < t.length; k++) {
     if (t[k] < t0 - 1e-9 || t[k] > t1 + 1e-9 || !Number.isFinite(ys[k])) continue
-    lo = Math.min(lo, ys[k])
-    hi = Math.max(hi, ys[k])
+    if (ys[k] < lo) {
+      lo = ys[k]
+      loAt = t[k]
+    }
+    if (ys[k] > hi) {
+      hi = ys[k]
+      hiAt = t[k]
+    }
     sum += ys[k]
     n++
     // Trapezoids to the next time inside the window, in seconds.
     if (k + 1 < t.length && t[k + 1] <= t1 + 1e-9 && Number.isFinite(ys[k + 1])) vol += ((ys[k] + ys[k + 1]) / 2) * (t[k + 1] - t[k]) * 3600
   }
-  return n ? { min: lo, mean: sum / n, max: hi, volume: flow ? vol : null } : null
+  return n ? { min: lo, minAt: loAt, mean: sum / n, max: hi, maxAt: hiAt, volume: flow ? vol : null } : null
 }
