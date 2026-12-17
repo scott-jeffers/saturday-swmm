@@ -62,6 +62,7 @@ import { DesignPanel } from './designPanel'
 import { QaPanel } from './qaPanel'
 import { PumpPanel } from './pumpPanel'
 import { QualityPanel } from './qualityPanel'
+import { AskPanel } from './askPanel'
 import { Running } from './eta'
 import { DemandDialog } from './demandDialog'
 import { readValves, valveMarkers } from './valves'
@@ -211,6 +212,7 @@ export default function EpanetPage() {
   const [qaOpen, setQaOpen] = useState(false)
   const [pumpsOpen, setPumpsOpen] = useState(false)
   const [qualityOpen, setQualityOpen] = useState(false)
+  const [askOpen, setAskOpen] = useState(false)
   const [calSource, setCalSource] = useState<{ name: string; text: string; fallback: CalVar } | null>(null)
   const [overlay, setOverlay] = useState<Overlay>(null)
   // Map: Now / Worst / Range, values as labels, contours, many selected, area select, right-click menu.
@@ -1417,6 +1419,7 @@ export default function EpanetPage() {
       setQaOpen(false)
       setPumpsOpen(false)
       setQualityOpen(false)
+      setAskOpen(false)
     }
     if (t === 'fire') {
       closePanels()
@@ -1436,6 +1439,9 @@ export default function EpanetPage() {
     } else if (t === 'demands') {
       if (placement.kind === 'local' || !toLngLat) setNotice('Give the model a coordinate system first (Model setup), so customer points line up with it.')
       else setDemandsOpen(true)
+    } else if (t === 'ask') {
+      closePanels()
+      setAskOpen(true)
     } else if (t === 'quality') {
       closePanels()
       setQualityOpen(true)
@@ -2069,6 +2075,19 @@ export default function EpanetPage() {
                       }
                     : undefined
                 }
+              />
+            ) : askOpen ? (
+              <AskPanel
+                model={loaded.model}
+                out={out}
+                period={period}
+                us={us}
+                setOverlay={setOverlay}
+                onPick={(s) => goTo(s)}
+                onClose={() => {
+                  setAskOpen(false)
+                  setOverlay(null)
+                }}
               />
             ) : qualityOpen ? (
               <QualityPanel

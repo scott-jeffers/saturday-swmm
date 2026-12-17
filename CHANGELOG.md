@@ -51,6 +51,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Strips under the chart, lined up with it: pressure at the slider time (coloured against 35 and 100 psi), pipe size, velocity and head loss.
 - Saved profiles kept with the model in this browser, a Table of every node on the path, and Export as a picture (PNG or SVG, strips included) or CSV.
 
+**EPANET viewer: ask the model**
+- Tools → Ask the model a question: plain-English questions answered in the browser from the network and its results (no AI service): lowest, highest, average, total, how many; below, above, between; at 7 am or over the run; or an element's ID ("Where is the lowest pressure?", "Which pipes are faster than 3 ft/s at 7 am?", "How long are the pipes?"). What it finds is outlined on the map, with each ID a click away.
+
 **EPANET viewer: Edit**
 - Select many (drag a loop with Area, Shift or Ctrl click, or Edit together from the selection bar) and the panel edits them all: type a value to set it on every one, or +10, -5, *1.1, +10% to change each one's own. Mixed fields show their range. Tabs split a mixed selection by type.
 - Lengths from the map for pipes, elevations from the ground (USGS 3DEP) for nodes, reverse links, delete many.
