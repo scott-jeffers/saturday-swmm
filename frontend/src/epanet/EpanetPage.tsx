@@ -55,6 +55,7 @@ import { ValvePanel } from './valvePanel'
 import { PressurePanel } from './pressurePanel'
 import { DesignPanel } from './designPanel'
 import { QaPanel } from './qaPanel'
+import { Running } from './eta'
 import { DemandDialog } from './demandDialog'
 import { readValves, valveMarkers } from './valves'
 import type { CalVar } from './calibration'
@@ -2022,7 +2023,7 @@ export default function EpanetPage() {
               )}
             </>
           ) : (
-            <span className="text-fg-soft">Running EPANET…</span>
+            <Running />
           )}
         </footer>
       ) : null}
@@ -2263,7 +2264,7 @@ function Summary({ loaded, out, run, us, flowUnit, onRun }: { loaded: Loaded; ou
         <p className="m-0 mt-1 text-[12px] text-muted">Click a node or link on the map to inspect it.</p>
       </div>
       <div className="rounded-lg border border-border p-3 text-[12.5px]">
-        {run.status === 'running' && <span className="text-fg-soft">Running EPANET…</span>}
+        {run.status === 'running' && <Running />}
         {run.status === 'done' && (
           <span className="text-fg-soft">
             {run.fromFile ? 'Results from the .out file.' : `Ran with EPANET 2.3 in ${run.seconds != null && run.seconds < 1 ? `${Math.max(1, Math.round(run.seconds * 1000))} ms` : `${run.seconds?.toFixed(1)} s`}.`}

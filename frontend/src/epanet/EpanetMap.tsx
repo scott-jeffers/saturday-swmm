@@ -153,6 +153,21 @@ export type MapContext = { x: number; y: number; hit: Selection; lngLat: [number
 
 export type EditClick = { lngLat: [number, number]; node: string | null; link: string | null; ground: number | null }
 
+/** A number that changes only when a value's colour would (null for no value). */
+export function colourKey(c: Coloring | null, v: number | null): number {
+  if (v == null) return -1e300
+  if (!c) return v
+  const x = c.abs ? Math.abs(v) : v
+  const s = c.scale
+  if (s && s.mode !== 'continuous') {
+    let k = 0
+    for (let i = 1; i < s.edges.length; i++) if (x >= s.edges[i]) k = i
+    return k
+  }
+  const [lo, hi] = s ? [s.edges[0], s.edges[1]] : c.range
+  return Math.round(((Math.min(Math.max(x, lo), hi) - lo) / (hi - lo || 1)) * 1024)
+}
+
 function colorExpr(c: Coloring | null, fallback: maplibregl.ExpressionSpecification): maplibregl.ExpressionSpecification {
   if (!c) return fallback
   if (c.missing) fallback = ['literal', c.missing] as unknown as maplibregl.ExpressionSpecification
@@ -464,6 +479,7 @@ export function EpanetMap(p: Props) {
     m.addSource('ep-draft', { type: 'geojson', data: EMPTY_FC })
     m.addLayer({ id: 'ep-draft', type: 'line', source: 'ep-draft', paint: { 'line-color': '#f59e0b', 'line-width': 2.5, 'line-dasharray': [2, 1.5] } })
     ready.current = true
+    shown.current = null
     applyColors()
     applyValues()
     applyVisible()
@@ -506,14 +522,30 @@ export function EpanetMap(p: Props) {
     m.setPaintProperty('ep-nodes', 'circle-color', colorExpr(nodeColoring, kindNode))
     m.setPaintProperty('ep-links', 'line-color', colorExpr(linkColoring, ['literal', KIND_COLOR.pipe] as unknown as maplibregl.ExpressionSpecification))
   }
+  // What was last set per feature, as a colour key: big models only update
+  // the features whose colour changes (feature-state on 75k features takes
+  // about a second, and most of them don't move a shade between time steps).
+  const shown = useRef<{ n: Float64Array; l: Float64Array; nc: Coloring | null; lc: Coloring | null } | null>(null)
   function applyValues() {
     const m = map.current
     if (!m || !ready.current) return
-    const { nodeValues, linkValues, nodeOrder, linkOrder } = latest.current
+    const { nodeValues, linkValues, nodeOrder, linkOrder, nodeColoring, linkColoring } = latest.current
     // NaN (no value for this element, e.g. a tank in fire flow) draws in its kind's colour.
     const val = (x: number | undefined) => (x != null && Number.isFinite(x) ? x : null)
-    for (let i = 0; i < nodeOrder.length; i++) m.setFeatureState({ source: 'ep-n', id: i }, { v: nodeValues ? val(nodeValues[i]) : null })
-    for (let i = 0; i < linkOrder.length; i++) m.setFeatureState({ source: 'ep-l', id: i }, { v: linkValues ? val(linkValues[i]) : null })
+    let c = shown.current
+    if (!c || c.n.length !== nodeOrder.length || c.l.length !== linkOrder.length || c.nc !== nodeColoring || c.lc !== linkColoring)
+      c = shown.current = { n: new Float64Array(nodeOrder.length).fill(NaN), l: new Float64Array(linkOrder.length).fill(NaN), nc: nodeColoring, lc: linkColoring }
+    const put = (src: 'ep-n' | 'ep-l', keys: Float64Array, values: ArrayLike<number> | null | undefined, col: Coloring | null) => {
+      for (let i = 0; i < keys.length; i++) {
+        const v = values ? val(values[i]) : null
+        const k = colourKey(col, v)
+        if (k === keys[i]) continue
+        keys[i] = k
+        m.setFeatureState({ source: src, id: i }, { v })
+      }
+    }
+    put('ep-n', c.n, nodeValues, nodeColoring)
+    put('ep-l', c.l, linkValues, linkColoring)
   }
   function applyVisible() {
     const m = map.current
