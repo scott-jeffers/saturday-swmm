@@ -28,6 +28,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Controls as rows (link, open, close or set, when a node is above or below a value, or at a time) with plain-words descriptions; Rules with a template and checks for missing IF/THEN and unknown IDs.
 - Units: convert the flow units and every flow in the file with them (demands, curves, FCV settings, emitters), US to US or metric to metric.
 
+**EPANET viewer: many species (EPANET-MSX)**
+- Water quality → Many species: load a .msx chemistry, or start from chlorine reacting with organic carbon and forming THMs (it carries over the model's own starting chlorine), edit it, and run it in the browser with EPA's EPANET-MSX 2.0.
+- Colour the map by any species at a time, or its highest or lowest over the run; lowest and highest junctions, a graph over time at any junction, and CSV per species. Dead ends with no water moving are grey.
+- The MSX engine is its own 2.2 MB WebAssembly file, fetched only when you run species (tools/wasm/build-epanetmsx-wasm.sh).
+
 **EPANET viewer: Scenarios**
 - A scenario tree: each new scenario is a child of the one you are on and keeps its parent's changes plus its own. When a parent changes, its children show "out of date"; one click brings them up to date and keeps their own changes.
 - Run all, a status dot per scenario, and tick two or more to compare them side by side in a table over the map (lowest pressure, junctions under and over the limits, fastest water, tank range, pump time on, peak demand), with Difference map for any two.

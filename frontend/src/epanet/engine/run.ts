@@ -1,11 +1,21 @@
 /** Run an EPANET model in this browser and read its results. */
 import wasmUrl from './epanet.wasm?url'
+import msxWasmUrl from './epanetmsx.wasm?url'
 import type { EpanetWorkerReply } from './epanet.worker'
 import { runError, type EpanetRun } from './core'
 
 export type RunOutcome = { ok: true; run: EpanetRun } | { ok: false; error: string; run?: EpanetRun }
 
 export function runEpanet(inpText: string): Promise<RunOutcome> {
+  return runIn(inpText, wasmUrl)
+}
+
+/** EPANET-MSX: many species. The run's outBuf is MSX's own binary output (see ../msx.ts). */
+export function runMsx(inpText: string, msxText: string): Promise<RunOutcome> {
+  return runIn(inpText, msxWasmUrl, msxText)
+}
+
+function runIn(inpText: string, url: string, msxText?: string): Promise<RunOutcome> {
   const worker = new Worker(new URL('./epanet.worker.ts', import.meta.url), { type: 'module' })
   return new Promise((resolve) => {
     worker.onmessage = (e: MessageEvent<EpanetWorkerReply>) => {
@@ -19,7 +29,7 @@ export function runEpanet(inpText: string): Promise<RunOutcome> {
       worker.terminate()
       resolve({ ok: false, error: e.message || 'EPANET could not start in this browser' })
     }
-    worker.postMessage({ inpText, wasmUrl: new URL(wasmUrl, window.location.href).href })
+    worker.postMessage({ inpText, msxText, wasmUrl: new URL(url, window.location.href).href })
   })
 }
 
