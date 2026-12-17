@@ -40,6 +40,10 @@ export const presetLimits = (id: PresetId, us: boolean): ProblemLimits => {
   return { ...(us ? p.us : p.si) }
 }
 
+/** Store keys shared with the Report tab and the scenario compare table. */
+export const limitsKey = (name: string) => `problem-limits:${name}`
+export const reportItemsKey = (name: string) => `report-problems:${name}`
+
 /** What is kept per model. */
 export type SavedLimits = { preset: PresetId; limits: ProblemLimits }
 

@@ -23,6 +23,8 @@ import {
   findAll,
   hint,
   hintContext,
+  limitsKey,
+  reportItemsKey,
   presetLimits,
   sameLimits,
   type CheckId,
@@ -47,10 +49,6 @@ const DOT: Record<CheckId, string> = {
   warnings: 'bg-slate-500',
   fire: 'bg-red-800',
 }
-
-/** Store keys shared with the Report tab. */
-export const limitsKey = (name: string) => `problem-limits:${name}`
-export const reportItemsKey = (name: string) => `report-problems:${name}`
 
 function Empty({ children }: { children: React.ReactNode }) {
   return <div className="flex flex-1 items-center justify-center p-8 text-center text-[13px] text-muted">{children}</div>

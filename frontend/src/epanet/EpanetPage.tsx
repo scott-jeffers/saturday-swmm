@@ -13,7 +13,7 @@ import { cn } from '../lib/cn'
 import { useResolvedTheme } from '../lib/theme'
 import { bounds, nodeCounts, parseEpanet, type EpModel, type LinkKind, type XY } from './inp'
 import { clock, EpanetOut, EpanetOutError, LINK_VARS, NODE_VARS, STATUS_TEXT, type LinkVar, type NodeVar } from './out'
-import { runEpanet } from './engine/run'
+import { runEpanet, runMany } from './engine/run'
 import { findCrs, looksLikeLngLat, transformFor, type Placement, type ToLngLat, type Transform } from './geo'
 import { EpanetMap, KIND_COLOR, type MapContext, type ExtraLayer, type Basemap, type Focus, type Highlight, type Kind, type MapTool, type Selection } from './EpanetMap'
 import { fmt, RAMP, type Coloring } from './colors'
@@ -41,8 +41,10 @@ import { contourBands, extent as valueExtent, sameSizePipes, selKey, showLabel, 
 import { AttrEditor, EditBar, ModelSetupDialog, namesIn, TOOL_HINT, type EditTool, type SetupChanges } from './editing'
 import { MAX_LINK, readShare, shareHash } from './share'
 import { differenceRange, differences, newScenarioId, type ScenarioSet } from './scenarios'
-import { ComparePanel, ScenarioPicker } from './scenarioPanel'
-import { loadScenarios, saveScenarios } from './store'
+import { ComparePanel, CompareManyCard, ScenarioPicker, type ScenarioResult } from './scenarioPanel'
+import { loadKv, loadScenarios, saveScenarios } from './store'
+import { descendants, makeBase, scenarioNumbers, updateFromParent, type TreeScenario } from './scenarioTree'
+import { limitsKey, type SavedLimits } from './problems'
 import { DEFAULT_LIMITS } from './analysis'
 import { FirePanel, fireScale, type FireRun } from './firePanel'
 import { CritPanel, type CritState, type Overlay } from './critPanel'
@@ -170,6 +172,12 @@ export default function EpanetPage() {
   const [scen, setScen] = useState<ScenarioSet | null>(null)
   const [scenFor, setScenFor] = useState<string | null>(null)
   const [scenOpen, setScenOpen] = useState(false)
+  // Numbers for the scenario compare table, keyed by .inp text.
+  const [scenResults, setScenResults] = useState<Map<string, ScenarioResult>>(() => new Map())
+  const [scenChecked, setScenChecked] = useState<string[]>([])
+  const [runningAll, setRunningAll] = useState(false)
+  const [scenLimits, setScenLimits] = useState<{ low: number; high: number } | null>(null)
+  const activeLocked = Boolean((scen?.items.find((i) => i.id === scen.active) as TreeScenario | undefined)?.locked)
   const [fireOpen, setFireOpen] = useState(false)
   const [fire, setFire] = useState<FireRun | null>(null)
   const [crit, setCrit] = useState<CritState | null>(null)
@@ -396,6 +404,20 @@ export default function EpanetPage() {
       live = false
     }
   }, [cmpText])
+  // The Problems limits (kept per model) set the compare table's low and high pressure.
+  useEffect(() => {
+    if (!loaded?.name || !scenOpen) return
+    let live = true
+    void loadKv<SavedLimits>(limitsKey(loaded.name)).then((x) => {
+      if (!live) return
+      const next = x ? { low: x.limits.lowPressure, high: x.limits.highPressure } : null
+      setScenLimits((o) => (o?.low === next?.low && o?.high === next?.high ? o : next))
+    })
+    return () => {
+      live = false
+    }
+  }, [loaded?.name, scenOpen])
+  useEffect(() => setScenResults(new Map()), [scenLimits, loaded?.name])
   const switchScenario = (id: string) => {
     const l = loadedRef.current
     if (!scen || !l || id === scen.active) return
@@ -417,7 +439,7 @@ export default function EpanetPage() {
     const l = loadedRef.current
     if (!scen || !l) return
     const id = newScenarioId(scen)
-    const items = [...scen.items.map((i) => (i.id === scen.active ? { ...i, text: l.text } : i)), { id, name, text: l.text }]
+    const items = [...scen.items.map((i) => (i.id === scen.active ? { ...i, text: l.text } : i)), { id, name, text: l.text, parent: scen.active, base: l.text } as TreeScenario]
     setScen({ items, active: id, compare: scen.active })
     setPast([])
     setFuture([])
@@ -462,6 +484,10 @@ export default function EpanetPage() {
       return false
     }
     if (r.text === l.text) return false
+    if (activeLocked) {
+      setNotice('This scenario is locked. Unlock it in Scenarios to change it.')
+      return false
+    }
     setPast((p) => [...p.slice(-99), l.text])
     setFuture([])
     setNotice(null)
@@ -800,6 +826,70 @@ export default function EpanetPage() {
     download(l.name.replace(/\.inp$/i, '') + '.inp', l.text, 'text/plain')
   }
 
+  // Scenario tree actions.
+  const scenText = (id: string) => (scen && id === scen.active ? (loadedRef.current?.text ?? '') : (scen?.items.find((i) => i.id === id)?.text ?? ''))
+  const scenLim = scenLimits ?? { low: DEFAULT_LIMITS(us).lowPressure, high: DEFAULT_LIMITS(us).highPressure }
+  const runAll = () => {
+    const l = loadedRef.current
+    if (!scen || !l) return
+    const todo = [...new Set(scen.items.map((i) => scenText(i.id)))].filter((t) => {
+      const r = scenResults.get(t)
+      return !r || r === 'error'
+    })
+    if (!todo.length) {
+      setToast('Every scenario already has results.')
+      return
+    }
+    setRunningAll(true)
+    setScenResults((m) => {
+      const n = new Map(m)
+      todo.forEach((t) => n.set(t, 'running'))
+      return n
+    })
+    const lim = scenLim
+    void runMany(
+      todo.length,
+      (i) => todo[i],
+      (i, r) => {
+        let v: ScenarioResult = 'error'
+        try {
+          if (r.ok) v = scenarioNumbers(parseEpanet(todo[i]), new EpanetOut(r.run.outBuf!), lim.low, lim.high)
+        } catch {
+          v = 'error'
+        }
+        setScenResults((m) => new Map(m).set(todo[i], v))
+      },
+    ).finally(() => setRunningAll(false))
+  }
+  const updateScenario = (id: string) => {
+    const l = loadedRef.current
+    if (!scen || !l) return
+    const next = updateFromParent(scen, id, l.text)
+    if (next === scen) return
+    const it = next.items.find((i) => i.id === id)!
+    if (id === scen.active) {
+      // Keep the active text in step through an edit, so Undo takes it back.
+      setScen({ ...next, items: next.items.map((i) => (i.id === id ? { ...i, text: l.text } : i)) })
+      commit({ text: it.text })
+    } else setScen(next)
+    setToast(`${it.name} now has its parent’s latest changes, and keeps its own.`)
+  }
+  const shareScenario = async (id: string) => {
+    const text = scenText(id)
+    const hash = await shareHash({ inp: text, crs: placement.kind === 'epsg' ? placement.code : null })
+    const url = `${window.location.origin}${window.location.pathname}${hash}`
+    if (url.length > MAX_LINK) {
+      setNotice(`This scenario is too big for a link (${Math.round(url.length / 1000)} KB). Use .inp and send the file instead.`)
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(url)
+      setToast('Link copied. It opens this scenario as its own model.')
+    } catch {
+      window.prompt('Copy this link', url)
+    }
+  }
+
   // Playback.
   useEffect(() => {
     if (!playing || !out) return
@@ -815,6 +905,26 @@ export default function EpanetPage() {
 
   // Comparing: the map shows this scenario minus the other, matched by ID.
   const cmpOut = scen?.compare && cmp?.out ? cmp.out : null
+  // Runs already done count for the compare table.
+  const hasScen = Boolean(scen)
+  useEffect(() => {
+    if (!hasScen) return
+    const lim = scenLimits ?? { low: DEFAULT_LIMITS(us).lowPressure, high: DEFAULT_LIMITS(us).highPressure }
+    const add: [string, EpModel, EpanetOut][] = []
+    if (out && loaded) add.push([loaded.text, loaded.model, out])
+    if (cmpOut && cmp) add.push([cmp.text, cmp.model, cmpOut])
+    if (!add.length) return
+    setScenResults((m) => {
+      const todo = add.filter(([t]) => {
+        const r = m.get(t)
+        return !r || r === 'running'
+      })
+      if (!todo.length) return m
+      const n = new Map(m)
+      for (const [t, mo, o] of todo) n.set(t, scenarioNumbers(mo, o, lim.low, lim.high))
+      return n
+    })
+  }, [out, loaded, cmpOut, cmp, hasScen, scenLimits, us])
   const nodeScale = useMemo(() => (out && nv !== 'none' && nodeGrad ? scaleOver(out, 'node', nv, false, nodeGrad) : null), [out, nv, nodeGrad])
   const linkScale = useMemo(() => (out && lv !== 'none' && linkGrad ? scaleOver(out, 'link', lv, lv === 'flow', linkGrad) : null), [out, lv, linkGrad])
   const cmpName = scen?.items.find((x) => x.id === scen.compare)?.name ?? ''
@@ -1228,7 +1338,7 @@ export default function EpanetPage() {
           )}
           {loaded && (
             <>
-              <Button variant={editing ? 'primary' : 'outline'} onClick={() => setEditing((e) => !e)} aria-pressed={editing}>
+              <Button variant={editing ? 'primary' : 'outline'} onClick={() => setEditing((e) => !e)} aria-pressed={editing} disabled={activeLocked && !editing} title={activeLocked ? 'This scenario is locked' : undefined}>
                 <Pencil className="h-4 w-4" /> Edit
               </Button>
               {scen && scen.items.length > 1 && <ScenarioPicker set={scen} onActive={switchScenario} onCompare={(c) => setScen({ ...scen, compare: c })} />}
@@ -1515,6 +1625,27 @@ export default function EpanetPage() {
                 us={us}
                 patterns={namesIn(loaded.text, 'PATTERNS')}
               />
+              {scen && scenChecked.length >= 2 && (
+                <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20">
+                  <CompareManyCard
+                    set={scen}
+                    text={loaded.text}
+                    checked={scenChecked}
+                    results={scenResults}
+                    us={us}
+                    flowUnit={flowUnit}
+                    pressureUnit={us ? 'psi' : 'm'}
+                    low={scenLim.low}
+                    high={scenLim.high}
+                    onDifference={(a, b) => {
+                      if (scen.active !== b) switchScenario(b)
+                      setScen((x) => (x ? { ...x, compare: a } : x))
+                      setScenChecked([])
+                    }}
+                    onClose={() => setScenChecked([])}
+                  />
+                </div>
+              )}
               {out && (
                 <div className="pointer-events-none absolute bottom-16 left-3 z-10">
                   <ShowCard mode={mode} setMode={setShowMode} valueLabels={valueLabels} setValueLabels={setValueLabels} contours={contoursOn} setContours={setContoursOn} contourWhat={placement.kind === 'local' ? null : contourWhat} busy={showBusy} />
@@ -1790,17 +1921,37 @@ export default function EpanetPage() {
                 out={out}
                 baseModel={cmp?.model ?? null}
                 baseOut={cmpOut}
+                text={loaded.text}
                 us={us}
                 flowUnit={flowUnit}
-                lowLimit={DEFAULT_LIMITS(us).lowPressure}
+                lowLimit={scenLim.low}
+                results={scenResults}
+                checked={scenChecked}
+                runningAll={runningAll}
+                onCheck={setScenChecked}
+                onRunAll={runAll}
                 onActive={switchScenario}
                 onCompare={(c) => setScen({ ...scen, compare: c })}
                 onNew={newScenario}
                 onRename={(id, name) => setScen({ ...scen, items: scen.items.map((i) => (i.id === id ? { ...i, name } : i)) })}
                 onDelete={(id) => {
-                  if (id === scen.active) switchScenario(scen.items[0].id)
-                  setScen((x) => (x ? { ...x, items: x.items.filter((i) => i.id !== id), compare: x.compare === id ? null : x.compare, active: x.active === id ? x.items[0].id : x.active } : x))
+                  const gone = descendants(scen, id)
+                  if (gone.has(scen.active)) switchScenario(scen.items[0].id)
+                  setScenChecked((c) => c.filter((x) => !gone.has(x)))
+                  setScen((x) => (x ? { ...x, items: x.items.filter((i) => !gone.has(i.id)), compare: x.compare && gone.has(x.compare) ? null : x.compare, active: gone.has(x.active) ? x.items[0].id : x.active } : x))
                 }}
+                onUpdate={updateScenario}
+                onNotes={(id, notes) => setScen({ ...scen, items: scen.items.map((i) => (i.id === id ? { ...i, notes: notes || undefined } : i)) })}
+                onLock={(id, locked) => {
+                  setScen({ ...scen, items: scen.items.map((i) => (i.id === id ? { ...i, locked: locked || undefined } : i)) })
+                  if (locked && id === scen.active) setEditing(false)
+                }}
+                onMakeBase={(id) => {
+                  const l = loadedRef.current
+                  setScen(makeBase({ ...scen, items: scen.items.map((i) => (i.id === scen.active && l ? { ...i, text: l.text } : i)) }, id))
+                }}
+                onSaveInp={(id) => download(`${loaded.name.replace(/\.inp$/i, '')}-${(scen.items.find((i) => i.id === id)?.name ?? id).replace(/[^\w-]+/g, '_')}.inp`, scenText(id), 'text/plain')}
+                onLink={(id) => void shareScenario(id)}
               />
             ) : (
               <Summary loaded={loaded} out={out} run={run} us={us} flowUnit={flowUnit} onRun={() => void runModel(loaded.text)} />
