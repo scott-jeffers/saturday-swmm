@@ -38,6 +38,7 @@ import { loadScenarios, saveScenarios } from './store'
 import { DEFAULT_LIMITS } from './analysis'
 import { FirePanel, fireScale, type FireRun } from './firePanel'
 import { CritPanel, type CritState, type Overlay } from './critPanel'
+import { OpsPanel, type OpsTab } from './opsPanel'
 import type { EditClick } from './EpanetMap'
 import { EPANET_EXAMPLES, looksLikeEpanet, takeEpanetExample, takeHandedOff } from './entry'
 import net1 from './examples/Net1.inp?raw'
@@ -154,6 +155,7 @@ export default function EpanetPage() {
   const [fireOpen, setFireOpen] = useState(false)
   const [fire, setFire] = useState<FireRun | null>(null)
   const [crit, setCrit] = useState<CritState | null>(null)
+  const [ops, setOps] = useState<OpsTab | null>(null)
   const [overlay, setOverlay] = useState<Overlay>(null)
   const [cmp, setCmp] = useState<{ text: string; model: EpModel; out: EpanetOut | null } | null>(null)
   const lastPipe = useRef<{ Diameter?: number; Roughness?: number }>({})
@@ -560,6 +562,7 @@ export default function EpanetPage() {
   useEffect(() => setFire(null), [loaded?.text])
   useEffect(() => {
     setCrit(null)
+    setOps(null)
     setOverlay(null)
   }, [loaded?.text])
   // Esc cancels a link being drawn; leaving edit mode drops it.
@@ -731,11 +734,18 @@ export default function EpanetPage() {
     setTool(null)
     if (t === 'fire') {
       setCrit(null)
+      setOps(null)
       setFireOpen(true)
       setSelected(null)
     } else if (t === 'critical') {
       setFireOpen(false)
+      setOps(null)
       setCrit({ mode: 'all' })
+      setSelected(null)
+    } else if (t === 'ops') {
+      setFireOpen(false)
+      setCrit(null)
+      setOps('tanks')
       setSelected(null)
     } else if (t === 'place') setPlaceOpen(true)
     else if (t === 'record') void toggleRecording()
@@ -1146,6 +1156,7 @@ export default function EpanetPage() {
                   selected.kind === 'link' && out && loaded.model.links.get(selected.id)?.kind === 'pipe'
                     ? () => {
                         setFireOpen(false)
+                        setOps(null)
                         setCrit({ mode: 'break', pipe: selected.id })
                         setSelected(null)
                         setView('map')
@@ -1163,6 +1174,21 @@ export default function EpanetPage() {
                       }
                     : undefined
                 }
+              />
+            ) : ops && out ? (
+              <OpsPanel
+                tab={ops}
+                setTab={setOps}
+                model={loaded.model}
+                text={loaded.text}
+                out={out}
+                us={us}
+                setOverlay={setOverlay}
+                onPick={(s) => goTo(s)}
+                onClose={() => {
+                  setOps(null)
+                  setOverlay(null)
+                }}
               />
             ) : crit && out ? (
               <CritPanel

@@ -27,6 +27,15 @@ export const STATUS_TEXT = ['Closed (head too high)', 'Temporarily closed', 'Clo
 
 export class EpanetOutError extends Error {}
 
+/**
+ * One pump's energy over the run, from the results file. kWh per 1,000 ft³
+ * pumped for US models (EPANET writes kWh per million gallons), kWh/m³ else.
+ */
+export type PumpEnergy = { id: string; utilization: number; efficiency: number; kwhPerVolume: number; avgKw: number; peakKw: number; costPerDay: number }
+
+/** kWh per million gallons → kWh per 1,000 ft³. */
+const MGAL_TO_KFT3 = 1000 / 133680.556
+
 export class EpanetOut {
   readonly nNodes: number
   readonly nTanks: number
@@ -45,6 +54,8 @@ export class EpanetOut {
   readonly nodeIds: string[] = []
   readonly linkIds: string[] = []
   readonly warnings: boolean
+  readonly pumps: PumpEnergy[] = []
+  readonly demandCharge: number
   private readonly f: Float32Array
   private readonly start: number
   private readonly perPeriod: number
@@ -75,7 +86,20 @@ export class EpanetOut {
     for (let k = 0; k < this.nNodes; k++, o += ID) this.nodeIds.push(str(o, ID))
     for (let k = 0; k < this.nLinks; k++, o += ID) this.linkIds.push(str(o, ID))
     o += 4 * (3 * this.nLinks + 2 * this.nTanks + this.nNodes + 2 * this.nLinks)
-    o += 28 * this.nPumps + 4
+    for (let k = 0; k < this.nPumps; k++, o += 28) {
+      const fl = (n: number) => dv.getFloat32(o + 4 + 4 * n, true)
+      this.pumps.push({
+        id: this.linkIds[i(o) - 1] ?? String(i(o)),
+        utilization: fl(0),
+        efficiency: fl(1),
+        kwhPerVolume: this.us ? fl(2) * MGAL_TO_KFT3 : fl(2),
+        avgKw: fl(3),
+        peakKw: fl(4),
+        costPerDay: fl(5),
+      })
+    }
+    this.demandCharge = dv.getFloat32(o, true)
+    o += 4
     this.start = o
     this.perPeriod = 4 * this.nNodes + 8 * this.nLinks
     this.periods = i(end - 12)

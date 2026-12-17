@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: tanks, pumps and water age**
+- Tools → Tanks, pumps and water age. Tanks: level over the run against the min and max lines, how much of the range each cycles, when it empties or fills, and whether it ends lower than it started. Pumps: hours on, starts, efficiency, average and peak kW, kWh a day and kWh per 1,000 ft³ pumped, and cost when the model has an energy price; CSV.
+- Water age or the share of water from any tank or reservoir: runs a copy of the model for a chosen number of days (7 by default, your model isn't changed) and colours each junction by its last-day average. Oldest first, with junctions that have no water moving through them listed apart. Exton's 7-day age run takes about 3 s.
+
 **EPANET viewer: main breaks and criticality**
 - Main break here (pipe inspector): the pipe is shut back to the nearest tees (EPANET files have no isolation valves), the network is re-solved at the chosen hour (peak demand by default), and the map shows junctions left without water in red and below 35 psi in amber, with the demand affected in cfs.
 - Tools → Criticality of every pipe: every segment between tees is broken in turn (Exton's 254 in about 5 s), the map colours each pipe by the demand its break affects, and the list ranks them most critical first with a CSV. Click a row to see that break.
