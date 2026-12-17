@@ -40,6 +40,8 @@ import { FirePanel, fireScale, type FireRun } from './firePanel'
 import { CritPanel, type CritState, type Overlay } from './critPanel'
 import { OpsPanel, type OpsTab } from './opsPanel'
 import { BuildDialog, type BuildMode } from './buildDialog'
+import { CalibPanel } from './calibPanel'
+import type { CalVar } from './calibration'
 import type { EditClick } from './EpanetMap'
 import { EPANET_EXAMPLES, looksLikeEpanet, takeEpanetExample, takeHandedOff } from './entry'
 import net1 from './examples/Net1.inp?raw'
@@ -158,6 +160,8 @@ export default function EpanetPage() {
   const [crit, setCrit] = useState<CritState | null>(null)
   const [ops, setOps] = useState<OpsTab | null>(null)
   const [building, setBuilding] = useState<BuildMode | null>(null)
+  const [calib, setCalib] = useState(false)
+  const [calSource, setCalSource] = useState<{ name: string; text: string; fallback: CalVar } | null>(null)
   const [overlay, setOverlay] = useState<Overlay>(null)
   const [cmp, setCmp] = useState<{ text: string; model: EpModel; out: EpanetOut | null } | null>(null)
   const lastPipe = useRef<{ Diameter?: number; Roughness?: number }>({})
@@ -207,6 +211,8 @@ export default function EpanetPage() {
       setPeriod(0)
       setPlaying(false)
       setNotice(null)
+      setCalib(false)
+      setCalSource(null)
       const b = bounds(model)
       const pl: Placement = crs?.startsWith('EPSG:') ? { kind: 'epsg', code: crs } : crs === 'local' ? { kind: 'local' } : looksLikeLngLat(b) ? { kind: 'lnglat' } : { kind: 'local' }
       setPlacement(pl)
@@ -735,6 +741,7 @@ export default function EpanetPage() {
     }
     setTool(null)
     if (t === 'fire') {
+      setCalib(false)
       setCrit(null)
       setOps(null)
       setFireOpen(true)
@@ -742,12 +749,20 @@ export default function EpanetPage() {
     } else if (t === 'critical') {
       setFireOpen(false)
       setOps(null)
+      setCalib(false)
       setCrit({ mode: 'all' })
       setSelected(null)
     } else if (t === 'import' || t === 'streets') {
       if (placement.kind === 'local') setNotice('Give the model a coordinate system first (Model setup), so new pipes land in the right place.')
       else setBuilding(t === 'import' ? 'file' : 'streets')
+    } else if (t === 'calibrate') {
+      setFireOpen(false)
+      setCrit(null)
+      setOps(null)
+      setCalib(true)
+      setSelected(null)
     } else if (t === 'ops') {
+      setCalib(false)
       setFireOpen(false)
       setCrit(null)
       setOps('tanks')
@@ -1162,6 +1177,7 @@ export default function EpanetPage() {
                     ? () => {
                         setFireOpen(false)
                         setOps(null)
+                        setCalib(false)
                         setCrit({ mode: 'break', pipe: selected.id })
                         setSelected(null)
                         setView('map')
@@ -1179,6 +1195,25 @@ export default function EpanetPage() {
                       }
                     : undefined
                 }
+              />
+            ) : calib && out ? (
+              <CalibPanel
+                model={loaded.model}
+                text={loaded.text}
+                out={out}
+                us={us}
+                flowUnit={flowUnit}
+                source={calSource}
+                setSource={setCalSource}
+                setOverlay={setOverlay}
+                onApply={(t, note) => {
+                  if (commit({ text: t })) setNotice(note)
+                }}
+                onPick={(s) => goTo(s)}
+                onClose={() => {
+                  setCalib(false)
+                  setOverlay(null)
+                }}
               />
             ) : ops && out ? (
               <OpsPanel

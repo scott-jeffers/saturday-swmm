@@ -134,6 +134,7 @@ export type EditClick = { lngLat: [number, number]; node: string | null; link: s
 
 function colorExpr(c: Coloring | null, fallback: maplibregl.ExpressionSpecification): maplibregl.ExpressionSpecification {
   if (!c) return fallback
+  if (c.missing) fallback = ['literal', c.missing] as unknown as maplibregl.ExpressionSpecification
   const has = ['==', ['typeof', ['feature-state', 'v']], 'number']
   const val = c.abs ? ['abs', ['feature-state', 'v']] : ['feature-state', 'v']
   const s = c.scale
