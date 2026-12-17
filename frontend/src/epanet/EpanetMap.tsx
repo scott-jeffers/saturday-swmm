@@ -460,8 +460,10 @@ export function EpanetMap(p: Props) {
     const m = map.current
     if (!m || !ready.current) return
     const { nodeValues, linkValues, nodeOrder, linkOrder } = latest.current
-    for (let i = 0; i < nodeOrder.length; i++) m.setFeatureState({ source: 'ep-n', id: i }, { v: nodeValues ? nodeValues[i] : null })
-    for (let i = 0; i < linkOrder.length; i++) m.setFeatureState({ source: 'ep-l', id: i }, { v: linkValues ? linkValues[i] : null })
+    // NaN (no value for this element, e.g. a tank in fire flow) draws in its kind's colour.
+    const val = (x: number | undefined) => (x != null && Number.isFinite(x) ? x : null)
+    for (let i = 0; i < nodeOrder.length; i++) m.setFeatureState({ source: 'ep-n', id: i }, { v: nodeValues ? val(nodeValues[i]) : null })
+    for (let i = 0; i < linkOrder.length; i++) m.setFeatureState({ source: 'ep-l', id: i }, { v: linkValues ? val(linkValues[i]) : null })
   }
   function applyVisible() {
     const m = map.current

@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: fire flow**
+- Tools → Fire flow at every junction: give the flow needed (cfs) and the residual pressure (20 psi), pick the hour (peak demand by default), and every junction is tested in a few seconds (Exton's 296 in about 5 s, several engines side by side).
+- Each hydrant's available flow keeps every junction at or above the residual (the hydrant flow-test relation from one static and one test solve, with tank levels and demands as at that hour). The map colours junctions short of the target in reds; the list shows the lowest first and which junction limits each, with a CSV.
+
 **EPANET viewer: scenarios and compare**
 - Scenarios: copy the model as a named scenario (2040 growth, a main break…), edit it, and switch between them from the header. Kept per model in this browser.
 - Compare any two: the map colours the change (this scenario minus the other, reds down, blues up, grey within 1 psi), and a Compare panel lists what changed in the inputs (e.g. "Base demand ×1.25 at 3 junctions", "Pipe 111: initial status Open → Closed") and in the results (junctions below 35 psi, lowest pressure, negative pressures, whether a tank empties, peak demand).
