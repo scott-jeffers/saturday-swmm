@@ -42,11 +42,13 @@ import { AttrEditor, EditBar, namesIn, TOOL_HINT, type EditTool } from './editin
 import { SetupDialog } from './setupDialog'
 import { SaveMenu, VersionsDialog, type SaveAction } from './saveMenu'
 import { addVersion, baseName, canPickFiles, loadVersions, pickOpen, pickSave, projectText, readProject, restoreProject, writeHandle, type FileHandle } from './saving'
-import { MAX_LINK, readShare, shareHash } from './share'
+import { MAX_LINK, readShare, readShareExtras, shareHash, shareHashWith, type ShareExtras, type ShareScenarios, type ShareView } from './share'
+import { SharePanel, type ShareOptions } from './sharePanel'
 import { differenceRange, differences, inputChanges, newScenarioId, type ScenarioSet } from './scenarios'
 import { ComparePanel, CompareManyCard, ScenarioPicker, type ScenarioResult } from './scenarioPanel'
-import { loadKv, loadScenarios, saveScenarios } from './store'
-import { descendants, makeBase, scenarioNumbers, updateFromParent, type TreeScenario } from './scenarioTree'
+import { ReportView } from './reportView'
+import { loadKv, loadScenarios, saveKv, saveScenarios } from './store'
+import { applyPatch, compareRows, descendants, makeBase, patchOf, scenarioNumbers, updateFromParent, type TreeScenario } from './scenarioTree'
 import { limitsKey, type SavedLimits } from './problems'
 import { DEFAULT_LIMITS } from './analysis'
 import { FirePanel, fireScale, type FireRun } from './firePanel'
@@ -184,6 +186,11 @@ export default function EpanetPage() {
   const lastOutBuf = useRef<ArrayBuffer | null>(null)
   const [versionsOpen, setVersionsOpen] = useState(false)
   const [versionCount, setVersionCount] = useState(0)
+  // Sharing: the popover, and what a link asked for (read only, embedded, a view to show once results are in).
+  const [shareOpen, setShareOpen] = useState(false)
+  const [readOnly, setReadOnly] = useState(false)
+  const [embed, setEmbed] = useState(false)
+  const pendingView = useRef<ShareView | null>(null)
   // Numbers for the scenario compare table, keyed by .inp text.
   const [scenResults, setScenResults] = useState<Map<string, ScenarioResult>>(() => new Map())
   const [scenChecked, setScenChecked] = useState<string[]>([])
@@ -329,14 +336,20 @@ export default function EpanetPage() {
       return
     }
     if (location.search) {
-      void readShare(location.search)
-        .then((sh) => {
+      const search = location.search
+      void readShare(search)
+        .then(async (sh) => {
           if (!sh) return
           navigate('/epanet', { replace: true })
           const e = EXAMPLES.find((x) => x.key === sh.example)
-          if (e) void openModel(e.name, e.text, null, sh.crs, e.key)
-          else if (sh.inp) void openModel(nameFrom(sh.inp), sh.inp, null, sh.crs)
-          else setNotice('This share link names an example this version doesn’t have.')
+          const x = await readShareExtras(search)
+          const text = e ? e.text : sh.inp
+          if (!text) return setNotice('This share link names an example this version doesn’t have.')
+          const name = e ? e.name : nameFrom(text)
+          await restoreShared(name, text, x)
+          if (e) await openModel(e.name, e.text, null, sh.crs, e.key)
+          else await openModel(name, text, null, sh.crs)
+          applyShared(x)
         })
         .catch(() => setNotice('This share link is damaged: it may have been cut short when it was sent.'))
       return
@@ -516,6 +529,10 @@ export default function EpanetPage() {
     if (r.text === l.text) return false
     if (activeLocked) {
       setNotice('This scenario is locked. Unlock it in Scenarios to change it.')
+      return false
+    }
+    if (readOnly) {
+      setNotice('This link opened the model read only.')
       return false
     }
     setPast((p) => [...p.slice(-99), l.text])
@@ -826,26 +843,95 @@ export default function EpanetPage() {
     return () => window.clearTimeout(t)
   }, [toast])
 
-  const share = async () => {
-    const l = loadedRef.current
-    if (!l) return
-    const hash = await shareHash(l.example ? { example: l.example, crs: placement.kind === 'epsg' ? placement.code : null } : { inp: l.text, crs: placement.kind === 'epsg' ? placement.code : null })
-    const url = `${window.location.origin}${window.location.pathname}${hash}`
-    if (url.length > MAX_LINK) {
-      setNotice(`This model is too big for a link (${Math.round(url.length / 1000)} KB). Use Save .inp and send the file instead.`)
-      return
-    }
-    try {
-      await navigator.clipboard.writeText(url)
-      setToast(l.example ? 'Link copied. It opens this example.' : 'Link copied. The whole model is in the link: anyone who opens it gets this version.')
-    } catch {
-      window.prompt('Copy this link', url)
-    }
-  }
   const downloadInp = () => {
     const l = loadedRef.current
     if (!l) return
     download(l.name.replace(/\.inp$/i, '') + '.inp', l.text, 'text/plain')
+  }
+
+  // Share links: what they carry beyond the model.
+  const restoreShared = async (name: string, text: string, x: ShareExtras) => {
+    if (x.scenarios && x.scenarios.items.length > 1) {
+      const texts = x.scenarios.items.map((it) => applyPatch(text, it.patch))
+      const ids = texts.map((_, i) => (i === 0 ? 'base' : `s${i}`))
+      const items: TreeScenario[] = x.scenarios.items.map((it, i) => ({
+        id: ids[i],
+        name: it.name,
+        text: texts[i],
+        ...(i > 0 ? { parent: ids[it.parent ?? 0] ?? 'base', base: texts[it.parent ?? 0] ?? texts[0] } : {}),
+        ...(it.notes ? { notes: it.notes } : {}),
+      }))
+      // The link's model is the one that opens, so it is the active scenario.
+      const at = Math.max(0, texts.findIndex((t) => t === text))
+      await saveScenarios(name, { items, active: ids[at], compare: null })
+    }
+    for (const [k, v] of Object.entries(x.kv ?? {})) if (['graphs', 'profiles', 'problem-limits'].includes(k)) await saveKv(`${k}:${name}`, v)
+  }
+  const applyShared = (x: ShareExtras) => {
+    setReadOnly(Boolean(x.readOnly))
+    setEmbed(Boolean(x.embed))
+    if (x.scenarios && x.scenarios.items.length > 1 && !x.embed) setScenOpen(true)
+    const v = x.view
+    if (!v) return
+    if (v.t && VIEWS.some((w) => w.id === v.t)) setView(v.t as View)
+    if (v.n && (v.n === 'none' || (NODE_VARS as string[]).includes(v.n))) setNodeVar(v.n as NodeVar | 'none')
+    if (v.l && (v.l === 'none' || (LINK_VARS as string[]).includes(v.l))) setLinkVar(v.l as LinkVar | 'none')
+    if (v.pf) setProfFrom(v.pf)
+    if (v.pt) setProfTo(v.pt)
+    if (v.s) {
+      const k = splitKey(v.s)
+      setSelected({ kind: k.kind, id: k.id })
+    }
+    pendingView.current = v
+  }
+  // The time and map position wait for the results and the map.
+  useEffect(() => {
+    const v = pendingView.current
+    if (!v || !out || !mapObj) return
+    pendingView.current = null
+    if (typeof v.p === 'number') setPeriod(Math.max(0, Math.min(out.periods - 1, v.p)))
+    if (v.c && typeof v.z === 'number') window.setTimeout(() => mapObj.jumpTo({ center: v.c!, zoom: v.z! }), 300)
+  }, [out, mapObj])
+  const buildLink = async (o: ShareOptions, asEmbed: boolean): Promise<string> => {
+    const l = loadedRef.current
+    if (!l) return ''
+    const crs = placement.kind === 'epsg' ? placement.code : null
+    const x: ShareExtras = { readOnly: o.readOnly, embed: asEmbed }
+    if (o.view) {
+      const v: ShareView = { t: view, p: period, n: nodeVar, l: linkVar }
+      if (selected) v.s = selKey(selected.kind, selected.id)
+      if (view === 'profile' && profFrom && profTo) [v.pf, v.pt] = [profFrom, profTo]
+      if (mapObj) {
+        const c = mapObj.getCenter()
+        v.c = [Number(c.lng.toFixed(6)), Number(c.lat.toFixed(6))]
+        v.z = Number(mapObj.getZoom().toFixed(2))
+      }
+      x.view = v
+    }
+    if (o.scenarios && scen && scen.items.length > 1) {
+      const items = scen.items as TreeScenario[]
+      const textOf = (it: TreeScenario) => (it.id === scen.active ? l.text : it.text)
+      const sc: ShareScenarios = {
+        active: items.findIndex((i) => i.id === scen.active),
+        items: items.map((it) => ({
+          name: it.name,
+          ...(it.parent ? { parent: Math.max(0, items.findIndex((p) => p.id === it.parent)) } : {}),
+          ...(it.notes ? { notes: it.notes } : {}),
+          patch: patchOf(l.text, textOf(it)),
+        })),
+      }
+      x.scenarios = sc
+    }
+    if (o.saved) {
+      const kv: Record<string, unknown> = {}
+      for (const k of ['graphs', 'profiles', 'problem-limits']) {
+        const v = await loadKv<unknown>(`${k}:${l.name}`)
+        if (v != null) kv[k] = v
+      }
+      x.kv = kv
+    }
+    const hash = await shareHashWith(l.example ? { example: l.example, crs } : { inp: l.text, crs }, x)
+    return `${window.location.origin}${window.location.pathname}${hash}`
   }
 
   // Save menu.
@@ -958,6 +1044,13 @@ export default function EpanetPage() {
   // Scenario tree actions.
   const scenText = (id: string) => (scen && id === scen.active ? (loadedRef.current?.text ?? '') : (scen?.items.find((i) => i.id === id)?.text ?? ''))
   const scenLim = scenLimits ?? { low: DEFAULT_LIMITS(us).lowPressure, high: DEFAULT_LIMITS(us).highPressure }
+  const reportScenarios = (() => {
+    if (!scen || scen.items.length < 2) return null
+    const have = scen.items.map((i) => ({ name: i.name, r: scenResults.get(scenText(i.id)) })).filter((x) => x.r && x.r !== 'running' && x.r !== 'error')
+    if (have.length < 2) return null
+    const nums = have.map((x) => x.r as Exclude<ScenarioResult, 'running' | 'error'>)
+    return { names: have.map((x) => x.name), rows: compareRows(nums, { p: out?.pressureUnit ?? 'psi', v: us ? 'ft/s' : 'm/s', l: us ? 'ft' : 'm', q: out?.flowUnit ?? 'cfs' }, scenLim.low, scenLim.high) }
+  })()
   const runAll = () => {
     const l = loadedRef.current
     if (!scen || !l) return
@@ -1473,18 +1566,31 @@ export default function EpanetPage() {
               ))}
             </span>
           )}
-          {loaded && (
+          {loaded && embed && (
+            <a href={window.location.href.split('#')[0] + '#/epanet'} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center rounded-md px-2 text-[13px] text-accent hover:underline">
+              Open in Saturday-SWMM
+            </a>
+          )}
+          {loaded && !embed && (
             <>
+              {readOnly ? (
+                <Button variant="outline" onClick={() => setReadOnly(false)} title="The link opened this read only. Edit your own copy here.">
+                  <Pencil className="h-4 w-4" /> Edit a copy
+                </Button>
+              ) : (
               <Button variant={editing ? 'primary' : 'outline'} onClick={() => setEditing((e) => !e)} aria-pressed={editing} disabled={activeLocked && !editing} title={activeLocked ? 'This scenario is locked' : undefined}>
                 <Pencil className="h-4 w-4" /> Edit
               </Button>
+              )}
               {scen && scen.items.length > 1 && <ScenarioPicker set={scen} onActive={switchScenario} onCompare={(c) => setScen({ ...scen, compare: c })} />}
               <Button variant={scenOpen ? 'primary' : 'ghost'} onClick={() => setScenOpen((o) => !o)} aria-pressed={scenOpen} title="Scenarios and compare">
                 <GitBranch className="h-4 w-4" /> Scenarios
               </Button>
-              <Button variant="ghost" onClick={() => setSetupOpen(true)}>
-                <Settings2 className="h-4 w-4" /> Model setup
-              </Button>
+              {!readOnly && (
+                <Button variant="ghost" onClick={() => setSetupOpen(true)}>
+                  <Settings2 className="h-4 w-4" /> Model setup
+                </Button>
+              )}
               <SaveMenu
                 name={loaded.name}
                 dirty={dirtyCount}
@@ -1494,19 +1600,34 @@ export default function EpanetPage() {
                 versions={versionCount}
                 onAction={(a) => void onSave(a)}
               />
-              <Button variant="ghost" onClick={() => void share()} title="Copy a link that opens this model">
-                <Share2 className="h-4 w-4" /> Share
-              </Button>
+              <div className="relative">
+                <Button variant={shareOpen ? 'primary' : 'ghost'} onClick={() => setShareOpen((x) => !x)} aria-expanded={shareOpen} title="A link that opens this model">
+                  <Share2 className="h-4 w-4" /> Share
+                </Button>
+                {shareOpen && (
+                  <SharePanel
+                    build={buildLink}
+                    canModel={{ edited: !loaded.example, example: Boolean(loaded.example) }}
+                    view={`${VIEWS.find((w) => w.id === view)?.label ?? 'Map'}${out ? ` at ${clock(out.time(period))} h` : ''}${selected ? `, ${selected.id} selected` : ''}, colours and map position`}
+                    scenarios={scen && scen.items.length > 1 ? `${scen.items.length} scenarios, each as its changes` : null}
+                    saved="saved graphs and profiles, and the Problems limits"
+                    onCopied={(w) => setToast(w)}
+                    onClose={() => setShareOpen(false)}
+                  />
+                )}
+              </div>
             </>
           )}
-          {loaded && rpt && (
+          {loaded && out && (
             <Button variant="ghost" onClick={() => setShowReport(true)}>
               <FileText className="h-4 w-4" /> Report
             </Button>
           )}
-          <Button variant="outline" onClick={() => void chooseFiles()}>
-            <FolderOpen className="h-4 w-4" /> Open
-          </Button>
+          {!embed && (
+            <Button variant="outline" onClick={() => void chooseFiles()}>
+              <FolderOpen className="h-4 w-4" /> Open
+            </Button>
+          )}
         </span>
         <input
           ref={input}
@@ -2254,18 +2375,23 @@ export default function EpanetPage() {
           }}
         />
       )}
-      {showReport && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6" onClick={() => setShowReport(false)}>
-          <div className="flex max-h-full w-full max-w-4xl flex-col rounded-xl border border-border bg-elevated shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center border-b border-border px-4 py-2">
-              <span className="text-[13px] font-semibold">EPANET report</span>
-              <button type="button" className="ml-auto text-muted hover:text-fg" onClick={() => setShowReport(false)} aria-label="Close report">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <pre className="m-0 overflow-auto p-4 font-mono text-[11.5px] leading-snug text-fg-soft">{rpt}</pre>
-          </div>
-        </div>
+      {showReport && loaded && out && (
+        <ReportView
+          model={loaded.model}
+          text={loaded.text}
+          out={out}
+          rpt={rpt}
+          name={loaded.name}
+          seconds={run.status === 'done' ? run.seconds : null}
+          scenarios={reportScenarios}
+          onPick={(s, p) => {
+            setShowReport(false)
+            setPeriod(p)
+            setView('map')
+            goTo(s)
+          }}
+          onClose={() => setShowReport(false)}
+        />
       )}
     </div>
   )

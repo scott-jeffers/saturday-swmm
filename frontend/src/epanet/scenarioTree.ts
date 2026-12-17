@@ -131,28 +131,36 @@ function groupLines(text: string): Groups {
 
 const sameGroup = (a?: string[], b?: string[]) => (a ?? []).join('\n') === (b ?? []).join('\n')
 
-/**
- * The child's own changes (base → child) applied onto the parent's new text.
- * Where the parent changed the same thing, the child's version wins
- * (`overridden` counts those).
- */
-export function rebase(base: string, child: string, parent: string): { text: string; applied: number; overridden: number } {
+/** A child's own changes from its base, by key: the lines it has now, or null where it removed them. */
+export type Patch = [string, string[] | null][]
+
+export function patchOf(base: string, child: string): Patch {
   const B = groupLines(base)
   const C = groupLines(child)
+  const out: Patch = []
+  for (const k of new Set([...B.order, ...C.order])) if (!sameGroup(B.groups.get(k), C.groups.get(k))) out.push([k, C.groups.get(k) ?? null])
+  return out
+}
+
+/** `parent` with a patch's lines put in place of (or beside) its own. */
+export function applyPatch(parent: string, patch: Patch): string {
+  if (!patch.length) return parent
   const P = groupLines(parent)
-  const changed = new Set<string>()
-  for (const k of new Set([...B.order, ...C.order])) if (!sameGroup(B.groups.get(k), C.groups.get(k))) changed.add(k)
-  let overridden = 0
-  for (const k of changed) if (!sameGroup(B.groups.get(k), P.groups.get(k)) && !sameGroup(C.groups.get(k), P.groups.get(k))) overridden++
-  if (!changed.size) return { text: parent, applied: 0, overridden: 0 }
+  const C = new Map(patch)
+  const order = patch.map(([k]) => k)
+  const secs: string[] = []
+  for (const k of order) {
+    const s = k.slice(0, k.indexOf('|'))
+    if (!secs.includes(s)) secs.push(s)
+  }
   const lines = parent.split(/\r?\n/)
   const out: string[] = []
   const done = new Set<string>()
-  const pending = (sec: string) => [...changed].filter((k) => k.startsWith(`${sec}|`) && !done.has(k) && !P.groups.has(k) && C.groups.has(k))
+  const pending = (sec: string) => order.filter((k) => k.startsWith(`${sec}|`) && !done.has(k) && !P.groups.has(k) && C.get(k))
   const flushAdded = (sec: string) => {
     if (!sec) return
     for (const k of pending(sec)) {
-      out.push(...C.groups.get(k)!)
+      out.push(...C.get(k)!)
       done.add(k)
     }
   }
@@ -169,7 +177,7 @@ export function rebase(base: string, child: string, parent: string): { text: str
       sec = head[1].toUpperCase()
       if (sec === 'END') {
         // Whole sections the parent doesn't have.
-        for (const s of C.sections) if (!P.sections.includes(s) && pending(s).length) (out.push(`[${s}]`), flushAdded(s), out.push(''))
+        for (const s of secs) if (!P.sections.includes(s) && pending(s).length) (out.push(`[${s}]`), flushAdded(s), out.push(''))
       }
       out.push(raw)
       continue
@@ -179,17 +187,32 @@ export function rebase(base: string, child: string, parent: string): { text: str
       continue
     }
     const key = `${sec}|${lineKey(sec, line)}`
-    if (!changed.has(key)) {
+    if (!C.has(key)) {
       out.push(raw)
       continue
     }
     if (done.has(key)) continue
     done.add(key)
-    out.push(...(C.groups.get(key) ?? []))
+    out.push(...(C.get(key) ?? []))
   }
   flushAdded(sec)
-  if (!P.sections.includes('END')) for (const s of C.sections) if (!P.sections.includes(s) && pending(s).length) (out.push(`[${s}]`), flushAdded(s))
-  return { text: out.join('\n'), applied: changed.size, overridden }
+  if (!P.sections.includes('END')) for (const s of secs) if (!P.sections.includes(s) && pending(s).length) (out.push(`[${s}]`), flushAdded(s))
+  return out.join('\n')
+}
+
+/**
+ * The child's own changes (base → child) applied onto the parent's new text.
+ * Where the parent changed the same thing, the child's version wins
+ * (`overridden` counts those).
+ */
+export function rebase(base: string, child: string, parent: string): { text: string; applied: number; overridden: number } {
+  const patch = patchOf(base, child)
+  if (!patch.length) return { text: parent, applied: 0, overridden: 0 }
+  const B = groupLines(base)
+  const P = groupLines(parent)
+  let overridden = 0
+  for (const [k, lines] of patch) if (!sameGroup(B.groups.get(k), P.groups.get(k)) && !sameGroup(lines ?? undefined, P.groups.get(k))) overridden++
+  return { text: applyPatch(parent, patch), applied: patch.length, overridden }
 }
 
 /** The set with `id` brought up to date with its parent (its children are then out of date in turn). */
