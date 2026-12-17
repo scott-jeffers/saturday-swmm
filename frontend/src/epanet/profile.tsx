@@ -11,7 +11,7 @@ import type { EpModel } from './inp'
 import { clock, type EpanetOut } from './out'
 import { fmt } from './colors'
 import { DEFAULT_LIMITS, download, profile, toCsv } from './analysis'
-import { callouts, pathVia, profileRows, segments, type Segment } from './profileData'
+import { callouts, pathVia, profileEnds, profileRows, type Segment, segments } from './profileData'
 import { loadKv, saveKv } from './store'
 
 const tick = { fontSize: 11, fill: 'var(--color-muted)' }
@@ -128,6 +128,19 @@ export function ProfileView(props: {
   const points = useMemo(() => (path ? profile(model, path, out, period) : []), [model, path, out, period])
   const segs = useMemo(() => (path ? segments(model, path, out, period) : []), [model, path, out, period])
   const notes = useMemo(() => callouts(model, segs, us), [model, segs, us])
+  // Open on something useful: the source to the lowest pressure over the run.
+  const ends = useMemo(() => profileEnds(model, out), [model, out])
+  const autoFor = useRef<EpModel | null>(null)
+  useEffect(() => {
+    if (from || to || autoFor.current === model || !out) return
+    autoFor.current = model
+    if (ends.source && ends.lowest && ends.source !== ends.lowest.id) {
+      props.setFrom(ends.source)
+      props.setTo(ends.lowest.id)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model, out, ends])
+  const quick = 'inline-flex h-7 items-center rounded-md px-2 text-[12.5px] text-accent-soft hover:bg-accent/10 disabled:opacity-40'
   const len = us ? 'ft' : 'm'
   const [strips, setStrips] = useState<Set<Strip>>(() => new Set(JSON.parse(localStorage.getItem('epanet-profile-strips') ?? '["pressure","size"]') as Strip[]))
   const [asTable, setAsTable] = useState(false)
@@ -162,9 +175,11 @@ export function ProfileView(props: {
   }, [out, period])
   const lowest = useMemo(() => {
     let lo = { id: '', v: Infinity }
+    // Not pump suction: its pressure comes from the supply level.
+    const suction = new Set([...model.links.values()].filter((l) => l.kind === 'pump').map((l) => l.from))
     for (const pt of points) {
       const v = pressureOf(pt.node)
-      if (v != null && model.nodes.get(pt.node)?.kind === 'junction' && v < lo.v) lo = { id: pt.node, v }
+      if (v != null && model.nodes.get(pt.node)?.kind === 'junction' && !suction.has(pt.node) && v < lo.v) lo = { id: pt.node, v }
     }
     return lo.id ? lo : null
   }, [points, pressureOf, model])
@@ -264,6 +279,22 @@ export function ProfileView(props: {
         <button type="button" onClick={() => props.setVia([...via, ''])} className="inline-flex h-7 items-center gap-1 rounded-md border border-border-strong px-2 text-[12.5px] hover:bg-fg/5">
           <Plus className="h-3.5 w-3.5" /> Via a node
         </button>
+        <span className="mx-0.5 h-5 w-px bg-border" />
+        <button type="button" className={quick} disabled={!ends.source || ends.source === from} onClick={() => ends.source && props.setFrom(ends.source)} title={ends.source ? `Start at ${ends.source}` : 'No reservoir or tank'}>
+          From the source
+        </button>
+        <button type="button" className={quick} disabled={!ends.tank || ends.tank === to} onClick={() => ends.tank && props.setTo(ends.tank)} title={ends.tank ? `End at tank ${ends.tank}` : 'No tank'}>
+          To the tank
+        </button>
+        <button
+          type="button"
+          className={quick}
+          disabled={!ends.lowest || ends.lowest.id === to}
+          onClick={() => ends.lowest && props.setTo(ends.lowest.id)}
+          title={ends.lowest ? (Number.isFinite(ends.lowest.v) ? `End at ${ends.lowest.id}: ${fmt(ends.lowest.v)} ${out?.pressureUnit ?? ''} at its lowest` : `End at ${ends.lowest.id}, the highest junction`) : ''}
+        >
+          To the lowest pressure
+        </button>
         <Menu label="Saved profiles" icon={<Bookmark className="h-3.5 w-3.5" />} testId="epanet-profile-saved">
           {(close) => (
             <>
@@ -361,7 +392,7 @@ export function ProfileView(props: {
       </div>
       {!from || !to ? (
         <div className="flex flex-1 items-center justify-center p-8 text-center text-[13px] text-muted">
-          Pick two nodes to see the hydraulic grade along the pipes between them. Use the crosshair buttons, or right-click a node on the map: Profile from here.
+          Pick two nodes to see the hydraulic grade along the pipes between them. Use the crosshair buttons, From the source and To the lowest pressure, or right-click a node on the map: Profile from here.
         </div>
       ) : !path ? (
         <div className="flex flex-1 items-center justify-center p-8 text-center text-[13px] text-muted">

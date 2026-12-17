@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseEpanet } from './inp'
-import { callouts, pathVia, segments } from './profileData'
+import { callouts, pathVia, profileEnds, segments } from './profileData'
 
 const m = parseEpanet(`[JUNCTIONS]
  J1 100 0
@@ -35,5 +35,23 @@ describe('Profile path', () => {
     expect(segs).toMatchObject([{ link: 'P1', kind: 'pipe', from: 'R1', to: 'J1', x0: 0, x1: 100, diameter: 8 }])
     const c = callouts(m, [{ link: 'PU1', kind: 'pump', from: 'J3', to: 'J2', x0: 0, x1: 10, diameter: null, velocity: null, headloss: null, flow: null, gain: 120 }], true)
     expect(c[0].text).toBe('Pump PU1 adds 120.0 ft')
+  })
+})
+
+describe('profileEnds', () => {
+  it('finds the source and the lowest pressure over the run', () => {
+    const out = {
+      nodeIds: ['J1', 'J2', 'J3', 'J4', 'R1'],
+      periods: 2,
+      values: (_k: 'node', _v: 'pressure', p: number) => (p === 0 ? [50, 40, 45, 60, 0] : [48, 42, 30, 55, 0]),
+    }
+    const e = profileEnds(m, out)
+    expect(e.source).toBe('R1')
+    expect(e.tank).toBeNull()
+    // J3 is PU1's suction side, so J2 is the lowest.
+    expect(e.lowest).toEqual({ id: 'J2', v: 40, period: 0 })
+  })
+  it('without results, picks the highest junction', () => {
+    expect(profileEnds(m, null).lowest?.id).toBe('J1')
   })
 })
