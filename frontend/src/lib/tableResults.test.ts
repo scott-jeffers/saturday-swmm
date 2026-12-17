@@ -78,7 +78,7 @@ describe('extraColumns volumes', () => {
     const t: RptTable[] = [
       { title: 'Node Flooding Summary', object: 'node', columns: ['Node', 'Hours Flooded', 'Total Flood Volume'], units: ['', '', '10^6 gal'], rows: [['J2', 0.25, 0.094]] },
     ]
-    const { cols, values } = extraColumns('junctions', features, t)
+    const { cols, values } = extraColumns('junctions', features, t, true)
     const col = cols.find((c) => c.label.toLowerCase().includes('flood volume'))!
     expect(col.unitText).toBe('ft³')
     expect(values.get('J2')?.[col.key]).toBe('12566')
