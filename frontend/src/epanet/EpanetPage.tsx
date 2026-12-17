@@ -43,7 +43,7 @@ import { AttrEditor, EditBar, namesIn, TOOL_HINT, type EditTool } from './editin
 import { SetupDialog } from './setupDialog'
 import { SaveMenu, VersionsDialog, type SaveAction } from './saveMenu'
 import { addVersion, baseName, canPickFiles, loadVersions, pickOpen, pickSave, projectText, readProject, restoreProject, writeHandle, type FileHandle } from './saving'
-import { MAX_LINK, readShare, readShareExtras, shareHash, shareHashWith, type ShareExtras, type ShareScenarios, type ShareView } from './share'
+import { layersForLink, MAX_LINK, mergeLayers, readShare, readShareExtras, shareHash, shareHashWith, type ShareExtras, type ShareScenarios, type ShareView } from './share'
 import { SharePanel, type ShareOptions } from './sharePanel'
 import { differenceRange, differences, inputChanges, newScenarioId, type ScenarioSet } from './scenarios'
 import { ComparePanel, CompareManyCard, ScenarioPicker, type ScenarioResult } from './scenarioPanel'
@@ -880,9 +880,14 @@ export default function EpanetPage() {
       }))
       // The link's model is the one that opens, so it is the active scenario.
       const at = Math.max(0, texts.findIndex((t) => t === text))
-      await saveScenarios(name, { items, active: ids[at], compare: null })
+      const cmp = x.scenarios.compare != null ? ids[x.scenarios.compare] : undefined
+      await saveScenarios(name, { items, active: ids[at], compare: cmp && cmp !== ids[at] ? cmp : null })
     }
     for (const [k, v] of Object.entries(x.kv ?? {})) if (['graphs', 'profiles', 'problem-limits'].includes(k)) await saveKv(`${k}:${name}`, v)
+    if (x.layers) {
+      const have = await loadExtras(name)
+      await saveExtras(name, { ...have, layers: mergeLayers(have.layers as Record<string, unknown>[], x.layers.layers), styles: { ...(have.styles ?? {}), ...((x.layers.styles ?? {}) as typeof have.styles) } })
+    }
   }
   const applyShared = (x: ShareExtras) => {
     setReadOnly(Boolean(x.readOnly))
@@ -894,6 +899,7 @@ export default function EpanetPage() {
     if (v.n && (v.n === 'none' || (NODE_VARS as string[]).includes(v.n))) setNodeVar(v.n as NodeVar | 'none')
     if (v.l && (v.l === 'none' || (LINK_VARS as string[]).includes(v.l))) setLinkVar(v.l as LinkVar | 'none')
     if (v.pf) setProfFrom(v.pf)
+    if (v.b && v.b in BASEMAP_CREDIT) setBasemap(v.b as Basemap)
     if (v.pt) setProfTo(v.pt)
     if (v.s) {
       const k = splitKey(v.s)
@@ -917,6 +923,7 @@ export default function EpanetPage() {
     if (o.view) {
       const v: ShareView = { t: view, p: period, n: nodeVar, l: linkVar }
       if (selected) v.s = selKey(selected.kind, selected.id)
+      if (basemap !== 'none') v.b = basemap
       if (view === 'profile' && profFrom && profTo) [v.pf, v.pt] = [profFrom, profTo]
       if (mapObj) {
         const c = mapObj.getCenter()
@@ -930,6 +937,7 @@ export default function EpanetPage() {
       const textOf = (it: TreeScenario) => (it.id === scen.active ? l.text : it.text)
       const sc: ShareScenarios = {
         active: items.findIndex((i) => i.id === scen.active),
+        ...(scen.compare && items.some((i) => i.id === scen.compare) ? { compare: items.findIndex((i) => i.id === scen.compare) } : {}),
         items: items.map((it) => ({
           name: it.name,
           ...(it.parent ? { parent: Math.max(0, items.findIndex((p) => p.id === it.parent)) } : {}),
@@ -946,6 +954,10 @@ export default function EpanetPage() {
         if (v != null) kv[k] = v
       }
       x.kv = kv
+    }
+    if (o.layers) {
+      const { layers } = layersForLink(extraLayers as unknown as Record<string, unknown>[])
+      x.layers = { layers, ...(Object.keys(kindStyle).length ? { styles: kindStyle as Record<string, unknown> } : {}) }
     }
     const hash = await shareHashWith(l.example ? { example: l.example, crs } : { inp: l.text, crs }, x)
     return `${window.location.origin}${window.location.pathname}${hash}`
@@ -1708,8 +1720,9 @@ export default function EpanetPage() {
                     build={buildLink}
                     canModel={{ edited: !loaded.example, example: Boolean(loaded.example) }}
                     view={`${VIEWS.find((w) => w.id === view)?.label ?? 'Map'}${out ? ` at ${clock(out.time(period))} h` : ''}${selected ? `, ${selected.id} selected` : ''}, colours and map position`}
-                    scenarios={scen && scen.items.length > 1 ? `${scen.items.length} scenarios, each as its changes` : null}
+                    scenarios={scen && scen.items.length > 1 ? `${scen.items.length} scenarios, each as its changes${scen.compare ? ', and the comparison' : ''}` : null}
                     saved="saved graphs and profiles, and the Problems limits"
+                    layers={extraLayers.length || Object.keys(kindStyle).length ? layersNote(extraLayers as unknown as Record<string, unknown>[], Object.keys(kindStyle).length) : null}
                     onCopied={(w) => setToast(w)}
                     onClose={() => setShareOpen(false)}
                   />
@@ -3020,4 +3033,11 @@ function divergingScale([lo, hi]: [number, number], still: number) {
   const a = Math.max(t * 1.0001, m * 0.25)
   const b = Math.max(a * 1.0001, m * 0.6)
   return { mode: 'classes' as const, edges: [-m, -b, -a, -t, t, a, b, m], colors: ['#b2182b', '#ef8a62', '#fddbc7', '#c8c8c8', '#d1e5f0', '#67a9cf', '#2166ac'] }
+}
+
+/** What "Added layers and styles" puts in a share link, in words. */
+function layersNote(layers: Record<string, unknown>[], styled: number): string {
+  const { layers: kept, left } = layersForLink(layers)
+  const parts = [kept.length ? `${kept.length} layer${kept.length === 1 ? '' : 's'} with their styles` : '', styled ? 'element styles' : ''].filter(Boolean)
+  return `${parts.join(' and ') || 'nothing yet'}${left.length ? `; ${left.join(', ')} too big for a link` : ''}`
 }

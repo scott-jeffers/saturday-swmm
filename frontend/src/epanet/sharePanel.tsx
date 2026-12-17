@@ -10,7 +10,7 @@ import { Button } from '../components/ui'
 import { cn } from '../lib/cn'
 import { MAX_LINK } from './share'
 
-export type ShareOptions = { model: boolean; view: boolean; scenarios: boolean; saved: boolean; readOnly: boolean }
+export type ShareOptions = { model: boolean; view: boolean; scenarios: boolean; saved: boolean; layers: boolean; readOnly: boolean }
 
 /** QR codes hold about 2,900 characters at the lowest error correction; phones read shorter ones far better. */
 export const QR_MAX = 1800
@@ -33,10 +33,12 @@ export function SharePanel(props: {
   view: string
   scenarios: string | null
   saved: string | null
+  /** Added layers and styles, described; null when there are none. */
+  layers: string | null
   onCopied: (what: string) => void
   onClose: () => void
 }) {
-  const [o, setO] = useState<ShareOptions>({ model: true, view: true, scenarios: Boolean(props.scenarios), saved: false, readOnly: false })
+  const [o, setO] = useState<ShareOptions>({ model: true, view: true, scenarios: Boolean(props.scenarios), saved: false, layers: Boolean(props.layers), readOnly: false })
   const [url, setUrl] = useState('')
   const [embedUrl, setEmbedUrl] = useState('')
   const [mode, setMode] = useState<'none' | 'qr' | 'embed'>('none')
@@ -152,6 +154,7 @@ export function SharePanel(props: {
       )}
       {check('view', 'This view', props.view)}
       {props.scenarios && check('scenarios', 'Scenarios', props.scenarios)}
+      {props.layers && check('layers', 'Added layers and styles', props.layers)}
       {props.saved && check('saved', 'Saved graphs and problem limits', props.saved)}
       {check('readOnly', 'Read only', 'no Edit or Model setup for whoever opens it')}
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-fg/[0.08]" aria-label="Link size">

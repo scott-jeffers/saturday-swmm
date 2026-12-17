@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseEpanet } from './inp'
 import { EPANET_EXAMPLES } from './entry'
-import { decodeInp, encodeInp, readShare, readShareExtras, shareHash, shareHashWith } from './share'
+import { decodeInp, encodeInp, layersForLink, mergeLayers, readShare, readShareExtras, shareHash, shareHashWith } from './share'
 import { applyPatch, patchOf } from './scenarioTree'
 
 /**
@@ -71,5 +71,30 @@ describe('EPANET share links', () => {
     for (const f of FROZEN) expect(await readShareExtras(f.hash.split('?')[1])).toEqual({ view: undefined, scenarios: undefined, kv: undefined, readOnly: false, embed: false })
     // A damaged extra is dropped, the link still opens.
     expect((await readShareExtras('ex=exton&v=1zbroken')).view).toBeUndefined()
+  })
+})
+
+describe('Share links carry added layers and the comparison', () => {
+  it('round-trips layers, styles, basemap and compare without touching the plain link', async () => {
+    const web = { id: 'w1', name: 'Parcels', type: 'tiles', visible: true, opacity: 0.6, web: { kind: 'xyz', url: 'https://tiles.example.org/{z}/{x}/{y}.png' }, data: { big: true } }
+    const small = { id: 'f1', name: 'Hydrants', type: 'vector', visible: true, style: { color: '#ff0000' }, data: { type: 'FeatureCollection', features: [] } }
+    const huge = { id: 'f2', name: 'Buildings', type: 'vector', data: { type: 'FeatureCollection', features: Array.from({ length: 4000 }, (_, i) => ({ type: 'Feature', properties: { i, pad: 'x'.repeat(40) }, geometry: null })) } }
+    const { layers, left } = layersForLink([web, small, huge])
+    expect(layers.map((l) => l.name)).toEqual(['Parcels', 'Hydrants'])
+    expect('data' in layers[0]).toBe(false)
+    expect(left).toEqual(['Buildings'])
+    const t = { example: 'exton' }
+    const hash = await shareHashWith(t, { layers: { layers, styles: { pipe: { color: '#000000' } } }, view: { b: 'light' }, scenarios: { active: 0, compare: 1, items: [{ name: 'Base', patch: [] }, { name: 'B', patch: [] }] } })
+    const x = await readShareExtras(hash.split('?')[1])
+    expect(x.layers?.layers.map((l) => l.name)).toEqual(['Parcels', 'Hydrants'])
+    expect(x.layers?.styles).toEqual({ pipe: { color: '#000000' } })
+    expect(x.view?.b).toBe('light')
+    expect(x.scenarios?.compare).toBe(1)
+    expect(await shareHashWith(t, { layers: { layers: [] } })).toBe(await shareHash(t))
+  })
+  it('merges a link’s layers without doubling ones already kept', () => {
+    const a = { name: 'Parcels', web: { url: 'https://a' } }
+    const b = { name: 'Hydrants' }
+    expect(mergeLayers([a], [a, b, { name: 'Hydrants' }]).map((l) => l.name)).toEqual(['Parcels', 'Hydrants'])
   })
 })
