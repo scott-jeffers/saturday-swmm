@@ -79,6 +79,8 @@ export function TableView(props: {
   onSelect?: (kind: 'node' | 'link', ids: string[]) => void
   /** Undo and redo of model edits (when the edit bar isn't open). */
   undo?: { canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void }
+  /** Open this element type's tab (seq changes to open it again). */
+  showKind?: { kind: string; seq: number } | null
 }) {
   const { model, out, period, flowFactor, flowUnit } = props
   const us = flowUnit === 'cfs'
@@ -88,7 +90,10 @@ export function TableView(props: {
     for (const l of model.links.values()) c[l.kind] = (c[l.kind] ?? 0) + 1
     return c
   }, [model])
-  const [kind, setKind] = useState<Kind>('junction')
+  const [kind, setKind] = useState<Kind>((props.showKind?.kind as Kind) ?? 'junction')
+  useEffect(() => {
+    if (props.showKind) setKind(props.showKind.kind as Kind)
+  }, [props.showKind])
   const [mode, setMode] = useState<StatMode>('now')
   const [idFilter, setIdFilter] = useState('')
   const [expr, setExpr] = useState('')
@@ -298,7 +303,11 @@ export function TableView(props: {
     const t = e.clipboardData.getData('text/plain')
     if (!/[\t\n]/.test(t.trim())) return // one value: let the input take it
     e.preventDefault()
-    const grid = t.replace(/\r/g, '').replace(/\n$/, '').split('\n').map((l) => l.split('\t'))
+    const grid = t
+      .replace(/\r/g, '')
+      .replace(/\n$/, '')
+      .split('\n')
+      .map((l) => l.split('\t'))
     const inputs = visibleCols.filter(({ c }) => c.role === 'input')
     const ci = inputs.findIndex(({ c }) => c.key === cell.key)
     const ri = shown.findIndex((r) => r.id === cell.id)
@@ -357,7 +366,9 @@ export function TableView(props: {
   const csv = () => {
     const head = visibleCols.map(({ c }) => (c.unit ? `${c.label} (${c.unit})` : c.label))
     const st = cols.findIndex((c) => c.key === 'r:status')
-    const body = shown.map((r) => visibleCols.map(({ i }) => (i === st && typeof r.vals[i] === 'number' ? (STATUS_TEXT[Math.round(r.vals[i] as number)] ?? r.vals[i]) : (r.vals[i] as string | number | null))))
+    const body = shown.map((r) =>
+      visibleCols.map(({ i }) => (i === st && typeof r.vals[i] === 'number' ? (STATUS_TEXT[Math.round(r.vals[i] as number)] ?? r.vals[i]) : (r.vals[i] as string | number | null))),
+    )
     const when = out ? (mode === 'now' ? `-${clock(out.time(period)).replace(':', 'h')}` : `-${mode}`) : ''
     download(`${props.name.replace(/\.inp$/i, '')}-${KIND_PLURAL[kind].toLowerCase()}${when}.csv`, toCsv([head, ...body]))
   }
@@ -450,7 +461,13 @@ export function TableView(props: {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-1.5">
-        <input value={idFilter} onChange={(e) => setIdFilter(e.target.value)} placeholder="Filter by ID" aria-label="Filter by ID" className="h-7 w-32 rounded-md border border-border-strong bg-elevated px-2 text-[12.5px]" />
+        <input
+          value={idFilter}
+          onChange={(e) => setIdFilter(e.target.value)}
+          placeholder="Filter by ID"
+          aria-label="Filter by ID"
+          className="h-7 w-32 rounded-md border border-border-strong bg-elevated px-2 text-[12.5px]"
+        />
         {setCol != null && (
           <select value={setCol} onChange={(e) => setSetCol(e.target.value)} aria-label="Column to set" className="h-7 rounded-md border border-border-strong bg-elevated px-1.5 text-[12.5px]">
             {inputCols.map((c) => (
@@ -504,9 +521,7 @@ export function TableView(props: {
           </span>
         )}
         <span className={cn('ml-auto text-[12px]', msg?.bad ? 'text-danger' : 'text-muted')} role="status">
-          {msg
-            ? msg.text
-            : `${selectedHere.length ? `${selectedHere.length.toLocaleString()} selected · ` : ''}${shown.length.toLocaleString()} of ${rows.length.toLocaleString()} rows`}
+          {msg ? msg.text : `${selectedHere.length ? `${selectedHere.length.toLocaleString()} selected · ` : ''}${shown.length.toLocaleString()} of ${rows.length.toLocaleString()} rows`}
         </span>
       </div>
 
@@ -518,7 +533,11 @@ export function TableView(props: {
                 <th
                   key={c.key}
                   onClick={() => setSort((s) => (s && s.col === i ? (s.desc ? null : { col: i, desc: true }) : { col: i, desc: false }))}
-                  className={cn('cursor-pointer select-none whitespace-nowrap border-b border-border px-3 py-1.5 font-medium text-fg-soft hover:text-fg', c.role === 'id' || c.role === 'info' || c.text ? 'text-left' : 'text-right', c.role === 'result' && 'bg-fg/[0.03]')}
+                  className={cn(
+                    'cursor-pointer select-none whitespace-nowrap border-b border-border px-3 py-1.5 font-medium text-fg-soft hover:text-fg',
+                    c.role === 'id' || c.role === 'info' || c.text ? 'text-left' : 'text-right',
+                    c.role === 'result' && 'bg-fg/[0.03]',
+                  )}
                 >
                   {c.role === 'id' && (
                     <input
@@ -590,7 +609,10 @@ export function TableView(props: {
                                 }
                               }}
                               aria-label={`${c.label} of ${r.id}`}
-                              className={cn('h-[26px] w-full min-w-[70px] rounded-sm border-0 bg-elevated px-3 text-[12.5px] outline outline-2 -outline-offset-2 outline-accent', !c.text && 'text-right tabular-nums')}
+                              className={cn(
+                                'h-[26px] w-full min-w-[70px] rounded-sm border-0 bg-elevated px-3 text-[12.5px] outline outline-2 -outline-offset-2 outline-accent',
+                                !c.text && 'text-right tabular-nums',
+                              )}
                             />
                           ) : typeof v === 'number' ? (
                             fmt(v)
@@ -603,7 +625,11 @@ export function TableView(props: {
                       <td
                         key={c.key}
                         onClick={() => props.onPick({ kind: elKind, id: r.id })}
-                        className={cn('cursor-pointer whitespace-nowrap px-3 py-1 text-fg-soft', c.role === 'info' ? 'text-left' : 'text-right tabular-nums', c.role === 'result' && !ticked && 'bg-fg/[0.03]')}
+                        className={cn(
+                          'cursor-pointer whitespace-nowrap px-3 py-1 text-fg-soft',
+                          c.role === 'info' ? 'text-left' : 'text-right tabular-nums',
+                          c.role === 'result' && !ticked && 'bg-fg/[0.03]',
+                        )}
                       >
                         {i === statusIdx && typeof v === 'number' ? (STATUS_TEXT[Math.round(v)] ?? fmt(v)) : typeof v === 'number' ? fmt(v) : (v ?? '—')}
                       </td>
@@ -628,9 +654,16 @@ export function TableView(props: {
             </tfoot>
           )}
         </table>
-        {shown.length > MAX_ROWS && <p className="m-0 p-3 text-[12px] text-muted">Showing the first {MAX_ROWS.toLocaleString()} rows. Filter or sort to find others; the footer and CSV use all {shown.length.toLocaleString()}.</p>}
+        {shown.length > MAX_ROWS && (
+          <p className="m-0 p-3 text-[12px] text-muted">
+            Showing the first {MAX_ROWS.toLocaleString()} rows. Filter or sort to find others; the footer and CSV use all {shown.length.toLocaleString()}.
+          </p>
+        )}
         {!out && <p className="m-0 p-3 text-[12px] text-muted">Results appear here once the model has run.</p>}
-        <p className="m-0 px-3 pb-3 pt-1 text-[11.5px] text-muted">White cells are inputs: click to type, Enter for the next row, or paste a block from a spreadsheet. Grey cells are results. Expressions use the column names: Pressure &lt; 35, Type = PRV, Diameter * 1.5.</p>
+        <p className="m-0 px-3 pb-3 pt-1 text-[11.5px] text-muted">
+          White cells are inputs: click to type, Enter for the next row, or paste a block from a spreadsheet. Grey cells are results. Expressions use the column names: Pressure &lt; 35, Type = PRV,
+          Diameter * 1.5.
+        </p>
       </div>
     </div>
   )
