@@ -235,7 +235,7 @@ export function SurgePanel(props: {
     if (!ev0 || ev0.kind === 'trip') return
     const base = ev0.over
     const overs = base > 0 ? [2, 4, 8].map((k) => base * k) : [2, 5, 10, 30]
-    void tryFixes(overs.map((o) => ({ label: `Over ${fmt(o)} s`, change: (i) => ({ ...i, events: [{ ...ev0, over: o }] }) })))
+    void tryFixes(overs.map((o) => ({ label: `Over ${o.toLocaleString()} s`, change: (i) => ({ ...i, duration: Math.max(i.duration, ev0.at + o + 20), events: [{ ...ev0, over: o }] }) })))
   }
   const flywheel = () => {
     if (!ev0 || ev0.kind !== 'trip') return
