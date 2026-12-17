@@ -152,7 +152,10 @@ export function GraphsView({
   const flowUnits = String(project.data?.flow_units ?? 'CFS').toUpperCase()
   const us = isUsUnits(flowUnits)
   const [saved, setSaved] = useSavedGraphs(path)
-  const active = parseActive(usePref(`graph-active:${path}`, 'current'))
+  // Nothing picked yet and nothing ticked: open on the ready-made System flows graph (falls back
+  // to the empty current graph when there are no results).
+  const activeRaw = usePref(`graph-active:${path}`, '')
+  const active = parseActive(activeRaw || (hasResults && checked.length === 0 ? 'quick:system' : 'current'))
   const setActive = (a: Active) => setPref(`graph-active:${path}`, activeId(a))
   const settingsRaw = usePref(`graph-current:${path}`, '{}')
   const currentSettings: Settings = useMemo(() => {

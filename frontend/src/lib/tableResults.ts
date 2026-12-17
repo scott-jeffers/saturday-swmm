@@ -8,6 +8,7 @@ import type { Feature } from 'geojson'
 import type { RptTable } from '../api/client'
 import { buildAttributes } from './elementAttributes'
 import type { ColDef, TabKind } from './tableColumns'
+import { FT3_PER_MGAL } from './units'
 
 export type ExtraColumns = {
   cols: ColDef[]
@@ -113,6 +114,9 @@ export function extraColumns(tab: TabKind, features: Feature[], tables: RptTable
       if (used.has(key)) key = `res_${slug(short(t.title))}_${slug(c)}`
       used.add(key)
       const dayCol = c === 'Time of Max' ? t.columns.indexOf('Days') : -1
+      // Volumes the report prints in Mgal or thousands of ft³ are shown in ft³, like the rest of the app.
+      const rawUnit = t.units?.[ci]
+      const toFt3 = rawUnit === '10^6 gal' ? FT3_PER_MGAL : rawUnit === '1000 ft3' ? 1000 : 0
       let numeric = dayCol < 0
       for (const r of rows) {
         const v = r[ci]
@@ -120,7 +124,7 @@ export function extraColumns(tab: TabKind, features: Feature[], tables: RptTable
         if (typeof v !== 'number') numeric = false
         // "Days" and "Time of Max" are one moment: 0 12:30 reads as 12:30, 1 02:15 as 1 d 02:15.
         const day = dayCol >= 0 ? Number(r[dayCol]) : 0
-        const text = typeof v === 'number' && numeric ? fmt(v) : String(v)
+        const text = typeof v === 'number' && numeric ? (toFt3 ? String(Math.round(v * toFt3)) : fmt(v)) : String(v)
         set(String(r[0]), key, day > 0 ? `${day} d ${text}` : text)
       }
       if (ONLY_IF_ANY.has(t.title) && numeric) {
@@ -133,7 +137,7 @@ export function extraColumns(tab: TabKind, features: Feature[], tables: RptTable
         num: numeric,
         readOnly: true,
         hint: `${t.title}, from the last run`,
-        unitText: unitText(t.units?.[ci]),
+        unitText: toFt3 ? 'ft³' : unitText(rawUnit),
         source: 'result',
         optional: !shown.has(c),
       })
