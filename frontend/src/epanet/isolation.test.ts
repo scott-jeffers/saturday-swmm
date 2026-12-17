@@ -37,6 +37,7 @@ const SHARED = [
   'components/map/layers/demSampler',
   'components/map/PlaceSearch',
   'components/map/GraduatedEditor',
+  'components/map/MapContextMenu',
   'lib/graduated',
   'lib/gisSources',
   'lib/mapRecorder',

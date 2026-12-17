@@ -2,8 +2,104 @@
  * The "Graduated" half of a layer's colour options: which attribute, which ramp,
  * classes or a smooth gradient. Used for SWMM layers and GIS reference layers.
  */
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { cn } from '../../lib/cn'
 import { defaultGraduated, GRAD_METHODS, GRAD_PALETTES, rampCss, type Graduated, type GradMethod, type LegendRow } from '../../lib/graduated'
+
+const RAMP_GROUPS: { kind: string; label: string }[] = [
+  { kind: 'sequential', label: 'Low to high' },
+  { kind: 'diverging', label: 'Two-sided (around a middle)' },
+  { kind: 'traffic', label: 'Good to bad' },
+]
+
+/**
+ * Pick a colour ramp from swatches, grouped low-to-high / two-sided / good-to-bad,
+ * with Flip beside it. Shared by the SWMM and EPANET layer colour options.
+ */
+export function RampPicker({ palette, reverse, onChange, label = 'Colour ramp' }: { palette: string; reverse?: boolean; onChange: (p: { palette?: string; reverse?: boolean }) => void; label?: string }) {
+  const [open, setOpen] = useState(false)
+  const btn = useRef<HTMLButtonElement>(null)
+  const pop = useRef<HTMLDivElement>(null)
+  const [at, setAt] = useState<{ x: number; y: number; w: number; up: boolean } | null>(null)
+  useEffect(() => {
+    if (!open) return
+    const r = btn.current?.getBoundingClientRect()
+    if (r) {
+      const up = r.bottom + 330 > window.innerHeight && r.top > 330
+      setAt({ x: Math.min(r.left, window.innerWidth - 248), y: up ? r.top - 4 : r.bottom + 4, w: Math.max(r.width, 240), up })
+    }
+    const close = (e: MouseEvent) => {
+      if (!pop.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    window.addEventListener('mousedown', close)
+    window.addEventListener('keydown', key)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', key)
+    }
+  }, [open])
+  const current = GRAD_PALETTES.find((p) => p.id === palette)
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-2">
+      <button
+        ref={btn}
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`${label}: ${current?.label ?? palette}`}
+        title={current?.label ?? palette}
+        className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md border border-border-strong bg-elevated px-1.5 text-left text-[12px] text-fg"
+      >
+        <span className="h-3 w-full min-w-0 flex-1 rounded-sm ring-1 ring-black/20" style={{ background: rampCss(palette, reverse) }} aria-hidden />
+      </button>
+      <label className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted">
+        <input type="checkbox" className="h-3 w-3 accent-[var(--color-accent)]" checked={Boolean(reverse)} onChange={(e) => onChange({ reverse: e.target.checked })} />
+        Flip
+      </label>
+      {open &&
+        at &&
+        createPortal(
+          <div
+            ref={pop}
+            role="listbox"
+            aria-label={label}
+            className="fixed z-[70] max-h-[320px] overflow-y-auto rounded-lg border border-border bg-elevated p-1.5 shadow-lg"
+            style={{ left: at.x, width: at.w, ...(at.up ? { bottom: window.innerHeight - at.y } : { top: at.y }) }}
+          >
+            {RAMP_GROUPS.map((g) => {
+              const list = GRAD_PALETTES.filter((p) => p.kind === g.kind)
+              if (!list.length) return null
+              return (
+                <div key={g.kind} className="mb-1 last:mb-0">
+                  <div className="px-1 pb-0.5 pt-1 text-[10.5px] font-semibold uppercase tracking-wide text-muted">{g.label}</div>
+                  {list.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      role="option"
+                      aria-selected={p.id === palette}
+                      onClick={() => {
+                        onChange({ palette: p.id })
+                        setOpen(false)
+                      }}
+                      className={cn('flex w-full items-center gap-2 rounded px-1 py-1 text-left text-[11.5px] hover:bg-fg/[0.06]', p.id === palette && 'bg-accent/10 font-medium')}
+                    >
+                      <span className="h-3 w-20 shrink-0 rounded-sm ring-1 ring-black/15" style={{ background: rampCss(p.id, reverse) }} aria-hidden />
+                      <span className="min-w-0 flex-1 truncate">{p.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )
+            })}
+          </div>,
+          document.body,
+        )}
+    </div>
+  )
+}
 
 export type AttrOption = { key: string; label: string; group?: string; unit?: string }
 
@@ -89,23 +185,9 @@ export function GraduatedEditor({
   return (
     <div className="space-y-2 text-[11px] text-muted">
       {valueSelect()}
-      <label className="flex items-center gap-2">
-        <span className="w-14 shrink-0">Ramp</span>
-        <select className="field h-7 min-w-0 flex-1 py-0 text-[12px]" value={value.palette} onChange={(e) => set({ palette: e.target.value })} aria-label="Colour ramp">
-          {GRAD_PALETTES.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.label}
-            </option>
-          ))}
-        </select>
-      </label>
       <div className="flex items-center gap-2">
-        <span className="w-14 shrink-0" />
-        <span className="h-3 min-w-0 flex-1 rounded-sm ring-1 ring-black/20" style={{ background: rampCss(value.palette, value.reverse) }} aria-hidden />
-        <label className="inline-flex shrink-0 items-center gap-1">
-          <input type="checkbox" className="h-3 w-3 accent-[var(--color-accent)]" checked={Boolean(value.reverse)} onChange={(e) => set({ reverse: e.target.checked })} />
-          Flip
-        </label>
+        <span className="w-14 shrink-0">Ramp</span>
+        <RampPicker palette={value.palette} reverse={value.reverse} onChange={set} />
       </div>
       <div className="flex items-center gap-2">
         <span className="w-14 shrink-0">Style</span>
