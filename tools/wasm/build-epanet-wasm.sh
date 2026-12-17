@@ -33,6 +33,8 @@ new = '''#ifdef __wasi__
 assert old in s, "project.c changed upstream; update the patch"
 open(p, "w").write(s.replace(old, new))
 PY
+# Fast symbolic factorization (same matrix, same results): see the script's notes.
+python3 "$HERE/epanet-fast-factorize.py" "$WORK/epanet/src/smatrix.c"
 python3 -m ziglang cc -target wasm32-wasi -O2 -w \
   -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_PROCESS_CLOCKS \
   -lwasi-emulated-process-clocks -lwasi-emulated-signal \

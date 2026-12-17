@@ -10,6 +10,7 @@ import type { EpModel } from './inp'
 import { clock, EpanetOut } from './out'
 import { fmt, type Coloring } from './colors'
 import { runMany } from './engine/run'
+import { useEta } from './eta'
 import { freezeAt } from './fireflow'
 import { closePipes, impact, segmentOf, segments, type BreakImpact } from './criticality'
 import { download, toCsv } from './analysis'
@@ -64,6 +65,7 @@ export function CritPanel(props: {
   const peak = useMemo(() => peakPeriod(model, out), [model, out])
   const [period, setPeriod] = useState(peak)
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null)
+  const eta = useEta(busy)
   const [error, setError] = useState<string | null>(null)
   const [one, setOne] = useState<BreakImpact | null>(null)
   const [all, setAll] = useState<BreakImpact[] | null>(null)
@@ -212,7 +214,7 @@ export function CritPanel(props: {
       {timeSelect}
       {busy && (
         <div className="flex items-center gap-2 text-[12.5px] text-fg-soft">
-          <Loader2 className="h-4 w-4 animate-spin" /> {state.mode === 'break' ? 'Solving…' : `Breaking segments: ${busy.done} of ${busy.total}`}
+          <Loader2 className="h-4 w-4 animate-spin" /> {state.mode === 'break' ? 'Solving…' : `Breaking segments: ${busy.done} of ${busy.total}${eta}`}
           {state.mode === 'all' && (
             <button type="button" className="ml-auto text-accent hover:underline" onClick={() => abort.current?.abort()}>
               Stop

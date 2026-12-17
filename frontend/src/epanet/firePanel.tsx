@@ -11,6 +11,7 @@ import { clock, EpanetOut } from './out'
 import { fmt } from './colors'
 import { TO_CFS } from './labels'
 import { runMany } from './engine/run'
+import { useEta } from './eta'
 import { availableFlow, freezeAt, withFire, type FireResult } from './fireflow'
 import { download, toCsv } from './analysis'
 
@@ -54,6 +55,7 @@ export function FirePanel(props: {
   const [residual, setResidual] = useState(us ? '20' : '14')
   const [period, setPeriod] = useState(peak)
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null)
+  const eta = useEta(busy)
   const [error, setError] = useState<string | null>(null)
   const abort = useRef<AbortController | null>(null)
   const junctions = useMemo(() => [...model.nodes.values()].filter((n) => n.kind === 'junction').map((n) => n.id), [model])
@@ -144,7 +146,7 @@ export function FirePanel(props: {
       </div>
       {busy ? (
         <div className="flex items-center gap-2 text-[12.5px] text-fg-soft">
-          <Loader2 className="h-4 w-4 animate-spin" /> Testing hydrants: {busy.done} of {busy.total}
+          <Loader2 className="h-4 w-4 animate-spin" /> Testing hydrants: {busy.done} of {busy.total}{eta}
           <button type="button" className="ml-auto text-accent hover:underline" onClick={() => abort.current?.abort()}>
             Stop
           </button>

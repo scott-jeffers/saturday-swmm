@@ -60,6 +60,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Expressions: Select where (Pressure < 35 and Elevation > 400), Keep only where, and Set a column (Roughness - 10, Base demand * 1.3) on the selected rows or all rows shown.
 - A min · mean · max footer for every number column, columns you can hide (remembered), and CSV of what is shown.
 
+**EPANET viewer: big models**
+- The EPANET engine sets up big looped networks much faster: its symbolic factorization asked "are these two nodes joined?" by walking a list that grows with fill-in; a hash set answers it at once (tools/wasm/epanet-fast-factorize.py, applied at build). Same matrix, same order, byte-identical results on every example. A 50,880-pipe grid's 24-hour run went from 25 s to 9 s, and each single-hour solve (fire flow, criticality, sizing) from about 13 s to 1 s.
+- Changing the time step on big models only updates the map features whose colour changes (about twice as fast on 75,000 features).
+- "Running EPANET…" counts the seconds on long runs, and fire flow and criticality show the time left.
+
 **EPANET viewer: check, simplify, export to GIS**
 - Tools → Check, simplify, export to GIS. Check: unconnected nodes (with a one-click remove), nodes cut off from every tank and reservoir, very short pipes, pipes sharing both ends, odd sizes and roughness, missing or spiky elevations, stacked nodes, lengths far from the drawn length, tank levels that don't fit, pumps without a curve, and patterns or curves named but not defined; they're outlined on the map and each goes to its element.
 - Simplify: merge pipes in a row through junctions without customers (same size only, or a Hazen-Williams equivalent size) and trim small dead ends (their demand moves up the branch). The preview runs both models and shows the largest pressure difference at the junctions that stay; Apply is undoable. Exton: 298 → 214 nodes, within 0.09 psi.
