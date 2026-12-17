@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: one top bar like SWMM's**
+- Tabs, Model setup, scenario picker, Edit, Scenarios, Report, Share, Save and Open now sit in one bar, with the tabs underlined like SWMM's.
+- The map uses the full width after a run until you select something or open a panel.
+- The timeline has step back and forward buttons and reads "Day 1, 6:00", like SWMM's.
+
 **SWMM: small fixes from the SWMM and EPANET design review**
 - Elements table: report volumes (Total flood volume and others the report prints in Mgal or 1000 ft³) now show in ft³.
 - Graphs opens on the ready-made System flows graph when you have results and haven't picked a graph yet.

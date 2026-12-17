@@ -172,3 +172,10 @@ export function clock(sec: number): string {
   const m = Math.floor((sec % 3600) / 60)
   return `${h}:${String(m).padStart(2, '0')}`
 }
+
+/** "Day 3, 14:00" for a time in seconds from the start of the run. */
+export function dayClock(sec: number): string {
+  const day = Math.floor(sec / 86400) + 1
+  const rest = sec - (day - 1) * 86400
+  return `Day ${day}, ${clock(rest)}`
+}

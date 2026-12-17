@@ -58,3 +58,11 @@ describe('EPANET viewer tools', () => {
     expect(toCsv([['a', 'b,c'], [1.23456789, null], ['say "hi"', 2]])).toBe('a,"b,c"\n1.23457,\n"say ""hi""",2\n')
   })
 })
+
+describe('dayClock', () => {
+  it('names the day and the time of day', async () => {
+    const { dayClock } = await import('./out')
+    expect(dayClock(0)).toBe('Day 1, 0:00')
+    expect(dayClock(62 * 3600)).toBe('Day 3, 14:00')
+  })
+})
