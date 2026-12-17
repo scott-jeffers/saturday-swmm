@@ -50,7 +50,6 @@ const DOT: Record<CheckId, string> = {
   fire: 'bg-red-800',
 }
 
-
 function Empty({ children }: { children: React.ReactNode }) {
   return <div className="flex flex-1 items-center justify-center p-8 text-center text-[13px] text-muted">{children}</div>
 }

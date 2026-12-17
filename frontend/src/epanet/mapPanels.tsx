@@ -4,8 +4,9 @@
  * nothing here depends on SWMM's layer or project state.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, CircleDot, Lasso, Flame, Gauge, Target, ShieldAlert, Upload, Route, Layers, MapPin, Video, PanelLeftClose, Printer, Ruler, Search, Spline, SquareDashed, Waypoints, X, Users } from 'lucide-react'
+import { ChevronDown, CircleDot, Lasso, Flame, Gauge, Target, ShieldAlert, Upload, Route, Layers, MapPin, Video, PanelLeftClose, Printer, Ruler, Search, Spline, SquareDashed, Waypoints, X, Users, Droplets } from 'lucide-react'
 import { cn } from '../lib/cn'
+import { CrsSearch } from '../components/ui/CrsSearch'
 import type { EpModel } from './inp'
 import { nodeCounts } from './inp'
 import type { LinkVar, NodeVar } from './out'
@@ -152,29 +153,27 @@ export function LayersPanel(props: {
         </select>
       </Section>
       <Section title="Coordinates">
-        <form
-          className="flex items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault()
-            props.setCrs(crs)
-          }}
-          title="EPANET files don’t say what their coordinates are. Give an EPSG code (e.g. 2272) to place the network on a basemap, or 'local'."
-        >
-          <input
+        <div title="EPANET files don’t say what their coordinates are. Search by code, name, zone or area to place the network on a basemap, or choose 'local'.">
+          <CrsSearch
+            float
             value={crs}
-            onChange={(e) => setCrsText(e.target.value)}
+            onChange={setCrsText}
+            onPick={(c) => props.setCrs(c)}
             onBlur={() => crs !== crsText && props.setCrs(crs)}
-            className="h-7 min-w-0 flex-1 rounded-md border border-border-strong bg-elevated px-2 text-[12.5px] text-fg"
+            extras={LOCAL_CRS}
+            inputClassName="h-7 py-0"
             aria-label="Coordinate system (EPSG code or local)"
           />
-        </form>
+        </div>
         <p className="m-0 text-[11.5px] leading-snug text-muted">
-          {props.placement.kind === 'lnglat' ? 'Longitude/latitude.' : props.placement.kind === 'epsg' ? `Projected, ${props.placement.code}.` : 'A local plan, not placed on the earth.'} An EPSG code such as 2272 places a projected model.
+          {props.placement.kind === 'lnglat' ? 'Longitude/latitude.' : props.placement.kind === 'epsg' ? `Projected, ${props.placement.code}.` : 'A local plan, not placed on the earth.'} Type a code, name or zone (2272, UTM 18N, Pennsylvania South ft) to place it.
         </p>
       </Section>
     </aside>
   )
 }
+
+const LOCAL_CRS = [{ code: 'local', name: 'Local plan, not placed on the earth', area: 'Shown on a plain grid' }]
 
 /** Find by ID: type, pick a match, and the map goes there. Ctrl F (⌘F) jumps here while the map shows. */
 export function FindBox({ model, onFind, active }: { model: EpModel; onFind: (s: { kind: 'node' | 'link'; id: string }) => void; active: boolean }) {
@@ -273,7 +272,7 @@ export function FindBox({ model, onFind, active }: { model: EpModel; onFind: (s:
   )
 }
 
-export type ToolAction = 'select' | 'distance' | 'area' | 'profile' | 'trace' | 'print' | 'place' | 'record' | 'fire' | 'critical' | 'ops' | 'import' | 'streets' | 'calibrate' | 'valves' | 'demands'
+export type ToolAction = 'select' | 'distance' | 'area' | 'profile' | 'trace' | 'print' | 'place' | 'record' | 'fire' | 'critical' | 'ops' | 'import' | 'streets' | 'calibrate' | 'valves' | 'demands' | 'pressure'
 
 export function ToolsMenu({ onTool, hasResults, placed }: { onTool: (t: ToolAction) => void; hasResults: boolean; placed: boolean }) {
   const [open, setOpen] = useState(false)
@@ -296,6 +295,7 @@ export function ToolsMenu({ onTool, hasResults, placed }: { onTool: (t: ToolActi
     { id: 'ops', label: 'Tanks, pumps and water age', icon: <Gauge className="h-4 w-4" />, off: hasResults ? undefined : 'Needs results' },
     { id: 'calibrate', label: 'Calibrate to field readings', icon: <Target className="h-4 w-4" />, off: hasResults ? undefined : 'Needs results' },
     { id: 'demands', label: 'Demands from customer data', icon: <Users className="h-4 w-4" />, off: placed ? undefined : 'Needs a coordinate system' },
+    { id: 'pressure', label: 'Pressure and leakage', icon: <Droplets className="h-4 w-4" />, off: hasResults ? undefined : 'Needs results' },
     { id: 'valves', label: 'Isolation valves', icon: <CircleDot className="h-4 w-4" /> },
     { id: 'critical', label: 'Criticality of every pipe', icon: <ShieldAlert className="h-4 w-4" />, off: hasResults ? undefined : 'Needs results' },
     { id: 'place', label: 'Go to a place', icon: <MapPin className="h-4 w-4" />, off: placed ? undefined : 'Place the network on the earth first' },

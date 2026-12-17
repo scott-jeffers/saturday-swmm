@@ -10,6 +10,8 @@ import { AlertTriangle, Check, Circle, RotateCcw, Hexagon, Pentagon, Spline, Tri
 import { api, type ModelObjectPatch } from '../../api/client'
 import type { Selection } from '../map/NetworkMap'
 import { Button, Panel } from '../ui'
+import { SuggestInput } from '../ui/SuggestInput'
+import { useReferenceNames, type RefKind } from './referenceNames'
 import { ErrorExplanation } from '../ui/Toast'
 import { useInheritance } from '../../hooks/useInheritance'
 import { useScenarioActions } from '../scenarios/ChangesPanel'
@@ -33,6 +35,10 @@ type FieldDef = {
   unit?: 'L' | 'Q' | 'A' | 'Ar' | 'V' | 'R'
   /** Shown on hover over the label. */
   hint?: string
+  /** Suggest names of this kind as you type. */
+  suggest?: RefKind
+  /** Flag a typed name that isn't in the model ("node", "rain gage"…). */
+  strict?: string
 }
 
 /** Width as overland flow length (a preference): shown in Width's place and saved as Width. */
@@ -119,9 +125,9 @@ const OUTFALL_FIELDS: FieldDef[] = [
   ...NODE_COMMON,
   { key: 'elevation', label: 'Invert elevation', kind: 'number', unit: 'L' },
   { key: 'type', label: 'Outfall type', kind: 'select', options: opts('FREE', 'NORMAL', 'FIXED', 'TIDAL', 'TIMESERIES') },
-  { key: 'stage_data', label: 'Stage / curve / series' },
+  { key: 'stage_data', label: 'Stage / curve / series', suggest: 'outfall-stage' },
   { key: 'gated', label: 'Flap gate', kind: 'select', options: YES_NO },
-  { key: 'route_to', label: 'Route to' },
+  { key: 'route_to', label: 'Route to', suggest: 'subcatchment', strict: 'subcatchment' },
 ]
 
 const STORAGE_FIELDS: FieldDef[] = [
@@ -130,7 +136,7 @@ const STORAGE_FIELDS: FieldDef[] = [
   { key: 'max_depth', label: 'Max depth', kind: 'number', unit: 'L' },
   { key: 'init_depth', label: 'Initial depth', kind: 'number', unit: 'L' },
   { key: 'shape', label: 'Storage curve', kind: 'select', options: opts('FUNCTIONAL', 'TABULAR', 'CYLINDRICAL', 'CONICAL', 'PARABOLIC', 'PYRAMIDAL') },
-  { key: 'curve', label: 'Curve name' },
+  { key: 'curve', label: 'Curve name', suggest: 'storage-curve' },
   { key: 'coeff_a', label: 'Coeff A', kind: 'number' },
   { key: 'coeff_b', label: 'Coeff B', kind: 'number' },
   { key: 'coeff_c', label: 'Coeff C', kind: 'number' },
@@ -146,8 +152,8 @@ const LINK_COMMON: FieldDef[] = [
     kind: 'select',
     options: LINK_KIND_OPTIONS,
   },
-  { key: 'from_node', label: 'From node' },
-  { key: 'to_node', label: 'To node' },
+  { key: 'from_node', label: 'From node', suggest: 'node', strict: 'node' },
+  { key: 'to_node', label: 'To node', suggest: 'node', strict: 'node' },
 ]
 
 const CONDUIT_FIELDS: FieldDef[] = [
@@ -168,7 +174,7 @@ const CONDUIT_FIELDS: FieldDef[] = [
 
 const PUMP_FIELDS: FieldDef[] = [
   ...LINK_COMMON,
-  { key: 'pump_curve', label: 'Pump curve' },
+  { key: 'pump_curve', label: 'Pump curve', suggest: 'pump-curve' },
   { key: 'status', label: 'Initial status', kind: 'select', options: opts('ON', 'OFF') },
   { key: 'startup', label: 'Startup depth', kind: 'number', unit: 'L' },
   { key: 'shutoff', label: 'Shutoff depth', kind: 'number', unit: 'L' },
@@ -181,7 +187,7 @@ const ORIFICE_FIELDS: FieldDef[] = [
   { key: 'qcoeff', label: 'Discharge coeff.', kind: 'number' },
   { key: 'gated', label: 'Flap gate', kind: 'select', options: YES_NO },
   { key: 'close_time', label: 'Close time', kind: 'number' },
-  { key: 'shape', label: 'X-section shape' },
+  { key: 'shape', label: 'X-section shape', suggest: 'orifice-shape' },
   { key: 'geom1', label: 'Geom1', kind: 'number' },
 ]
 
@@ -193,7 +199,7 @@ const WEIR_FIELDS: FieldDef[] = [
   { key: 'gated', label: 'Flap gate', kind: 'select', options: YES_NO },
   { key: 'end_con', label: 'End contractions', kind: 'number' },
   { key: 'end_coeff', label: 'End coeff.', kind: 'number' },
-  { key: 'shape', label: 'X-section shape' },
+  { key: 'shape', label: 'X-section shape', suggest: 'weir-shape' },
   { key: 'geom1', label: 'Geom1', kind: 'number' },
 ]
 
@@ -201,27 +207,27 @@ const OUTLET_FIELDS: FieldDef[] = [
   ...LINK_COMMON,
   { key: 'offset', label: 'Offset', kind: 'number', unit: 'L' },
   { key: 'outlet_type', label: 'Rating curve', kind: 'select', options: opts('FUNCTIONAL/DEPTH', 'FUNCTIONAL/HEAD', 'TABULAR/DEPTH', 'TABULAR/HEAD') },
-  { key: 'qcoeff_or_curve', label: 'Q coeff / curve' },
+  { key: 'qcoeff_or_curve', label: 'Q coeff / curve', suggest: 'rating-curve' },
   { key: 'qexpon', label: 'Q exponent', kind: 'number' },
   { key: 'gated', label: 'Flap gate', kind: 'select', options: YES_NO },
 ]
 
 const SUBCATCH_FIELDS: FieldDef[] = [
   { key: 'id', label: 'Name', readOnly: true },
-  { key: 'raingage', label: 'Rain gage' },
-  { key: 'outlet', label: 'Outlet' },
+  { key: 'raingage', label: 'Rain gage', suggest: 'raingage', strict: 'rain gage' },
+  { key: 'outlet', label: 'Outlet', suggest: 'node-or-subcatchment', strict: 'node or subcatchment' },
   { key: 'area', label: 'Area', kind: 'number', unit: 'Ar' },
   { key: 'pct_imperv', label: '% Impervious', kind: 'number' },
   { key: 'width', label: 'Width', kind: 'number', unit: 'L' },
   { key: 'slope', label: '% Slope', kind: 'number' },
   { key: 'curb_len', label: 'Curb length', kind: 'number', unit: 'L' },
-  { key: 'snow_pack', label: 'Snow pack' },
+  { key: 'snow_pack', label: 'Snow pack', suggest: 'snowpack', strict: 'snow pack' },
   { key: 'n_imperv', label: 'N-Imperv', kind: 'number' },
   { key: 'n_perv', label: 'N-Perv', kind: 'number' },
   { key: 's_imperv', label: 'Dstore-Imperv', kind: 'number' },
   { key: 's_perv', label: 'Dstore-Perv', kind: 'number' },
   { key: 'pct_zero', label: '% Zero-Imperv', kind: 'number' },
-  { key: 'subarea_route_to', label: 'Subarea route to' },
+  { key: 'subarea_route_to', label: 'Subarea route to', suggest: 'subarea-route' },
   { key: 'pct_routed', label: '% Routed', kind: 'number' },
   { key: 'infil_p1', label: 'Infil param 1', kind: 'number' },
   { key: 'infil_p2', label: 'Infil param 2', kind: 'number' },
@@ -567,6 +573,7 @@ export function ObjectInspector({
     if (Object.keys(patch).length) save.mutate(patch)
   }
   const fieldRefs = useRef<Record<string, HTMLInputElement | HTMLSelectElement | null>>({})
+  const refNames = useReferenceNames()
 
   if (!selection) return <ModelOverview />
 
@@ -677,7 +684,7 @@ export function ObjectInspector({
       )}
       {/* Never show the last element's values under this element's name while it loads. */}
       <div className="mb-3 space-y-1.5" hidden={detail.data?.id !== selection?.id}>
-        {fields.map(({ key, label, readOnly, kind, options, unit, hint }) => (
+        {fields.map(({ key, label, readOnly, kind, options, unit, hint, suggest, strict }) => (
           <label
             key={key}
             className={`grid grid-cols-[minmax(0,1fr)_minmax(0,9.5rem)] items-center gap-x-2 text-xs ${inh?.byField.has(`${objKey}:${modelKey(key)}`) ? 'border-l-2 border-accent pl-2' : ''}`}
@@ -757,6 +764,31 @@ export function ObjectInspector({
                   </option>
                 ))}
               </select>
+            ) : suggest && !readOnly ? (
+              <SuggestInput
+                ref={(el) => {
+                  fieldRefs.current[key] = el
+                }}
+                value={form[key] ?? ''}
+                suggestions={refNames.list(suggest)}
+                onWant={() => refNames.want(suggest)}
+                unknown={strict}
+                aria-invalid={Boolean(fieldErrors[key])}
+                onChange={(v) => setForm((f) => ({ ...f, [key]: v }))}
+                onPick={(v) => {
+                  setForm((f) => ({ ...f, [key]: v }))
+                  commit({ [key]: v })
+                }}
+                onBlur={() => commit()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commit()
+                  if (e.key === 'Escape') {
+                    setForm((f) => ({ ...f, [key]: saved[key] ?? '' }))
+                    setFieldErrors(({ [key]: _gone, ...rest }) => rest)
+                  }
+                }}
+                className={`field h-7 py-0 text-right text-[12px] ${fieldErrors[key] ? 'border-danger ring-1 ring-danger/40' : ''}`}
+              />
             ) : (
               <input
                 ref={(el) => {

@@ -19,6 +19,7 @@ const SHARED = [
   'lib/cn',
   'lib/theme',
   'lib/projection',
+  'lib/crsCatalog',
   // Engine-neutral map tools, shared with the SWMM map as they are (no copies).
   'components/map/MeasureTool',
   'components/map/cursorReadout',
