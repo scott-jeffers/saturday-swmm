@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: Problems**
+- Checks grouped down the side with counts: negative, low and high pressure, pressure swings, fast water, steep head loss, tanks that empty or fill to the top, pumps outside their curve, valves that can't hold their setting, EPANET warnings from the report, and hydrants short after a fire flow run.
+- Limit presets (Typical service, New design, Existing system) or your own limits, kept with each model.
+- A "What to look at" hint on every finding, and per check Show all on the map, CSV and Add to report.
+
 **EPANET viewer: Graphs**
 - A sidebar: New graph, Ready made (System demand and supply, Tanks and pumps, Pump curves, Pressure at selected or at the five junctions that get lowest), graphs Saved with this model, and Pinned elements.
 - Two axes: tank levels on the left and pump flows on the right, or any series on either axis in a saved graph.
