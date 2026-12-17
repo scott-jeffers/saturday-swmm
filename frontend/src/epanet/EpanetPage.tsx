@@ -4,7 +4,7 @@
  * map, in tables and in graphs. Lives apart from the SWMM app: see entry.ts and
  * isolation.test.ts.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, FileText, GitBranch, Pencil, Settings2, Share2, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Upload, Waypoints, X, Zap, ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -37,7 +37,7 @@ import { TableView } from './table'
 import { DefaultsDialog, EditExtras, ManyPanel, type ExtraTool, type ManyValue } from './multiEdit'
 import { bendIndex, copyElements, joinPipes, loadDefaults, reverseLinks, saveDefaults, setMany, setVertices, type NewDefaults } from './bulkEdit'
 import { groundSampler } from '../components/map/layers/demSampler'
-import { MapMenu, SelectionBar, ShowCard, type MenuActions } from './mapSelect'
+import { MapMenu, SelectionBar, ShowCard, ShowModeSwitch, type MenuActions } from './mapSelect'
 import { contourBands, extent as valueExtent, sameSizePipes, selKey, showLabel, showValues, splitKey, traceFlow, type ShowMode } from './mapShow'
 import { AttrEditor, EditBar, namesIn, TOOL_HINT, type EditTool } from './editing'
 import { SetupDialog } from './setupDialog'
@@ -106,7 +106,7 @@ const VIEWS: { id: View; label: string; icon: React.ReactNode }[] = [
   { id: 'table', label: 'Table', icon: <Table2 className="h-4 w-4" /> },
   { id: 'profile', label: 'Profile', icon: <Spline className="h-4 w-4" /> },
   { id: 'graphs', label: 'Graphs', icon: <LineChartIcon className="h-4 w-4" /> },
-  { id: 'problems', label: 'Problems', icon: <AlertTriangle className="h-4 w-4" /> },
+  { id: 'problems', label: 'Results', icon: <FileText className="h-4 w-4" /> },
 ]
 const ALL_VISIBLE: Record<Kind, boolean> = { junction: true, tank: true, reservoir: true, pipe: true, pump: true, valve: true }
 const SPEEDS = [0.5, 1, 2, 4]
@@ -1638,8 +1638,8 @@ export default function EpanetPage() {
         {loaded && (
           <span className="flex h-12 items-stretch" role="tablist">
             {VIEWS.map((v) => (
+              <Fragment key={v.id}>
               <button
-                key={v.id}
                 type="button"
                 role="tab"
                 aria-selected={view === v.id}
@@ -1653,16 +1653,17 @@ export default function EpanetPage() {
                 {v.label}
                 {v.id === 'graphs' && pinned.length > 0 && <span className="rounded-full bg-fg/10 px-1.5 text-[10.5px]">{pinned.length}</span>}
               </button>
+                {v.id === 'map' && !readOnly && !embed && (
+                  <button
+                    type="button"
+                    onClick={() => setSetupOpen(true)}
+                    className="inline-flex items-center gap-2 border-b-2 border-transparent px-3 text-[13px] font-medium text-muted outline-none hover:text-fg max-xl:px-2.5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/50"
+                  >
+                    <Settings2 className="h-4 w-4" /> Model setup
+                  </button>
+                )}
+              </Fragment>
             ))}
-            {!readOnly && !embed && (
-              <button
-                type="button"
-                onClick={() => setSetupOpen(true)}
-                className="inline-flex items-center gap-2 border-b-2 border-transparent px-3 text-[13px] font-medium text-muted outline-none hover:text-fg max-xl:px-2.5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/50"
-              >
-                <Settings2 className="h-4 w-4" /> Model setup
-              </button>
-            )}
           </span>
         )}
         <span className="ml-auto flex items-center gap-1.5 py-1.5">
@@ -1673,22 +1674,28 @@ export default function EpanetPage() {
           )}
           {loaded && !embed && (
             <>
-              {scen && scen.items.length > 1 && <ScenarioPicker set={scen} onActive={switchScenario} onCompare={(c) => setScen({ ...scen, compare: c })} />}
-              {readOnly ? (
+              <span className="inline-flex items-center gap-1 rounded-lg border border-border px-1 py-0.5" data-testid="epanet-picker">
+                <button
+                  type="button"
+                  onClick={() => setScenOpen((o) => !o)}
+                  aria-pressed={scenOpen}
+                  title="Scenarios and compare"
+                  aria-label="Scenarios"
+                  className={cn('inline-flex h-7 items-center gap-1.5 rounded-md px-1.5 text-[12.5px] font-medium', scenOpen ? 'bg-accent-fill text-white' : 'text-fg-soft hover:bg-fg/5')}
+                >
+                  <GitBranch className="h-4 w-4" />
+                  {!(scen && scen.items.length > 1) && <span>{scen?.items.find((i) => i.id === scen.active)?.name ?? 'Base'}</span>}
+                </button>
+                {scen && scen.items.length > 1 && <ScenarioPicker set={scen} onActive={switchScenario} onCompare={(c) => setScen({ ...scen, compare: c })} />}
+                {out && (
+                  <span className="whitespace-nowrap px-1 text-[12px] tabular-nums text-fg-muted" title="The time on the slider">
+                    · {dayClock(out.time(p))}
+                  </span>
+                )}
+              </span>
+              {readOnly && (
                 <Button variant="outline" size="sm" onClick={() => setReadOnly(false)} title="The link opened this read only. Edit your own copy here.">
                   <Pencil className="h-4 w-4" /> Edit a copy
-                </Button>
-              ) : (
-                <Button variant={editing ? 'primary' : 'ghost'} size="sm" onClick={() => setEditing((e) => !e)} aria-pressed={editing} disabled={activeLocked && !editing} title={activeLocked ? 'This scenario is locked' : 'Edit the model on the map'}>
-                  <Pencil className="h-4 w-4" /> Edit
-                </Button>
-              )}
-              <Button variant={scenOpen ? 'primary' : 'ghost'} size="sm" onClick={() => setScenOpen((o) => !o)} aria-pressed={scenOpen} title="Scenarios and compare">
-                <GitBranch className="h-4 w-4" /> Scenarios
-              </Button>
-              {out && (
-                <Button variant="ghost" size="sm" onClick={() => setShowReport(true)} title="The run report: summary, tables and engine log">
-                  <FileText className="h-4 w-4" /> Report
                 </Button>
               )}
               <span className="mx-1 h-5 w-px bg-border" />
@@ -1720,8 +1727,9 @@ export default function EpanetPage() {
             </>
           )}
           {!embed && (
-            <Button variant={loaded ? 'ghost' : 'outline'} size="sm" onClick={() => void chooseFiles()} title="Open an EPANET .inp, .out or saved project">
-              <FolderOpen className="h-4 w-4" /> Open
+            <Button variant={loaded ? 'ghost' : 'outline'} size={loaded ? 'icon' : 'sm'} onClick={() => void chooseFiles()} title="Open an EPANET .inp, .out or saved project" aria-label="Open">
+              <FolderOpen className="h-4 w-4" />
+              {!loaded && ' Open'}
             </Button>
           )}
         </span>
@@ -1870,8 +1878,7 @@ export default function EpanetPage() {
                   }}
                 />
               )}
-              <MapButtons map={mapObj} onFit={fitAll} bookmarks={bookmarks} setBookmarks={setBookmarks} />
-              <div className="pointer-events-none absolute left-3 right-14 top-3 z-10 flex flex-col gap-2">
+              <div className="pointer-events-none absolute left-3 right-3 top-3 z-10 flex flex-col gap-2">
                 <div className="flex items-start gap-2">
                   {!layersOpen && (
                     <button
@@ -1885,122 +1892,137 @@ export default function EpanetPage() {
                   <div className="pointer-events-auto">
                     <FindBox model={loaded.model} onFind={goTo} active={view === 'map'} />
                   </div>
-                  <div className="pointer-events-auto ml-auto">
+                  <div className="pointer-events-auto ml-auto flex items-center gap-0.5 rounded-lg border border-border bg-elevated/95 p-0.5 shadow-md backdrop-blur" data-testid="epanet-map-card">
+                    {!readOnly && (
+                      <Button variant={editing ? 'primary' : 'ghost'} size="sm" onClick={() => setEditing((e) => !e)} aria-pressed={editing} disabled={activeLocked && !editing} title={activeLocked ? 'This scenario is locked' : 'Edit the model on the map'}>
+                        <Pencil className="h-4 w-4" /> Edit
+                      </Button>
+                    )}
+                    {out && (
+                      <Button variant="ghost" size="sm" onClick={() => setView('problems')} title="Problems and the run report (Results tab)">
+                        <AlertTriangle className="h-4 w-4" /> Problems
+                      </Button>
+                    )}
                     <ToolsMenu onTool={onTool} hasResults={Boolean(out)} placed={placement.kind !== 'local'} />
                   </div>
                 </div>
-                {editing && (
-                  <div className="flex flex-col items-start gap-2">
-                    <EditBar
-                      tool={editTool}
-                      setTool={setEditTool}
-                      canUndo={past.length > 0}
-                      canRedo={future.length > 0}
-                      onUndo={undo}
-                      onRedo={redo}
-                      canDelete={Boolean(selected) || multi.size > 0}
-                      onDelete={() => (multi.size ? removeSel([...multi]) : deleteSelected())}
-                      onDone={() => setEditing(false)}
-                    />
-                    <EditExtras
-                      tool={lasso ? 'area' : extraTool}
-                      setTool={(t) => {
-                        setLasso(t === 'area')
-                        setExtraTool(t === 'bends' ? 'bends' : null)
-                        if (t === 'bends') setEditTool('select')
-                      }}
-                      canReverse={editKeys().some((k) => k.startsWith('link:'))}
-                      onReverse={() => reverseSel(editKeys())}
-                      canCopy={editKeys().length > 0}
-                      onCopy={copySel}
-                      canJoin={Boolean(joinJunction())}
-                      onJoin={joinSel}
-                      onDefaults={() => setDefaultsOpen(true)}
-                    />
-                    <div className="pointer-events-auto rounded-md bg-elevated/90 px-2 py-1 text-[12px] text-fg-soft shadow-sm" role="status">
-                      {draft ? `${draft.kind === 'pipe' ? 'Pipe' : draft.kind === 'pump' ? 'Pump' : 'Valve'} from ${draft.from}: ${draft.kind === 'pipe' ? 'click to add bends, then click the end node.' : 'click the end node.'} Esc cancels.` : extraTool === 'bends' ? TOOL_HINT.bend : TOOL_HINT[editTool]}
+                <div className="flex items-start gap-2">
+                  <MapButtons map={mapObj} onFit={fitAll} bookmarks={bookmarks} setBookmarks={setBookmarks} />
+                  <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
+                    {editing && (
+                      <div className="flex flex-col items-start gap-2">
+                        <EditBar
+                          tool={editTool}
+                          setTool={setEditTool}
+                          canUndo={past.length > 0}
+                          canRedo={future.length > 0}
+                          onUndo={undo}
+                          onRedo={redo}
+                          canDelete={Boolean(selected) || multi.size > 0}
+                          onDelete={() => (multi.size ? removeSel([...multi]) : deleteSelected())}
+                          onDone={() => setEditing(false)}
+                        />
+                        <EditExtras
+                          tool={lasso ? 'area' : extraTool}
+                          setTool={(t) => {
+                            setLasso(t === 'area')
+                            setExtraTool(t === 'bends' ? 'bends' : null)
+                            if (t === 'bends') setEditTool('select')
+                          }}
+                          canReverse={editKeys().some((k) => k.startsWith('link:'))}
+                          onReverse={() => reverseSel(editKeys())}
+                          canCopy={editKeys().length > 0}
+                          onCopy={copySel}
+                          canJoin={Boolean(joinJunction())}
+                          onJoin={joinSel}
+                          onDefaults={() => setDefaultsOpen(true)}
+                        />
+                        <div className="pointer-events-auto rounded-md bg-elevated/90 px-2 py-1 text-[12px] text-fg-soft shadow-sm" role="status">
+                          {draft ? `${draft.kind === 'pipe' ? 'Pipe' : draft.kind === 'pump' ? 'Pump' : 'Valve'} from ${draft.from}: ${draft.kind === 'pipe' ? 'click to add bends, then click the end node.' : 'click the end node.'} Esc cancels.` : extraTool === 'bends' ? TOOL_HINT.bend : TOOL_HINT[editTool]}
+                        </div>
+                      </div>
+                    )}
+                    <div className="pointer-events-auto flex max-w-xl flex-col gap-2">
+                      {lasso && (
+                        <div className="pointer-events-auto self-start rounded-lg bg-elevated/95 px-3 py-1.5 text-[12.5px] shadow-md" role="status">
+                          <span className="font-medium">Select an area:</span> drag a loop around what you want. Shift adds to the selection. Esc stops.
+                        </div>
+                      )}
+                      {multi.size > 0 && (
+                        <SelectionBar
+                          model={loaded.model}
+                          keys={multi}
+                          hasResults={Boolean(out)}
+                          onTable={() => {
+                            const first = splitKey([...multi][0])
+                            const k = first.kind === 'node' ? loaded.model.nodes.get(first.id)?.kind : loaded.model.links.get(first.id)?.kind
+                            if (k) setTableKind({ kind: k, seq: Date.now() })
+                            setView('table')
+                          }}
+                          onGraph={() => {
+                            for (const k of [...multi].slice(0, 8)) pin(splitKey(k))
+                            setView('graphs')
+                          }}
+                          onCopy={() => copyText([...multi].map((k) => splitKey(k).id).join('\n'))}
+                          onClear={() => setMulti(new Set())}
+                          onEdit={
+                            editing
+                              ? undefined
+                              : () => {
+                                  setEditing(true)
+                                  setEditTool('select')
+                                }
+                          }
+                        />
+                      )}
+                      {placeOpen && <PlaceBox map={mapObj} onClose={() => setPlaceOpen(false)} />}
+                      {recording && (
+                        <ToolStrip onClose={() => void toggleRecording()}>
+                          <span className="mr-1.5 inline-block h-2 w-2 animate-pulse rounded-full bg-red-500 align-middle" />
+                          Recording the map. Move it, play the results, then{' '}
+                          <button type="button" className="font-medium text-accent underline-offset-2 hover:underline" onClick={() => void toggleRecording()}>
+                            stop and save the video
+                          </button>
+                          .
+                        </ToolStrip>
+                      )}
+                      {tool && (
+                        <ToolStrip onClose={() => setTool(null)}>
+                          <span className="font-medium">{tool === 'area' ? 'Measure area' : 'Measure distance'}:</span> {measureText(tool, measure, us)}
+                        </ToolStrip>
+                      )}
+                      {pick && (
+                        <ToolStrip onClose={() => setPick(null)}>
+                          {pick === 'trace' ? 'Click a node to trace the water downstream of it.' : pick === 'from' ? 'Profile: click the node to start from.' : `Profile from ${profFrom}: click the node to end at.`}
+                        </ToolStrip>
+                      )}
+                      {trace && traceFrom && (
+                        <ToolStrip onClose={() => setTraceFrom(null)}>
+                          <span className="font-medium">Downstream of {traceFrom}</span> at {clock(out!.time(p))} h:{' '}
+                          {trace.links.size === 0 ? 'no water flows away from it at this time.' : `${trace.links.size} links and ${trace.nodes.size - 1} nodes, following the flow at this time.`}
+                        </ToolStrip>
+                      )}
+                      {!trace && profilePath && !pick && (
+                        <ToolStrip
+                          onClose={() => {
+                            setProfFrom('')
+                            setProfTo('')
+                          }}
+                        >
+                          <span className="font-medium">
+                            Profile {profFrom} → {profTo}
+                          </span>{' '}
+                          along {profilePath.length - 1} links.{' '}
+                          <button type="button" className="text-accent underline-offset-2 hover:underline" onClick={() => setView('profile')}>
+                            See the profile
+                          </button>
+                        </ToolStrip>
+                      )}
                     </div>
                   </div>
-                )}
-                <div className="pointer-events-auto flex max-w-xl flex-col gap-2">
-                  {lasso && (
-                    <div className="pointer-events-auto self-start rounded-lg bg-elevated/95 px-3 py-1.5 text-[12.5px] shadow-md" role="status">
-                      <span className="font-medium">Select an area:</span> drag a loop around what you want. Shift adds to the selection. Esc stops.
-                    </div>
-                  )}
-                  {multi.size > 0 && (
-                    <SelectionBar
-                      model={loaded.model}
-                      keys={multi}
-                      hasResults={Boolean(out)}
-                      onTable={() => {
-                        const first = splitKey([...multi][0])
-                        const k = first.kind === 'node' ? loaded.model.nodes.get(first.id)?.kind : loaded.model.links.get(first.id)?.kind
-                        if (k) setTableKind({ kind: k, seq: Date.now() })
-                        setView('table')
-                      }}
-                      onGraph={() => {
-                        for (const k of [...multi].slice(0, 8)) pin(splitKey(k))
-                        setView('graphs')
-                      }}
-                      onCopy={() => copyText([...multi].map((k) => splitKey(k).id).join('\n'))}
-                      onClear={() => setMulti(new Set())}
-                      onEdit={
-                        editing
-                          ? undefined
-                          : () => {
-                              setEditing(true)
-                              setEditTool('select')
-                            }
-                      }
-                    />
-                  )}
-                  {placeOpen && <PlaceBox map={mapObj} onClose={() => setPlaceOpen(false)} />}
-                  {recording && (
-                    <ToolStrip onClose={() => void toggleRecording()}>
-                      <span className="mr-1.5 inline-block h-2 w-2 animate-pulse rounded-full bg-red-500 align-middle" />
-                      Recording the map. Move it, play the results, then{' '}
-                      <button type="button" className="font-medium text-accent underline-offset-2 hover:underline" onClick={() => void toggleRecording()}>
-                        stop and save the video
-                      </button>
-                      .
-                    </ToolStrip>
-                  )}
-                  {tool && (
-                    <ToolStrip onClose={() => setTool(null)}>
-                      <span className="font-medium">{tool === 'area' ? 'Measure area' : 'Measure distance'}:</span> {measureText(tool, measure, us)}
-                    </ToolStrip>
-                  )}
-                  {pick && (
-                    <ToolStrip onClose={() => setPick(null)}>
-                      {pick === 'trace' ? 'Click a node to trace the water downstream of it.' : pick === 'from' ? 'Profile: click the node to start from.' : `Profile from ${profFrom}: click the node to end at.`}
-                    </ToolStrip>
-                  )}
-                  {trace && traceFrom && (
-                    <ToolStrip onClose={() => setTraceFrom(null)}>
-                      <span className="font-medium">Downstream of {traceFrom}</span> at {clock(out!.time(p))} h:{' '}
-                      {trace.links.size === 0 ? 'no water flows away from it at this time.' : `${trace.links.size} links and ${trace.nodes.size - 1} nodes, following the flow at this time.`}
-                    </ToolStrip>
-                  )}
-                  {!trace && profilePath && !pick && (
-                    <ToolStrip
-                      onClose={() => {
-                        setProfFrom('')
-                        setProfTo('')
-                      }}
-                    >
-                      <span className="font-medium">
-                        Profile {profFrom} → {profTo}
-                      </span>{' '}
-                      along {profilePath.length - 1} links.{' '}
-                      <button type="button" className="text-accent underline-offset-2 hover:underline" onClick={() => setView('profile')}>
-                        See the profile
-                      </button>
-                    </ToolStrip>
-                  )}
                 </div>
               </div>
-              <Legend nodeColoring={nodeColoring} linkColoring={linkColoring} kindStyle={kindStyle} />
+              <Legend nodeColoring={nodeColoring} linkColoring={linkColoring} kindStyle={kindStyle} at={out ? (mode === 'now' || showBusy ? `At ${dayClock(out.time(p))}` : mode === 'worst' ? 'Peak of the run' : 'Range over the run') : null} />
               <DefaultsDialog
                 open={defaultsOpen}
                 onClose={() => setDefaultsOpen(false)}
@@ -2035,7 +2057,7 @@ export default function EpanetPage() {
               )}
               {out && (
                 <div className="pointer-events-none absolute bottom-16 left-3 z-10">
-                  <ShowCard mode={mode} setMode={setShowMode} valueLabels={valueLabels} setValueLabels={setValueLabels} contours={contoursOn} setContours={setContoursOn} contourWhat={placement.kind === 'local' ? null : contourWhat} busy={showBusy} />
+                  <ShowCard valueLabels={valueLabels} setValueLabels={setValueLabels} contours={contoursOn} setContours={setContoursOn} contourWhat={placement.kind === 'local' ? null : contourWhat} />
                 </div>
               )}
               {menu && view === 'map' && (
@@ -2430,6 +2452,7 @@ export default function EpanetPage() {
             className="flex-1 accent-[var(--color-accent)]"
             aria-label="Time"
           />
+          {view === 'map' && <ShowModeSwitch mode={mode} setMode={setShowMode} busy={showBusy} />}
           <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} className="h-7 rounded-md border border-border-strong bg-elevated px-1 text-[12px]" aria-label="Play speed" title="Play speed">
             {SPEEDS.map((x) => (
               <option key={x} value={x}>
@@ -2619,7 +2642,7 @@ function StartPanel({ over, onChoose, onExample, onBuild }: { over: boolean; onC
   )
 }
 
-function Legend({ nodeColoring, linkColoring, kindStyle }: { nodeColoring: Coloring | null; linkColoring: Coloring | null; kindStyle: KindStyles }) {
+function Legend({ nodeColoring, linkColoring, kindStyle, at }: { nodeColoring: Coloring | null; linkColoring: Coloring | null; kindStyle: KindStyles; at: string | null }) {
   const ramp = `linear-gradient(to right, ${RAMP.join(', ')})`
   const row = (c: Coloring, what: string) => (
     <div key={what} className="flex flex-col gap-1">
@@ -2664,7 +2687,7 @@ function Legend({ nodeColoring, linkColoring, kindStyle }: { nodeColoring: Color
   return (
     <div className="map-overlay absolute bottom-8 right-3 z-10 flex w-56 flex-col gap-2 rounded-xl border border-border bg-elevated/95 p-3 pt-2 shadow-md backdrop-blur" data-testid="epanet-legend">
       <button type="button" onClick={toggle} className="-mb-1 flex items-center text-[11px] font-semibold uppercase tracking-wide text-muted hover:text-fg" aria-label="Hide legend" aria-expanded>
-        Legend <ChevronDown className="ml-auto h-3.5 w-3.5" />
+        {at ?? 'Legend'} <ChevronDown className="ml-auto h-3.5 w-3.5" />
       </button>
       {nodeColoring && row(nodeColoring, 'Nodes')}
       {linkColoring && row(linkColoring, linkColoring.abs ? 'Links, either direction' : 'Links')}

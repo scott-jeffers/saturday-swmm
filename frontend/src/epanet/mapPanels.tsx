@@ -19,11 +19,23 @@ import type { MeasureResult } from '../components/map/MeasureTool'
 import { defaultGraduated, GRAD_METHODS, rampCss, type Graduated, type GradMethod } from '../lib/graduated'
 import { RampPicker } from '../components/map/GraduatedEditor'
 
+/** A Layers section that folds, like SWMM's; each one's open state is kept in this browser. */
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  const key = `epanet-layers-${title.toLowerCase().replace(/\W+/g, '-')}`
+  const [open, setOpen] = useState(() => localStorage.getItem(key) !== 'closed')
+  const toggle = () => {
+    localStorage.setItem(key, open ? 'closed' : 'open')
+    setOpen(!open)
+  }
   return (
-    <section className="flex flex-col gap-1.5 border-b border-border px-3 py-3 last:border-0">
-      <h3 className="m-0 text-[11.5px] font-semibold uppercase tracking-wide text-muted">{title}</h3>
-      {children}
+    <section className="flex flex-col gap-1.5 border-b border-border px-3 py-2.5 last:border-0">
+      <h3 className="m-0">
+        <button type="button" onClick={toggle} aria-expanded={open} className="flex w-full items-center gap-1 text-left text-[11.5px] font-semibold uppercase tracking-wide text-muted hover:text-fg">
+          <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', !open && '-rotate-90')} />
+          {title}
+        </button>
+      </h3>
+      {open && children}
     </section>
   )
 }
@@ -144,27 +156,6 @@ export function LayersPanel(props: {
           <PanelLeftClose className="h-4 w-4" />
         </button>
       </div>
-      <Section title="EPANET model">
-        {[...NODE_KINDS, ...LINK_KINDS].map((k) => (
-          <div key={k} className="group flex flex-col gap-1" onContextMenu={(e) => kindMenu(e, k)} title="Right-click for style and options">
-            <div className="flex items-center gap-1">
-              <div className="min-w-0 flex-1">
-                <Check checked={props.visible[k]} onChange={(v) => props.setVisible(k, v)} hint={String(counts[k])}>
-                  {k === 'pipe' ? <span className="h-[3px] w-3 rounded" style={{ background: kindColor(k, props.kindStyle) }} /> : <span className="h-2.5 w-2.5 rounded-full" style={{ background: kindColor(k, props.kindStyle) }} />}
-                  {KIND_PLURAL[k]}
-                </Check>
-              </div>
-              <button type="button" onClick={() => setStyling(styling === k ? null : k)} className={cn('rounded p-0.5 text-muted hover:text-fg', styling === k ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100')} aria-label={`Style ${KIND_PLURAL[k].toLowerCase()}`} title="Style">
-                <Paintbrush className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            {styling === k && <KindStyleEditor kind={k} value={props.kindStyle[k] ?? {}} onChange={(st) => props.setKindStyle(k, st)} onClose={() => setStyling(null)} />}
-          </div>
-        ))}
-        <Check checked={props.labels} onChange={props.setLabels} hint="zoomed in">
-          IDs as labels
-        </Check>
-      </Section>
       {props.hasResults && (
         <Section title="Colour by">
           <div onContextMenu={(e) => colourMenu(e, 'node')}>
@@ -188,6 +179,27 @@ export function LayersPanel(props: {
           </Check>
         </Section>
       )}
+      <Section title="EPANET model">
+        {[...NODE_KINDS, ...LINK_KINDS].map((k) => (
+          <div key={k} className="group flex flex-col gap-1" onContextMenu={(e) => kindMenu(e, k)} title="Right-click for style and options">
+            <div className="flex items-center gap-1">
+              <div className="min-w-0 flex-1">
+                <Check checked={props.visible[k]} onChange={(v) => props.setVisible(k, v)} hint={String(counts[k])}>
+                  {k === 'pipe' ? <span className="h-[3px] w-3 rounded" style={{ background: kindColor(k, props.kindStyle) }} /> : <span className="h-2.5 w-2.5 rounded-full" style={{ background: kindColor(k, props.kindStyle) }} />}
+                  {KIND_PLURAL[k]}
+                </Check>
+              </div>
+              <button type="button" onClick={() => setStyling(styling === k ? null : k)} className={cn('rounded p-0.5 text-muted hover:text-fg', styling === k ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100')} aria-label={`Style ${KIND_PLURAL[k].toLowerCase()}`} title="Style">
+                <Paintbrush className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            {styling === k && <KindStyleEditor kind={k} value={props.kindStyle[k] ?? {}} onChange={(st) => props.setKindStyle(k, st)} onClose={() => setStyling(null)} />}
+          </div>
+        ))}
+        <Check checked={props.labels} onChange={props.setLabels} hint="zoomed in">
+          IDs as labels
+        </Check>
+      </Section>
       <Section title="Reference layers">
         <Check checked={placed && props.hillshade} onChange={props.setHillshade} disabled={!placed}>
           Terrain shading
