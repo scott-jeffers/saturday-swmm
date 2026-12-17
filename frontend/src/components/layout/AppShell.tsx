@@ -746,6 +746,12 @@ export function AppShell({
               <Link to="/" className="mr-1 flex shrink-0 items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent/50" aria-label="Saturday-SWMM: projects" title="Projects">
                 <Logo size={24} className="shrink-0" />
               </Link>
+              {projectPath && (
+                // Which app this is, as the EPANET viewer shows "EPANET" in the same place.
+                <span className="mr-1 self-center rounded bg-accent/15 px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-accent" title="Storm and sewer model (SWMM)" data-testid="app-badge">
+                  SWMM
+                </span>
+              )}
               <nav aria-label="Main" className="flex shrink-0 items-stretch">
                 {projectPath ? (
                   TABS.map((tab) => (
