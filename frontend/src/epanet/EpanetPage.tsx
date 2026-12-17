@@ -31,14 +31,15 @@ import { ProfileView } from './profile'
 import { PrintMapDialog } from '../components/map/PrintMapDialog'
 import type { MeasureResult } from '../components/map/MeasureTool'
 import { loadExtras, loadSaved, save, saveExtras, type Bookmark } from './store'
-import { addLink, addNode, deleteLinks, deleteNodes, ID_PREFIX, metresBetween, moveNode, nextId, setAttr, setOption, setSectionBody, setTitle, splitPipe, type EditResult } from './edit'
+import { addLink, addNode, deleteLinks, deleteNodes, ID_PREFIX, metresBetween, moveNode, nextId, setAttr, splitPipe, type EditResult } from './edit'
 import { TableView } from './table'
 import { DefaultsDialog, EditExtras, ManyPanel, type ExtraTool, type ManyValue } from './multiEdit'
 import { bendIndex, copyElements, joinPipes, loadDefaults, reverseLinks, saveDefaults, setMany, setVertices, type NewDefaults } from './bulkEdit'
 import { groundSampler } from '../components/map/layers/demSampler'
 import { MapMenu, SelectionBar, ShowCard, type MenuActions } from './mapSelect'
 import { contourBands, extent as valueExtent, sameSizePipes, selKey, showLabel, showValues, splitKey, traceFlow, type ShowMode } from './mapShow'
-import { AttrEditor, EditBar, ModelSetupDialog, namesIn, TOOL_HINT, type EditTool, type SetupChanges } from './editing'
+import { AttrEditor, EditBar, namesIn, TOOL_HINT, type EditTool } from './editing'
+import { SetupDialog } from './setupDialog'
 import { MAX_LINK, readShare, shareHash } from './share'
 import { differenceRange, differences, newScenarioId, type ScenarioSet } from './scenarios'
 import { ComparePanel, CompareManyCard, ScenarioPicker, type ScenarioResult } from './scenarioPanel'
@@ -743,15 +744,6 @@ export default function EpanetPage() {
     const l = loadedRef.current
     if (!l || !selected) return
     if (commit(selected.kind === 'node' ? deleteNodes(l.text, l.model, [selected.id]) : deleteLinks(l.text, l.model, [selected.id]))) setSelected(null)
-  }
-  const applySetup = (c: SetupChanges) => {
-    const l = loadedRef.current
-    if (!l) return
-    let r: EditResult = { text: l.text }
-    if (c.title != null) r = setTitle(r.text, c.title)
-    for (const o of c.options) if (!('error' in r)) r = setOption(r.text, o.sec, o.key, o.value)
-    for (const s of c.sections) if (!('error' in r)) r = setSectionBody(r.text, s.sec, s.body)
-    commit(r)
   }
   const onSetAttr = (sel: NonNullable<Selection>, attr: string, v: number | string) => {
     const l = loadedRef.current
@@ -1983,7 +1975,21 @@ export default function EpanetPage() {
         </div>
       )}
 
-      {loaded && <ModelSetupDialog open={setupOpen} onClose={() => setSetupOpen(false)} model={loaded.model} text={loaded.text} onApply={applySetup} />}
+      {loaded && (
+        <SetupDialog
+          open={setupOpen}
+          onClose={() => setSetupOpen(false)}
+          model={loaded.model}
+          text={loaded.text}
+          name={loaded.name}
+          onApply={(t) => commit({ text: t })}
+          onOpenDefaults={() => {
+            setSetupOpen(false)
+            setView('map')
+            setDefaultsOpen(true)
+          }}
+        />
+      )}
       {loaded && (
         <PrintMapDialog
           open={printOpen}

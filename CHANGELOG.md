@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: Model setup**
+- One dialog with a sidebar: General, Hydraulics, Times, Patterns, Curves, Controls, Rules, Units and Defaults. Changes collect in a draft and the footer says what changed; Apply and run commits them as one edit (Undo takes it back).
+- Patterns: drag bars or type values, paste a column from a spreadsheet, scale to average 1, duplicate, add or remove steps, make one from a CSV of readings, and see how many elements use each.
+- Curves: pump, efficiency, tank volume and valve curves as a point table with a chart (the curve EPANET draws for one- and three-point pump curves), what uses each, and checks EPANET would stop on.
+- Controls as rows (link, open, close or set, when a node is above or below a value, or at a time) with plain-words descriptions; Rules with a template and checks for missing IF/THEN and unknown IDs.
+- Units: convert the flow units and every flow in the file with them (demands, curves, FCV settings, emitters), US to US or metric to metric.
+
 **EPANET viewer: Scenarios**
 - A scenario tree: each new scenario is a child of the one you are on and keeps its parent's changes plus its own. When a parent changes, its children show "out of date"; one click brings them up to date and keeps their own changes.
 - Run all, a status dot per scenario, and tick two or more to compare them side by side in a table over the map (lowest pressure, junctions under and over the limits, fastest water, tank range, pump time on, peak demand), with Difference map for any two.
