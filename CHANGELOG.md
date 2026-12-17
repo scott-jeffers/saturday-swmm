@@ -57,6 +57,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - A second edit bar: Bends (click a pipe to add a bend, click a bend to take it out), Reverse, Copy (beside the originals, new IDs like J5_c), Join pipes at a junction where two same-size pipes meet, and New element defaults (pipe size and C, junction demand and pattern, valve type and setting) kept in this browser.
 - Delete in the edit bar works on the whole selection; one undo takes back each change.
 
+**EPANET viewer: chlorine decay and flushing**
+- Tools → Chlorine decay and flushing. Fit chlorine decay: load readings (CSV or EPANET .dat: id, hours, mg/L) and it finds the bulk rate (and the wall rate if asked) that match best, with the error curve and Use these rates; "Try with made-up readings" makes a set to see it work.
+- Flushing plan: at the quietest hour, each hydrant is test-flowed at the flush rate; the plan opens the ones that scour the most new main (at or above the scour velocity, mains up to a size) first, keeping pressure up everywhere (spots already low may not get worse). Pipes are coloured by the flush that scours them; plan as CSV. Exton: 44 flushes scour 69% of main up to 12 in.
+
 **EPANET viewer: Map**
 - Show: Now, Worst or Range. Worst colours each element by its worst value over the whole run (lowest pressure, biggest flow either way); Range shows how much each value swings. The legend says which.
 - Values as labels next to each node and pipe once zoomed in, and filled contours of the node colouring over the junctions.

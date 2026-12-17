@@ -61,6 +61,7 @@ import { PressurePanel } from './pressurePanel'
 import { DesignPanel } from './designPanel'
 import { QaPanel } from './qaPanel'
 import { PumpPanel } from './pumpPanel'
+import { QualityPanel } from './qualityPanel'
 import { Running } from './eta'
 import { DemandDialog } from './demandDialog'
 import { readValves, valveMarkers } from './valves'
@@ -209,6 +210,7 @@ export default function EpanetPage() {
   const [designOpen, setDesignOpen] = useState(false)
   const [qaOpen, setQaOpen] = useState(false)
   const [pumpsOpen, setPumpsOpen] = useState(false)
+  const [qualityOpen, setQualityOpen] = useState(false)
   const [calSource, setCalSource] = useState<{ name: string; text: string; fallback: CalVar } | null>(null)
   const [overlay, setOverlay] = useState<Overlay>(null)
   // Map: Now / Worst / Range, values as labels, contours, many selected, area select, right-click menu.
@@ -1414,6 +1416,7 @@ export default function EpanetPage() {
       setDesignOpen(false)
       setQaOpen(false)
       setPumpsOpen(false)
+      setQualityOpen(false)
     }
     if (t === 'fire') {
       closePanels()
@@ -1433,6 +1436,9 @@ export default function EpanetPage() {
     } else if (t === 'demands') {
       if (placement.kind === 'local' || !toLngLat) setNotice('Give the model a coordinate system first (Model setup), so customer points line up with it.')
       else setDemandsOpen(true)
+    } else if (t === 'quality') {
+      closePanels()
+      setQualityOpen(true)
     } else if (t === 'pumps') {
       closePanels()
       setPumpsOpen(true)
@@ -2063,6 +2069,23 @@ export default function EpanetPage() {
                       }
                     : undefined
                 }
+              />
+            ) : qualityOpen ? (
+              <QualityPanel
+                model={loaded.model}
+                text={loaded.text}
+                out={out}
+                us={us}
+                modelName={loaded.name}
+                setOverlay={setOverlay}
+                onApply={(t, note) => {
+                  if (commit({ text: t })) setNotice(note)
+                }}
+                onPick={(s) => goTo(s)}
+                onClose={() => {
+                  setQualityOpen(false)
+                  setOverlay(null)
+                }}
               />
             ) : pumpsOpen ? (
               <PumpPanel
