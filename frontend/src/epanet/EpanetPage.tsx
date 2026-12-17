@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, Download, FileText, GitBranch, Pencil, Settings2, Share2, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Upload, Waypoints, X, Zap, ChevronDown, ChevronUp } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, FileText, GitBranch, Pencil, Settings2, Share2, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Upload, Waypoints, X, Zap, ChevronDown, ChevronUp } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Button } from '../components/ui'
 import { cn } from '../lib/cn'
@@ -40,8 +40,10 @@ import { MapMenu, SelectionBar, ShowCard, type MenuActions } from './mapSelect'
 import { contourBands, extent as valueExtent, sameSizePipes, selKey, showLabel, showValues, splitKey, traceFlow, type ShowMode } from './mapShow'
 import { AttrEditor, EditBar, namesIn, TOOL_HINT, type EditTool } from './editing'
 import { SetupDialog } from './setupDialog'
+import { SaveMenu, VersionsDialog, type SaveAction } from './saveMenu'
+import { addVersion, baseName, canPickFiles, loadVersions, pickOpen, pickSave, projectText, readProject, restoreProject, writeHandle, type FileHandle } from './saving'
 import { MAX_LINK, readShare, shareHash } from './share'
-import { differenceRange, differences, newScenarioId, type ScenarioSet } from './scenarios'
+import { differenceRange, differences, inputChanges, newScenarioId, type ScenarioSet } from './scenarios'
 import { ComparePanel, CompareManyCard, ScenarioPicker, type ScenarioResult } from './scenarioPanel'
 import { loadKv, loadScenarios, saveScenarios } from './store'
 import { descendants, makeBase, scenarioNumbers, updateFromParent, type TreeScenario } from './scenarioTree'
@@ -171,6 +173,12 @@ export default function EpanetPage() {
   const [scen, setScen] = useState<ScenarioSet | null>(null)
   const [scenFor, setScenFor] = useState<string | null>(null)
   const [scenOpen, setScenOpen] = useState(false)
+  // Saving: the text last written to a file (or opened), a file we may write back to, earlier versions.
+  const [savedText, setSavedText] = useState<string | null>(null)
+  const fileHandle = useRef<FileHandle | null>(null)
+  const lastOutBuf = useRef<ArrayBuffer | null>(null)
+  const [versionsOpen, setVersionsOpen] = useState(false)
+  const [versionCount, setVersionCount] = useState(0)
   // Numbers for the scenario compare table, keyed by .inp text.
   const [scenResults, setScenResults] = useState<Map<string, ScenarioResult>>(() => new Map())
   const [scenChecked, setScenChecked] = useState<string[]>([])
@@ -222,6 +230,7 @@ export default function EpanetPage() {
     }
     try {
       setOut(new EpanetOut(r.run.outBuf!))
+      lastOutBuf.current = r.run.outBuf
       setRun({ status: 'done', seconds: r.run.seconds, fromFile: false })
     } catch (e) {
       setOut(null)
@@ -233,6 +242,9 @@ export default function EpanetPage() {
     async (name: string, text: string, outBuf: ArrayBuffer | null, crs: string | null, example: string | null = null) => {
       const model = parseEpanet(text)
       setLoaded({ name, text, model, base: bounds(model), example })
+      setSavedText(text)
+      fileHandle.current = null
+      lastOutBuf.current = outBuf
       setPast([])
       setFuture([])
       setDraft(null)
@@ -272,7 +284,18 @@ export default function EpanetPage() {
   )
 
   const openFiles = useCallback(
-    async (files: File[]) => {
+    async (files: File[], handle: FileHandle | null = null) => {
+      const proj = files.find((f) => /\.json$/i.test(f.name))
+      if (proj && !files.some((f) => /\.inp$/i.test(f.name))) {
+        const p = readProject(await proj.text())
+        if ('error' in p) {
+          setNotice(p.error)
+          return
+        }
+        await restoreProject(p)
+        await openModel(p.name, p.inp, null, p.crs)
+        return
+      }
       const inp = files.find((f) => /\.inp$/i.test(f.name))
       if (!inp) {
         setNotice('Choose an EPANET .inp file (and, if you have one, the .out from a run in EPANET).')
@@ -285,6 +308,7 @@ export default function EpanetPage() {
       }
       const outFile = files.find((f) => /\.out$/i.test(f.name))
       await openModel(inp.name, text, outFile ? await outFile.arrayBuffer() : null, null)
+      if (handle && handle.name === inp.name) fileHandle.current = handle
     },
     [openModel],
   )
@@ -489,6 +513,7 @@ export default function EpanetPage() {
     setPast((p) => [...p.slice(-99), l.text])
     setFuture([])
     setNotice(null)
+    void addVersion(l.name, l.text, 'While editing', 10 * 60e3).then((added) => added && setVersionCount((n) => Math.min(15, n + 1)))
     setText(r.text)
     return true
   }
@@ -814,6 +839,113 @@ export default function EpanetPage() {
     if (!l) return
     download(l.name.replace(/\.inp$/i, '') + '.inp', l.text, 'text/plain')
   }
+
+  // Save menu.
+  const chooseFiles = async () => {
+    if (!canPickFiles()) return input.current?.click()
+    const hs = await pickOpen()
+    if (!hs?.length) return
+    const files = await Promise.all(hs.map((h) => h.getFile()))
+    await openFiles(files, hs.find((h) => /\.inp$/i.test(h.name)) ?? null)
+  }
+  const markSaved = (text: string, how: string) => {
+    const l = loadedRef.current
+    if (!l) return
+    setSavedText(text)
+    void addVersion(l.name, text, how).then((added) => added && setVersionCount((n) => Math.min(15, n + 1)))
+  }
+  const saveAs = async () => {
+    const l = loadedRef.current
+    if (!l) return
+    if (!canPickFiles()) {
+      download(l.name.replace(/\.inp$/i, '') + '.inp', l.text, 'text/plain')
+      markSaved(l.text, 'Saved')
+      return
+    }
+    const h = await pickSave(l.name)
+    if (!h) return
+    if (await writeHandle(h, l.text)) {
+      fileHandle.current = h
+      markSaved(l.text, `Saved to ${h.name}`)
+      setToast(`Saved to ${h.name}.`)
+    } else setNotice('The browser wouldn’t write that file. Try Save as again, or use the downloaded copy.')
+  }
+  const saveNow = async () => {
+    const l = loadedRef.current
+    if (!l) return
+    if (fileHandle.current) {
+      if (await writeHandle(fileHandle.current, l.text)) {
+        markSaved(l.text, `Saved to ${fileHandle.current.name}`)
+        setToast(`Saved to ${fileHandle.current.name}.`)
+        return
+      }
+      fileHandle.current = null
+    }
+    if (canPickFiles()) return saveAs()
+    downloadInp()
+    markSaved(l.text, 'Saved')
+  }
+  const onSave = async (a: SaveAction) => {
+    const l = loadedRef.current
+    if (!l) return
+    if (a === 'save') return saveNow()
+    if (a === 'saveAs') return saveAs()
+    if (a === 'versions') return setVersionsOpen(true)
+    if (a === 'project') {
+      download(`${baseName(l.name)}.epanet.json`, await projectText(l.name, l.text, placement.kind === 'epsg' ? placement.code : placement.kind), 'application/json')
+      setToast('Project saved. Open it with Open to get everything back.')
+      return
+    }
+    if (a === 'scenario' && scen) {
+      const it = scen.items.find((i) => i.id === scen.active)
+      download(`${baseName(l.name)}-${(it?.name ?? 'scenario').replace(/[^\w-]+/g, '_')}.inp`, l.text, 'text/plain')
+      return
+    }
+    if (a === 'results') {
+      if (rpt) download(`${baseName(l.name)}.rpt`, rpt, 'text/plain')
+      const buf = lastOutBuf.current
+      if (buf) {
+        const url = URL.createObjectURL(new Blob([buf], { type: 'application/octet-stream' }))
+        const el = document.createElement('a')
+        el.href = url
+        el.download = `${baseName(l.name)}.out`
+        document.body.appendChild(el)
+        el.click()
+        el.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }
+    }
+  }
+  const dirtyCount = useMemo(() => {
+    if (!loaded || savedText == null || savedText === loaded.text) return 0
+    return Math.max(1, inputChanges(parseEpanet(savedText), loaded.model).count)
+  }, [loaded, savedText])
+  useEffect(() => {
+    if (!loaded?.name) return
+    let live = true
+    void loadVersions(loaded.name).then((v) => live && setVersionCount(v.length))
+    return () => {
+      live = false
+    }
+  }, [loaded?.name])
+  useEffect(() => {
+    if (!dirtyCount) return
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirtyCount])
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || (e.key !== 's' && e.key !== 'S') || !loadedRef.current) return
+      e.preventDefault()
+      void (e.shiftKey ? saveAs() : saveNow())
+    }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  })
 
   // Scenario tree actions.
   const scenText = (id: string) => (scen && id === scen.active ? (loadedRef.current?.text ?? '') : (scen?.items.find((i) => i.id === id)?.text ?? ''))
@@ -1333,9 +1465,15 @@ export default function EpanetPage() {
               <Button variant="ghost" onClick={() => setSetupOpen(true)}>
                 <Settings2 className="h-4 w-4" /> Model setup
               </Button>
-              <Button variant="ghost" onClick={downloadInp} title="Download the model as an EPANET .inp file">
-                <Download className="h-4 w-4" /> Save .inp
-              </Button>
+              <SaveMenu
+                name={loaded.name}
+                dirty={dirtyCount}
+                canWriteBack={Boolean(fileHandle.current)}
+                hasScenario={scen && scen.items.length > 1 ? (scen.items.find((i) => i.id === scen.active)?.name ?? null) : null}
+                hasResults={Boolean(out && (rpt || lastOutBuf.current))}
+                versions={versionCount}
+                onAction={(a) => void onSave(a)}
+              />
               <Button variant="ghost" onClick={() => void share()} title="Copy a link that opens this model">
                 <Share2 className="h-4 w-4" /> Share
               </Button>
@@ -1346,7 +1484,7 @@ export default function EpanetPage() {
               <FileText className="h-4 w-4" /> Report
             </Button>
           )}
-          <Button variant="outline" onClick={() => input.current?.click()}>
+          <Button variant="outline" onClick={() => void chooseFiles()}>
             <FolderOpen className="h-4 w-4" /> Open
           </Button>
         </span>
@@ -1354,7 +1492,7 @@ export default function EpanetPage() {
           ref={input}
           type="file"
           multiple
-          accept=".inp,.out"
+          accept=".inp,.out,.json"
           className="hidden"
           onChange={(e) => {
             void openFiles([...(e.target.files ?? [])])
@@ -1373,7 +1511,7 @@ export default function EpanetPage() {
       )}
 
       {!loaded ? (
-        <StartPanel over={over} onChoose={() => input.current?.click()} onExample={(e) => void openModel(e.name, e.text, null, null, e.key)} onBuild={setBuilding} />
+        <StartPanel over={over} onChoose={() => void chooseFiles()} onExample={(e) => void openModel(e.name, e.text, null, null, e.key)} onBuild={setBuilding} />
       ) : (
         <main className="flex min-h-0 flex-1">
           {view === 'map' && layersOpen && (
@@ -1975,6 +2113,19 @@ export default function EpanetPage() {
         </div>
       )}
 
+      {loaded && (
+        <VersionsDialog
+          open={versionsOpen}
+          onClose={() => setVersionsOpen(false)}
+          name={loaded.name}
+          text={loaded.text}
+          onRestore={(v) => {
+            if (commit({ text: v.text })) setToast('Restored. Undo takes it back.')
+            setVersionsOpen(false)
+          }}
+          onDownload={(v) => download(`${baseName(loaded.name)}-${new Date(v.at).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.inp`, v.text, 'text/plain')}
+        />
+      )}
       {loaded && (
         <SetupDialog
           open={setupOpen}

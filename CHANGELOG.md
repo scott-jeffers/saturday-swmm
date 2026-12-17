@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: Save**
+- A Save menu with a dot while there are changes not saved to a file, and a warning before closing the tab. Ctrl S saves (back to the same file where the browser allows, Chrome and Edge), Ctrl Shift S saves as a new .inp.
+- Save the whole project: one .epanet.json file with the model, scenarios, saved graphs and profiles, problem limits and map layers; Open reads it back.
+- Save this scenario as .inp, and save the results (.rpt and .out).
+- Earlier versions: a copy kept in this browser on every save and every 10 minutes while editing (newest 15), each with what changed since, to restore or download.
+
 **EPANET viewer: Model setup**
 - One dialog with a sidebar: General, Hydraulics, Times, Patterns, Curves, Controls, Rules, Units and Defaults. Changes collect in a draft and the footer says what changed; Apply and run commits them as one edit (Undo takes it back).
 - Patterns: drag bars or type values, paste a column from a spreadsheet, scale to average 1, duplicate, add or remove steps, make one from a CSV of readings, and see how many elements use each.
