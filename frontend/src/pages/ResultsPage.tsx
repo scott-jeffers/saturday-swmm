@@ -3,7 +3,7 @@ import { CalibrationPanel } from '../components/results/CalibrationPanel'
 import { StatisticsPanel } from '../components/results/StatisticsPanel'
 import { SensitivityRuns } from '../components/results/SensitivityRuns'
 import { useQuery } from '@tanstack/react-query'
-import { ChartColumnIncreasing, ChartScatter, Download, FileText, GitCompareArrows, ListChecks, Play, Printer, Table2, Target } from 'lucide-react'
+import { AlertTriangle, ChartColumnIncreasing, ChartScatter, Download, FileText, GitCompareArrows, ListChecks, Play, Printer, Table2, Target } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { ReportDocument } from './ReportPage'
 import { CompareRuns } from '../components/results/CompareRuns'
@@ -11,6 +11,7 @@ import { exportNetworkGeoJson } from '../lib/exportFiles'
 import { ReportTables } from '../components/ReportTables'
 import { RunSummaryBody, useRunSummary } from '../components/RunSummaryCard'
 import { ProblemsList } from '../components/results/ProblemsList'
+import { ProblemsTab } from '../components/results/ProblemsTab'
 import { StatusDetails } from '../components/results/StatusDetails'
 import { ManualLink } from '../components/ManualLink'
 import { MANUAL } from '../lib/manual'
@@ -19,9 +20,9 @@ import { useRunStatus } from '../hooks/useRunStatus'
 import { cn } from '../lib/cn'
 import { Button, PageHeader, Panel, Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui'
 
-type ResultsTab = 'summary' | 'tables' | 'statistics' | 'compare' | 'calibration' | 'report'
+type ResultsTab = 'summary' | 'problems' | 'tables' | 'statistics' | 'compare' | 'calibration' | 'report'
 // Graphs are their own tab in the top bar.
-const TABS: ResultsTab[] = ['summary', 'tables', 'statistics', 'compare', 'calibration', 'report']
+const TABS: ResultsTab[] = ['summary', 'problems', 'tables', 'statistics', 'compare', 'calibration', 'report']
 
 /** The dashed "nothing here yet" box, with the next step. */
 function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
@@ -121,6 +122,10 @@ export function ResultsPage() {
               <ListChecks className="h-3.5 w-3.5" />
               Summary
             </TabsTrigger>
+            <TabsTrigger value="problems">
+              <AlertTriangle className="h-3.5 w-3.5" />
+              Problems
+            </TabsTrigger>
             <TabsTrigger value="tables">
               <Table2 className="h-3.5 w-3.5" />
               Tables
@@ -159,13 +164,24 @@ export function ResultsPage() {
                   <RunSummaryBody s={s} wide />
                   <StatusDetails s={s} />
                 </Panel>
-                <Panel title="Problems, worst first">
+                <Panel
+                  title="Problems, worst first"
+                  actions={
+                    <Button size="sm" variant="ghost" onClick={() => setTab('problems')}>
+                      All checks and limits
+                    </Button>
+                  }
+                >
                   <ProblemsList summary={s} />
                 </Panel>
               </div>
             ) : (
               noResults
             )}
+          </TabsContent>
+
+          <TabsContent value="problems" className="mt-4 pb-6">
+            {s ? <ProblemsTab summary={s} /> : noResults}
           </TabsContent>
 
           <TabsContent value="tables" className="mt-4 pb-6">
