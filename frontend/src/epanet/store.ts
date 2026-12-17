@@ -77,3 +77,32 @@ export async function saveExtras(model: string, x: MapExtras): Promise<void> {
     /* not kept */
   }
 }
+
+/** A model's scenarios (see scenarios.ts), kept per model file. */
+export async function loadScenarios<T>(model: string): Promise<T | null> {
+  try {
+    const db = await open()
+    return await new Promise((resolve) => {
+      const r = db.transaction('kv').objectStore('kv').get(`scenarios:${model}`)
+      r.onsuccess = () => resolve((r.result as T | undefined) ?? null)
+      r.onerror = () => resolve(null)
+    })
+  } catch {
+    return null
+  }
+}
+
+export async function saveScenarios<T>(model: string, x: T | null): Promise<void> {
+  try {
+    const db = await open()
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction('kv', 'readwrite')
+      if (x) tx.objectStore('kv').put(x, `scenarios:${model}`)
+      else tx.objectStore('kv').delete(`scenarios:${model}`)
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => resolve()
+    })
+  } catch {
+    /* not kept */
+  }
+}

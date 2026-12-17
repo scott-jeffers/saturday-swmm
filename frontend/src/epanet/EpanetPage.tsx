@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, Download, FileText, Pencil, Settings2, Share2, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Waypoints, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Download, FileText, GitBranch, Pencil, Settings2, Share2, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Waypoints, X } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Button } from '../components/ui'
 import { cn } from '../lib/cn'
@@ -32,6 +32,10 @@ import { loadExtras, loadSaved, save, saveExtras, type Bookmark } from './store'
 import { addLink, addNode, deleteLinks, deleteNodes, ID_PREFIX, metresBetween, moveNode, nextId, setAttr, setOption, setSectionBody, setTitle, splitPipe, type EditResult } from './edit'
 import { AttrEditor, EditBar, ModelSetupDialog, namesIn, TOOL_HINT, type EditTool, type SetupChanges } from './editing'
 import { MAX_LINK, readShare, shareHash } from './share'
+import { differenceRange, differences, newScenarioId, type ScenarioSet } from './scenarios'
+import { ComparePanel, ScenarioPicker } from './scenarioPanel'
+import { loadScenarios, saveScenarios } from './store'
+import { DEFAULT_LIMITS } from './analysis'
 import type { EditClick } from './EpanetMap'
 import { EPANET_EXAMPLES, looksLikeEpanet, takeEpanetExample, takeHandedOff } from './entry'
 import net1 from './examples/Net1.inp?raw'
@@ -142,6 +146,10 @@ export default function EpanetPage() {
   const [setupOpen, setSetupOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const runTimer = useRef(0)
+  const [scen, setScen] = useState<ScenarioSet | null>(null)
+  const [scenFor, setScenFor] = useState<string | null>(null)
+  const [scenOpen, setScenOpen] = useState(false)
+  const [cmp, setCmp] = useState<{ text: string; model: EpModel; out: EpanetOut | null } | null>(null)
   const lastPipe = useRef<{ Diameter?: number; Roughness?: number }>({})
   const input = useRef<HTMLInputElement>(null)
 
@@ -281,6 +289,95 @@ export default function EpanetPage() {
   useEffect(() => {
     if (extrasFor && extrasFor === modelName) void saveExtras(extrasFor, { layers: extraLayers, bookmarks })
   }, [extrasFor, modelName, extraLayers, bookmarks])
+
+  // Scenarios, kept per model file. A saved set is used only if the open text is one of its scenarios.
+  useEffect(() => {
+    setScenFor(null)
+    setScen(null)
+    setCmp(null)
+    if (!modelName) return
+    let live = true
+    const text = loadedRef.current?.text ?? ''
+    void loadScenarios<ScenarioSet>(modelName).then((x) => {
+      if (!live) return
+      const hit = x?.items.find((i) => i.text === text)
+      setScen(x && hit ? { ...x, active: hit.id, compare: x.compare === hit.id ? null : x.compare } : { items: [{ id: 'base', name: 'Base', text }], active: 'base', compare: null })
+      setScenFor(modelName)
+    })
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modelName])
+  // Edits change the active scenario.
+  useEffect(() => {
+    if (!scen || !loaded || scenFor !== loaded.name) return
+    const a = scen.items.find((i) => i.id === scen.active)
+    if (a && a.text !== loaded.text) setScen({ ...scen, items: scen.items.map((i) => (i.id === scen.active ? { ...i, text: loaded.text } : i)) })
+  }, [loaded, scen, scenFor])
+  useEffect(() => {
+    if (scen && scenFor && scenFor === modelName) void saveScenarios(scenFor, scen.items.length > 1 ? scen : null)
+  }, [scen, scenFor, modelName])
+  // The scenario compared with: run it (results kept by text).
+  const cmpCache = useRef(new Map<string, EpanetOut | null>())
+  const cmpText = scen?.compare ? (scen.items.find((i) => i.id === scen.compare)?.text ?? null) : null
+  useEffect(() => {
+    if (!cmpText) {
+      setCmp(null)
+      return
+    }
+    const model = parseEpanet(cmpText)
+    const cached = cmpCache.current.get(cmpText)
+    if (cached !== undefined) {
+      setCmp({ text: cmpText, model, out: cached })
+      return
+    }
+    setCmp({ text: cmpText, model, out: null })
+    let live = true
+    void runEpanet(cmpText).then((r) => {
+      let o: EpanetOut | null = null
+      try {
+        o = r.ok ? new EpanetOut(r.run.outBuf!) : null
+      } catch {
+        o = null
+      }
+      if (cmpCache.current.size > 8) cmpCache.current.clear()
+      cmpCache.current.set(cmpText, o)
+      if (live) setCmp({ text: cmpText, model, out: o })
+      if (live && !o) setNotice(`The scenario compared with doesn’t run in EPANET${r.ok ? '' : `: ${r.error}`}`)
+    })
+    return () => {
+      live = false
+    }
+  }, [cmpText])
+  const switchScenario = (id: string) => {
+    const l = loadedRef.current
+    if (!scen || !l || id === scen.active) return
+    const it = scen.items.find((i) => i.id === id)
+    if (!it) return
+    const items = scen.items.map((i) => (i.id === scen.active ? { ...i, text: l.text } : i))
+    setScen({ ...scen, items, active: id, compare: scen.compare === id ? scen.active : scen.compare })
+    setPast([])
+    setFuture([])
+    setSelected(null)
+    const next = { ...l, text: it.text, model: parseEpanet(it.text), example: id === items[0].id ? l.example : null }
+    loadedRef.current = next
+    setLoaded(next)
+    setOut(null)
+    void save({ name: l.name, inpText: it.text, crs: placement.kind === 'epsg' ? placement.code : placement.kind, outBuf: null, example: next.example })
+    void runModel(it.text)
+  }
+  const newScenario = (name: string) => {
+    const l = loadedRef.current
+    if (!scen || !l) return
+    const id = newScenarioId(scen)
+    const items = [...scen.items.map((i) => (i.id === scen.active ? { ...i, text: l.text } : i)), { id, name, text: l.text }]
+    setScen({ items, active: id, compare: scen.active })
+    setPast([])
+    setFuture([])
+    setLoaded({ ...l, example: null })
+    setScenOpen(true)
+  }
 
   // Coordinates → longitude/latitude for the map.
   useEffect(() => {
@@ -505,19 +602,32 @@ export default function EpanetPage() {
   const nv = nodeVar === 'quality' && !hasQuality ? 'none' : nodeVar
   const lv = linkVar === 'quality' && !hasQuality ? 'none' : linkVar
 
+  // Comparing: the map shows this scenario minus the other, matched by ID.
+  const cmpOut = scen?.compare && cmp?.out ? cmp.out : null
   const nodeScale = useMemo(() => (out && nv !== 'none' && nodeGrad ? scaleOver(out, 'node', nv, false, nodeGrad) : null), [out, nv, nodeGrad])
   const linkScale = useMemo(() => (out && lv !== 'none' && linkGrad ? scaleOver(out, 'link', lv, lv === 'flow', linkGrad) : null), [out, lv, linkGrad])
-  const nodeColoring = useMemo<Coloring | null>(
-    () => (out && nv !== 'none' ? { range: out.range('node', nv), abs: false, unit: out.unit('node', nv), label: nv === 'quality' ? qualityLabel(out) : VAR_LABEL[nv], scale: nodeScale } : null),
-    [out, nv, nodeScale],
-  )
-  const linkColoring = useMemo<Coloring | null>(
-    () => (out && lv !== 'none' ? { range: out.range('link', lv, lv === 'flow'), abs: lv === 'flow', unit: out.unit('link', lv), label: lv === 'quality' ? qualityLabel(out) : VAR_LABEL[lv], scale: linkScale } : null),
-    [out, lv, linkScale],
-  )
+  const cmpName = scen?.items.find((x) => x.id === scen.compare)?.name ?? ''
+  const nodeColoring = useMemo<Coloring | null>(() => {
+    if (!out || nv === 'none') return null
+    const label = nv === 'quality' ? qualityLabel(out) : VAR_LABEL[nv]
+    if (cmpOut) {
+      const r = differenceRange(out, cmpOut, 'node', nv)
+      return { range: r, abs: false, unit: out.unit('node', nv), label: `change in ${label.toLowerCase()} vs ${cmpName}`, scale: divergingScale(r, nv === 'pressure' ? (us ? 1 : 0.7) : 0) }
+    }
+    return { range: out.range('node', nv), abs: false, unit: out.unit('node', nv), label, scale: nodeScale }
+  }, [out, nv, nodeScale, cmpOut, cmpName, us])
+  const linkColoring = useMemo<Coloring | null>(() => {
+    if (!out || lv === 'none') return null
+    const label = lv === 'quality' ? qualityLabel(out) : VAR_LABEL[lv]
+    if (cmpOut) {
+      const r = differenceRange(out, cmpOut, 'link', lv, lv === 'flow')
+      return { range: r, abs: false, unit: out.unit('link', lv), label: `change in ${label.toLowerCase()}${lv === 'flow' ? ' (either direction)' : ''} vs ${cmpName}`, scale: divergingScale(r, 0) }
+    }
+    return { range: out.range('link', lv, lv === 'flow'), abs: lv === 'flow', unit: out.unit('link', lv), label, scale: linkScale }
+  }, [out, lv, linkScale, cmpOut, cmpName])
   const p = out ? Math.min(period, out.periods - 1) : 0
-  const nodeValues = useMemo(() => (out && nv !== 'none' ? out.values('node', nv, p) : null), [out, nv, p])
-  const linkValues = useMemo(() => (out && lv !== 'none' ? out.values('link', lv, p) : null), [out, lv, p])
+  const nodeValues = useMemo(() => (out && nv !== 'none' ? (cmpOut ? differences(out, cmpOut, 'node', nv, p) : out.values('node', nv, p)) : null), [out, nv, p, cmpOut])
+  const linkValues = useMemo(() => (out && lv !== 'none' ? (cmpOut ? differences(out, cmpOut, 'link', lv, p, lv === 'flow') : out.values('link', lv, p)) : null), [out, lv, p, cmpOut])
   const linkFlows = useMemo(() => (out && flowArrows ? out.values('link', 'flow', p) : null), [out, flowArrows, p])
   // The network's extent in longitude/latitude (for Add a layer and the whole-network button).
   const extent = useMemo<[number, number, number, number] | null>(() => {
@@ -710,6 +820,10 @@ export default function EpanetPage() {
             <>
               <Button variant={editing ? 'primary' : 'outline'} onClick={() => setEditing((e) => !e)} aria-pressed={editing}>
                 <Pencil className="h-4 w-4" /> Edit
+              </Button>
+              {scen && scen.items.length > 1 && <ScenarioPicker set={scen} onActive={switchScenario} onCompare={(c) => setScen({ ...scen, compare: c })} />}
+              <Button variant={scenOpen ? 'primary' : 'ghost'} onClick={() => setScenOpen((o) => !o)} aria-pressed={scenOpen} title="Scenarios and compare">
+                <GitBranch className="h-4 w-4" /> Scenarios
               </Button>
               <Button variant="ghost" onClick={() => setSetupOpen(true)}>
                 <Settings2 className="h-4 w-4" /> Model setup
@@ -1014,6 +1128,25 @@ export default function EpanetPage() {
                       }
                     : undefined
                 }
+              />
+            ) : scen && (scenOpen || scen.compare) ? (
+              <ComparePanel
+                set={scen}
+                model={loaded.model}
+                out={out}
+                baseModel={cmp?.model ?? null}
+                baseOut={cmpOut}
+                us={us}
+                flowUnit={flowUnit}
+                lowLimit={DEFAULT_LIMITS(us).lowPressure}
+                onActive={switchScenario}
+                onCompare={(c) => setScen({ ...scen, compare: c })}
+                onNew={newScenario}
+                onRename={(id, name) => setScen({ ...scen, items: scen.items.map((i) => (i.id === id ? { ...i, name } : i)) })}
+                onDelete={(id) => {
+                  if (id === scen.active) switchScenario(scen.items[0].id)
+                  setScen((x) => (x ? { ...x, items: x.items.filter((i) => i.id !== id), compare: x.compare === id ? null : x.compare, active: x.active === id ? x.items[0].id : x.active } : x))
+                }}
               />
             ) : (
               <Summary loaded={loaded} out={out} run={run} us={us} flowUnit={flowUnit} onRun={() => void runModel(loaded.text)} />
@@ -1537,4 +1670,17 @@ function fractionAlong(m: EpModel, linkId: string, p: XY): number {
     total += len
   }
   return total ? Math.max(0.01, Math.min(0.99, best.at / total)) : 0.5
+}
+
+/**
+ * A diverging colour scale for a change, centred on zero: reds where it went
+ * down, blues where it went up, grey within `still` either way.
+ */
+function divergingScale([lo, hi]: [number, number], still: number) {
+  const m = Math.max(Math.abs(lo), Math.abs(hi), 1e-9)
+  const t = Math.max(still, m * 0.02)
+  if (t >= m) return { mode: 'classes' as const, edges: [-m, m], colors: ['#c8c8c8'] }
+  const a = Math.max(t * 1.0001, m * 0.25)
+  const b = Math.max(a * 1.0001, m * 0.6)
+  return { mode: 'classes' as const, edges: [-m, -b, -a, -t, t, a, b, m], colors: ['#b2182b', '#ef8a62', '#fddbc7', '#c8c8c8', '#d1e5f0', '#67a9cf', '#2166ac'] }
 }
