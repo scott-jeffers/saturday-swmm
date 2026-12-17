@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: build from GIS and streets**
+- Start a new model from a GIS layer of mains (GeoJSON, zipped shapefile, GeoPackage, KML, DXF) or from the streets of a place (OpenStreetMap). Line ends and shared points become junctions (snapped within 3 ft by default), the rest stay pipe bends; lengths are measured on the ground; diameter and Hazen-Williams C come from the file's fields (PVC 150, ductile iron 130, cast iron 100…) or defaults; junction elevations come from USGS 3DEP. New models get a UTM coordinate system so they sit on the map.
+- Tools → Add pipes from a GIS file / Add pipes along streets in view: the same into the open model, joining its nodes. Undo takes them out.
+
 **EPANET viewer: tanks, pumps and water age**
 - Tools → Tanks, pumps and water age. Tanks: level over the run against the min and max lines, how much of the range each cycles, when it empties or fills, and whether it ends lower than it started. Pumps: hours on, starts, efficiency, average and peak kW, kWh a day and kWh per 1,000 ft³ pumped, and cost when the model has an energy price; CSV.
 - Water age or the share of water from any tank or reservoir: runs a copy of the model for a chosen number of days (7 by default, your model isn't changed) and colours each junction by its last-day average. Oldest first, with junctions that have no water moving through them listed apart. Exton's 7-day age run takes about 3 s.

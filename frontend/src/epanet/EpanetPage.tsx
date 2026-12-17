@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, Download, FileText, GitBranch, Pencil, Settings2, Share2, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Waypoints, X, Zap } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Download, FileText, GitBranch, Pencil, Settings2, Share2, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Upload, Waypoints, X, Zap } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Button } from '../components/ui'
 import { cn } from '../lib/cn'
@@ -39,6 +39,7 @@ import { DEFAULT_LIMITS } from './analysis'
 import { FirePanel, fireScale, type FireRun } from './firePanel'
 import { CritPanel, type CritState, type Overlay } from './critPanel'
 import { OpsPanel, type OpsTab } from './opsPanel'
+import { BuildDialog, type BuildMode } from './buildDialog'
 import type { EditClick } from './EpanetMap'
 import { EPANET_EXAMPLES, looksLikeEpanet, takeEpanetExample, takeHandedOff } from './entry'
 import net1 from './examples/Net1.inp?raw'
@@ -156,6 +157,7 @@ export default function EpanetPage() {
   const [fire, setFire] = useState<FireRun | null>(null)
   const [crit, setCrit] = useState<CritState | null>(null)
   const [ops, setOps] = useState<OpsTab | null>(null)
+  const [building, setBuilding] = useState<BuildMode | null>(null)
   const [overlay, setOverlay] = useState<Overlay>(null)
   const [cmp, setCmp] = useState<{ text: string; model: EpModel; out: EpanetOut | null } | null>(null)
   const lastPipe = useRef<{ Diameter?: number; Roughness?: number }>({})
@@ -742,6 +744,9 @@ export default function EpanetPage() {
       setOps(null)
       setCrit({ mode: 'all' })
       setSelected(null)
+    } else if (t === 'import' || t === 'streets') {
+      if (placement.kind === 'local') setNotice('Give the model a coordinate system first (Model setup), so new pipes land in the right place.')
+      else setBuilding(t === 'import' ? 'file' : 'streets')
     } else if (t === 'ops') {
       setFireOpen(false)
       setCrit(null)
@@ -903,7 +908,7 @@ export default function EpanetPage() {
       )}
 
       {!loaded ? (
-        <StartPanel over={over} onChoose={() => input.current?.click()} onExample={(e) => void openModel(e.name, e.text, null, null, e.key)} />
+        <StartPanel over={over} onChoose={() => input.current?.click()} onExample={(e) => void openModel(e.name, e.text, null, null, e.key)} onBuild={setBuilding} />
       ) : (
         <main className="flex min-h-0 flex-1">
           {view === 'map' && layersOpen && (
@@ -1307,6 +1312,26 @@ export default function EpanetPage() {
         />
       )}
 
+      {building && (
+        <BuildDialog
+          mode={building}
+          current={loaded && xf && placement.kind !== 'local' ? { text: loaded.text, model: loaded.model, us, xf, crs: placement.kind === 'epsg' ? placement.code : 'EPSG:4326' } : null}
+          view={(() => {
+            const b = mapObj?.getBounds()
+            return b ? { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() } : null
+          })()}
+          onClose={() => setBuilding(null)}
+          onDone={(r) => {
+            setBuilding(null)
+            if (loaded) {
+              commit({ text: r.text })
+              setNotice(r.note)
+            } else {
+              void openModel(r.name, r.text, null, r.crs).then(() => setNotice(r.note))
+            }
+          }}
+        />
+      )}
       {showReport && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6" onClick={() => setShowReport(false)}>
           <div className="flex max-h-full w-full max-w-4xl flex-col rounded-xl border border-border bg-elevated shadow-xl" onClick={(e) => e.stopPropagation()}>
@@ -1324,7 +1349,7 @@ export default function EpanetPage() {
   )
 }
 
-function StartPanel({ over, onChoose, onExample }: { over: boolean; onChoose: () => void; onExample: (e: (typeof EXAMPLES)[number]) => void }) {
+function StartPanel({ over, onChoose, onExample, onBuild }: { over: boolean; onChoose: () => void; onExample: (e: (typeof EXAMPLES)[number]) => void; onBuild: (m: BuildMode) => void }) {
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="mx-auto max-w-4xl px-6 py-12">
@@ -1346,6 +1371,18 @@ function StartPanel({ over, onChoose, onExample }: { over: boolean; onChoose: ()
           <Button variant="outline" onClick={onChoose}>
             <FolderOpen className="h-4 w-4" /> Choose files
           </Button>
+        </div>
+        <div className="mt-3 flex flex-col items-start gap-3 rounded-2xl border border-border bg-elevated/40 p-6">
+          <span className="text-[15px] font-semibold">Start a new model</span>
+          <span className="text-[12.5px] leading-relaxed text-fg-soft">Build the pipes from your GIS layer of mains, or lay them under the streets of a town from OpenStreetMap. Then add a source and edit it here.</span>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => onBuild('file')}>
+              <Upload className="h-4 w-4" /> From a GIS file
+            </Button>
+            <Button variant="outline" onClick={() => onBuild('streets')}>
+              <MapIcon className="h-4 w-4" /> Along streets
+            </Button>
+          </div>
         </div>
         <h2 className="mb-3 mt-9 text-[13px] font-semibold uppercase tracking-wide text-muted">Examples from EPANET</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
