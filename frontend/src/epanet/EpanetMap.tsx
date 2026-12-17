@@ -610,6 +610,9 @@ export function EpanetMap(p: Props) {
     place()
     m.on('styledata', place)
     return () => {
+      flowLayer.current = null
+      // On unmount the map is already gone (its effect cleans up first): touching it throws.
+      if (map.current !== m) return
       m.off('styledata', place)
       if (m.getLayer(PIPE_FLOW_LAYER_ID)) m.removeLayer(PIPE_FLOW_LAYER_ID)
       flowLayer.current = null
@@ -739,7 +742,7 @@ export function EpanetMap(p: Props) {
     if (!m || !p.tool) return
     const t = new MeasureTool(m, p.tool, (r) => latest.current.onMeasure(r))
     return () => {
-      t.destroy()
+      if (map.current === m) t.destroy()
       latest.current.onMeasure(null)
     }
   }, [p.tool, styleGen])

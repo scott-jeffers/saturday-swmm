@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer fixes**
+- Going back to Saturday-SWMM from the EPANET viewer (the header link or the browser's Back) left a blank page: the flow arrows tried to tidy up a map that was already gone. Fixed.
+- The map legend folds away to a small "Legend" button, and stays folded until you open it again.
+
 **How to get a NEER API key, as a video**
 - A 37-second how-to (NEER's workspace menu › Workspace settings › API keys › New key) plays inside the Run in NEER key dialog when you click its thumbnail, and is on the Learn page under Running in NEER. The key shown in the recording is blurred. The dialog's steps now follow NEER's own menus.
 
