@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, Download, FileText, GitBranch, Pencil, Settings2, Share2, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Upload, Waypoints, X, Zap } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Download, FileText, GitBranch, Pencil, Settings2, Share2, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Upload, Waypoints, X, Zap, ChevronDown, ChevronUp } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Button } from '../components/ui'
 import { cn } from '../lib/cn'
@@ -1462,9 +1462,29 @@ function Legend({ nodeColoring, linkColoring }: { nodeColoring: Coloring | null;
       )}
     </div>
   )
+  const [open, setOpen] = useState(() => localStorage.getItem('epanet-legend') !== 'closed')
+  const toggle = () => {
+    localStorage.setItem('epanet-legend', open ? 'closed' : 'open')
+    setOpen(!open)
+  }
+  if (!open)
+    return (
+      <button
+        type="button"
+        onClick={toggle}
+        className="map-overlay absolute bottom-8 right-3 z-10 inline-flex items-center gap-1.5 rounded-lg border border-border bg-elevated/95 px-2.5 py-1.5 text-[12px] text-fg-soft shadow-md backdrop-blur hover:text-fg"
+        aria-label="Show legend"
+        aria-expanded={false}
+        data-testid="epanet-legend"
+      >
+        Legend <ChevronUp className="h-3.5 w-3.5" />
+      </button>
+    )
   return (
-    <div className="map-overlay absolute bottom-8 right-3 z-10 flex w-56 flex-col gap-2 rounded-xl border border-border bg-elevated/95 p-3 shadow-md backdrop-blur" data-testid="epanet-legend">
-      <span className="sr-only">Legend</span>
+    <div className="map-overlay absolute bottom-8 right-3 z-10 flex w-56 flex-col gap-2 rounded-xl border border-border bg-elevated/95 p-3 pt-2 shadow-md backdrop-blur" data-testid="epanet-legend">
+      <button type="button" onClick={toggle} className="-mb-1 flex items-center text-[11px] font-semibold uppercase tracking-wide text-muted hover:text-fg" aria-label="Hide legend" aria-expanded>
+        Legend <ChevronDown className="ml-auto h-3.5 w-3.5" />
+      </button>
       {nodeColoring && row(nodeColoring, 'Nodes')}
       {linkColoring && row(linkColoring, linkColoring.abs ? 'Links, either direction' : 'Links')}
       <KindKey />

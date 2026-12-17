@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer fixes**
+- Going back to Saturday-SWMM from the EPANET viewer (the header link or the browser's Back) left a blank page: the flow arrows tried to tidy up a map that was already gone. Fixed.
+- The map legend folds away to a small "Legend" button, and stays folded until you open it again.
+
 **EPANET viewer: calibration**
 - Tools → Calibrate to field readings: load a CSV (`ID, time, value`, optionally the variable) or an EPANET calibration file of pressures, heads, tank levels, flows (cfs) or water quality. Each place shows its mean and RMS error and a chart of the run against the readings; the map colours the places by mean error; CSV out.
 - Fit roughness: scales the Hazen-Williams C of pipes under 8 in, 8 to 12 in and over 12 in (all together first, then each group) to bring the run closest to the readings, on several engines at once, then Apply (undoable). "Try with made-up readings" makes a sample from the model with smoother pipes to see it work.
