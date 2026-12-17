@@ -20,6 +20,8 @@ import { at, excelXml, extremes, reportTables, statusEvents, summarizeRun } from
 import type { CompareRow } from './scenarioTree'
 import type { Selection } from './EpanetMap'
 
+import type { SurgeReport } from './surge'
+
 const SECTIONS = [
   ['summary', 'Summary'],
   ['supply', 'Supply and demand'],
@@ -30,6 +32,7 @@ const SECTIONS = [
   ['problems', 'Problems'],
   ['events', 'What happened when'],
   ['scenarios', 'Scenario compare'],
+  ['surge', 'Surge'],
   ['inputs', 'Model inputs'],
 ] as const
 
@@ -78,6 +81,8 @@ export function ReportView(props: {
   name: string
   seconds: number | null
   scenarios: { names: string[]; rows: CompareRow[] } | null
+  /** The last surge run, if any. */
+  surge?: SurgeReport | null
   onPick: (s: NonNullable<Selection>, period: number) => void
   onClose: () => void
 }) {
@@ -174,7 +179,7 @@ export function ReportView(props: {
         {tab === 'summary' && (
           <div className="flex min-h-0 flex-1">
             <nav className="w-[180px] shrink-0 border-r border-border p-2" data-no-print aria-label="Report sections">
-              {SECTIONS.filter(([id]) => id !== 'scenarios' || props.scenarios).map(([id, label]) => (
+              {SECTIONS.filter(([id]) => (id !== 'scenarios' || props.scenarios) && (id !== 'surge' || props.surge)).map(([id, label]) => (
                 <button key={id} type="button" onClick={() => go(id)} className="block w-full rounded-md px-2.5 py-1.5 text-left text-[13px] text-fg-soft hover:bg-fg/[0.04] hover:text-fg">
                   {label}
                 </button>
@@ -368,6 +373,20 @@ export function ReportView(props: {
                     Scenario compare
                   </h2>
                   <SimpleTable head={['', ...props.scenarios.names]} rows={props.scenarios.rows.map((r) => [r.label, ...r.values.map((v) => (v == null ? 'not run' : v))])} />
+                </>
+              )}
+
+              {props.surge && (
+                <>
+                  <h2 id="rep-surge" className={h2}>
+                    Surge
+                  </h2>
+                  <SimpleTable head={['', '']} rows={props.surge.rows} />
+                  {props.surge.fixes && (
+                    <div className="mt-2">
+                      <SimpleTable head={props.surge.fixes.head} rows={props.surge.fixes.rows} />
+                    </div>
+                  )}
                 </>
               )}
 

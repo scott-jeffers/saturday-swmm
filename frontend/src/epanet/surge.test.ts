@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { runEpanetModule } from './engine/core'
 import { parseEpanet } from './inp'
 import { EpanetOut } from './out'
-import { chooseStep, joukowsky, valveTau, pumpInertia, simulateSurge, steadyFrom, vapourHead, type Steady } from './surge'
+import { chooseStep, joukowsky, valveTau, summarizeSurge, surgeAlong, surgeReport, pumpInertia, simulateSurge, steadyFrom, vapourHead, type Steady } from './surge'
 
 const ex = (n: string) => readFileSync(join(__dirname, 'examples', n), 'utf8')
 const run = async (t: string) => {
@@ -193,4 +193,45 @@ describe('surge: real networks', () => {
     const worstDrop = Math.max(...r.nodeIds.map((_, i) => r.h0[i] - r.hMin[i]))
     expect(worstDrop).toBeGreaterThan(5)
   }, 60000)
+})
+
+describe('surge: profile envelope and report', () => {
+  it('runs along a path through every pipe point, either way round', () => {
+    const r = simulateSurge({ model: line, steady: lineSteady(), us: true, events: [{ kind: 'close', link: 'V1', at: 0.1, over: 0 }], waveSpeed: 4000, duration: 2, dt: 0.0075 })
+    const fwd = surgeAlong(
+      line,
+      [
+        { node: 'R1', link: null, at: 0 },
+        { node: 'J1', link: 'P1', at: 3000 },
+      ],
+      r,
+    )
+    // Reservoir left out; 99 interior points of the 100 reaches, then J1.
+    expect(fwd.length).toBe(r.pipes.get('P1')!.reaches)
+    expect(fwd[fwd.length - 1].at).toBe(3000)
+    expect(fwd[fwd.length - 1].hMax).toBeCloseTo(r.hMax[J1], 6)
+    const back = surgeAlong(
+      line,
+      [
+        { node: 'J1', link: null, at: 0 },
+        { node: 'R1', link: 'P1', at: 3000 },
+      ],
+      r,
+    )
+    expect(back[0].hMax).toBeCloseTo(r.hMax[J1], 6)
+    // Highest near the valve, falling towards the reservoir.
+    expect(back[1].hMax).toBeGreaterThan(back[back.length - 1].hMax)
+  })
+
+  it('writes the Report rows and a fixes table', () => {
+    const base = simulateSurge({ model: line, steady: lineSteady(), us: true, events: [{ kind: 'close', link: 'V1', at: 0, over: 1, valve: 'ideal' }], waveSpeed: 4000, duration: 10 })
+    const slow = simulateSurge({ model: line, steady: lineSteady(), us: true, events: [{ kind: 'close', link: 'V1', at: 0, over: 8, valve: 'ideal' }], waveSpeed: 4000, duration: 15 })
+    const s0 = summarizeSurge(base, line, 150)
+    const s1 = summarizeSurge(slow, line, 150)
+    expect(s1.highest!.p).toBeLessThan(s0.highest!.p)
+    const rep = surgeReport('Valve closes: V1', 'EPANET at 0:00 h', base, s0, 150, [{ label: 'Over 8 s', sum: s1 }])
+    expect(rep.rows[0]).toEqual(['Event', 'Valve closes: V1'])
+    expect(rep.rows.find((r) => r[0] === 'Highest pressure')![1]).toMatch(/psi at J1/)
+    expect(rep.fixes!.rows.map((r) => r[0])).toEqual(['As set up', 'Over 8 s'])
+  })
 })
