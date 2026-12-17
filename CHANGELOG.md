@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**SWMM: Problems tab in Results**
+- Results has a Problems tab like the EPANET viewer's: flooding, manholes close to the rim, pipes over capacity, fast and slow pipes, continuity errors and engine warnings, each with a count, a hint and its elements worst first with when it peaked. Click one to see it on the map.
+- Limits come in presets (Typical, New design, Existing system) or your own numbers, kept between visits.
+
 **SWMM: Table rules and footer**
 - A Where box on the Table toolbar takes a rule on any column, like `max_depth > 8` or `[Max depth] > 8`. Keep only shows just the rows that match (a chip says how many, × clears it); Select selects them.
 - Results columns are tinted so they stand apart from inputs.
