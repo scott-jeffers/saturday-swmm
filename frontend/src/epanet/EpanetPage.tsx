@@ -15,10 +15,11 @@ import { bounds, nodeCounts, parseEpanet, type EpModel, type LinkKind, type XY }
 import { clock, dayClock, EpanetOut, EpanetOutError, LINK_VARS, NODE_VARS, STATUS_TEXT, type LinkVar, type NodeVar } from './out'
 import { runEpanet, runMany } from './engine/run'
 import { findCrs, looksLikeLngLat, transformFor, type Placement, type ToLngLat, type Transform } from './geo'
-import { EpanetMap, KIND_COLOR, type MapContext, type ExtraLayer, type Basemap, type Focus, type Highlight, type Kind, type MapTool, type Selection } from './EpanetMap'
+import { EpanetMap, kindColor, type KindStyles, type MapContext, type ExtraLayer, type Basemap, type Focus, type Highlight, type Kind, type MapTool, type Selection } from './EpanetMap'
 import { fmt, RAMP, type Coloring } from './colors'
 import { KIND_NAME, qualityLabel, TO_CFS, VAR_LABEL } from './labels'
-import { download, shortestPath, traceDownstream } from './analysis'
+import { download, traceDownstream } from './analysis'
+import { pathVia } from './profileData'
 import { FindBox, LayersPanel, measureText, ToolsMenu, ToolStrip, type ToolAction } from './mapPanels'
 import { AddLayerDialog, ExtraLayersList, MapButtons, PlaceBox, startRecording } from './mapExtras'
 import type { Map as MapLibreMap } from 'maplibre-gl'
@@ -221,6 +222,10 @@ export default function EpanetPage() {
   const [valueLabels, setValueLabels] = useState(false)
   const [contoursOn, setContoursOn] = useState(false)
   const [multi, setMulti] = useState<Set<string>>(() => new Set())
+  /** The path picked by Shift-clicking a second node (start, via stops, end), while it is what's selected. */
+  const [pathSel, setPathSel] = useState<{ start: string; via: string[]; end: string; keys: string[]; links: number } | null>(null)
+  /** Each kind's colour, size and opacity, set from the Layers panel; kept per model with the added layers. */
+  const [kindStyle, setKindStyle] = useState<KindStyles>({})
   const [lasso, setLasso] = useState(false)
   const [menu, setMenu] = useState<MapContext | null>(null)
   const [extraTool, setExtraTool] = useState<ExtraTool | null>(null)
@@ -376,12 +381,14 @@ export default function EpanetPage() {
     setExtrasFor(null)
     setExtraLayers([])
     setBookmarks([])
+    setKindStyle({})
     if (!modelName) return
     let live = true
     void loadExtras(modelName).then((x) => {
       if (!live) return
       setExtraLayers(x.layers as ExtraLayer[])
       setBookmarks(x.bookmarks)
+      setKindStyle(x.styles ?? {})
       setExtrasFor(modelName)
     })
     return () => {
@@ -389,8 +396,8 @@ export default function EpanetPage() {
     }
   }, [modelName])
   useEffect(() => {
-    if (extrasFor && extrasFor === modelName) void saveExtras(extrasFor, { layers: extraLayers, bookmarks })
-  }, [extrasFor, modelName, extraLayers, bookmarks])
+    if (extrasFor && extrasFor === modelName) void saveExtras(extrasFor, { layers: extraLayers, bookmarks, styles: kindStyle })
+  }, [extrasFor, modelName, extraLayers, bookmarks, kindStyle])
 
   // Scenarios, kept per model file. A saved set is used only if the open text is one of its scenarios.
   useEffect(() => {
@@ -1267,7 +1274,7 @@ export default function EpanetPage() {
   const linkOpts: [LinkVar | 'none', string][] = [['none', 'Type'], ...COLOUR_LINK.filter((v) => v !== 'quality' || hasQuality).map((v) => [v, v === 'quality' ? qualityLabel(out) : VAR_LABEL[v]] as [LinkVar, string])]
 
   // Tools: the profile path and a downstream trace are drawn over the network.
-  const profilePath = useMemo(() => (loaded && profFrom && profTo ? shortestPath(loaded.model, profFrom, profTo) : null), [loaded, profFrom, profTo])
+  const profilePath = useMemo(() => (loaded && profFrom && profTo ? pathVia(loaded.model, [profFrom, ...profVia, profTo]) : null), [loaded, profFrom, profVia, profTo])
   const trace = useMemo(() => (loaded && out && traceFrom ? traceDownstream(loaded.model, out, p, traceFrom) : null), [loaded, out, p, traceFrom])
   const highlight = useMemo<Highlight>(() => {
     if (overlay?.outline) return overlay.outline
@@ -1278,6 +1285,8 @@ export default function EpanetPage() {
 
   const onMapSelect = (s: Selection) => {
     setSelected(s)
+    // A plain click starts a new selection (as on the SWMM map); Shift or Ctrl adds to it.
+    if (!pick && multi.size) setMulti(new Set())
     if (!pick || s?.kind !== 'node') return
     if (pick === 'trace') {
       setTraceFrom(s.id)
@@ -1300,6 +1309,42 @@ export default function EpanetPage() {
     setSelected(s)
     setFocus({ ...s, seq: Date.now() })
     setView('map')
+  }
+  // The Shift-click path, while it is still exactly what's selected.
+  const activePath = pathSel && selected?.kind === 'node' && selected.id === pathSel.end && multi.size === pathSel.keys.length && pathSel.keys.every((k) => multi.has(k)) ? pathSel : null
+  /** Shift-click a node with one node selected: select the path between them (as Profile finds it). Shift-click on to extend it. */
+  const selectPathTo = (target: string): boolean => {
+    if (!loaded) return false
+    const extending = activePath && activePath.end !== target && !activePath.keys.includes(selKey('node', target))
+    const one = multi.size === 0 || (multi.size === 1 && selected != null && multi.has(selKey(selected.kind, selected.id)))
+    const start = extending ? activePath.start : selected?.kind === 'node' && one ? selected.id : null
+    if (!start || start === target) return false
+    const via = extending ? [...activePath.via, activePath.end] : []
+    const route = pathVia(loaded.model, [start, ...via, target])
+    if (!route) {
+      setToast(`No pipe route from ${start} to ${target}.`)
+      return true
+    }
+    const keys = [...new Set([...route.map((r) => selKey('node', r.node)), ...route.flatMap((r) => (r.link ? [selKey('link', r.link)] : []))])]
+    const links = route.filter((r) => r.link).length
+    setPathSel({ start, via, end: target, keys, links })
+    setMulti(new Set(keys))
+    setSelected({ kind: 'node', id: target })
+    setToast(extending ? `Path ${start} → ${target}: ${links} links.` : `Path ${start} → ${target}: ${links} link${links === 1 ? '' : 's'}. Right-click it for its profile. Shift-click on to extend it.`)
+    return true
+  }
+  const pathProfile = (pth: { start: string; via: string[]; end: string }) => {
+    setTraceFrom(null)
+    setPick(null)
+    setProfFrom(pth.start)
+    setProfVia(pth.via)
+    setProfTo(pth.end)
+    setView('profile')
+  }
+  const onMapToggle = (s: NonNullable<Selection>, how: 'shift' | 'ctrl') => {
+    if (how === 'shift' && s.kind === 'node' && !pick && selectPathTo(s.id)) return
+    if (how === 'shift' && pick && s.kind === 'node') return onMapSelect(s)
+    toggleMulti(s)
   }
   const toggleMulti = (s: NonNullable<Selection>) =>
     setMulti((m) => {
@@ -1732,7 +1777,33 @@ export default function EpanetPage() {
               setNodeGrad={setNodeGrad}
               linkGrad={linkGrad}
               setLinkGrad={setLinkGrad}
-              added={<ExtraLayersList layers={extraLayers} setLayers={setExtraLayers} onAdd={() => setAddOpen(true)} />}
+              added={
+                <ExtraLayersList
+                  layers={extraLayers}
+                  setLayers={setExtraLayers}
+                  onAdd={() => setAddOpen(true)}
+                  onZoom={(l) => l.bounds && mapObj?.fitBounds([[l.bounds.west, l.bounds.south], [l.bounds.east, l.bounds.north]], { padding: 40, maxZoom: 18 })}
+                />
+              }
+              kindStyle={kindStyle}
+              setKindStyle={(k, st) =>
+                setKindStyle((x) => {
+                  const n = { ...x }
+                  if (st && (st.color || st.size != null || st.opacity != null)) n[k] = st
+                  else delete n[k]
+                  return n
+                })
+              }
+              onSelectKind={(k) => {
+                const isNode = (['junction', 'tank', 'reservoir'] as string[]).includes(k)
+                const ids = isNode ? [...loaded.model.nodes.values()].filter((n) => n.kind === k).map((n) => selKey('node', n.id)) : [...loaded.model.links.values()].filter((l) => l.kind === k).map((l) => selKey('link', l.id))
+                setMulti(new Set(ids))
+                setToast(`${ids.length.toLocaleString()} ${k}${ids.length === 1 ? '' : 's'} selected.`)
+              }}
+              onTableKind={(k) => {
+                setTableKind({ kind: k, seq: Date.now() })
+                setView('table')
+              }}
               onClose={() => setLayersOpen(false)}
             />
           )}
@@ -1778,7 +1849,8 @@ export default function EpanetPage() {
                   draft={draft?.pts ?? null}
                   isoValves={valveDots}
                   multi={multi}
-                  onToggle={toggleMulti}
+                  onToggle={onMapToggle}
+                  kindStyle={kindStyle}
                   valueText={valueText}
                   contours={contours}
                   onContext={(c) => setMenu(c)}
@@ -1920,7 +1992,7 @@ export default function EpanetPage() {
                   )}
                 </div>
               </div>
-              <Legend nodeColoring={nodeColoring} linkColoring={linkColoring} />
+              <Legend nodeColoring={nodeColoring} linkColoring={linkColoring} kindStyle={kindStyle} />
               <DefaultsDialog
                 open={defaultsOpen}
                 onClose={() => setDefaultsOpen(false)}
@@ -1967,6 +2039,7 @@ export default function EpanetPage() {
                   headline={menuHeadline(menu.hit)}
                   hasResults={Boolean(out)}
                   hasSelection={multi.size > 0 || Boolean(selected)}
+                  path={activePath ? { label: `${activePath.start} → ${activePath.end}`, links: activePath.links, profile: () => pathProfile(activePath) } : null}
                   onClose={() => setMenu(null)}
                   act={menuActs}
                 />
@@ -2536,7 +2609,7 @@ function StartPanel({ over, onChoose, onExample, onBuild }: { over: boolean; onC
   )
 }
 
-function Legend({ nodeColoring, linkColoring }: { nodeColoring: Coloring | null; linkColoring: Coloring | null }) {
+function Legend({ nodeColoring, linkColoring, kindStyle }: { nodeColoring: Coloring | null; linkColoring: Coloring | null; kindStyle: KindStyles }) {
   const ramp = `linear-gradient(to right, ${RAMP.join(', ')})`
   const row = (c: Coloring, what: string) => (
     <div key={what} className="flex flex-col gap-1">
@@ -2585,7 +2658,7 @@ function Legend({ nodeColoring, linkColoring }: { nodeColoring: Coloring | null;
       </button>
       {nodeColoring && row(nodeColoring, 'Nodes')}
       {linkColoring && row(linkColoring, linkColoring.abs ? 'Links, either direction' : 'Links')}
-      <KindKey />
+      <KindKey kindStyle={kindStyle} />
     </div>
   )
 }
@@ -2602,12 +2675,12 @@ function Ramp({ ramp, c }: { ramp: string; c: Coloring }) {
   )
 }
 
-function KindKey() {
+function KindKey({ kindStyle }: { kindStyle: KindStyles }) {
   return (
     <div className="flex flex-wrap gap-x-3 gap-y-1">
       {(['junction', 'tank', 'reservoir', 'pump', 'valve'] as const).map((k) => (
         <span key={k} className="inline-flex items-center gap-1 text-[11px] text-fg-soft">
-          <span className="h-2.5 w-2.5 rounded-full" style={{ background: KIND_COLOR[k] }} />
+          <span className="h-2.5 w-2.5 rounded-full" style={{ background: kindColor(k, kindStyle) }} />
           {KIND_NAME[k]}
         </span>
       ))}
@@ -2733,7 +2806,7 @@ function Inspector(props: {
   return (
     <div className="flex flex-col gap-4 p-4">
       <div className="flex items-start gap-2">
-        <span className="mt-1 h-3 w-3 shrink-0 rounded-full" style={{ background: KIND_COLOR[el.kind] }} />
+        <span className="mt-1 h-3 w-3 shrink-0 rounded-full" style={{ background: kindColor(el.kind) }} />
         <div className="min-w-0 flex-1">
           <h2 className="m-0 truncate text-[15px] font-semibold">
             {KIND_NAME[el.kind]} {el.id}

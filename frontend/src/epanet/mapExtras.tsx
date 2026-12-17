@@ -7,7 +7,8 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import type { Map as MapLibreMap } from 'maplibre-gl'
-import { Bookmark as BookmarkIcon, ChevronDown, ChevronUp, Compass, Expand, Loader2, Trash2, X } from 'lucide-react'
+import { Bookmark as BookmarkIcon, ChevronDown, ChevronUp, Compass, Expand, Eye, EyeOff, Loader2, Maximize2, Paintbrush, Trash2, X } from 'lucide-react'
+import { MapContextMenu, type MenuItem } from '../components/map/MapContextMenu'
 import { Button } from '../components/ui'
 import { cn } from '../lib/cn'
 import {
@@ -126,22 +127,47 @@ export function MapButtons({ map, onFit, bookmarks, setBookmarks }: { map: MapLi
   )
 }
 
-/** Added layers in the Layers panel: show or hide, opacity, order, remove. */
-export function ExtraLayersList({ layers, setLayers, onAdd }: { layers: ExtraLayer[]; setLayers: (l: ExtraLayer[]) => void; onAdd: () => void }) {
+/** Added layers in the Layers panel: show or hide, opacity, order, remove. Right-click a layer for its style. */
+export function ExtraLayersList({ layers, setLayers, onAdd, onZoom }: { layers: ExtraLayer[]; setLayers: (l: ExtraLayer[]) => void; onAdd: () => void; onZoom?: (l: ExtraLayer) => void }) {
   const list = [...layers].sort((a, b) => b.z_order - a.z_order)
   const patch = (id: string, p: Partial<ExtraLayer>) => setLayers(layers.map((l) => (l.id === id ? { ...l, ...p } : l)))
   const swap = (a: ExtraLayer, b: ExtraLayer | undefined) => b && setLayers(layers.map((l) => (l.id === a.id ? { ...l, z_order: b.z_order } : l.id === b.id ? { ...l, z_order: a.z_order } : l)))
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
+  const [styling, setStyling] = useState<string | null>(null)
+  const ic = 'h-3.5 w-3.5'
+  const openMenu = (e: React.MouseEvent, l: ExtraLayer, i: number) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { kind: 'header', label: l.name },
+        { label: l.visible ? 'Hide' : 'Show', icon: l.visible ? <EyeOff className={ic} /> : <Eye className={ic} />, onSelect: () => patch(l.id, { visible: !l.visible }) },
+        { label: 'Style…', icon: <Paintbrush className={ic} />, onSelect: () => setStyling(l.id) },
+        ...(onZoom && l.bounds ? [{ label: 'Zoom to layer', icon: <Maximize2 className={ic} />, onSelect: () => onZoom(l) }] : []),
+        { kind: 'separator' },
+        { label: 'Move up', icon: <ChevronUp className={ic} />, disabled: i === 0, onSelect: () => swap(l, list[i - 1]) },
+        { label: 'Move down', icon: <ChevronDown className={ic} />, disabled: i === list.length - 1, onSelect: () => swap(l, list[i + 1]) },
+        { kind: 'separator' },
+        { label: 'Remove', icon: <Trash2 className={ic} />, danger: true, onSelect: () => setLayers(layers.filter((x) => x.id !== l.id)) },
+      ],
+    })
+  }
   return (
     <div className="flex flex-col gap-1">
       {list.map((l, i) => (
-        <div key={l.id} className="group flex flex-col gap-1">
+        <div key={l.id} className="group flex flex-col gap-1" onContextMenu={(e) => openMenu(e, l, i)}>
           <label className="flex cursor-pointer items-center gap-2 text-[12.5px]">
             <input type="checkbox" checked={l.visible} onChange={(e) => patch(l.id, { visible: e.target.checked })} className="h-3.5 w-3.5 accent-[var(--color-accent)]" aria-label={`Show ${l.name}`} />
             <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: l.type === 'tiles' ? 'linear-gradient(135deg,#94a3b8,#cbd5e1)' : layerColor(l) }} />
-            <span className="min-w-0 flex-1 truncate" title={l.name}>
+            <span className="min-w-0 flex-1 truncate" title={`${l.name} (right-click for options)`}>
               {l.name}
             </span>
             <span className="flex opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+              <button type="button" className="p-0.5 text-muted hover:text-fg" onClick={() => setStyling(styling === l.id ? null : l.id)} aria-label={`Style ${l.name}`} title="Style">
+                <Paintbrush className="h-3.5 w-3.5" />
+              </button>
               <button type="button" className="p-0.5 text-muted hover:text-fg disabled:opacity-30" disabled={i === 0} onClick={() => swap(l, list[i - 1])} aria-label={`Move ${l.name} up`}>
                 <ChevronUp className="h-3.5 w-3.5" />
               </button>
@@ -153,7 +179,7 @@ export function ExtraLayersList({ layers, setLayers, onAdd }: { layers: ExtraLay
               </button>
             </span>
           </label>
-          {l.visible && (
+          {l.visible && styling !== l.id && (
             <input
               type="range"
               min={0.1}
@@ -165,11 +191,80 @@ export function ExtraLayersList({ layers, setLayers, onAdd }: { layers: ExtraLay
               aria-label={`${l.name} opacity`}
             />
           )}
+          {styling === l.id && <LayerStyleEditor layer={l} onChange={(p) => patch(l.id, p)} onClose={() => setStyling(null)} />}
         </div>
       ))}
       <button type="button" onClick={onAdd} className="self-start py-0.5 text-[12.5px] text-accent hover:underline">
         + Add a layer…
       </button>
+      {menu && <MapContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+    </div>
+  )
+}
+
+/** An added layer's look: colour, line width, point size, fill and labels (vector), or just opacity (web tiles). */
+function LayerStyleEditor({ layer: l, onChange, onClose }: { layer: ExtraLayer; onChange: (p: Partial<ExtraLayer>) => void; onClose: () => void }) {
+  const st = l.style ?? {}
+  const set = (p: Partial<NonNullable<ExtraLayer['style']>>) => onChange({ style: { ...st, ...p } })
+  const geo = l.geometry_types ?? []
+  const has = (t: string) => !geo.length || geo.some((g) => g.includes(t))
+  const row = 'flex items-center gap-2'
+  const lab = 'w-14 shrink-0 text-fg-soft'
+  return (
+    <div className="ml-6 flex flex-col gap-1.5 rounded-md border border-border p-2 text-[11.5px]" aria-label={`${l.name} style`}>
+      {l.type !== 'tiles' && (
+        <label className={row}>
+          <span className={lab}>Colour</span>
+          <input type="color" value={layerColor(l)} onChange={(e) => set({ color: e.target.value })} className="h-6 w-10 cursor-pointer rounded border border-border-strong bg-transparent p-0" aria-label={`${l.name} colour`} />
+        </label>
+      )}
+      {l.type !== 'tiles' && (has('Line') || has('Polygon')) && (
+        <label className={row}>
+          <span className={lab}>Line width</span>
+          <input type="range" min={0.5} max={8} step={0.5} value={st.line_width ?? 1.5} onChange={(e) => set({ line_width: Number(e.target.value) })} className="min-w-0 flex-1 accent-[var(--color-accent)]" aria-label={`${l.name} line width`} />
+          <span className="w-6 text-right tabular-nums">{st.line_width ?? 1.5}</span>
+        </label>
+      )}
+      {l.type !== 'tiles' && has('Point') && (
+        <label className={row}>
+          <span className={lab}>Point size</span>
+          <input type="range" min={1} max={14} step={1} value={st.point_radius ?? 4} onChange={(e) => set({ point_radius: Number(e.target.value) })} className="min-w-0 flex-1 accent-[var(--color-accent)]" aria-label={`${l.name} point size`} />
+          <span className="w-6 text-right tabular-nums">{st.point_radius ?? 4}</span>
+        </label>
+      )}
+      {l.type !== 'tiles' && has('Polygon') && (
+        <label className={row}>
+          <span className={lab}>Fill</span>
+          <input type="range" min={0} max={1} step={0.05} value={st.fill_opacity ?? 0.25} onChange={(e) => set({ fill_opacity: Number(e.target.value) })} className="min-w-0 flex-1 accent-[var(--color-accent)]" aria-label={`${l.name} fill`} />
+          <span className="w-6 text-right tabular-nums">{Math.round((st.fill_opacity ?? 0.25) * 100)}%</span>
+        </label>
+      )}
+      <label className={row}>
+        <span className={lab}>Opacity</span>
+        <input type="range" min={0.1} max={1} step={0.05} value={l.opacity} onChange={(e) => onChange({ opacity: Number(e.target.value) })} className="min-w-0 flex-1 accent-[var(--color-accent)]" aria-label={`${l.name} opacity`} />
+        <span className="w-6 text-right tabular-nums">{Math.round(l.opacity * 100)}%</span>
+      </label>
+      {l.type !== 'tiles' && Boolean(l.fields?.length) && (
+        <label className={row}>
+          <span className={lab}>Labels</span>
+          <select value={st.label_field ?? ''} onChange={(e) => set({ label_field: e.target.value || undefined })} className="h-6 min-w-0 flex-1 rounded border border-border-strong bg-elevated px-1 text-[11.5px]" aria-label={`${l.name} labels`}>
+            <option value="">None</option>
+            {l.fields!.map((f) => (
+              <option key={f} value={f}>
+                {f}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div className="flex justify-between pt-0.5">
+        <button type="button" className="text-muted hover:text-fg" onClick={() => onChange({ style: { ...st, color: undefined, line_width: undefined, point_radius: undefined, fill_opacity: undefined, label_field: undefined }, opacity: 1 })}>
+          Reset
+        </button>
+        <button type="button" className="font-medium text-accent hover:underline" onClick={onClose}>
+          Done
+        </button>
+      </div>
     </div>
   )
 }

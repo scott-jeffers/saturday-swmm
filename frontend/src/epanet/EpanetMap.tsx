@@ -56,6 +56,11 @@ export const KIND_COLOR: Record<string, string> = {
   pump: '#ea580c',
   valve: '#16a34a',
 }
+/** A kind's look, set from the Layers panel (right-click a layer). Size and opacity are multipliers of the default. */
+export type KindStyle = { color?: string; size?: number; opacity?: number }
+export type KindStyles = Partial<Record<string, KindStyle>>
+/** A kind's colour: its style's, else the default. */
+export const kindColor = (k: string, st?: KindStyles | null) => st?.[k]?.color || KIND_COLOR[k] || '#64748b'
 export const NODE_KINDS = ['junction', 'tank', 'reservoir'] as const
 export const LINK_KINDS = ['pipe', 'pump', 'valve'] as const
 export type Kind = (typeof NODE_KINDS)[number] | (typeof LINK_KINDS)[number]
@@ -133,15 +138,18 @@ type Props = {
   isoValves?: { at: [number, number]; pipe: string; node: string }[]
   /** Many selected elements ("node:J1", "link:P5"), drawn like the selected one. */
   multi?: Set<string>
-  /** Shift or Ctrl click: add or remove one element from the many selected. */
-  onToggle?: (s: NonNullable<Selection>) => void
+  /** Shift or Ctrl click on an element. Shift on a node picks a path to it (the page decides); Ctrl adds or removes one. */
+  onToggle?: (s: NonNullable<Selection>, how: 'shift' | 'ctrl') => void
+  /** Each kind's colour, size and opacity (Layers panel). */
+  kindStyle?: KindStyles
   /** Values as labels: the text for each element (by ID), or null for none. */
   valueText?: { node?: (id: string) => string; link?: (id: string) => string } | null
   /** Filled contour bands under the network (properties.color), or null. */
   contours?: GeoJSON.FeatureCollection | null
   /** A right-click on the map. */
   onContext?: (c: MapContext) => void
-  /** Area select: drag a loop on the map; elements inside come back as selection keys. */
+  /** Area select: drag a loop on the map; elements inside come back as selection keys.
+   * Shift-drag draws a box and Shift+Alt-drag a loop at any time (like the SWMM map). */
   lasso?: boolean
   onLasso?: (keys: string[], add: boolean) => void
   /** Pipe bends to draw as dots (while adding and removing bends). */
@@ -232,9 +240,8 @@ export function EpanetMap(p: Props) {
     setCurrentMap(m)
     ;(window as unknown as { __epMap?: MapLibreMap }).__epMap = m
     latest.current.onMap?.(m)
-    m.on('click', (e) => {
-      if (latest.current.tool) return
-      if (Date.now() - dragEnd.current < 250) return
+    const clickAt = (point: { x: number; y: number }, lngLat: { lng: number; lat: number }, oe: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) => {
+      const e = { point, lngLat }
       const hits = m.queryRenderedFeatures([
         [e.point.x - 6, e.point.y - 6],
         [e.point.x + 6, e.point.y + 6],
@@ -252,12 +259,18 @@ export function EpanetMap(p: Props) {
         return
       }
       const hit: Selection = h ? { kind: h.layer.id === 'ep-nodes' ? 'node' : 'link', id: String(h.properties.id) } : null
-      const oe = e.originalEvent
       if (hit && (oe.shiftKey || oe.ctrlKey || oe.metaKey) && latest.current.onToggle) {
-        latest.current.onToggle(hit)
+        latest.current.onToggle(hit, oe.ctrlKey || oe.metaKey ? 'ctrl' : 'shift')
         return
       }
+      // Shift/Ctrl on empty map keeps the selection.
+      if (!hit && (oe.shiftKey || oe.ctrlKey || oe.metaKey)) return
       latest.current.onSelect(hit)
+    }
+    m.on('click', (e) => {
+      if (latest.current.tool) return
+      if (Date.now() - dragEnd.current < 250) return
+      clickAt(e.point, e.lngLat, e.originalEvent)
     })
     m.on('contextmenu', (e) => {
       if (latest.current.tool || !latest.current.onContext) return
@@ -327,6 +340,86 @@ export function EpanetMap(p: Props) {
         if (!latest.current.tool) m.getCanvas().style.cursor = latest.current.picking || (latest.current.editTool && latest.current.editTool !== 'select') ? 'crosshair' : ''
       })
     }
+    // Middle mouse button drag pans the map (as on the SWMM map), whatever tool is on.
+    const canvas = m.getCanvas()
+    let mid: { x: number; y: number } | null = null
+    const midDown = (ev: MouseEvent) => {
+      if (ev.button !== 1) return
+      ev.preventDefault()
+      mid = { x: ev.clientX, y: ev.clientY }
+      canvas.style.cursor = 'grabbing'
+    }
+    const midMove = (ev: MouseEvent) => {
+      if (!mid) return
+      const dx = ev.clientX - mid.x
+      const dy = ev.clientY - mid.y
+      mid = { x: ev.clientX, y: ev.clientY }
+      m.panBy([-dx, -dy], { animate: false })
+    }
+    const midUp = (ev: MouseEvent) => {
+      if (!mid || ev.button !== 1) return
+      mid = null
+      canvas.style.cursor = latest.current.picking || latest.current.lasso || latest.current.tool ? 'crosshair' : ''
+    }
+    // No browser auto-scroll (Windows) or paste (Linux) from the middle button over the map.
+    const noAuto = (ev: MouseEvent) => ev.button === 1 && ev.preventDefault()
+    canvas.addEventListener('mousedown', midDown)
+    canvas.addEventListener('auxclick', noAuto)
+    window.addEventListener('mousemove', midMove)
+    window.addEventListener('mouseup', midUp)
+
+    // Shift-drag: box select; Shift+Alt-drag: a free loop (replaces MapLibre's Shift box zoom, as on the SWMM map).
+    // A Shift-click without a drag is a click: on a node, with a node selected, it picks the path between them.
+    m.boxZoom.disable()
+    const box = m.getCanvasContainer()
+    let drag: { start: [number, number]; pts: [number, number][]; free: boolean; add: boolean } | null = null
+    const at = (ev: MouseEvent): [number, number] => {
+      const r = canvas.getBoundingClientRect()
+      return [ev.clientX - r.left, ev.clientY - r.top]
+    }
+    const rect = (a: [number, number], b: [number, number]): [number, number][] => [a, [b[0], a[1]], b, [a[0], b[1]]]
+    const dragMove = (ev: MouseEvent) => {
+      if (!drag) return
+      const q = at(ev)
+      if (drag.free) {
+        const lastPt = drag.pts[drag.pts.length - 1]
+        if (Math.hypot(q[0] - lastPt[0], q[1] - lastPt[1]) < 4) return
+        drag.pts = [...drag.pts, q]
+      } else drag.pts = rect(drag.start, q)
+      setLoop(drag.pts)
+    }
+    const dragUp = (ev: MouseEvent) => {
+      window.removeEventListener('mousemove', dragMove)
+      window.removeEventListener('mouseup', dragUp)
+      if (!drag) return
+      const d = drag
+      drag = null
+      setLoop(null)
+      m.dragPan.enable()
+      const q = at(ev)
+      if (Math.hypot(q[0] - d.start[0], q[1] - d.start[1]) < 4) {
+        // Handled here; the map's own click for this press is skipped (dragEnd).
+        dragEnd.current = Date.now()
+        clickAt({ x: q[0], y: q[1] }, m.unproject(q), { shiftKey: true, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey })
+        return
+      }
+      dragEnd.current = Date.now()
+      if (d.pts.length < 3) return
+      latest.current.onLasso?.(keysInside(d.pts), d.add)
+    }
+    const dragDown = (ev: MouseEvent) => {
+      const c = latest.current
+      if (!ev.shiftKey || ev.button !== 0 || c.tool || c.lasso || !c.onLasso || (c.editTool && c.editTool !== 'select')) return
+      ev.preventDefault()
+      ev.stopPropagation()
+      m.dragPan.disable()
+      const s0 = at(ev)
+      drag = { start: s0, pts: [s0], free: ev.altKey, add: ev.ctrlKey || ev.metaKey }
+      window.addEventListener('mousemove', dragMove)
+      window.addEventListener('mouseup', dragUp)
+    }
+    box.addEventListener('mousedown', dragDown, true)
+
     // Ground under the pointer, from the same elevation tiles as terrain shading.
     let raf = 0
     let last: maplibregl.LngLat | null = null
@@ -349,6 +442,13 @@ export function EpanetMap(p: Props) {
     })
     return () => {
       if (raf) cancelAnimationFrame(raf)
+      canvas.removeEventListener('mousedown', midDown)
+      canvas.removeEventListener('auxclick', noAuto)
+      window.removeEventListener('mousemove', midMove)
+      window.removeEventListener('mouseup', midUp)
+      box.removeEventListener('mousedown', dragDown, true)
+      window.removeEventListener('mousemove', dragMove)
+      window.removeEventListener('mouseup', dragUp)
       labels.current?.destroy()
       labels.current = null
       if (getCurrentMap() === m) setCurrentMap(null)
@@ -517,10 +617,35 @@ export function EpanetMap(p: Props) {
   function applyColors() {
     const m = map.current
     if (!m || !ready.current) return
-    const { nodeColoring, linkColoring } = latest.current
-    const kindNode: maplibregl.ExpressionSpecification = ['match', ['get', 'kind'], 'tank', KIND_COLOR.tank, 'reservoir', KIND_COLOR.reservoir, KIND_COLOR.junction]
+    const { nodeColoring, linkColoring, kindStyle: st } = latest.current
+    const kindNode = ['match', ['get', 'kind'], 'tank', kindColor('tank', st), 'reservoir', kindColor('reservoir', st), kindColor('junction', st)] as unknown as maplibregl.ExpressionSpecification
+    // Pump and valve lines keep the pipe colour unless their own colour was set.
+    const kindLink = ['match', ['get', 'kind'], 'pump', st?.pump?.color || kindColor('pipe', st), 'valve', st?.valve?.color || kindColor('pipe', st), kindColor('pipe', st)] as unknown as maplibregl.ExpressionSpecification
     m.setPaintProperty('ep-nodes', 'circle-color', colorExpr(nodeColoring, kindNode))
-    m.setPaintProperty('ep-links', 'line-color', colorExpr(linkColoring, ['literal', KIND_COLOR.pipe] as unknown as maplibregl.ExpressionSpecification))
+    m.setPaintProperty('ep-links', 'line-color', colorExpr(linkColoring, kindLink))
+    m.setPaintProperty('ep-marks', 'circle-color', ['match', ['get', 'kind'], 'pump', kindColor('pump', st), kindColor('valve', st)])
+    applySizes()
+  }
+  /** Each kind's size and opacity from the Layers panel (multipliers of the defaults). */
+  function applySizes() {
+    const m = map.current
+    if (!m || !ready.current) return
+    const st = latest.current.kindStyle
+    const k = (kind: string, what: 'size' | 'opacity') => st?.[kind]?.[what] ?? 1
+    const byKind = (base: Record<string, number>, what: 'size' | 'opacity', other: string) => {
+      const e: unknown[] = ['match', ['get', 'kind']]
+      for (const [kind, v] of Object.entries(base)) if (kind !== other) e.push(kind, v * k(kind, what))
+      e.push(base[other] * k(other, what))
+      return e as unknown as maplibregl.ExpressionSpecification
+    }
+    m.setPaintProperty('ep-nodes', 'circle-radius', ['interpolate', ['linear'], ['zoom'], 10, byKind({ junction: 2, tank: 5, reservoir: 5 }, 'size', 'junction'), 16, byKind({ junction: 5, tank: 10, reservoir: 10 }, 'size', 'junction')])
+    m.setPaintProperty('ep-nodes', 'circle-opacity', byKind({ junction: 1, tank: 1, reservoir: 1 }, 'opacity', 'junction'))
+    m.setPaintProperty('ep-nodes', 'circle-stroke-opacity', byKind({ junction: 1, tank: 1, reservoir: 1 }, 'opacity', 'junction'))
+    m.setPaintProperty('ep-links', 'line-width', ['interpolate', ['linear'], ['zoom'], 10, byKind({ pipe: 1.5, pump: 1.5, valve: 1.5 }, 'size', 'pipe'), 15, byKind({ pipe: 3.5, pump: 3.5, valve: 3.5 }, 'size', 'pipe'), 18, byKind({ pipe: 6, pump: 6, valve: 6 }, 'size', 'pipe')])
+    m.setPaintProperty('ep-links', 'line-opacity', byKind({ pipe: 1, pump: 1, valve: 1 }, 'opacity', 'pipe'))
+    m.setPaintProperty('ep-marks', 'circle-radius', ['interpolate', ['linear'], ['zoom'], 10, byKind({ pump: 3.5, valve: 3.5 }, 'size', 'valve'), 16, byKind({ pump: 7, valve: 7 }, 'size', 'valve')])
+    m.setPaintProperty('ep-marks', 'circle-opacity', byKind({ pump: 1, valve: 1 }, 'opacity', 'valve'))
+    m.setPaintProperty('ep-marks', 'circle-stroke-opacity', byKind({ pump: 1, valve: 1 }, 'opacity', 'valve'))
   }
   // What was last set per feature, as a colour key: big models only update
   // the features whose colour changes (feature-state on 75k features takes
@@ -663,7 +788,7 @@ export function EpanetMap(p: Props) {
     labels.current.setData(fc(g.nodeFeatures), fc(g.linkFeatures), { node: text(valueText?.node), link: text(valueText?.link) })
   }
 
-  useEffect(applyColors, [p.nodeColoring, p.linkColoring])
+  useEffect(applyColors, [p.nodeColoring, p.linkColoring, p.kindStyle])
   useEffect(applyValues, [p.nodeValues, p.linkValues])
   useEffect(applySelection, [p.selected, p.multi])
   useEffect(applyVisible, [p.visible])
@@ -704,6 +829,27 @@ export function EpanetMap(p: Props) {
 
   // Area select: draw a loop with the mouse; what's inside is selected (Shift adds to it).
   const [loop, setLoop] = useState<[number, number][] | null>(null)
+  /** Selection keys of the shown nodes (by their point) and links (by their middle) inside a loop of screen points. */
+  function keysInside(poly: [number, number][]): string[] {
+    const m = map.current
+    const g = geom.current
+    if (!m || !g) return []
+    const { visible } = latest.current
+    const inside = (c: number[]) => {
+      const q = m.project(c as [number, number])
+      return inPolygon([q.x, q.y], poly)
+    }
+    const keys: string[] = []
+    for (const f of g.nodeFeatures) if (visible[f.properties!.kind as Kind] && inside((f.geometry as GeoJSON.Point).coordinates)) keys.push(`node:${f.properties!.id}`)
+    for (const f of g.linkFeatures) {
+      if (!visible[f.properties!.kind as Kind]) continue
+      const cs = (f.geometry as GeoJSON.LineString).coordinates
+      const mid = cs[Math.floor((cs.length - 1) / 2)]
+      const nxt = cs[Math.floor((cs.length - 1) / 2) + 1] ?? mid
+      if (inside([(mid[0] + nxt[0]) / 2, (mid[1] + nxt[1]) / 2])) keys.push(`link:${f.properties!.id}`)
+    }
+    return keys
+  }
   useEffect(() => {
     const m = map.current
     if (!m || !p.lasso) return
@@ -737,23 +883,7 @@ export function EpanetMap(p: Props) {
       setLoop(null)
       dragEnd.current = Date.now()
       if (poly.length < 3) return
-      const g = geom.current
-      if (!g) return
-      const { visible } = latest.current
-      const inside = (c: number[]) => {
-        const q = m.project(c as [number, number])
-        return inPolygon([q.x, q.y], poly)
-      }
-      const keys: string[] = []
-      for (const f of g.nodeFeatures) if (visible[f.properties!.kind as Kind] && inside((f.geometry as GeoJSON.Point).coordinates)) keys.push(`node:${f.properties!.id}`)
-      for (const f of g.linkFeatures) {
-        if (!visible[f.properties!.kind as Kind]) continue
-        const cs = (f.geometry as GeoJSON.LineString).coordinates
-        const mid = cs[Math.floor((cs.length - 1) / 2)]
-        const nxt = cs[Math.floor((cs.length - 1) / 2) + 1] ?? mid
-        if (inside([(mid[0] + nxt[0]) / 2, (mid[1] + nxt[1]) / 2])) keys.push(`link:${f.properties!.id}`)
-      }
-      latest.current.onLasso?.(keys, add)
+      latest.current.onLasso?.(keysInside(poly), add)
     }
     canvas.addEventListener('mousedown', down)
     window.addEventListener('mousemove', move)

@@ -49,7 +49,8 @@ export async function save(m: SavedModel | null): Promise<void> {
 /** A saved map view (bookmark). */
 export type Bookmark = { name: string; center: [number, number]; zoom: number; bearing: number; pitch: number }
 /** Map extras kept per model file: added layers (with their features) and bookmarks. */
-export type MapExtras = { layers: unknown[]; bookmarks: Bookmark[] }
+/** styles: each kind's look from the Layers panel (colour, size and opacity multipliers). */
+export type MapExtras = { layers: unknown[]; bookmarks: Bookmark[]; styles?: Partial<Record<string, { color?: string; size?: number; opacity?: number }>> }
 
 export async function loadExtras(model: string): Promise<MapExtras> {
   try {

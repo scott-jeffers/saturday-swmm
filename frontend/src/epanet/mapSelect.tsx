@@ -96,6 +96,8 @@ export function MapMenu(p: {
   headline: string
   hasResults: boolean
   hasSelection: boolean
+  /** The path picked by Shift-clicking nodes, when it's what is selected. */
+  path?: { label: string; links: number; profile: () => void } | null
   onClose: () => void
   act: MenuActions
 }) {
@@ -128,7 +130,10 @@ export function MapMenu(p: {
   const a = p.act
   const ic = 'h-4 w-4'
   const noRes = p.hasResults ? undefined : 'Needs results'
-  const items: Item[] = s
+  const pathItems: Item[] = p.path
+    ? [{ label: `Profile along this path (${p.path.links} link${p.path.links === 1 ? '' : 's'})`, icon: <Spline className={ic} />, run: p.path.profile }, 'sep']
+    : []
+  const items: Item[] = [...pathItems, ...(s
     ? [
         { label: 'Open in the panel', icon: <PanelRight className={ic} />, run: () => a.open(s) },
         { label: 'Add to Graphs', icon: <LineChart className={ic} />, run: () => a.graph(s), off: noRes },
@@ -163,7 +168,7 @@ export function MapMenu(p: {
         { label: 'Select an area', icon: <Lasso className={ic} />, key: 'L', run: a.area },
         ...(p.hasSelection ? [{ label: 'Clear the selection', icon: <X className={ic} />, run: a.clear }] : []),
         { label: 'Copy coordinates', icon: <Copy className={ic} />, run: () => a.copy(`${p.lngLat[1].toFixed(6)}, ${p.lngLat[0].toFixed(6)}`) },
-      ]
+      ]) as Item[]]
 
   const row = (it: Exclude<Item, 'sep'>, i: number, inSub: boolean) => (
     <button

@@ -25,6 +25,25 @@ export const PALETTES: Palette[] = [
   { id: 'RdBu', label: 'Blue ↔ red', kind: 'diverging', colors: ['#2166ac', '#67a9cf', '#f7f7f7', '#ef8a62', '#b2182b'], safe: true },
   { id: 'Spectral', label: 'Spectral', kind: 'diverging', colors: ['#2b83ba', '#abdda4', '#ffffbf', '#fdae61', '#d7191c'] },
   { id: 'BrBG', label: 'Brown ↔ teal', kind: 'diverging', colors: ['#a6611a', '#dfc27d', '#f5f5f5', '#80cdc1', '#018571'], safe: true },
+  // More ramps (Dec 2026): matplotlib perceptual, more ColorBrewer, cmocean water ramps, and the classic rainbow.
+  { id: 'Plasma', label: 'Plasma', kind: 'sequential', colors: ['#f0f921', '#fca636', '#e16462', '#b12a90', '#6a00a8', '#0d0887'], safe: true },
+  { id: 'Inferno', label: 'Inferno', kind: 'sequential', colors: ['#fcffa4', '#f98e09', '#bc3754', '#57106e', '#000004'], safe: true },
+  { id: 'Turbo', label: 'Turbo (bright rainbow)', kind: 'sequential', colors: ['#30123b', '#4686fb', '#1ae4b6', '#a2fc3c', '#fabb39', '#e4460a', '#7a0403'] },
+  { id: 'Rainbow', label: 'Rainbow (EPANET classic)', kind: 'sequential', colors: ['#2c7bb6', '#00a6ca', '#00ccbc', '#90eb9d', '#f9d057', '#f29e2e', '#d7191c'] },
+  { id: 'Reds', label: 'Reds', kind: 'sequential', colors: ['#fee5d9', '#fcae91', '#fb6a4a', '#de2d26', '#a50f15'], safe: true },
+  { id: 'Oranges', label: 'Oranges', kind: 'sequential', colors: ['#feedde', '#fdbe85', '#fd8d3c', '#e6550d', '#a63603'], safe: true },
+  { id: 'OrRd', label: 'Orange → red', kind: 'sequential', colors: ['#fef0d9', '#fdcc8a', '#fc8d59', '#e34a33', '#b30000'], safe: true },
+  { id: 'RdPu', label: 'Pink → purple', kind: 'sequential', colors: ['#feebe2', '#fbb4b9', '#f768a1', '#c51b8a', '#7a0177'], safe: true },
+  { id: 'BuPu', label: 'Blue → purple', kind: 'sequential', colors: ['#edf8fb', '#b3cde3', '#8c96c6', '#8856a7', '#810f7c'], safe: true },
+  { id: 'PuBu', label: 'Purple → blue', kind: 'sequential', colors: ['#f1eef6', '#bdc9e1', '#74a9cf', '#2b8cbe', '#045a8d'], safe: true },
+  { id: 'YlGn', label: 'Yellow → green', kind: 'sequential', colors: ['#ffffcc', '#c2e699', '#78c679', '#31a354', '#006837'], safe: true },
+  { id: 'Deep', label: 'Deep water', kind: 'sequential', colors: ['#fdfecc', '#a5dfb4', '#5fb1a8', '#3d83a0', '#3f5192', '#281a2c'], safe: true },
+  { id: 'Ice', label: 'Ice', kind: 'sequential', colors: ['#eafdfd', '#9dd4db', '#62a8c7', '#427bb7', '#3f4b96', '#040613'], safe: true },
+  { id: 'RdYlBu', label: 'Red ↔ yellow ↔ blue', kind: 'diverging', colors: ['#2c7bb6', '#abd9e9', '#ffffbf', '#fdae61', '#d7191c'], safe: true },
+  { id: 'RdYlGn', label: 'Red ↔ yellow ↔ green', kind: 'diverging', colors: ['#1a9641', '#a6d96a', '#ffffbf', '#fdae61', '#d7191c'] },
+  { id: 'PuOr', label: 'Purple ↔ orange', kind: 'diverging', colors: ['#5e3c99', '#b2abd2', '#f7f7f7', '#fdb863', '#e66101'], safe: true },
+  { id: 'PiYG', label: 'Pink ↔ green', kind: 'diverging', colors: ['#4dac26', '#b8e186', '#f7f7f7', '#f1b6da', '#d01c8b'], safe: true },
+  { id: 'PRGn', label: 'Purple ↔ green', kind: 'diverging', colors: ['#008837', '#a6dba0', '#f7f7f7', '#c2a5cf', '#7b3294'], safe: true },
 ]
 
 const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))
