@@ -12,7 +12,7 @@ import type { EpModel, LinkKind, NodeKind } from './inp'
 import { editableAttrs, sectionBody, TEXT_ATTRS } from './edit'
 import { KIND_COLOR } from './EpanetMap'
 
-export type EditTool = 'select' | NodeKind | LinkKind
+export type EditTool = 'select' | NodeKind | LinkKind | 'bend'
 
 const TOOLS: { id: EditTool; label: string; icon: React.ReactNode; key: string }[] = [
   { id: 'select', label: 'Select and move', icon: <MousePointer2 className="h-4 w-4" />, key: 'V' },
@@ -32,6 +32,7 @@ export const TOOL_HINT: Record<EditTool, string> = {
   pipe: 'Click a node (or empty map for a new junction), click to add bends, then click the end node. Esc cancels.',
   pump: 'Click the suction node, then the discharge node.',
   valve: 'Click the upstream node, then the downstream node.',
+  bend: 'Click a pipe to add a bend there; click a bend to take it out.',
 }
 
 export function EditBar(props: {

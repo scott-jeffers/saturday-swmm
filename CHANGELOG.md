@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: Edit**
+- Select many (drag a loop with Area, Shift or Ctrl click, or Edit together from the selection bar) and the panel edits them all: type a value to set it on every one, or +10, -5, *1.1, +10% to change each one's own. Mixed fields show their range. Tabs split a mixed selection by type.
+- Lengths from the map for pipes, elevations from the ground (USGS 3DEP) for nodes, reverse links, delete many.
+- A second edit bar: Bends (click a pipe to add a bend, click a bend to take it out), Reverse, Copy (beside the originals, new IDs like J5_c), Join pipes at a junction where two same-size pipes meet, and New element defaults (pipe size and C, junction demand and pattern, valve type and setting) kept in this browser.
+- Delete in the edit bar works on the whole selection; one undo takes back each change.
+
 **EPANET viewer: Map**
 - Show: Now, Worst or Range. Worst colours each element by its worst value over the whole run (lowest pressure, biggest flow either way); Range shows how much each value swings. The legend says which.
 - Values as labels next to each node and pipe once zoomed in, and filled contours of the node colouring over the junctions.

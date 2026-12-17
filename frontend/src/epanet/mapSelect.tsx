@@ -218,7 +218,7 @@ function kindWord(m: EpModel, s: NonNullable<Selection>): string {
 }
 
 /** The bar for many selected elements. */
-export function SelectionBar(p: { model: EpModel; keys: Set<string>; onTable: () => void; onGraph: () => void; onCopy: () => void; onClear: () => void; hasResults: boolean }) {
+export function SelectionBar(p: { model: EpModel; keys: Set<string>; onEdit?: () => void; onTable: () => void; onGraph: () => void; onCopy: () => void; onClear: () => void; hasResults: boolean }) {
   const n = p.keys.size
   const btn = 'inline-flex h-7 items-center gap-1.5 rounded-md border border-border px-2 text-[12.5px] hover:bg-fg/5 disabled:opacity-45'
   return (
@@ -229,6 +229,11 @@ export function SelectionBar(p: { model: EpModel; keys: Set<string>; onTable: ()
     >
       <span className="font-semibold">{n.toLocaleString()} selected</span>
       <span className="min-w-0 truncate text-fg-muted">{describeSelection(p.model, p.keys)}</span>
+      {p.onEdit && (
+        <button type="button" className={btn} onClick={p.onEdit}>
+          <Pencil className="h-3.5 w-3.5" /> Edit together
+        </button>
+      )}
       <button type="button" className={btn} onClick={p.onTable}>
         <Table2 className="h-3.5 w-3.5" /> Table
       </button>

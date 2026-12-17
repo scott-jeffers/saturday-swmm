@@ -31,6 +31,9 @@ import type { MeasureResult } from '../components/map/MeasureTool'
 import { loadExtras, loadSaved, save, saveExtras, type Bookmark } from './store'
 import { addLink, addNode, deleteLinks, deleteNodes, ID_PREFIX, metresBetween, moveNode, nextId, setAttr, setOption, setSectionBody, setTitle, splitPipe, type EditResult } from './edit'
 import { TableView } from './table'
+import { DefaultsDialog, EditExtras, ManyPanel, type ExtraTool, type ManyValue } from './multiEdit'
+import { bendIndex, copyElements, joinPipes, loadDefaults, reverseLinks, saveDefaults, setMany, setVertices, type NewDefaults } from './bulkEdit'
+import { groundSampler } from '../components/map/layers/demSampler'
 import { MapMenu, SelectionBar, ShowCard, type MenuActions } from './mapSelect'
 import { contourBands, extent as valueExtent, sameSizePipes, selKey, showLabel, showValues, splitKey, traceFlow, type ShowMode } from './mapShow'
 import { AttrEditor, EditBar, ModelSetupDialog, namesIn, TOOL_HINT, type EditTool, type SetupChanges } from './editing'
@@ -176,6 +179,9 @@ export default function EpanetPage() {
   const [multi, setMulti] = useState<Set<string>>(() => new Set())
   const [lasso, setLasso] = useState(false)
   const [menu, setMenu] = useState<MapContext | null>(null)
+  const [extraTool, setExtraTool] = useState<ExtraTool | null>(null)
+  const [defaultsOpen, setDefaultsOpen] = useState(false)
+  const [newDefaults, setNewDefaults] = useState<NewDefaults>(loadDefaults)
   const [tableKind, setTableKind] = useState<{ kind: string; seq: number } | null>(null)
   const [cmp, setCmp] = useState<{ text: string; model: EpModel; out: EpanetOut | null } | null>(null)
   const lastPipe = useRef<{ Diameter?: number; Roughness?: number }>({})
@@ -502,13 +508,14 @@ export default function EpanetPage() {
   const pipeDefaults = () => {
     const hl = (loadedRef.current?.model.options.HEADLOSS ?? 'H-W').toUpperCase()
     return {
-      Diameter: lastPipe.current.Diameter ?? (us0 ? 8 : 200),
-      Roughness: lastPipe.current.Roughness ?? (hl === 'D-W' ? (us0 ? 0.5 : 0.15) : hl === 'C-M' ? 0.012 : 130),
+      Diameter: newDefaults.pipe.Diameter ?? lastPipe.current.Diameter ?? (us0 ? 8 : 200),
+      Roughness: newDefaults.pipe.Roughness ?? lastPipe.current.Roughness ?? (hl === 'D-W' ? (us0 ? 0.5 : 0.15) : hl === 'C-M' ? 0.012 : 130),
     }
   }
   const onEditClick = (e: EditClick) => {
     const l = loadedRef.current
     if (!l || !xf) return
+    if (extraTool === 'bends') return onBendClick(e)
     const m = l.model
     const xy = xf.from(e.lngLat)
     const t = editTool
@@ -523,7 +530,13 @@ export default function EpanetPage() {
         if (commit(splitPipe(l.text, m, e.link, id, xy, fractionAlong(m, e.link, xy), elev))) setSelected({ kind: 'node', id })
         return
       }
-      const attrs: Record<string, number> = t === 'reservoir' ? { 'Total head': Math.round(elev + (us0 ? 50 : 15)) } : { Elevation: elev }
+      const jd = newDefaults.junction
+      const attrs: Record<string, number | string> =
+        t === 'reservoir'
+          ? { 'Total head': Math.round(elev + (us0 ? 50 : 15)) }
+          : t === 'junction'
+            ? { Elevation: elev, ...(jd['Base demand'] != null ? { 'Base demand': Number((jd['Base demand'] / (us ? (TO_CFS[modelFlow] ?? 1) : 1)).toPrecision(6)) } : {}), ...(jd['Demand pattern'] ? { 'Demand pattern': jd['Demand pattern'] } : {}) }
+            : { Elevation: elev }
       if (commit(addNode(l.text, t, id, xy, attrs))) setSelected({ kind: 'node', id })
       return
     }
@@ -551,9 +564,141 @@ export default function EpanetPage() {
       const pts = [...draft.pts, nodeLngLat(end) ?? e.lngLat]
       const id = nextId(m, ID_PREFIX[draft.kind])
       const verts = draft.pts.slice(1).map((p) => xf.from(p))
-      const attrs: Record<string, number | string> = draft.kind === 'pipe' ? { Length: lengthOf(pts), ...pipeDefaults() } : draft.kind === 'valve' ? { Diameter: pipeDefaults().Diameter, Type: 'PRV', Setting: us0 ? 50 : 35 } : {}
+      const attrs: Record<string, number | string> = draft.kind === 'pipe' ? { Length: lengthOf(pts), ...pipeDefaults() } : draft.kind === 'valve' ? { Diameter: pipeDefaults().Diameter, Type: newDefaults.valve.Type ?? 'PRV', Setting: newDefaults.valve.Setting ?? (us0 ? 50 : 35) } : {}
       if (commit(addLink(l.text, draft.kind, id, draft.from, end, verts, attrs))) setSelected({ kind: 'link', id })
       setDraft(null)
+    }
+  }
+  // Bends: click a pipe to add one where you clicked, click a bend to take it out.
+  const onBendClick = (e: EditClick) => {
+    const l = loadedRef.current
+    if (!l || !xf || !mapObj) return
+    const m = l.model
+    const click = mapObj.project(e.lngLat)
+    // A click on a pipe only takes out that pipe's own bends (bends of other pipes can sit close by).
+    const near = e.link ? [[e.link, m.vertices.get(e.link) ?? []] as const] : [...m.vertices]
+    for (const [id, vs] of near) {
+      const i = vs.findIndex((v) => {
+        const q = mapObj.project(xf.to(v))
+        return Math.hypot(q.x - click.x, q.y - click.y) < 9
+      })
+      if (i >= 0) {
+        commit(setVertices(l.text, id, vs.filter((_, j) => j !== i)))
+        return
+      }
+    }
+    const link = e.link ? m.links.get(e.link) : undefined
+    if (!link) return setToast('Click on a pipe to add a bend, or on a bend to take it out.')
+    const a = m.coords.get(link.from)
+    const b = m.coords.get(link.to)
+    if (!a || !b) return
+    const vs = m.vertices.get(link.id) ?? []
+    const xy = xf.from(e.lngLat)
+    const at = bendIndex([a, ...vs, b], xy)
+    commit(setVertices(l.text, link.id, [...vs.slice(0, at), xy, ...vs.slice(at)]))
+  }
+  const bendDots = useMemo(() => (editing && extraTool === 'bends' && loaded && xf ? [...loaded.model.vertices.values()].flat().map((v) => xf.to(v)) : null), [editing, extraTool, loaded, xf])
+  // The selection being edited: the many selected, else the one in the panel.
+  const editKeys = (): string[] => (multi.size ? [...multi] : selected ? [selKey(selected.kind, selected.id)] : [])
+  const manyFlow = us ? (TO_CFS[modelFlow] ?? 1) : 1
+  const applyMany = (keys: string[], changes: { attr: string; value: ManyValue }[]) => {
+    const l = loadedRef.current
+    if (!l) return
+    let r: ReturnType<typeof setMany> = { text: l.text }
+    for (const c of changes) {
+      if ('error' in r) break
+      // Base demand is shown in cfs; the model keeps its own flow units.
+      const v: ManyValue = c.attr !== 'Base demand' ? c.value : typeof c.value === 'number' ? c.value / manyFlow : typeof c.value === 'function' ? ((f) => (old: number | string | undefined) => Number(f(Number(old) * manyFlow)) / manyFlow)(c.value) : c.value
+      r = setMany(r.text, l.model, keys, c.attr, v)
+    }
+    if (commit(r)) setToast(`Set ${changes.map((c) => c.attr.toLowerCase()).join(', ')} on ${keys.length.toLocaleString()} elements.`)
+  }
+  const reverseSel = (keys: string[]) => {
+    const l = loadedRef.current
+    const ids = keys.filter((k) => k.startsWith('link:')).map((k) => k.slice(5))
+    if (l && ids.length && commit(reverseLinks(l.text, l.model, ids))) setToast(`Reversed ${ids.length.toLocaleString()} link${ids.length === 1 ? '' : 's'}.`)
+  }
+  const removeSel = (keys: string[]) => {
+    const l = loadedRef.current
+    if (!l) return
+    const nodes = keys.filter((k) => k.startsWith('node:')).map((k) => k.slice(5))
+    const links = keys.filter((k) => k.startsWith('link:')).map((k) => k.slice(5))
+    let r: EditResult = links.length ? deleteLinks(l.text, l.model, links) : { text: l.text }
+    if (!('error' in r) && nodes.length) r = deleteNodes(r.text, parseEpanet(r.text), nodes)
+    if (commit(r)) {
+      setMulti(new Set())
+      setSelected(null)
+    }
+  }
+  const copySel = () => {
+    const l = loadedRef.current
+    const keys = editKeys()
+    if (!l || !xf || !mapObj || !keys.length) return
+    const c = mapObj.getCenter()
+    const p0 = mapObj.project(c)
+    const a = xf.from([c.lng, c.lat])
+    const b = mapObj.unproject([p0.x + 40, p0.y + 40])
+    const bb = xf.from([b.lng, b.lat])
+    const r = copyElements(l.text, l.model, keys, [bb[0] - a[0], bb[1] - a[1]])
+    if (commit(r) && r.keys) {
+      setMulti(new Set(r.keys))
+      setSelected(null)
+      setToast(`Copied ${r.keys.length.toLocaleString()} elements beside the originals.`)
+    }
+  }
+  const joinJunction = (): string | null => {
+    const keys = editKeys()
+    if (keys.length !== 1 || !keys[0].startsWith('node:') || !loaded) return null
+    const id = keys[0].slice(5)
+    return loaded.model.nodes.get(id)?.kind === 'junction' ? id : null
+  }
+  const joinSel = () => {
+    const l = loadedRef.current
+    const j = joinJunction()
+    if (!l || !j) return
+    const r = joinPipes(l.text, l.model, j)
+    if (commit(r) && r.id) {
+      setMulti(new Set())
+      setSelected({ kind: 'link', id: r.id })
+    }
+  }
+  const lengthsFromMap = (keys: string[]) => {
+    const l = loadedRef.current
+    if (!l || !xf) return
+    let t = l.text
+    let n = 0
+    for (const k of keys) {
+      const lk = l.model.links.get(k.slice(5))
+      const a = lk && l.model.coords.get(lk.from)
+      const b = lk && l.model.coords.get(lk.to)
+      if (!lk || !a || !b) continue
+      const r = setAttr(t, l.model, { kind: 'link', id: lk.id }, 'Length', lengthOf([a, ...(l.model.vertices.get(lk.id) ?? []), b].map((q) => xf.to(q))))
+      if ('error' in r) return setNotice(r.error)
+      t = r.text
+      n++
+    }
+    if (commit({ text: t })) setToast(`Lengths of ${n.toLocaleString()} pipes now follow the map.`)
+  }
+  const elevationsFromGround = async (keys: string[]) => {
+    const l = loadedRef.current
+    if (!l || !xf) return
+    if (placement.kind === 'local') return setNotice('Give the model a coordinate system first (Model setup), so the ground can be looked up.')
+    const ids = keys.filter((k) => k.startsWith('node:')).map((k) => k.slice(5)).filter((id) => l.model.coords.has(id))
+    setToast(`Looking up the ground under ${ids.length.toLocaleString()} nodes…`)
+    try {
+      const pts = ids.map((id) => xf.to(l.model.coords.get(id)!))
+      const at = await groundSampler(pts)
+      let t = loadedRef.current!.text
+      const m = loadedRef.current!.model
+      ids.forEach((id, i) => {
+        const g = at(pts[i][0], pts[i][1])
+        if (!Number.isFinite(g)) return
+        const r = setAttr(t, m, { kind: 'node', id }, 'Elevation', Math.round((us0 ? g / 0.3048 : g) * 10) / 10)
+        if (!('error' in r)) t = r.text
+      })
+      if (commit({ text: t })) setToast(`Elevations of ${ids.length.toLocaleString()} nodes now come from the ground (USGS 3DEP / Terrarium).`)
+    } catch {
+      setNotice('Couldn’t reach the elevation tiles just now.')
     }
   }
   const onMoveNode = (id: string, ll: [number, number]) => {
@@ -591,11 +736,14 @@ export default function EpanetPage() {
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
       if (e.key === 'Escape') setLasso(false)
-      else if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey && !e.altKey && view === 'map' && loadedRef.current) setLasso((x) => !x)
+      else if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey && !e.altKey && view === 'map' && !editing && loadedRef.current) setLasso((x) => !x)
     }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
-  }, [view])
+  }, [view, editing])
+  useEffect(() => {
+    if (!editing) setExtraTool(null)
+  }, [editing])
   // Fire flow results belong to one version of the model.
   useEffect(() => setFire(null), [loaded?.text])
   useEffect(() => {
@@ -1184,7 +1332,8 @@ export default function EpanetPage() {
                   extraLayers={extraLayers}
                   onMap={setMapObj}
                   fitKey={`${loaded.name}|${placement.kind === 'epsg' ? placement.code : placement.kind}`}
-                  editTool={editing && view === 'map' ? editTool : null}
+                  editTool={editing && view === 'map' ? (extraTool === 'bends' ? 'bend' : editTool) : null}
+                  bendDots={bendDots}
                   onEditClick={onEditClick}
                   onMoveNode={onMoveNode}
                   draft={draft?.pts ?? null}
@@ -1230,12 +1379,27 @@ export default function EpanetPage() {
                       canRedo={future.length > 0}
                       onUndo={undo}
                       onRedo={redo}
-                      canDelete={Boolean(selected)}
-                      onDelete={deleteSelected}
+                      canDelete={Boolean(selected) || multi.size > 0}
+                      onDelete={() => (multi.size ? removeSel([...multi]) : deleteSelected())}
                       onDone={() => setEditing(false)}
                     />
+                    <EditExtras
+                      tool={lasso ? 'area' : extraTool}
+                      setTool={(t) => {
+                        setLasso(t === 'area')
+                        setExtraTool(t === 'bends' ? 'bends' : null)
+                        if (t === 'bends') setEditTool('select')
+                      }}
+                      canReverse={editKeys().some((k) => k.startsWith('link:'))}
+                      onReverse={() => reverseSel(editKeys())}
+                      canCopy={editKeys().length > 0}
+                      onCopy={copySel}
+                      canJoin={Boolean(joinJunction())}
+                      onJoin={joinSel}
+                      onDefaults={() => setDefaultsOpen(true)}
+                    />
                     <div className="pointer-events-auto rounded-md bg-elevated/90 px-2 py-1 text-[12px] text-fg-soft shadow-sm" role="status">
-                      {draft ? `${draft.kind === 'pipe' ? 'Pipe' : draft.kind === 'pump' ? 'Pump' : 'Valve'} from ${draft.from}: ${draft.kind === 'pipe' ? 'click to add bends, then click the end node.' : 'click the end node.'} Esc cancels.` : TOOL_HINT[editTool]}
+                      {draft ? `${draft.kind === 'pipe' ? 'Pipe' : draft.kind === 'pump' ? 'Pump' : 'Valve'} from ${draft.from}: ${draft.kind === 'pipe' ? 'click to add bends, then click the end node.' : 'click the end node.'} Esc cancels.` : extraTool === 'bends' ? TOOL_HINT.bend : TOOL_HINT[editTool]}
                     </div>
                   </div>
                 )}
@@ -1262,6 +1426,14 @@ export default function EpanetPage() {
                       }}
                       onCopy={() => copyText([...multi].map((k) => splitKey(k).id).join('\n'))}
                       onClear={() => setMulti(new Set())}
+                      onEdit={
+                        editing
+                          ? undefined
+                          : () => {
+                              setEditing(true)
+                              setEditTool('select')
+                            }
+                      }
                     />
                   )}
                   {placeOpen && <PlaceBox map={mapObj} onClose={() => setPlaceOpen(false)} />}
@@ -1310,6 +1482,17 @@ export default function EpanetPage() {
                 </div>
               </div>
               <Legend nodeColoring={nodeColoring} linkColoring={linkColoring} />
+              <DefaultsDialog
+                open={defaultsOpen}
+                onClose={() => setDefaultsOpen(false)}
+                value={newDefaults}
+                onSave={(d) => {
+                  setNewDefaults(d)
+                  saveDefaults(d)
+                }}
+                us={us}
+                patterns={namesIn(loaded.text, 'PATTERNS')}
+              />
               {out && (
                 <div className="pointer-events-none absolute bottom-16 left-3 z-10">
                   <ShowCard mode={mode} setMode={setShowMode} valueLabels={valueLabels} setValueLabels={setValueLabels} contours={contoursOn} setContours={setContoursOn} contourWhat={placement.kind === 'local' ? null : contourWhat} busy={showBusy} />
@@ -1387,7 +1570,17 @@ export default function EpanetPage() {
             )}
           </div>
           <aside className="flex w-[340px] shrink-0 flex-col overflow-y-auto border-l border-border bg-elevated">
-            {selected ? (
+            {editing && multi.size > 1 ? (
+              <ManyPanel
+                model={loaded.model}
+                keys={multi}
+                unitOf={(k, a) => (a === 'Base demand' ? flowUnit : k === 'tank' && a === 'Diameter' ? (us ? 'ft' : 'm') : attrUnit(a, us, flowUnit))}
+                show={(a, v) => (a === 'Base demand' ? v * manyFlow : v)}
+                onApply={applyMany}
+                actions={{ lengths: lengthsFromMap, elevations: placement.kind === 'local' ? undefined : (k) => void elevationsFromGround(k), reverse: reverseSel, remove: removeSel }}
+                onClose={() => setMulti(new Set())}
+              />
+            ) : selected ? (
               <Inspector
                 model={loaded.model}
                 out={out}
