@@ -4,7 +4,8 @@ export const RAMP = ['#2c7bb6', '#00a6ca', '#00ccbc', '#90eb9d', '#f9d057', '#f2
 import type { GradScale } from '../lib/graduated'
 
 /** `scale`: a classed or continuous colour scale from the colour editor; without it the RAMP spans `range`. */
-export type Coloring = { range: [number, number]; abs: boolean; unit: string; label: string; scale?: GradScale | null }
+/** names: one legend word per class, in place of the class ranges. */
+export type Coloring = { range: [number, number]; abs: boolean; unit: string; label: string; scale?: GradScale | null; names?: string[] }
 
 /** A number shown with about three significant figures. */
 export function fmt(v: number | null | undefined): string {

@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: main breaks and criticality**
+- Main break here (pipe inspector): the pipe is shut back to the nearest tees (EPANET files have no isolation valves), the network is re-solved at the chosen hour (peak demand by default), and the map shows junctions left without water in red and below 35 psi in amber, with the demand affected in cfs.
+- Tools → Criticality of every pipe: every segment between tees is broken in turn (Exton's 254 in about 5 s), the map colours each pipe by the demand its break affects, and the list ranks them most critical first with a CSV. Click a row to see that break.
+
 **EPANET viewer: fire flow**
 - Tools → Fire flow at every junction: give the flow needed (cfs) and the residual pressure (20 psi), pick the hour (peak demand by default), and every junction is tested in a few seconds (Exton's 296 in about 5 s, several engines side by side).
 - Each hydrant's available flow keeps every junction at or above the residual (the hydrant flow-test relation from one static and one test solve, with tank levels and demands as at that hour). The map colours junctions short of the target in reds; the list shows the lowest first and which junction limits each, with a CSV.
