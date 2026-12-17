@@ -51,6 +51,7 @@ import { loadKv, loadScenarios, saveKv, saveScenarios } from './store'
 import { applyPatch, compareRows, descendants, makeBase, patchOf, scenarioNumbers, updateFromParent, type TreeScenario } from './scenarioTree'
 import { limitsKey, type SavedLimits } from './problems'
 import { DEFAULT_LIMITS } from './analysis'
+import { elementVerdict } from './verdict'
 import { FirePanel, fireScale, type FireRun } from './firePanel'
 import { CritPanel, type CritState, type Overlay } from './critPanel'
 import { OpsPanel, type OpsTab } from './opsPanel'
@@ -2068,6 +2069,7 @@ export default function EpanetPage() {
                 modelFlow={modelFlow}
                 flowUnit={flowUnit}
                 onClose={() => setSelected(null)}
+                limits={{ low: scenLim.low, high: scenLim.high, fast: DEFAULT_LIMITS(us).highVelocity }}
                 editing={editing}
                 onSet={(a, v) => onSetAttr(selected, a, v)}
                 patterns={namesIn(loaded.text, 'PATTERNS')}
@@ -2696,6 +2698,7 @@ function Inspector(props: {
   onTrace?: () => void
   onProfile?: () => void
   onBreak?: () => void
+  limits: { low: number; high: number; fast: number }
 }) {
   const { model, out, sel, period, us, modelFlow, flowUnit } = props
   const el = sel.kind === 'node' ? model.nodes.get(sel.id) : model.links.get(sel.id)
@@ -2704,6 +2707,19 @@ function Inspector(props: {
   useEffect(() => setChartVar(sel.kind === 'node' ? 'pressure' : 'flow'), [sel.kind])
   const index = out ? (sel.kind === 'node' ? out.nodeIds : out.linkIds).indexOf(sel.id) : -1
   const series = useMemo(() => (out && index >= 0 ? out.series(sel.kind, chartVar as NodeVar & LinkVar, index) : []), [out, index, sel.kind, chartVar])
+  const verdict = useMemo(() => {
+    if (!out || index < 0 || !el) return null
+    return elementVerdict({
+      elKind: el.kind,
+      times: Array.from({ length: out.periods }, (_, p) => out.time(p)),
+      series: (v) => out.series(sel.kind, v as NodeVar & LinkVar, index),
+      unit: (v) => out.unit(sel.kind, v as NodeVar & LinkVar),
+      elevation: typeof el.attrs.Elevation === 'number' ? el.attrs.Elevation : undefined,
+      limits: props.limits,
+      len: us ? 'ft' : 'm',
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [out, index, el, sel.kind, us, props.limits.low, props.limits.high, props.limits.fast])
   if (!el) return null
   const flowFactor = us ? (TO_CFS[modelFlow] ?? 1) : 1
   const attrs = Object.entries(el.attrs).map(([k, v]) => {
@@ -2732,6 +2748,28 @@ function Inspector(props: {
           <X className="h-4 w-4" />
         </button>
       </div>
+      {verdict && (
+        <section
+          className={cn(
+            'rounded-lg border px-3 py-2.5',
+            verdict.tone === 'bad' ? 'border-danger/40 bg-danger/[0.06]' : verdict.tone === 'warn' ? 'border-warning/40 bg-warning/[0.07]' : 'border-success/30 bg-success/[0.05]',
+          )}
+        >
+          <p className={cn('m-0 text-[13px] font-medium', verdict.tone === 'bad' ? 'text-danger' : verdict.tone === 'warn' ? 'text-warning' : 'text-success')}>{verdict.text}</p>
+          <dl className="m-0 mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5">
+            {verdict.stats.map((st) => (
+              <div key={st.label} className="min-w-0">
+                <dt className="text-[11px] text-muted">{st.label}</dt>
+                <dd className="m-0 text-[13px] tabular-nums text-fg">
+                  {st.value}
+                  {st.unit && <span className="ml-1 text-muted">{st.unit}</span>}
+                  {st.note && <span className="block truncate text-[11px] text-muted">{st.note}</span>}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
       <div className="flex flex-wrap gap-1.5">
         {out && (
           <Button variant="outline" size="sm" onClick={props.onPin} disabled={props.pinned}>
@@ -2757,7 +2795,7 @@ function Inspector(props: {
 
       {out && index >= 0 && (
         <section>
-          <h3 className="m-0 mb-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-muted">At {clock(out.time(period))} h</h3>
+          <h3 className="m-0 mb-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-muted">At {dayClock(out.time(period))}</h3>
           <table className="w-full text-[12.5px]">
             <tbody>
               {vars.map((v) => {
