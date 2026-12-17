@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseEpanet } from './inp'
 import { EPANET_EXAMPLES } from './entry'
-import { decodeInp, encodeInp, readShare, shareHash } from './share'
+import { decodeInp, encodeInp, readShare, readShareExtras, shareHash, shareHashWith } from './share'
+import { applyPatch, patchOf } from './scenarioTree'
 
 /**
  * Frozen EPANET share links. People have these in mail and chat: they must keep
@@ -47,5 +48,28 @@ describe('EPANET share links', () => {
     const h = await shareHash({ inp: text, crs: 'EPSG:2272' })
     const r = await readShare(h.split('?')[1])
     expect(r).toMatchObject({ inp: text, crs: 'EPSG:2272', example: null })
+  })
+
+  it('carries the view, scenarios, saved items and read only as extras, and old links have none', async () => {
+    const base = '[JUNCTIONS]\n J1 10 1\n J2 12 1\n[PIPES]\n P1 J1 J2 100 8 100\n[END]\n'
+    const kid = base.replace(' P1 J1 J2 100 8 100', ' P1 J1 J2 100 12 100')
+    const h = await shareHashWith(
+      { inp: base, crs: 'EPSG:2272' },
+      { view: { t: 'profile', p: 18, pf: 'J1', pt: 'J2' }, scenarios: { active: 1, items: [{ name: 'Base', patch: [] }, { name: 'Bigger', parent: 0, patch: patchOf(base, kid) }] }, kv: { graphs: [1] }, readOnly: true },
+    )
+    const q = h.split('?')[1]
+    // The model part reads exactly as before.
+    expect(await readShare(q)).toMatchObject({ inp: base, crs: 'EPSG:2272', example: null })
+    const x = await readShareExtras(q)
+    expect(x.view).toEqual({ t: 'profile', p: 18, pf: 'J1', pt: 'J2' })
+    expect(x.readOnly).toBe(true)
+    expect(x.embed).toBe(false)
+    expect(x.kv).toEqual({ graphs: [1] })
+    expect(parseEpanet(applyPatch(base, x.scenarios!.items[1].patch)).links.get('P1')!.attrs.Diameter).toBe(12)
+    // Without extras the link is the old one, character for character.
+    expect(await shareHashWith({ example: 'exton' }, {})).toBe(await shareHash({ example: 'exton' }))
+    for (const f of FROZEN) expect(await readShareExtras(f.hash.split('?')[1])).toEqual({ view: undefined, scenarios: undefined, kv: undefined, readOnly: false, embed: false })
+    // A damaged extra is dropped, the link still opens.
+    expect((await readShareExtras('ex=exton&v=1zbroken')).view).toBeUndefined()
   })
 })

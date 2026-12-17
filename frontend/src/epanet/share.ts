@@ -54,3 +54,55 @@ export async function readShare(search: string): Promise<{ example: string | nul
   if (!ex && !inp) return null
   return { example: ex, inp: inp ? await decodeInp(inp) : null, crs: q.get('crs') }
 }
+
+// ---- Optional extras (added Dec 2026). Old links have none of these and open as they always did. ----
+//   &v=1z...    what the sender was looking at (tab, time, colours, selection, profile, map view)
+//   &sc=1z...   scenarios, each as its changes from the model in the link
+//   &kv=1z...   saved graphs and profiles, problem limits
+//   &ro=1       read only: no editing for whoever opens it
+//   &embed=1    for an <iframe>: read only, without the top bar's tools
+
+/** What the sender was looking at. Every field optional. */
+export type ShareView = { t?: string; p?: number; n?: string; l?: string; s?: string; pf?: string; pt?: string; c?: [number, number]; z?: number }
+/** Scenarios in a link: the base is the model in the link; others are patches (see scenarioTree.patchOf). */
+export type ShareScenarios = { active: number; items: { name: string; parent?: number; notes?: string; patch: [string, string[] | null][] }[] }
+export type ShareExtras = { view?: ShareView; scenarios?: ShareScenarios; kv?: Record<string, unknown>; readOnly?: boolean; embed?: boolean }
+
+export async function encodeJson(x: unknown): Promise<string> {
+  return encodeInp(JSON.stringify(x))
+}
+export async function decodeJson<T>(code: string): Promise<T> {
+  return JSON.parse(await decodeInp(code)) as T
+}
+
+/** The hash part of a share link with extras. Without extras it is exactly `shareHash`. */
+export async function shareHashWith(t: ShareTarget, x: ShareExtras): Promise<string> {
+  const q = new URLSearchParams((await shareHash(t)).split('?')[1])
+  if (x.view && Object.keys(x.view).length) q.set('v', await encodeJson(x.view))
+  if (x.scenarios && x.scenarios.items.length > 1) q.set('sc', await encodeJson(x.scenarios))
+  if (x.kv && Object.keys(x.kv).length) q.set('kv', await encodeJson(x.kv))
+  if (x.readOnly || x.embed) q.set('ro', '1')
+  if (x.embed) q.set('embed', '1')
+  return `#/epanet?${q.toString()}`
+}
+
+/** A link's extras; any part that can't be read is left out rather than failing the link. */
+export async function readShareExtras(search: string): Promise<ShareExtras> {
+  const q = new URLSearchParams(search)
+  const out: ShareExtras = {}
+  const take = async <T>(k: string): Promise<T | undefined> => {
+    const v = q.get(k)
+    if (!v) return undefined
+    try {
+      return await decodeJson<T>(v)
+    } catch {
+      return undefined
+    }
+  }
+  out.view = await take<ShareView>('v')
+  out.scenarios = await take<ShareScenarios>('sc')
+  out.kv = await take<Record<string, unknown>>('kv')
+  out.readOnly = q.get('ro') === '1' || q.get('embed') === '1'
+  out.embed = q.get('embed') === '1'
+  return out
+}

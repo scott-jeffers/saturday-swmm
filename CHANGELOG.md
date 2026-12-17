@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: Share**
+- Share opens a panel: the link, Copy link, a QR code for short links, and an embed snippet (read only, without the top bar's tools).
+- Choose what the link opens besides the model: this view (tab, time, colours, selection, profile, map position), scenarios (each as its changes, so the link stays small), saved graphs and problem limits, and read only (Edit a copy turns editing back on).
+- A size bar shows how much of what a link can hold is used. Only new optional parts are added to links: every old link opens exactly as before.
+
 **EPANET viewer: Save**
 - A Save menu with a dot while there are changes not saved to a file, and a warning before closing the tab. Ctrl S saves (back to the same file where the browser allows, Chrome and Edge), Ctrl Shift S saves as a new .inp.
 - Save the whole project: one .epanet.json file with the model, scenarios, saved graphs and profiles, problem limits and map layers; Open reads it back.
