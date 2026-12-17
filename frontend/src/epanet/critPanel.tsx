@@ -13,6 +13,7 @@ import { runMany } from './engine/run'
 import { freezeAt } from './fireflow'
 import { closePipes, impact, segmentOf, segments, type BreakImpact } from './criticality'
 import { download, toCsv } from './analysis'
+import { valveSegments, valvesToClose, type Valves } from './valves'
 
 /** What a panel paints on the map: values by ID and how to colour them, and links to outline. */
 export type Overlay = {
@@ -53,9 +54,13 @@ export function CritPanel(props: {
   onAll: () => void
   onPick: (s: { kind: 'node' | 'link'; id: string }) => void
   onClose: () => void
+  /** Isolation valves in the model; without any, segments end at the nearest tees. */
+  valves: Valves
+  modelName: string
 }) {
-  const { model, out, state } = props
-  const segs = useMemo(() => segments(model), [model])
+  const { model, out, state, valves } = props
+  const hasValves = valves.size > 0
+  const segs = useMemo(() => (hasValves ? valveSegments(model, valves) : segments(model)), [model, valves, hasValves])
   const peak = useMemo(() => peakPeriod(model, out), [model, out])
   const [period, setPeriod] = useState(peak)
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null)
@@ -164,6 +169,7 @@ export function CritPanel(props: {
   }, [state.mode, all])
   useEffect(() => () => props.setOverlay(null), []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const toClose = useMemo(() => (hasValves && one ? valvesToClose(model, valves, one.segment) : []), [hasValves, one, model, valves])
   const ranked = useMemo(() => (all ? [...all].sort((a, b) => b.demand - a.demand || b.dry.length - a.dry.length) : []), [all])
   const h3 = 'm-0 mb-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-muted'
   const timeSelect = (
@@ -186,8 +192,10 @@ export function CritPanel(props: {
           <h2 className="m-0 text-[15px] font-semibold">{state.mode === 'break' ? `Main break on pipe ${state.pipe}` : 'Criticality of every pipe'}</h2>
           <p className="m-0 mt-1 text-[12.5px] text-muted">
             {state.mode === 'break'
-              ? 'The pipe is isolated at the nearest tees (EPANET files have no isolation valves), so its whole segment is shut.'
-              : `Each of the ${segs.length} segments between tees is shut in turn: how much demand loses water or drops below ${props.lowLimit} ${p}.`}
+              ? hasValves
+                ? 'Crews close the valves around the break, so every pipe between those valves is shut.'
+                : 'This model has no isolation valves, so the pipe is shut back to the nearest tees. Add valves (Tools → Isolation valves) for a real shutdown plan.'
+              : `Each of the ${segs.length} segments ${hasValves ? 'between valves' : 'between tees'} is shut in turn: how much demand loses water or drops below ${props.lowLimit} ${p}.`}
           </p>
         </div>
         <div className="flex flex-col items-end gap-1">
@@ -237,6 +245,29 @@ export function CritPanel(props: {
               ))}
             </p>
           </section>
+          {hasValves && (
+            <section>
+              <div className="mb-1.5 flex items-center">
+                <h3 className={h3}>Valves to close ({toClose.length})</h3>
+                <button type="button" className="ml-auto text-[12px] text-accent hover:underline" onClick={() => printPlan(props.modelName, state.mode === 'break' ? state.pipe : '', one, toClose, clock(out.time(period)), props.flowUnit, props.lowLimit, p)}>
+                  Print plan
+                </button>
+              </div>
+              {toClose.length ? (
+                <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-[12.5px]">
+                  {toClose.map((v) => (
+                    <li key={`${v.pipe}@${v.node}`}>
+                      <button type="button" className="hover:underline" onClick={() => props.onPick({ kind: 'link', id: v.pipe })}>
+                        On pipe <span className="font-medium">{v.pipe}</span> at {v.node}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="m-0 text-[12.5px] text-danger">No valves bound this segment: it can’t be shut without shutting the whole system around it.</p>
+              )}
+            </section>
+          )}
           {(one.dry.length > 0 || one.low.length > 0) && (
             <section>
               <h3 className={h3}>Junctions affected</h3>
@@ -306,4 +337,26 @@ export function CritPanel(props: {
       )}
     </div>
   )
+}
+
+/** A printable shutdown plan in a new window. */
+function printPlan(model: string, pipe: string, imp: BreakImpact, close: { pipe: string; node: string }[], at: string, unit: string, low: number, p: string) {
+  const w = window.open('', '_blank')
+  if (!w) return
+  const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+  const list = (xs: string[]) => (xs.length ? xs.map(esc).join(', ') : 'None')
+  w.document.write(`<!doctype html><html><head><title>Shutdown plan: pipe ${esc(pipe)}</title><style>
+body{font:13px/1.45 system-ui,sans-serif;margin:32px;color:#111}h1{font-size:20px;margin:0 0 4px}h2{font-size:14px;margin:20px 0 6px}
+table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px;text-align:left}.m{color:#666}
+</style></head><body>
+<h1>Shutdown plan: main break on pipe ${esc(pipe)}</h1>
+<div class="m">${esc(model)} · at ${esc(at)} h · Saturday-SWMM EPANET viewer</div>
+<h2>Close these ${close.length} valves</h2>
+<table><tr><th>#</th><th>Pipe</th><th>At node</th><th>Closed</th></tr>${close.map((v, i) => `<tr><td>${i + 1}</td><td>${esc(v.pipe)}</td><td>${esc(v.node)}</td><td>&#9744;</td></tr>`).join('')}</table>
+<h2>Pipes shut (${imp.segment.links.length})</h2><p>${list(imp.segment.links)}</p>
+<h2>Without water (${imp.dry.length} junctions)</h2><p>${list(imp.dry)}</p>
+<h2>Below ${low} ${esc(p)} (${imp.low.length} junctions)</h2><p>${list(imp.low)}</p>
+<p class="m">Demand affected: ${imp.demand.toPrecision(3)} ${esc(unit)}. Check valve positions in the field before closing.</p>
+<script>window.print()</script></body></html>`)
+  w.document.close()
 }
