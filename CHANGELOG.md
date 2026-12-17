@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: calibration**
+- Tools → Calibrate to field readings: load a CSV (`ID, time, value`, optionally the variable) or an EPANET calibration file of pressures, heads, tank levels, flows (cfs) or water quality. Each place shows its mean and RMS error and a chart of the run against the readings; the map colours the places by mean error; CSV out.
+- Fit roughness: scales the Hazen-Williams C of pipes under 8 in, 8 to 12 in and over 12 in (all together first, then each group) to bring the run closest to the readings, on several engines at once, then Apply (undoable). "Try with made-up readings" makes a sample from the model with smoother pipes to see it work.
+
 **EPANET viewer: build from GIS and streets**
 - Start a new model from a GIS layer of mains (GeoJSON, zipped shapefile, GeoPackage, KML, DXF) or from the streets of a place (OpenStreetMap). Line ends and shared points become junctions (snapped within 3 ft by default), the rest stay pipe bends; lengths are measured on the ground; diameter and Hazen-Williams C come from the file's fields (PVC 150, ductile iron 130, cast iron 100…) or defaults; junction elevations come from USGS 3DEP. New models get a UTM coordinate system so they sit on the map.
 - Tools → Add pipes from a GIS file / Add pipes along streets in view: the same into the open model, joining its nodes. Undo takes them out.
