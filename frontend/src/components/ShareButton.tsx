@@ -1,7 +1,10 @@
 /**
  * The header's Share button (Saturday-SWMM Online): copies a link that opens the
- * same example or library model, with the map as it is now. A model opened from
- * the computer can't be reached by a link, so for it the button is greyed out.
+ * same example or library model, with the map as it is now. Like EPANET's Share it
+ * can also carry the sender's edits (as line changes on the published model), their
+ * saved graphs and profiles and their Problems limits, and shows how long the link is.
+ * A model opened from the computer can't be reached by a link, so for it the button
+ * is greyed out.
  */
 import { Check, Code2, Copy, QrCode, Share2 } from 'lucide-react'
 import qrcode from 'qrcode-generator'
@@ -10,7 +13,13 @@ import { embedSnippet } from '../lib/embed'
 import { cn } from '../lib/cn'
 import { fingerprint } from '../lib/fingerprint'
 import { getPref } from '../lib/prefs'
-import { collectMapShare, encodeShare, getModelSource, shareUrl, useModelSourcePref, type ShareGisLayer, type ShareState } from '../lib/shareLink'
+import { collectMapShare, encodeShare, getModelSource, getSourceText, MAX_LINK, shareUrl, useModelSourcePref, type ModelSource, type ShareGisLayer, type ShareState } from '../lib/shareLink'
+import { editsForLink, graphForLink, LIMITS_PREF } from '../lib/shareExtras'
+import { parseSaved } from '../lib/graphs'
+import { parseSavedProfiles } from '../lib/savedProfiles'
+import { api } from '../api/client'
+import { EXAMPLES, fetchExampleFile, isExample } from '../viewer/examples'
+import { rawUrl } from '../viewer/library'
 import { baseInpText, getProject, getVersion, subscribe } from '../viewer/store'
 import { Button, Dialog, DialogContent, Tooltip, useToast } from './ui'
 
@@ -20,6 +29,45 @@ function shareability() {
   const src = getModelSource(p?.inpName)
   if (!p || !src) return { src: null, edited: false }
   return { src, edited: src.fp !== fingerprint(baseInpText(p) ?? '') }
+}
+
+/** The model's text as published, to put edits in a link: kept from when it opened, else fetched again. */
+async function publishedText(src: ModelSource): Promise<string | null> {
+  const kept = getSourceText(src.fp)
+  if (kept != null) return kept
+  try {
+    let text: string
+    if ('e' in src.m) {
+      if (!isExample(src.m.e)) return null
+      const path = EXAMPLES[src.m.e][0]
+      text = await (await fetchExampleFile(`${import.meta.env.BASE_URL}examples/${path}`, path)).text()
+    } else {
+      const r = await fetch(rawUrl(src.m.l.repo, src.m.l.branch, src.m.l.path))
+      if (!r.ok) return null
+      text = await r.text()
+    }
+    for (const t of [text, text.replace(/\r\n/g, '\n')]) if (fingerprint(t) === src.fp) return t
+  } catch {
+    /* offline, or moved: the link can't carry edits */
+  }
+  return null
+}
+
+type Extras = { x: ShareState['x'] | null; xLines: number; sg: unknown[]; sp: unknown[]; pl: string }
+
+/** Edits, saved graphs and profiles, and limits: what the extra boxes can add. */
+async function collectExtras(): Promise<Extras> {
+  const p = getProject()
+  const { src, edited } = shareability()
+  let x: ShareState['x'] | null = null
+  if (src && edited) {
+    const pub = await publishedText(src)
+    const now = baseInpText(p) ?? ''
+    x = pub != null ? editsForLink(pub, now) : null
+  }
+  const sg = parseSaved((await api.getGraphs().catch(() => ({ graphs: [] }))).graphs).map(graphForLink)
+  const sp = parseSavedProfiles((await api.getProfiles().catch(() => ({ profiles: [] }))).profiles)
+  return { x, xLines: x ? x.d.reduce((n, h) => n + Math.max(h[1], h.length - 2), 0) : 0, sg, sp, pl: getPref(LIMITS_PREF, '') }
 }
 
 /** Everything a link carries, from the model open now and the map. */
@@ -72,16 +120,24 @@ export function ShareButton({ compact = false }: { compact?: boolean }) {
   const [withView, setWithView] = useState(true)
   const [extra, setExtra] = useState<'qr' | 'embed' | null>(null)
   const [full, setFull] = useState<ShareState | null>(null)
-  // Rebuild the link when "this view" is switched.
+  const [extras, setExtras] = useState<Extras | null>(null)
+  const [withEdits, setWithEdits] = useState(true)
+  const [withSaved, setWithSaved] = useState(true)
+  const [withLimits, setWithLimits] = useState(true)
+  // Rebuild the link when a box is switched.
   useEffect(() => {
     if (!full) return
     let live = true
-    const state: ShareState = withView ? full : { m: full.m, ...(full.r ? { r: full.r } : {}) }
+    const state: ShareState = withView ? { ...full } : { m: full.m, ...(full.r ? { r: full.r } : {}) }
+    if (extras?.x && withEdits) state.x = extras.x
+    if (extras && withSaved && extras.sg.length) state.sg = extras.sg
+    if (extras && withSaved && extras.sp.length) state.sp = extras.sp
+    if (extras?.pl && withLimits) state.pl = extras.pl
     void encodeShare(state).then((v) => live && setLink(shareUrl(v)))
     return () => {
       live = false
     }
-  }, [withView, full])
+  }, [withView, full, extras, withEdits, withSaved, withLimits])
   if (!getProject()) return null
 
   if (!src) {
@@ -108,12 +164,22 @@ export function ShareButton({ compact = false }: { compact?: boolean }) {
   const open = async () => {
     const state = currentShareState()
     if (!state) return
-    const url = shareUrl(await encodeShare(state))
+    const ex = await collectExtras()
+    const first: ShareState = { ...state }
+    if (ex.x) first.x = ex.x
+    if (ex.sg.length) first.sg = ex.sg
+    if (ex.sp.length) first.sp = ex.sp
+    if (ex.pl) first.pl = ex.pl
+    const url = shareUrl(await encodeShare(first))
     setFull(state)
+    setExtras(ex)
     setWithView(true)
+    setWithEdits(true)
+    setWithSaved(true)
+    setWithLimits(true)
     setLink(url)
     setCopied(null)
-    void copy(url)
+    if (url.length <= MAX_LINK) void copy(url)
   }
 
   return (
@@ -130,6 +196,7 @@ export function ShareButton({ compact = false }: { compact?: boolean }) {
           if (!o) {
             setLink(null)
             setFull(null)
+            setExtras(null)
             setExtra(null)
           }
         }}
@@ -156,6 +223,29 @@ export function ShareButton({ compact = false }: { compact?: boolean }) {
               <input type="checkbox" className="accent-[var(--color-accent)]" checked={withView} onChange={(e) => setWithView(e.target.checked)} />
               This view (layers, styles, camera, run, time)
             </label>
+          </div>
+          <div className="mt-2 flex flex-col gap-1.5 text-[12.5px]" data-testid="share-extras">
+            {edited && (
+              <label className={cn('inline-flex items-center gap-1.5', !extras?.x && 'opacity-60')}>
+                <input type="checkbox" className="accent-[var(--color-accent)]" checked={withEdits && Boolean(extras?.x)} disabled={!extras?.x} onChange={(e) => setWithEdits(e.target.checked)} />
+                {extras?.x ? `My edits to the model (${extras.xLines.toLocaleString()} line${extras.xLines === 1 ? '' : 's'} changed)` : 'My edits (can’t reach the published model to compare with)'}
+              </label>
+            )}
+            {extras && extras.sg.length + extras.sp.length > 0 && (
+              <label className="inline-flex items-center gap-1.5">
+                <input type="checkbox" className="accent-[var(--color-accent)]" checked={withSaved} onChange={(e) => setWithSaved(e.target.checked)} />
+                Saved graphs and profiles ({extras.sg.length} graph{extras.sg.length === 1 ? '' : 's'}, {extras.sp.length} profile{extras.sp.length === 1 ? '' : 's'})
+              </label>
+            )}
+            {extras?.pl && (
+              <label className="inline-flex items-center gap-1.5">
+                <input type="checkbox" className="accent-[var(--color-accent)]" checked={withLimits} onChange={(e) => setWithLimits(e.target.checked)} />
+                My Problems limits
+              </label>
+            )}
+            {link && <LinkSize length={link.length} />}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12.5px]">
             <span className="flex-1" />
             <Button size="sm" variant={extra === 'qr' ? 'primary' : 'outline'} aria-pressed={extra === 'qr'} onClick={() => setExtra((x) => (x === 'qr' ? null : 'qr'))}>
               <QrCode className="h-3.5 w-3.5" /> QR code
@@ -186,9 +276,24 @@ export function ShareButton({ compact = false }: { compact?: boolean }) {
               </div>
             </div>
           )}
-          {edited && <p className="mb-0 mt-3 text-[12px] text-warning">Your edits to the model aren’t in the link: it opens the model as published.</p>}
+          {edited && !(extras?.x && withEdits) && <p className="mb-0 mt-3 text-[12px] text-warning">Your edits to the model aren’t in the link: it opens the model as published.</p>}
         </DialogContent>
       </Dialog>
     </>
+  )
+}
+
+/** How long the link is, against what browsers and chat apps keep. */
+function LinkSize({ length }: { length: number }) {
+  const share = Math.min(1, length / MAX_LINK)
+  const over = length > MAX_LINK
+  return (
+    <div className="mt-1 flex items-center gap-2 text-[11.5px] text-muted" data-testid="share-size">
+      <span className="h-1.5 w-32 overflow-hidden rounded-full bg-fg/10">
+        <span className={cn('block h-full rounded-full', over ? 'bg-danger' : share > 0.6 ? 'bg-warning' : 'bg-accent')} style={{ width: `${Math.max(2, share * 100)}%` }} />
+      </span>
+      {length.toLocaleString()} characters
+      {over ? ': too long for many apps. Untick something to shorten it.' : length > 1800 ? ' (too long for a QR code)' : ''}
+    </div>
   )
 }

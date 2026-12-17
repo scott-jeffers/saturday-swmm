@@ -384,7 +384,7 @@ export async function openExample(kind: ExampleKey, take: (files: File[], crs?: 
     if (view) setPendingMapShare(view)
     // An example is published: it can be shared as a link.
     const p = getProject()
-    if (p) setModelSource({ m: { e: kind }, inp: p.inpName, fp: fingerprint(baseInpText() ?? '') })
+    if (p) setModelSource({ m: { e: kind }, inp: p.inpName, fp: fingerprint(baseInpText() ?? '') }, baseInpText() ?? '')
   }
   return opened
 }

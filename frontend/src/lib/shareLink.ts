@@ -2,8 +2,9 @@
  * Share links (Saturday-SWMM Online): one URL that reopens a published model, an
  * example or a model from a GitHub library, with the map as the sender left it.
  *
- * The link carries no model data, only where to fetch the model and a small
- * description of the view: layers and their styles, basemap, terrain, water,
+ * The link carries where to fetch the model, the sender's edits to it as line
+ * changes (if they tick that), their saved graphs, profiles and Problems limits,
+ * and a small description of the view: layers and their styles, basemap, terrain, water,
  * flow lines, the camera, the run shown and compared, and the time step. It is
  * JSON, deflated and base64url-encoded into `#/map?share=` (older links: `#/?share=`). Every field is
  * optional and checked on the way in, so an old link, or one from a newer
@@ -16,6 +17,7 @@ import type { GisLayerStyle, GisWebSource } from '../api/client'
 import type { Graduated, GradScale } from './graduated'
 import { STYLE_KEYS, type ElementStyle, type MapStyle } from './mapStyle'
 import { getPref, setPref, usePref } from './prefs'
+import { cleanPatch, type Hunk } from './textPatch'
 
 /** Where the model comes from: an example (by its key) or a GitHub library model. */
 export type ShareModel = { e: string } | { l: { repo: string; branch: string; path: string; rpt?: string; out?: string } }
@@ -48,6 +50,12 @@ export type ShareState = ShareMapState & {
   k?: string
   /** Background layers. */
   g?: ShareGisLayer[]
+  /** The sender's edits to the model: line hunks (lib/textPatch) on the published text with fingerprint f. */
+  x?: { f: string; d: Hunk[] }
+  /** Saved graphs and saved profiles (checked again where they are read), and the Problems limits. */
+  sg?: unknown[]
+  sp?: unknown[]
+  pl?: string
 }
 
 const VERSION = '1'
@@ -262,8 +270,31 @@ export function sanitizeShare(raw: unknown): ShareState | null {
     }
     s.g = g
   }
+  if (isObj(raw.x)) {
+    const f = str(raw.x.f, 40)
+    const d = cleanPatch(raw.x.d)
+    if (f && d) s.x = { f, d }
+  }
+  // Saved items are kept as given (within a size) and checked by the code that takes them in.
+  const small = (v: unknown, max: number) => Array.isArray(v) && JSON.stringify(v).length <= max
+  if (small(raw.sg, 100_000)) s.sg = (raw.sg as unknown[]).slice(0, 100)
+  if (small(raw.sp, 50_000)) s.sp = (raw.sp as unknown[]).slice(0, 100)
+  const pl = str(raw.pl, 2000)
+  if (pl) s.pl = pl
   return s
 }
+
+/** Longest link we offer: browsers and chat apps cut longer ones. */
+export const MAX_LINK = 120_000
+
+// ---------------------------------------------------------------- the published text, to diff edits against
+
+let sourceText: { fp: string; text: string } | null = null
+/** Keep the text a model opened with (an example or library model), so edits can be put in a link. */
+export function noteSourceText(text: string | null, fp: string) {
+  sourceText = text == null ? null : { fp, text }
+}
+export const getSourceText = (fp: string): string | null => (sourceText?.fp === fp ? sourceText.text : null)
 
 /** The address to send: this page's map, with the state. */
 export function shareUrl(value: string, loc: { origin: string; pathname: string } = window.location): string {
@@ -278,8 +309,9 @@ const SOURCE_PREF = 'share-source'
 export type ModelSource = { m: ShareModel; inp: string; fp: string }
 
 /** Note what was just opened (an example or library model), or forget it (a model from the computer). */
-export function setModelSource(src: ModelSource | null) {
+export function setModelSource(src: ModelSource | null, text?: string) {
   setPref(SOURCE_PREF, src ? JSON.stringify(src) : '')
+  noteSourceText(src && text != null ? text : null, src?.fp ?? '')
 }
 
 /**

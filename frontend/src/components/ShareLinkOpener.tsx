@@ -10,6 +10,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useViewerOpen } from '../hooks/useViewerOpen'
 import { setCompareTarget } from '../lib/compare'
 import { fingerprint } from '../lib/fingerprint'
+import { takeLinkExtras } from '../lib/shareExtras'
 import { decodeShare, getModelSource, setModelSource, setPendingMapShare, type ShareState } from '../lib/shareLink'
 import { EXAMPLES, isExample, openExample } from '../viewer/examples'
 import { fetchLibraryFiles } from '../viewer/library'
@@ -72,7 +73,7 @@ export function ShareLinkOpener({ onOpen }: { onOpen: (path: string | null) => v
         )
         ok = await take(files)
         const p = getProject()
-        if (ok && p) setModelSource({ m: s.m, inp: p.inpName, fp: fingerprint(baseInpText() ?? '') })
+        if (ok && p) setModelSource({ m: s.m, inp: p.inpName, fp: fingerprint(baseInpText() ?? '') }, baseInpText() ?? '')
       }
       const p = getProject()
       if (!ok || !p) return
@@ -94,6 +95,13 @@ export function ShareLinkOpener({ onOpen }: { onOpen: (path: string | null) => v
         } catch {
           /* the view still opens without it */
         }
+      }
+      // The sender's edits, saved graphs and profiles, and Problems limits.
+      try {
+        const notes = await takeLinkExtras(s, s.x ? baseInpText() : null)
+        for (const n of notes) toast({ title: 'Shared model', description: n })
+      } catch (e) {
+        toast({ title: 'Opened without the sender’s extras', description: (e as Error).message, tone: 'danger' })
       }
       await qc.invalidateQueries()
       setPendingMapShare({ c: s.c, p: s.p, s: s.s, h: s.h, f: s.f, sv: s.sv, t: s.t })

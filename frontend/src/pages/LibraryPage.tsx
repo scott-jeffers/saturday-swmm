@@ -119,7 +119,7 @@ export function LibraryPage({ onOpen }: { onOpen: (path: string | null) => void 
       if (await openFiles(files, undefined, () => {})) {
         // Opened from GitHub: the model can be shared as a link.
         const inp = getProject()?.inpName ?? files[0].name
-        setModelSource({ m: { l: { repo: cat.repo, branch: cat.branch, path: m.p, ...(m.rpt ? { rpt: m.rpt } : {}), ...(m.out ? { out: m.out } : {}) } }, inp, fp: fingerprint(baseInpText() ?? '') })
+        setModelSource({ m: { l: { repo: cat.repo, branch: cat.branch, path: m.p, ...(m.rpt ? { rpt: m.rpt } : {}), ...(m.out ? { out: m.out } : {}) } }, inp, fp: fingerprint(baseInpText() ?? '') }, baseInpText() ?? '')
       }
     } catch (e) {
       toast({ title: `Couldn’t open ${modelName(m)}`, description: (e as Error).message, tone: 'danger' })
