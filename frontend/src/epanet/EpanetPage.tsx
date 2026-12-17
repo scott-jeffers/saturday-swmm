@@ -50,6 +50,7 @@ import { OpsPanel, type OpsTab } from './opsPanel'
 import { BuildDialog, type BuildMode } from './buildDialog'
 import { CalibPanel } from './calibPanel'
 import { ValvePanel } from './valvePanel'
+import { DemandDialog } from './demandDialog'
 import { readValves, valveMarkers } from './valves'
 import type { CalVar } from './calibration'
 import type { EditClick } from './EpanetMap'
@@ -173,6 +174,7 @@ export default function EpanetPage() {
   const [building, setBuilding] = useState<BuildMode | null>(null)
   const [calib, setCalib] = useState(false)
   const [valvesOpen, setValvesOpen] = useState(false)
+  const [demandsOpen, setDemandsOpen] = useState(false)
   const [calSource, setCalSource] = useState<{ name: string; text: string; fallback: CalVar } | null>(null)
   const [overlay, setOverlay] = useState<Overlay>(null)
   // Map: Now / Worst / Range, values as labels, contours, many selected, area select, right-click menu.
@@ -1087,6 +1089,9 @@ export default function EpanetPage() {
     } else if (t === 'import' || t === 'streets') {
       if (placement.kind === 'local') setNotice('Give the model a coordinate system first (Model setup), so new pipes land in the right place.')
       else setBuilding(t === 'import' ? 'file' : 'streets')
+    } else if (t === 'demands') {
+      if (placement.kind === 'local' || !toLngLat) setNotice('Give the model a coordinate system first (Model setup), so customer points line up with it.')
+      else setDemandsOpen(true)
     } else if (t === 'valves') {
       closePanels()
       setValvesOpen(true)
@@ -1820,6 +1825,21 @@ export default function EpanetPage() {
         />
       )}
 
+      {demandsOpen && loaded && toLngLat && (
+        <DemandDialog
+          model={loaded.model}
+          text={loaded.text}
+          us={us}
+          crs={placement.kind === 'epsg' ? placement.code : placement.kind === 'lnglat' ? 'EPSG:4326' : null}
+          toLngLat={toLngLat}
+          patterns={namesIn(loaded.text, 'PATTERNS')}
+          onClose={() => setDemandsOpen(false)}
+          onDone={(t, note) => {
+            setDemandsOpen(false)
+            if (commit({ text: t })) setNotice(note)
+          }}
+        />
+      )}
       {building && (
         <BuildDialog
           mode={building}
