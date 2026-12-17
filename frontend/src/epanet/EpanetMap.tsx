@@ -128,6 +128,8 @@ type Props = {
   onMoveNode?: (id: string, lngLat: [number, number]) => void
   /** A link being drawn: its points so far (a dashed line follows the pointer from the last). */
   draft: [number, number][] | null
+  /** Isolation valves, drawn a little way along their pipe (shown from zoom 14). */
+  isoValves?: { at: [number, number]; pipe: string; node: string }[]
 }
 
 export type EditClick = { lngLat: [number, number]; node: string | null; link: string | null; ground: number | null }
@@ -364,8 +366,8 @@ export function EpanetMap(p: Props) {
     if (!m || !g) return
     const { nodeFeatures, linkFeatures, markFeatures } = g
     const fc = (f: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: f })
-    for (const l of ['ep-draft', 'ep-marks', 'ep-nodes', 'ep-links', 'ep-links-hl', 'ep-links-sel']) if (m.getLayer(l)) m.removeLayer(l)
-    for (const s of ['ep-n', 'ep-l', 'ep-m', 'ep-draft']) if (m.getSource(s)) m.removeSource(s)
+    for (const l of ['ep-isov', 'ep-draft', 'ep-marks', 'ep-nodes', 'ep-links', 'ep-links-hl', 'ep-links-sel']) if (m.getLayer(l)) m.removeLayer(l)
+    for (const s of ['ep-isov', 'ep-n', 'ep-l', 'ep-m', 'ep-draft']) if (m.getSource(s)) m.removeSource(s)
     m.addSource('ep-l', { type: 'geojson', data: fc(linkFeatures) })
     m.addSource('ep-n', { type: 'geojson', data: fc(nodeFeatures) })
     m.addSource('ep-m', { type: 'geojson', data: fc(markFeatures) })
@@ -751,6 +753,32 @@ export function EpanetMap(p: Props) {
     const m = map.current
     if (m && !p.tool) m.getCanvas().style.cursor = p.picking || (p.editTool && p.editTool !== 'select') ? 'crosshair' : ''
   }, [p.picking, p.tool, p.editTool])
+
+  // Isolation valves: small bow-tie-ish dark dots near the pipe ends.
+  useEffect(() => {
+    const m = map.current
+    if (!m || !styleIn(m)) return
+    const fc: GeoJSON.FeatureCollection = {
+      type: 'FeatureCollection',
+      features: (p.isoValves ?? []).map((v) => ({ type: 'Feature', properties: { pipe: v.pipe, node: v.node }, geometry: { type: 'Point', coordinates: v.at } })),
+    }
+    const src = m.getSource('ep-isov') as maplibregl.GeoJSONSource | undefined
+    if (src) src.setData(fc)
+    else {
+      m.addSource('ep-isov', { type: 'geojson', data: fc })
+      m.addLayer(
+        {
+          id: 'ep-isov',
+          type: 'circle',
+          source: 'ep-isov',
+          minzoom: 14,
+          paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 2.5, 18, 5], 'circle-color': '#111827', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.2 },
+        },
+        m.getLayer('ep-nodes') ? 'ep-nodes' : undefined,
+      )
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.isoValves, styleGen])
 
   // Clear the dashed line once a link is finished or cancelled.
   useEffect(() => {

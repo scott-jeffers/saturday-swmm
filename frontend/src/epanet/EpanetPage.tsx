@@ -42,6 +42,8 @@ import { CritPanel, type CritState, type Overlay } from './critPanel'
 import { OpsPanel, type OpsTab } from './opsPanel'
 import { BuildDialog, type BuildMode } from './buildDialog'
 import { CalibPanel } from './calibPanel'
+import { ValvePanel } from './valvePanel'
+import { readValves, valveMarkers } from './valves'
 import type { CalVar } from './calibration'
 import type { EditClick } from './EpanetMap'
 import { EPANET_EXAMPLES, looksLikeEpanet, takeEpanetExample, takeHandedOff } from './entry'
@@ -162,6 +164,7 @@ export default function EpanetPage() {
   const [ops, setOps] = useState<OpsTab | null>(null)
   const [building, setBuilding] = useState<BuildMode | null>(null)
   const [calib, setCalib] = useState(false)
+  const [valvesOpen, setValvesOpen] = useState(false)
   const [calSource, setCalSource] = useState<{ name: string; text: string; fallback: CalVar } | null>(null)
   const [overlay, setOverlay] = useState<Overlay>(null)
   const [cmp, setCmp] = useState<{ text: string; model: EpModel; out: EpanetOut | null } | null>(null)
@@ -632,6 +635,8 @@ export default function EpanetPage() {
   const linkScale = useMemo(() => (out && lv !== 'none' && linkGrad ? scaleOver(out, 'link', lv, lv === 'flow', linkGrad) : null), [out, lv, linkGrad])
   const cmpName = scen?.items.find((x) => x.id === scen.compare)?.name ?? ''
   const showFire = Boolean(fireOpen && fire && out)
+  const valves = useMemo(() => (loaded ? readValves(loaded.text) : new Map<string, Set<string>>()), [loaded])
+  const valveDots = useMemo(() => (loaded && toLngLat && valves.size ? valveMarkers(loaded.model, valves, toLngLat) : undefined), [loaded, toLngLat, valves])
   const nodeColoring = useMemo<Coloring | null>(() => {
     if (overlay?.nodes) return overlay.nodes.coloring
     if (showFire && fire) return { range: [0, fire.cap], abs: false, unit: flowUnit, label: `fire flow available at ${fmt(fire.residual)} ${us ? 'psi' : 'm'}`, scale: fireScale(fire.required, fire.cap) }
@@ -741,14 +746,21 @@ export default function EpanetPage() {
       return
     }
     setTool(null)
-    if (t === 'fire') {
+    const closePanels = () => {
+      setFireOpen(false)
+      setCrit(null)
+      setOps(null)
       setCalib(false)
+      setValvesOpen(false)
+    }
+    if (t === 'fire') {
+      closePanels()
       setCrit(null)
       setOps(null)
       setFireOpen(true)
       setSelected(null)
     } else if (t === 'critical') {
-      setFireOpen(false)
+      closePanels()
       setOps(null)
       setCalib(false)
       setCrit({ mode: 'all' })
@@ -756,14 +768,18 @@ export default function EpanetPage() {
     } else if (t === 'import' || t === 'streets') {
       if (placement.kind === 'local') setNotice('Give the model a coordinate system first (Model setup), so new pipes land in the right place.')
       else setBuilding(t === 'import' ? 'file' : 'streets')
+    } else if (t === 'valves') {
+      closePanels()
+      setValvesOpen(true)
+      setSelected(null)
     } else if (t === 'calibrate') {
-      setFireOpen(false)
+      closePanels()
       setCrit(null)
       setOps(null)
       setCalib(true)
       setSelected(null)
     } else if (t === 'ops') {
-      setCalib(false)
+      closePanels()
       setFireOpen(false)
       setCrit(null)
       setOps('tanks')
@@ -1004,6 +1020,7 @@ export default function EpanetPage() {
                   onEditClick={onEditClick}
                   onMoveNode={onMoveNode}
                   draft={draft?.pts ?? null}
+                  isoValves={valveDots}
                 />
               )}
               <MapButtons map={mapObj} onFit={fitAll} bookmarks={bookmarks} setBookmarks={setBookmarks} />
@@ -1197,6 +1214,23 @@ export default function EpanetPage() {
                     : undefined
                 }
               />
+            ) : valvesOpen ? (
+              <ValvePanel
+                model={loaded.model}
+                text={loaded.text}
+                valves={valves}
+                us={us}
+                crs={placement.kind === 'epsg' ? placement.code : placement.kind === 'lnglat' ? 'EPSG:4326' : null}
+                toLngLat={placement.kind !== 'local' ? toLngLat : null}
+                onChange={(t, note) => {
+                  if (commit({ text: t })) setNotice(note)
+                }}
+                onCriticality={() => {
+                  setValvesOpen(false)
+                  if (out) setCrit({ mode: 'all' })
+                }}
+                onClose={() => setValvesOpen(false)}
+              />
             ) : calib && out ? (
               <CalibPanel
                 model={loaded.model}
@@ -1241,6 +1275,8 @@ export default function EpanetPage() {
                 flowUnit={flowUnit}
                 lowLimit={DEFAULT_LIMITS(us).lowPressure}
                 setOverlay={setOverlay}
+                valves={valves}
+                modelName={loaded.name}
                 onBreak={(pipe) => setCrit({ mode: 'break', pipe })}
                 onAll={() => setCrit({ mode: 'all' })}
                 onPick={(s) => goTo(s)}
