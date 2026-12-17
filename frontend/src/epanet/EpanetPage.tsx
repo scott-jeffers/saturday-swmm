@@ -63,6 +63,7 @@ import { PressurePanel } from './pressurePanel'
 import { DesignPanel } from './designPanel'
 import { QaPanel } from './qaPanel'
 import { PumpPanel } from './pumpPanel'
+import { SurgePanel } from './surgePanel'
 import { QualityPanel } from './qualityPanel'
 import { AskPanel } from './askPanel'
 import { Running } from './eta'
@@ -218,6 +219,7 @@ export default function EpanetPage() {
   const [designOpen, setDesignOpen] = useState(false)
   const [qaOpen, setQaOpen] = useState(false)
   const [pumpsOpen, setPumpsOpen] = useState(false)
+  const [surgeOpen, setSurgeOpen] = useState(false)
   const [qualityOpen, setQualityOpen] = useState(false)
   const [askOpen, setAskOpen] = useState(false)
   const [calSource, setCalSource] = useState<{ name: string; text: string; fallback: CalVar } | null>(null)
@@ -841,6 +843,7 @@ export default function EpanetPage() {
   useEffect(() => {
     setCrit(null)
     setOps(null)
+    setSurgeOpen(false)
     setOverlay(null)
   }, [loaded?.text])
   // Esc cancels a link being drawn; leaving edit mode drops it.
@@ -1486,8 +1489,16 @@ export default function EpanetPage() {
       setPumpsOpen(false)
       setQualityOpen(false)
       setAskOpen(false)
+      setSurgeOpen(false)
     }
-    if (t === 'fire') {
+    if (t === 'surge') {
+      closePanels()
+      setCrit(null)
+      setOps(null)
+      setCalib(false)
+      setSurgeOpen(true)
+      setSelected(null)
+    } else if (t === 'fire') {
       closePanels()
       setCrit(null)
       setOps(null)
@@ -1606,6 +1617,7 @@ export default function EpanetPage() {
     !(editing && multi.size > 1) &&
     !selected &&
     !askOpen &&
+    !surgeOpen &&
     !qualityOpen &&
     !pumpsOpen &&
     !qaOpen &&
@@ -2176,6 +2188,22 @@ export default function EpanetPage() {
                 onApply={applyMany}
                 actions={{ lengths: lengthsFromMap, elevations: placement.kind === 'local' ? undefined : (k) => void elevationsFromGround(k), reverse: reverseSel, remove: removeSel }}
                 onClose={() => setMulti(new Set())}
+              />
+            ) : surgeOpen && out ? (
+              <SurgePanel
+                model={loaded.model}
+                text={loaded.text}
+                out={out}
+                us={us}
+                period={p}
+                selected={selected}
+                setOverlay={setOverlay}
+                onPick={(s) => goTo(s)}
+                onClose={() => {
+                  setSurgeOpen(false)
+                  setOverlay(null)
+                }}
+                modelName={loaded.name}
               />
             ) : selected ? (
               <Inspector

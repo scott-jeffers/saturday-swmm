@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: Surge (water hammer)**
+- Tools → Surge: what a pump losing power, a valve or pipe closing, or a hydrant opening or shutting does to pressures in the first seconds to minutes. Runs in the browser from any EPANET time (Exton's pump trip, 60 s, in about 2 s).
+- The map shows the lowest or highest pressure of the surge, or plays the wave; a graph shows pressure at any clicked junction, and the pump's spin-down.
+- Says which junctions fall below 0 psi or go over the pipe rating, and warns when the water column splits (vapour).
+- Valve types (gate, butterfly, ball) close as real valves do: a gate valve cuts most of the flow in the last tenth of its stroke.
+- Method of characteristics, started from EPANET's own heads and flows; checked against Joukowsky's a·V/g and against EPANET for slow closures.
+
 **Design storms: HydroCAD's SCS curves, Chicago, Bui and city storms (from Purple-Roof)**
 - SCS Type I, IA, II and III 24-hr storms, and Type II and III 6-hr and 12-hr, now follow the SCS mass-curve formulas HydroCAD uses. The Type II 24-hr 5-minute peak rose from 1.37 to 1.50 in/hr per inch of rain (about 9 percent), the same as Purple-Roof and HydroCAD.
 - Huff storms use the ISWS Bulletin 75 hourly tables.
