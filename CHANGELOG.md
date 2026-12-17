@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**SWMM: Table rules and footer**
+- A Where box on the Table toolbar takes a rule on any column, like `max_depth > 8` or `[Max depth] > 8`. Keep only shows just the rows that match (a chip says how many, × clears it); Select selects them.
+- Results columns are tinted so they stand apart from inputs.
+- A footer row gives min · mean · max of each number column over the rows shown.
+
 **EPANET viewer: one top bar like SWMM's**
 - Tabs, Model setup, scenario picker, Edit, Scenarios, Report, Share, Save and Open now sit in one bar, with the tabs underlined like SWMM's.
 - The map uses the full width after a run until you select something or open a panel.

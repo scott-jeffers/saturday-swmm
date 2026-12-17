@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { filterReady, matchFilter, parsePasteGrid } from './tableFilter'
+import { columnStats, filterReady, matchFilter, parsePasteGrid, statText } from './tableFilter'
 
 describe('matchFilter', () => {
   it('compares numbers', () => {
@@ -39,5 +39,18 @@ describe('parsePasteGrid', () => {
     expect(parsePasteGrid('1\t2\r\n3\t4\r\n')).toEqual([['1', '2'], ['3', '4']])
     expect(parsePasteGrid('a\nb')).toEqual([['a'], ['b']])
     expect(parsePasteGrid('12.5')).toBeNull()
+  })
+})
+
+describe('columnStats', () => {
+  it('skips blanks and words', () => {
+    expect(columnStats(['1', '', '3', 'x', '5'])).toEqual({ min: 1, mean: 3, max: 5, n: 3 })
+    expect(columnStats(['', 'a'])).toBeNull()
+  })
+  it('formats footer numbers', () => {
+    expect(statText(12566.4)).toBe('12566')
+    expect(statText(123.456)).toBe('123.5')
+    expect(statText(0.012345)).toBe('0.0123')
+    expect(statText(2)).toBe('2')
   })
 })
