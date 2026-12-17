@@ -5,6 +5,19 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: Graphs**
+- A sidebar: New graph, Ready made (System demand and supply, Tanks and pumps, Pump curves, Pressure at selected or at the five junctions that get lowest), graphs Saved with this model, and Pinned elements.
+- Two axes: tank levels on the left and pump flows on the right, or any series on either axis in a saved graph.
+- Each pump on its head curve (EPANET's own curve from one design point, a power fit from three) with a dot for every report time it ran.
+- While comparing scenarios, the other scenario draws dashed beside each line. Field readings (CSV or EPANET .dat) show as points on matching lines.
+- Drag across any chart to zoom them all; a table gives the lowest, average and highest of each line in the window, and volumes in ft³ for flows. PNG, SVG and CSV.
+
+**EPANET viewer: Profile**
+- Via nodes: add as many stops as you like between From and To; the path goes through each in turn.
+- Pumps and valves on the path are labelled with what they do to the grade (Pump PUMP1 adds 274 ft, PRV PRV2 drops 50 ft at its 73.7 psi setting).
+- Strips under the chart, lined up with it: pressure at the slider time (coloured against 35 and 100 psi), pipe size, velocity and head loss.
+- Saved profiles kept with the model in this browser, a Table of every node on the path, and Export as a picture (PNG or SVG, strips included) or CSV.
+
 **EPANET viewer: Edit**
 - Select many (drag a loop with Area, Shift or Ctrl click, or Edit together from the selection bar) and the panel edits them all: type a value to set it on every one, or +10, -5, *1.1, +10% to change each one's own. Mixed fields show their range. Tabs split a mixed selection by type.
 - Lengths from the map for pipes, elevations from the ground (USGS 3DEP) for nodes, reverse links, delete many.

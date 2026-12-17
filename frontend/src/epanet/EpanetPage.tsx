@@ -25,7 +25,9 @@ import type { Map as MapLibreMap } from 'maplibre-gl'
 import type { MapRecording } from '../lib/mapRecorder'
 import { gradLegend, gradScale, type Graduated, type GradScale } from '../lib/graduated'
 import { GradLegend } from '../components/map/GraduatedEditor'
-import { GraphsView, ProblemsView, ProfileView } from './views'
+import { ProblemsView } from './views'
+import { GraphsView } from './graphs'
+import { ProfileView } from './profile'
 import { PrintMapDialog } from '../components/map/PrintMapDialog'
 import type { MeasureResult } from '../components/map/MeasureTool'
 import { loadExtras, loadSaved, save, saveExtras, type Bookmark } from './store'
@@ -132,6 +134,7 @@ export default function EpanetPage() {
   const [pick, setPick] = useState<Pick>(null)
   const [profFrom, setProfFrom] = useState('')
   const [profTo, setProfTo] = useState('')
+  const [profVia, setProfVia] = useState<string[]>([])
   const [traceFrom, setTraceFrom] = useState<string | null>(null)
   const [pinned, setPinned] = useState<NonNullable<Selection>[]>([])
   const [printOpen, setPrintOpen] = useState(false)
@@ -1530,10 +1533,13 @@ export default function EpanetPage() {
                 out={out}
                 period={p}
                 us={us}
+                name={loaded.name}
                 from={profFrom}
                 to={profTo}
                 setFrom={setProfFrom}
                 setTo={setProfTo}
+                via={profVia}
+                setVia={setProfVia}
                 picking={pick === 'from' || pick === 'to' ? pick : null}
                 onPick={(w) => {
                   setTraceFrom(null)
@@ -1545,6 +1551,9 @@ export default function EpanetPage() {
             )}
             {view === 'graphs' && (
               <GraphsView
+                model={loaded.model}
+                text={loaded.text}
+                other={cmpOut ? { name: cmpName, out: cmpOut } : null}
                 out={out}
                 period={p}
                 pinned={pinned}

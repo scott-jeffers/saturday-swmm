@@ -106,3 +106,32 @@ export async function saveScenarios<T>(model: string, x: T | null): Promise<void
     /* not kept */
   }
 }
+
+/** Any small value kept per key (saved profiles, graphs, limits…), in the same store. */
+export async function loadKv<T>(key: string): Promise<T | null> {
+  try {
+    const db = await open()
+    return await new Promise((resolve) => {
+      const r = db.transaction('kv').objectStore('kv').get(key)
+      r.onsuccess = () => resolve((r.result as T | undefined) ?? null)
+      r.onerror = () => resolve(null)
+    })
+  } catch {
+    return null
+  }
+}
+
+export async function saveKv<T>(key: string, x: T | null): Promise<void> {
+  try {
+    const db = await open()
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction('kv', 'readwrite')
+      if (x != null) tx.objectStore('kv').put(x, key)
+      else tx.objectStore('kv').delete(key)
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => resolve()
+    })
+  } catch {
+    /* not kept */
+  }
+}
