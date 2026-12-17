@@ -144,6 +144,8 @@ type Props = {
   /** Area select: drag a loop on the map; elements inside come back as selection keys. */
   lasso?: boolean
   onLasso?: (keys: string[], add: boolean) => void
+  /** Pipe bends to draw as dots (while adding and removing bends). */
+  bendDots?: [number, number][] | null
 }
 
 /** A right-click on the map: where (pixels in the map), what's under it, and the place. */
@@ -476,6 +478,9 @@ export function EpanetMap(p: Props) {
       m.removeSource('ep-contours')
     }
     applyContours()
+    if (m.getLayer('ep-bends')) m.removeLayer('ep-bends')
+    if (m.getSource('ep-bends')) m.removeSource('ep-bends')
+    applyBends()
     applyExtraLayers()
     setStyleGen((n) => n + 1)
   }
@@ -651,6 +656,19 @@ export function EpanetMap(p: Props) {
     else m.setLayoutProperty('ep-contours', 'visibility', 'visible')
   }
   useEffect(applyContours, [p.contours])
+
+  // Bends, as dots, while editing them.
+  function applyBends() {
+    const m = map.current
+    if (!m || !ready.current) return
+    const pts = latest.current.bendDots
+    const fc: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: (pts ?? []).map((c) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: c } })) }
+    const src = m.getSource('ep-bends') as maplibregl.GeoJSONSource | undefined
+    if (src) src.setData(fc)
+    else m.addSource('ep-bends', { type: 'geojson', data: fc })
+    if (!m.getLayer('ep-bends')) m.addLayer({ id: 'ep-bends', type: 'circle', source: 'ep-bends', paint: { 'circle-radius': 4, 'circle-color': '#ffffff', 'circle-stroke-color': '#f59e0b', 'circle-stroke-width': 2 } })
+  }
+  useEffect(applyBends, [p.bendDots])
 
   // Area select: draw a loop with the mouse; what's inside is selected (Shift adds to it).
   const [loop, setLoop] = useState<[number, number][] | null>(null)
