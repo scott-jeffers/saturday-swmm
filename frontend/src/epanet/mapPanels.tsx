@@ -4,7 +4,28 @@
  * nothing here depends on SWMM's layer or project state.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, CircleDot, Flame, Gauge, Target, ShieldAlert, Upload, Route, Layers, MapPin, Video, PanelLeftClose, Printer, Ruler, Search, Spline, SquareDashed, Waypoints, X } from 'lucide-react'
+import {
+  ChevronDown,
+  CircleDot,
+  Lasso,
+  Flame,
+  Gauge,
+  Target,
+  ShieldAlert,
+  Upload,
+  Route,
+  Layers,
+  MapPin,
+  Video,
+  PanelLeftClose,
+  Printer,
+  Ruler,
+  Search,
+  Spline,
+  SquareDashed,
+  Waypoints,
+  X,
+} from 'lucide-react'
 import { cn } from '../lib/cn'
 import type { EpModel } from './inp'
 import { nodeCounts } from './inp'
@@ -39,7 +60,12 @@ function Select<T extends string>({ label, value, options, onChange }: { label: 
   return (
     <label className="flex items-center justify-between gap-2 text-[12.5px] text-fg-soft">
       {label}
-      <select value={value} onChange={(e) => onChange(e.target.value as T)} className="h-7 max-w-[140px] rounded-md border border-border-strong bg-elevated px-1.5 text-[12px] text-fg" aria-label={label}>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value as T)}
+        className="h-7 max-w-[140px] rounded-md border border-border-strong bg-elevated px-1.5 text-[12px] text-fg"
+        aria-label={label}
+      >
         {options.map(([v, t]) => (
           <option key={v} value={v}>
             {t}
@@ -143,7 +169,13 @@ export function LayersPanel(props: {
       </Section>
       <Section title="Added layers">{props.added}</Section>
       <Section title="Basemap">
-        <select value={placed ? props.basemap : 'none'} disabled={!placed} onChange={(e) => props.setBasemap(e.target.value as Basemap)} className="h-8 rounded-md border border-border-strong bg-elevated px-2 text-[12.5px] disabled:opacity-50" aria-label="Basemap">
+        <select
+          value={placed ? props.basemap : 'none'}
+          disabled={!placed}
+          onChange={(e) => props.setBasemap(e.target.value as Basemap)}
+          className="h-8 rounded-md border border-border-strong bg-elevated px-2 text-[12.5px] disabled:opacity-50"
+          aria-label="Basemap"
+        >
           {BASEMAPS.map(([v, t]) => (
             <option key={v} value={v}>
               {t}
@@ -169,7 +201,8 @@ export function LayersPanel(props: {
           />
         </form>
         <p className="m-0 text-[11.5px] leading-snug text-muted">
-          {props.placement.kind === 'lnglat' ? 'Longitude/latitude.' : props.placement.kind === 'epsg' ? `Projected, ${props.placement.code}.` : 'A local plan, not placed on the earth.'} An EPSG code such as 2272 places a projected model.
+          {props.placement.kind === 'lnglat' ? 'Longitude/latitude.' : props.placement.kind === 'epsg' ? `Projected, ${props.placement.code}.` : 'A local plan, not placed on the earth.'} An EPSG code
+          such as 2272 places a projected model.
         </p>
       </Section>
     </aside>
@@ -273,7 +306,7 @@ export function FindBox({ model, onFind, active }: { model: EpModel; onFind: (s:
   )
 }
 
-export type ToolAction = 'distance' | 'area' | 'profile' | 'trace' | 'print' | 'place' | 'record' | 'fire' | 'critical' | 'ops' | 'import' | 'streets' | 'calibrate' | 'valves'
+export type ToolAction = 'select' | 'distance' | 'area' | 'profile' | 'trace' | 'print' | 'place' | 'record' | 'fire' | 'critical' | 'ops' | 'import' | 'streets' | 'calibrate' | 'valves'
 
 export function ToolsMenu({ onTool, hasResults, placed }: { onTool: (t: ToolAction) => void; hasResults: boolean; placed: boolean }) {
   const [open, setOpen] = useState(false)
@@ -288,6 +321,7 @@ export function ToolsMenu({ onTool, hasResults, placed }: { onTool: (t: ToolActi
     { id: 'distance', label: 'Measure distance', icon: <Ruler className="h-4 w-4" />, off: placed ? undefined : 'Place the network on the earth first' },
     { id: 'area', label: 'Measure area', icon: <SquareDashed className="h-4 w-4" />, off: placed ? undefined : 'Place the network on the earth first' },
     { id: 'profile', label: 'Profile between two nodes', icon: <Spline className="h-4 w-4" /> },
+    { id: 'select', label: 'Select an area (L)', icon: <Lasso className="h-4 w-4" /> },
     { id: 'trace', label: 'Trace downstream of a node', icon: <Waypoints className="h-4 w-4" />, off: hasResults ? undefined : 'Needs results' },
     { id: 'fire', label: 'Fire flow at every junction', icon: <Flame className="h-4 w-4" />, off: hasResults ? undefined : 'Needs results' },
     { id: 'import', label: 'Add pipes from a GIS file', icon: <Upload className="h-4 w-4" />, off: placed ? undefined : 'Needs a coordinate system' },
@@ -350,7 +384,8 @@ export function ToolStrip({ children, onClose }: { children: React.ReactNode; on
 
 export function measureText(tool: MapTool, r: MeasureResult | null, us: boolean): string {
   if (!r || r.points === 0) return tool === 'area' ? 'Click points around the area. Double-click to finish.' : 'Click points along the way. Double-click to finish.'
-  if (tool === 'area') return r.points < 3 ? `${r.points} points: keep clicking.` : `Area ${areaText(r.area_m2, us)} · perimeter ${distanceText(r.distance_m, us)}${r.done ? '' : ' (double-click to finish)'}`
+  if (tool === 'area')
+    return r.points < 3 ? `${r.points} points: keep clicking.` : `Area ${areaText(r.area_m2, us)} · perimeter ${distanceText(r.distance_m, us)}${r.done ? '' : ' (double-click to finish)'}`
   return `Distance ${distanceText(r.distance_m, us)}${r.done ? '' : ' (double-click to finish)'}`
 }
 
@@ -379,7 +414,12 @@ function ColourStyle({ what, value, onChange }: { what: string; value: Graduated
             <>
               <label className="flex items-center gap-2">
                 <span className="w-14 shrink-0 text-fg-soft">Ramp</span>
-                <select value={g.palette} onChange={(e) => set({ palette: e.target.value })} className="h-7 min-w-0 flex-1 rounded-md border border-border-strong bg-elevated px-1 text-[12px]" aria-label={`${what}: ramp`}>
+                <select
+                  value={g.palette}
+                  onChange={(e) => set({ palette: e.target.value })}
+                  className="h-7 min-w-0 flex-1 rounded-md border border-border-strong bg-elevated px-1 text-[12px]"
+                  aria-label={`${what}: ramp`}
+                >
                   {GRAD_PALETTES.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.label}
@@ -393,7 +433,14 @@ function ColourStyle({ what, value, onChange }: { what: string; value: Graduated
               </label>
               <div className="flex rounded-md bg-fg/[0.05] p-0.5" role="radiogroup" aria-label={`${what}: style`}>
                 {(['classes', 'continuous'] as const).map((m) => (
-                  <button key={m} type="button" role="radio" aria-checked={g.mode === m} onClick={() => set({ mode: m })} className={cn('flex-1 rounded px-2 py-0.5 text-[11.5px]', g.mode === m ? 'bg-elevated font-medium shadow-sm' : 'text-muted')}>
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    aria-checked={g.mode === m}
+                    onClick={() => set({ mode: m })}
+                    className={cn('flex-1 rounded px-2 py-0.5 text-[11.5px]', g.mode === m ? 'bg-elevated font-medium shadow-sm' : 'text-muted')}
+                  >
                     {m === 'classes' ? 'Classes' : 'Gradient'}
                   </button>
                 ))}
@@ -402,7 +449,12 @@ function ColourStyle({ what, value, onChange }: { what: string; value: Graduated
                 <>
                   <label className="flex items-center gap-2">
                     <span className="w-14 shrink-0 text-fg-soft">Method</span>
-                    <select value={g.method} onChange={(e) => set({ method: e.target.value as GradMethod })} className="h-7 min-w-0 flex-1 rounded-md border border-border-strong bg-elevated px-1 text-[12px]" aria-label={`${what}: method`}>
+                    <select
+                      value={g.method}
+                      onChange={(e) => set({ method: e.target.value as GradMethod })}
+                      className="h-7 min-w-0 flex-1 rounded-md border border-border-strong bg-elevated px-1 text-[12px]"
+                      aria-label={`${what}: method`}
+                    >
                       {GRAD_METHODS.map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.label}

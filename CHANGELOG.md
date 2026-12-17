@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: Map**
+- Show: Now, Worst or Range. Worst colours each element by its worst value over the whole run (lowest pressure, biggest flow either way); Range shows how much each value swings. The legend says which.
+- Values as labels next to each node and pipe once zoomed in, and filled contours of the node colouring over the junctions.
+- Right-click menu on any node or pipe: open it, add it to Graphs, start or end a profile, show it in the Table, select everything up- or downstream by the flow, pipes of the same size, edit it, or try a change in a new scenario. On the map it copies coordinates.
+- Select an area (L, or Tools): drag a loop around what you want; Shift adds. Shift or Ctrl click adds or drops one element. A bar shows what's selected, with Table, Graph and Copy IDs, and the Table ticks the same rows.
+
 **EPANET viewer: Table**
 - One tab per element type (Junctions, Tanks, Reservoirs, Pipes, Pumps, Valves), each with its own inputs: C and minor loss for pipes, levels for tanks, type and setting for valves, curve and speed for pumps.
 - Inputs are white and editable: click a cell and type (Enter goes down, Tab across), or paste a block from a spreadsheet. Edits go into the .inp like the inspector's and the model runs again; Undo and Redo sit in the table bar (Ctrl Z).

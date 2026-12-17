@@ -13,6 +13,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import type { EpModel } from './inp'
 import type { ToLngLat } from './geo'
 import { RAMP, type Coloring } from './colors'
+import { inPolygon } from './mapShow'
 import { emptyStyle, isLightBasemap, type MapBackground } from '../components/map/MapCanvas'
 import { syncHillshade, syncTerrain } from '../components/map/layers/terrain'
 import { syncTopo } from '../components/map/layers/topo'
@@ -130,7 +131,23 @@ type Props = {
   draft: [number, number][] | null
   /** Isolation valves, drawn a little way along their pipe (shown from zoom 14). */
   isoValves?: { at: [number, number]; pipe: string; node: string }[]
+  /** Many selected elements ("node:J1", "link:P5"), drawn like the selected one. */
+  multi?: Set<string>
+  /** Shift or Ctrl click: add or remove one element from the many selected. */
+  onToggle?: (s: NonNullable<Selection>) => void
+  /** Values as labels: the text for each element (by ID), or null for none. */
+  valueText?: { node?: (id: string) => string; link?: (id: string) => string } | null
+  /** Filled contour bands under the network (properties.color), or null. */
+  contours?: GeoJSON.FeatureCollection | null
+  /** A right-click on the map. */
+  onContext?: (c: MapContext) => void
+  /** Area select: drag a loop on the map; elements inside come back as selection keys. */
+  lasso?: boolean
+  onLasso?: (keys: string[], add: boolean) => void
 }
+
+/** A right-click on the map: where (pixels in the map), what's under it, and the place. */
+export type MapContext = { x: number; y: number; hit: Selection; lngLat: [number, number] }
 
 export type EditClick = { lngLat: [number, number]; node: string | null; link: string | null; ground: number | null }
 
@@ -201,10 +218,13 @@ export function EpanetMap(p: Props) {
     m.on('click', (e) => {
       if (latest.current.tool) return
       if (Date.now() - dragEnd.current < 250) return
-      const hits = m.queryRenderedFeatures([
-        [e.point.x - 6, e.point.y - 6],
-        [e.point.x + 6, e.point.y + 6],
-      ], { layers: ['ep-nodes', 'ep-links', 'ep-marks'].filter((l) => m.getLayer(l)) })
+      const hits = m.queryRenderedFeatures(
+        [
+          [e.point.x - 6, e.point.y - 6],
+          [e.point.x + 6, e.point.y + 6],
+        ],
+        { layers: ['ep-nodes', 'ep-links', 'ep-marks'].filter((l) => m.getLayer(l)) },
+      )
       const h = hits.find((f) => f.layer.id === 'ep-nodes') ?? hits[0]
       const et = latest.current.editTool
       if (et && et !== 'select') {
@@ -217,7 +237,31 @@ export function EpanetMap(p: Props) {
         })
         return
       }
-      latest.current.onSelect(h ? { kind: h.layer.id === 'ep-nodes' ? 'node' : 'link', id: String(h.properties.id) } : null)
+      const hit: Selection = h ? { kind: h.layer.id === 'ep-nodes' ? 'node' : 'link', id: String(h.properties.id) } : null
+      const oe = e.originalEvent
+      if (hit && (oe.shiftKey || oe.ctrlKey || oe.metaKey) && latest.current.onToggle) {
+        latest.current.onToggle(hit)
+        return
+      }
+      latest.current.onSelect(hit)
+    })
+    m.on('contextmenu', (e) => {
+      if (latest.current.tool || !latest.current.onContext) return
+      e.preventDefault()
+      const hits = m.queryRenderedFeatures(
+        [
+          [e.point.x - 6, e.point.y - 6],
+          [e.point.x + 6, e.point.y + 6],
+        ],
+        { layers: ['ep-nodes', 'ep-links', 'ep-marks'].filter((l) => m.getLayer(l)) },
+      )
+      const h = hits.find((f) => f.layer.id === 'ep-nodes') ?? hits[0]
+      latest.current.onContext({
+        x: e.point.x,
+        y: e.point.y,
+        hit: h ? { kind: h.layer.id === 'ep-nodes' ? 'node' : 'link', id: String(h.properties.id) } : null,
+        lngLat: [e.lngLat.lng, e.lngLat.lat],
+      })
     })
     // Drag a node to move it (select tool while editing).
     m.on('mousedown', 'ep-nodes', (e) => {
@@ -355,7 +399,13 @@ export function EpanetMap(p: Props) {
     if (pts.length && fitted.current !== p.fitKey) {
       fitted.current = p.fitKey
       const b = pts.reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [Infinity, Infinity, -Infinity, -Infinity])
-      m.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 50, duration: 0, maxZoom: 18 })
+      m.fitBounds(
+        [
+          [b[0], b[1]],
+          [b[2], b[3]],
+        ],
+        { padding: 50, duration: 0, maxZoom: 18 },
+      )
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.model, p.toLngLat])
@@ -428,12 +478,16 @@ export function EpanetMap(p: Props) {
     applyValues()
     applyVisible()
     prevSel.current = null
-    applySelection(null)
-    prevSel.current = latest.current.selected
+    applySelection()
     prevHl.current = null
     applyHighlight()
     applyRefs()
     applyLabels()
+    if (m.getSource('ep-contours')) {
+      if (m.getLayer('ep-contours')) m.removeLayer('ep-contours')
+      m.removeSource('ep-contours')
+    }
+    applyContours()
     applyExtraLayers()
     setStyleGen((n) => n + 1)
   }
@@ -479,14 +533,31 @@ export function EpanetMap(p: Props) {
     m.setFilter('ep-marks', kindFilter(links))
     applyLabels()
   }
-  const prevSel = useRef<Selection>(null)
-  function applySelection(prev: Selection) {
+  // Selected elements (the one in the panel and the many selected), as feature indexes.
+  const prevSel = useRef<{ n: Set<number>; l: Set<number> } | null>(null)
+  function applySelection() {
     const m = map.current
     if (!m || !ready.current) return
-    const { selected, nodeOrder, linkOrder } = latest.current
-    const fid = (s: Selection) => (s ? (s.kind === 'node' ? nodeOrder : linkOrder).indexOf(s.id) : -1)
-    if (prev && fid(prev) >= 0) m.setFeatureState({ source: prev.kind === 'node' ? 'ep-n' : 'ep-l', id: fid(prev) }, { sel: false })
-    if (selected && fid(selected) >= 0) m.setFeatureState({ source: selected.kind === 'node' ? 'ep-n' : 'ep-l', id: fid(selected) }, { sel: true })
+    const { selected, multi, nodeOrder, linkOrder } = latest.current
+    const nIdx = new Map(nodeOrder.map((id, i) => [id, i]))
+    const lIdx = new Map(linkOrder.map((id, i) => [id, i]))
+    const n = new Set<number>()
+    const l = new Set<number>()
+    const add = (kind: 'node' | 'link', id: string) => {
+      const i = (kind === 'node' ? nIdx : lIdx).get(id)
+      if (i != null) (kind === 'node' ? n : l).add(i)
+    }
+    if (selected) add(selected.kind, selected.id)
+    for (const k of multi ?? []) {
+      const c = k.indexOf(':')
+      add(k.slice(0, c) as 'node' | 'link', k.slice(c + 1))
+    }
+    const was = prevSel.current
+    for (const i of was?.n ?? []) if (!n.has(i)) m.setFeatureState({ source: 'ep-n', id: i }, { sel: false })
+    for (const i of was?.l ?? []) if (!l.has(i)) m.setFeatureState({ source: 'ep-l', id: i }, { sel: false })
+    for (const i of n) if (!was?.n.has(i)) m.setFeatureState({ source: 'ep-n', id: i }, { sel: true })
+    for (const i of l) if (!was?.l.has(i)) m.setFeatureState({ source: 'ep-l', id: i }, { sel: true })
+    prevSel.current = { n, l }
   }
   const prevHl = useRef<{ n: number[]; l: number[] } | null>(null)
   function applyHighlight() {
@@ -523,7 +594,14 @@ export function EpanetMap(p: Props) {
       if (!m.getLayer('buildings-3d')) {
         const before = ['measure-fill'].find((id) => m.getLayer(id))
         m.addLayer(
-          { id: 'buildings-3d', type: 'fill-extrusion', source: 'ofm', 'source-layer': 'building', minzoom: buildingMinZoom(DEFAULT_BUILDING_STYLE), paint: buildingPaint(DEFAULT_BUILDING_STYLE, light, false) },
+          {
+            id: 'buildings-3d',
+            type: 'fill-extrusion',
+            source: 'ofm',
+            'source-layer': 'building',
+            minzoom: buildingMinZoom(DEFAULT_BUILDING_STYLE),
+            paint: buildingPaint(DEFAULT_BUILDING_STYLE, light, false),
+          },
           before,
         )
       } else {
@@ -549,7 +627,8 @@ export function EpanetMap(p: Props) {
     const m = map.current
     const g = geom.current
     if (!m || !g) return
-    const { labels: on, visible, basemap, theme } = latest.current
+    const { labels: ids, valueText, visible, basemap, theme } = latest.current
+    const on = ids || Boolean(valueText)
     if (!on) {
       labels.current?.destroy()
       labels.current = null
@@ -558,19 +637,106 @@ export function EpanetMap(p: Props) {
     if (!labels.current) labels.current = new MapLabels(m)
     labels.current.setLight(isLightBasemap(background(basemap, theme)))
     const fc = (f: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: f.filter((x) => visible[x.properties!.kind as Kind]) })
-    labels.current.setData(fc(g.nodeFeatures), fc(g.linkFeatures))
+    const text = (vt?: (id: string) => string) => (pr: Record<string, unknown>) => {
+      const id = String(pr.id ?? '')
+      const v = vt ? vt(id) : ''
+      return ids && v ? `${id} · ${v}` : ids ? id : v
+    }
+    labels.current.setData(fc(g.nodeFeatures), fc(g.linkFeatures), { node: text(valueText?.node), link: text(valueText?.link) })
   }
 
   useEffect(applyColors, [p.nodeColoring, p.linkColoring])
   useEffect(applyValues, [p.nodeValues, p.linkValues])
-  useEffect(() => {
-    applySelection(prevSel.current)
-    prevSel.current = p.selected
-  }, [p.selected])
+  useEffect(applySelection, [p.selected, p.multi])
   useEffect(applyVisible, [p.visible])
   useEffect(applyHighlight, [p.highlight])
   useEffect(applyRefs, [p.placed, p.hillshade, p.terrain3d, p.buildings, p.bridges, p.us])
-  useEffect(applyLabels, [p.labels])
+  useEffect(applyLabels, [p.labels, p.valueText])
+
+  // Contour bands of node values, under the pipes.
+  function applyContours() {
+    const m = map.current
+    if (!m || !ready.current) return
+    const fc = latest.current.contours
+    const src = m.getSource('ep-contours') as maplibregl.GeoJSONSource | undefined
+    if (!fc) {
+      if (m.getLayer('ep-contours')) m.setLayoutProperty('ep-contours', 'visibility', 'none')
+      return
+    }
+    if (src) src.setData(fc)
+    else m.addSource('ep-contours', { type: 'geojson', data: fc })
+    if (!m.getLayer('ep-contours'))
+      m.addLayer({ id: 'ep-contours', type: 'fill', source: 'ep-contours', paint: { 'fill-color': ['get', 'color'], 'fill-opacity': 0.28, 'fill-antialias': false } }, 'ep-links-sel')
+    else m.setLayoutProperty('ep-contours', 'visibility', 'visible')
+  }
+  useEffect(applyContours, [p.contours])
+
+  // Area select: draw a loop with the mouse; what's inside is selected (Shift adds to it).
+  const [loop, setLoop] = useState<[number, number][] | null>(null)
+  useEffect(() => {
+    const m = map.current
+    if (!m || !p.lasso) return
+    m.dragPan.disable()
+    const canvas = m.getCanvas()
+    canvas.style.cursor = 'crosshair'
+    let pts: [number, number][] | null = null
+    let add = false
+    const at = (e: MouseEvent): [number, number] => {
+      const r = canvas.getBoundingClientRect()
+      return [e.clientX - r.left, e.clientY - r.top]
+    }
+    const down = (e: MouseEvent) => {
+      if (e.button !== 0) return
+      pts = [at(e)]
+      add = e.shiftKey || e.ctrlKey || e.metaKey
+      setLoop(pts)
+    }
+    const move = (e: MouseEvent) => {
+      if (!pts) return
+      const q = at(e)
+      const last = pts[pts.length - 1]
+      if (Math.hypot(q[0] - last[0], q[1] - last[1]) < 4) return
+      pts = [...pts, q]
+      setLoop(pts)
+    }
+    const up = () => {
+      if (!pts) return
+      const poly = pts
+      pts = null
+      setLoop(null)
+      dragEnd.current = Date.now()
+      if (poly.length < 3) return
+      const g = geom.current
+      if (!g) return
+      const { visible } = latest.current
+      const inside = (c: number[]) => {
+        const q = m.project(c as [number, number])
+        return inPolygon([q.x, q.y], poly)
+      }
+      const keys: string[] = []
+      for (const f of g.nodeFeatures) if (visible[f.properties!.kind as Kind] && inside((f.geometry as GeoJSON.Point).coordinates)) keys.push(`node:${f.properties!.id}`)
+      for (const f of g.linkFeatures) {
+        if (!visible[f.properties!.kind as Kind]) continue
+        const cs = (f.geometry as GeoJSON.LineString).coordinates
+        const mid = cs[Math.floor((cs.length - 1) / 2)]
+        const nxt = cs[Math.floor((cs.length - 1) / 2) + 1] ?? mid
+        if (inside([(mid[0] + nxt[0]) / 2, (mid[1] + nxt[1]) / 2])) keys.push(`link:${f.properties!.id}`)
+      }
+      latest.current.onLasso?.(keys, add)
+    }
+    canvas.addEventListener('mousedown', down)
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+    return () => {
+      canvas.removeEventListener('mousedown', down)
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+      setLoop(null)
+      if (map.current !== m) return
+      m.dragPan.enable()
+      canvas.style.cursor = ''
+    }
+  }, [p.lasso])
 
   // Layers added with "Add a layer": drawn by the SWMM map's own GIS layer code, under the network.
   function applyExtraLayers() {
@@ -688,7 +854,8 @@ export function EpanetMap(p: Props) {
       if (!m.getSource('ofm')) m.addSource('ofm', { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors' })
       if (!m.getSource(BRIDGES_SOURCE)) m.addSource(BRIDGES_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
       const minzoom = bridgeMinZoom(DEFAULT_BUILDING_STYLE)
-      if (!m.getLayer(BRIDGES_PROBE_LAYER)) m.addLayer({ id: BRIDGES_PROBE_LAYER, type: 'line', source: 'ofm', 'source-layer': 'transportation', minzoom, filter: BRIDGE_FILTER, paint: { 'line-opacity': 0 } }, 'ep-links-sel')
+      if (!m.getLayer(BRIDGES_PROBE_LAYER))
+        m.addLayer({ id: BRIDGES_PROBE_LAYER, type: 'line', source: 'ofm', 'source-layer': 'transportation', minzoom, filter: BRIDGE_FILTER, paint: { 'line-opacity': 0 } }, 'ep-links-sel')
       else m.setLayoutProperty(BRIDGES_PROBE_LAYER, 'visibility', 'visible')
       const paint = bridgePaint(light, exag)
       if (!m.getLayer(BRIDGES_LAYER)) m.addLayer({ id: BRIDGES_LAYER, type: 'fill-extrusion', source: BRIDGES_SOURCE, minzoom, paint }, m.getLayer('buildings-3d') ? 'buildings-3d' : 'ep-links-sel')
@@ -734,7 +901,13 @@ export function EpanetMap(p: Props) {
     else if (f.geometry.type === 'LineString') {
       const cs = f.geometry.coordinates as [number, number][]
       const b = cs.reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [Infinity, Infinity, -Infinity, -Infinity])
-      m.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 120, maxZoom: 17.5, duration: 600 })
+      m.fitBounds(
+        [
+          [b[0], b[1]],
+          [b[2], b[3]],
+        ],
+        { padding: 120, maxZoom: 17.5, duration: 600 },
+      )
     }
   }, [p.focus])
 
@@ -795,8 +968,16 @@ export function EpanetMap(p: Props) {
           <div className="map-tiltshift-near" />
         </div>
       )}
+      {loop && loop.length > 1 && (
+        <svg className="pointer-events-none absolute inset-0 z-[2] h-full w-full" aria-hidden>
+          <polygon points={loop.map((q) => q.join(',')).join(' ')} fill="rgba(245,158,11,0.12)" stroke="#f59e0b" strokeWidth={2} strokeDasharray="5 4" />
+        </svg>
+      )}
       {readout && (
-        <div className="pointer-events-none absolute bottom-9 left-2 z-10 rounded-md border border-border bg-elevated/90 px-2 py-1 font-mono text-[11.5px] tabular-nums text-fg-soft shadow-sm" data-testid="epanet-readout">
+        <div
+          className="pointer-events-none absolute bottom-9 left-2 z-10 rounded-md border border-border bg-elevated/90 px-2 py-1 font-mono text-[11.5px] tabular-nums text-fg-soft shadow-sm"
+          data-testid="epanet-readout"
+        >
           {readout}
         </div>
       )}
