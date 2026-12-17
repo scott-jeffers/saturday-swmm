@@ -10,6 +10,7 @@ import { AlertTriangle, CheckCircle2, ChevronRight, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api, type RptSummary } from '../api/client'
 import { EngineIssueList } from './EngineIssueList'
+import { summaryWorst } from '../lib/runStory'
 
 /** Continuity error over 5% is a common "look into this" threshold; over 10% a "don't trust it". */
 function continuityTone(v?: number | null) {
@@ -18,11 +19,16 @@ function continuityTone(v?: number | null) {
   return a > 10 ? 'text-danger' : a > 5 ? 'text-warning' : 'text-success'
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
+function Stat({ label, value, tone, note }: { label: string; value: string; tone?: string; note?: string }) {
   return (
     <div className="min-w-0">
       <div className="text-[11px] text-muted">{label}</div>
       <div className={`text-sm font-semibold tabular-nums ${tone ?? 'text-fg'}`}>{value}</div>
+      {note && (
+        <div className="truncate text-[11px] text-muted" title={note}>
+          {note}
+        </div>
+      )}
     </div>
   )
 }
@@ -97,18 +103,21 @@ export function spilledTo2d(s: RptSummary): { v: number; units: string } | null 
 export function RunSummaryBody({ s, wide = false }: { s: RptSummary; wide?: boolean }) {
   const engine = engineFromReport(s.engine)
   const pct = (v?: number | null) => (v == null ? '—' : `${v.toFixed(2)} %`)
+  // Where and when behind each number, from the report tables.
+  const w = summaryWorst(s)
   return (
     <>
       <div className={`grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3 ${wide ? 'lg:grid-cols-6' : ''}`}>
         <Stat label="Runoff continuity error" value={pct(s.runoff_continuity_pct)} tone={continuityTone(s.runoff_continuity_pct)} />
         <Stat label="Routing continuity error" value={pct(s.routing_continuity_pct)} tone={continuityTone(s.routing_continuity_pct)} />
-        <Stat label="Flooded nodes" value={String(s.flooded_nodes ?? 0)} tone={s.flooded_nodes ? 'text-warning' : undefined} />
-        <Stat label="Surcharged nodes" value={String(s.surcharged_nodes ?? 0)} />
-        <Stat label="Surcharged conduits" value={String(s.surcharged_conduits ?? 0)} />
+        <Stat label="Flooded nodes" value={String(s.flooded_nodes ?? 0)} tone={s.flooded_nodes ? 'text-warning' : undefined} note={s.flooded_nodes ? w.floodWindow : undefined} />
+        <Stat label="Surcharged nodes" value={String(s.surcharged_nodes ?? 0)} note={s.surcharged_nodes ? w.surchargedNode?.note : undefined} />
+        <Stat label="Surcharged conduits" value={String(s.surcharged_conduits ?? 0)} note={s.surcharged_conduits ? w.surchargedConduit?.note : undefined} />
         <Stat
           label={spilledTo2d(s) ? 'Flood volume above rims' : 'Flood volume'}
           value={s.flooded_nodes ? formatVolume(s.flood_volume, s.flood_volume_units, { nonZero: true }) : '0'}
           tone={s.flooded_nodes ? 'text-warning' : undefined}
+          note={s.flooded_nodes ? w.flooding?.note : undefined}
         />
         {spilledTo2d(s) && (
           <Stat

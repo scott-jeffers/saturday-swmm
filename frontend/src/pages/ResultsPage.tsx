@@ -12,6 +12,7 @@ import { ReportTables } from '../components/ReportTables'
 import { RunSummaryBody, useRunSummary } from '../components/RunSummaryCard'
 import { ProblemsList } from '../components/results/ProblemsList'
 import { ProblemsTab } from '../components/results/ProblemsTab'
+import { RunStory } from '../components/results/RunStory'
 import { StatusDetails } from '../components/results/StatusDetails'
 import { ManualLink } from '../components/ManualLink'
 import { MANUAL } from '../lib/manual'
@@ -163,6 +164,9 @@ export function ResultsPage() {
                 >
                   <RunSummaryBody s={s} wide />
                   <StatusDetails s={s} />
+                </Panel>
+                <Panel title="What happened when">
+                  <RunStory summary={s} />
                 </Panel>
                 <Panel
                   title="Problems, worst first"

@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**SWMM: Results summary says where and when**
+- Under each summary number, the element behind it: when the flooding peaks, which manhole floods most and when, which manhole and pipe stayed surcharged longest.
+- A new "What happened when" list on the Summary tab: the first and last flooding peaks, the fastest flooding, the fullest storage, the biggest flow and the outfall peaks, in time order. Click one to see it on the map.
+
 **EPANET viewer: results first in the inspector**
 - Selecting an element after a run opens with a verdict in words, like SWMM's inspector: "Drops to 30 psi at Day 1, 7:00, under 35", "Ends 15 ft lower than it starts", "Runs 6 of 24 h", coloured by how bad it is.
 - Under it, the numbers over the whole run with when they happened: lowest and highest pressure and the swing, tank levels, pump hours and head, peak flow and fastest water.
