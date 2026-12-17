@@ -145,7 +145,7 @@ export default defineConfig(({ mode }) => ({
           // editor's language workers are cached the first time the editor opens.
           globPatterns: ['index.html', '*.{svg,png,ico}', 'assets/**/*.{js,css,wasm,ttf,woff2}', 'examples/thumbs/*.svg'],
           // The EPANET viewer's engine and page load only when someone opens it.
-          globIgnores: ['**/*.worker-*.js', '**/editor.api-*.js', '**/toggleHighContrast-*', '**/epanet-*.wasm', '**/EpanetPage-*.js'],
+          globIgnores: ['**/*.worker-*.js', '**/editor.api-*.js', '**/toggleHighContrast-*', '**/epanet-*.wasm', '**/epanetmsx-*.wasm', '**/EpanetPage-*.js'],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           navigateFallback: 'index.html',
           runtimeCaching: [

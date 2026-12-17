@@ -13,9 +13,10 @@ import { freezeAt, withFire } from './fireflow'
 import { cfsToModel } from './demands'
 import type { Overlay } from './critPanel'
 import { download } from './analysis'
+import { MsxTab } from './msxPanel'
 import { fitDecay, hydrantOrder, isChemical, planFlushing, readReactions, setReactions, type DecayFit, type FlushPlan } from './quality'
 
-type Tab = 'decay' | 'flush'
+type Tab = 'decay' | 'flush' | 'msx'
 
 export function QualityPanel(props: {
   model: EpModel
@@ -179,6 +180,7 @@ export function QualityPanel(props: {
           [
             ['decay', 'Fit chlorine decay'],
             ['flush', 'Flushing plan'],
+            ['msx', 'Many species'],
           ] as const
         ).map(([k, label]) => (
           <button
@@ -336,6 +338,19 @@ export function QualityPanel(props: {
             </div>
           )}
         </section>
+      )}
+      {tab === 'msx' && (
+        <MsxTab
+          model={model}
+          text={props.text}
+          out={props.out}
+          modelName={props.modelName}
+          setOverlay={props.setOverlay}
+          onPick={props.onPick}
+          setBusy={setBusy}
+          setError={setError}
+          busy={!!busy}
+        />
       )}
       {busy && (
         <p className="m-0 flex items-center gap-2 text-[12.5px] text-muted">
