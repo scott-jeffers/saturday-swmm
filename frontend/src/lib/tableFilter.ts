@@ -59,3 +59,29 @@ export function parsePasteGrid(text: string): string[][] | null {
   if (!t.includes('\t') && !t.includes('\n')) return null
   return t.split('\n').map((r) => r.split('\t'))
 }
+
+/** Min, mean and max of a column's numeric cells (blanks and words skipped), or null when it has none. */
+export function columnStats(cells: string[]): { min: number; mean: number; max: number; n: number } | null {
+  let min = Infinity
+  let max = -Infinity
+  let sum = 0
+  let n = 0
+  for (const c of cells) {
+    if (c.trim() === '') continue
+    const v = Number(c)
+    if (!Number.isFinite(v)) continue
+    if (v < min) min = v
+    if (v > max) max = v
+    sum += v
+    n++
+  }
+  return n ? { min, mean: sum / n, max, n } : null
+}
+
+/** A footer number: up to 3 significant digits after the point, no trailing zeros, thousands kept whole. */
+export function statText(v: number): string {
+  const a = Math.abs(v)
+  if (a >= 1000) return String(Math.round(v))
+  if (a >= 100) return String(Math.round(v * 10) / 10)
+  return String(Number(v.toPrecision(3)))
+}

@@ -27,7 +27,7 @@ import {
   X,
 } from 'lucide-react'
 import * as DM from '@radix-ui/react-dropdown-menu'
-import { filterReady, matchFilter, parsePasteGrid } from '../lib/tableFilter'
+import { columnStats, filterReady, matchFilter, parsePasteGrid, statText } from '../lib/tableFilter'
 import { setPref, usePref } from '../lib/prefs'
 import { api, ApiError } from '../api/client'
 import { useInheritance } from '../hooks/useInheritance'
@@ -134,6 +134,10 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
   const [selExpr, setSelExpr] = useState('')
   const [selMode, setSelMode] = useState<SelectMode>('new')
   const [selError, setSelError] = useState<string | null>(null)
+  /** The toolbar's "where" box: typed text, and the expression applied as a filter ("Keep only"). */
+  const [whereText, setWhereText] = useState('')
+  const [keepWhere, setKeepWhere] = useState('')
+  const [whereError, setWhereError] = useState<string | null>(null)
   const [calcCol, setCalcCol] = useState('')
   const [calcInput, setCalcInput] = useState('')
   const [pasteOpen, setPasteOpen] = useState(false)
@@ -216,6 +220,14 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
     return (k: string) => cellToValue(v[k], isNum(k))
   }
 
+  const keepExpr = useMemo(() => {
+    if (!keepWhere.trim()) return null
+    try {
+      return compileExpr(keepWhere, fieldNames)
+    } catch {
+      return null
+    }
+  }, [keepWhere, fieldNames])
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase()
     const active = Object.entries(colFilters).filter(([c, e]) => colKeys.includes(c) && filterReady(e, isNum(c)))
@@ -225,6 +237,13 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
       if (onlySelected && !selected.has(id)) return false
       if (onlyChanged && inh && !inh.byObject.has(`${tabObject}:${id}`)) return false
       if (q && !id.toLowerCase().includes(q)) return false
+      if (keepExpr) {
+        try {
+          if (!truthy(keepExpr.run(rowGetter(f)))) return false
+        } catch {
+          return false
+        }
+      }
       for (const [c, e] of active) {
         const v = getRow(id, f.properties as Record<string, unknown>)[c] ?? ''
         if (!matchFilter(v, e, isNum(c))) return false
@@ -247,7 +266,18 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
     }
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, filter, sort, colFilters, onlyIds, colKeys.join(','), onlyChanged, inh, tabObject, onlySelected, selected, def, extra, drafts])
+  }, [rows, filter, sort, colFilters, onlyIds, colKeys.join(','), onlyChanged, inh, tabObject, onlySelected, selected, def, extra, drafts, keepExpr])
+  /** The footer: min, mean and max of each number column over the rows shown. */
+  const footStats = useMemo(() => {
+    const m = new Map<string, NonNullable<ReturnType<typeof columnStats>>>()
+    for (const c of cols) {
+      if (!c.num || c.key === 'id' || c.group === 'Location') continue
+      const st = columnStats(filtered.map((f) => getRow(idOf(f), f.properties as Record<string, unknown>)[c.key] ?? ''))
+      if (st) m.set(c.key, st)
+    }
+    return m
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtered, colKeys.join(',')])
   const activeFilterCount = Object.entries(colFilters).filter(([c, e]) => colKeys.includes(c) && filterReady(e, isNum(c))).length
 
   /** What the mass-edit tools change: the selected rows shown, or every row shown. */
@@ -295,15 +325,25 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
     anchor.current = id
     changeSelection(next)
   }
+  const keepOnlyWhere = () => {
+    try {
+      compileExpr(whereText, fieldNames)
+    } catch (e) {
+      setWhereError((e as Error).message)
+      return
+    }
+    setWhereError(null)
+    setKeepWhere(whereText.trim())
+  }
   const allShownSelected = shownIds.length > 0 && shownIds.every((id) => selected.has(id))
   const someShownSelected = shownIds.some((id) => selected.has(id))
 
-  const selectByExpr = () => {
+  const selectByExpr = (text = selExpr, mode: SelectMode = selMode, onError: (m: string | null) => void = setSelError) => {
     let expr: Compiled
     try {
-      expr = compileExpr(selExpr, fieldNames)
+      expr = compileExpr(text, fieldNames)
     } catch (e) {
-      setSelError((e as Error).message)
+      onError((e as Error).message)
       return
     }
     const matched = new Set<string>()
@@ -318,17 +358,17 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
       }
     }
     let next: Set<string>
-    if (selMode === 'new') next = matched
-    else if (selMode === 'add') next = new Set([...selected, ...matched])
-    else if (selMode === 'remove') next = new Set([...selected].filter((id) => !matched.has(id)))
+    if (mode === 'new') next = matched
+    else if (mode === 'add') next = new Set([...selected, ...matched])
+    else if (mode === 'remove') next = new Set([...selected].filter((id) => !matched.has(id)))
     else next = new Set([...selected].filter((id) => matched.has(id)))
     changeSelection(next)
-    setSelError(failedRows ? `Couldn’t test ${plural(failedRows, 'row')} (${firstError})` : null)
+    onError(failedRows ? `Couldn’t test ${plural(failedRows, 'row')} (${firstError})` : null)
     const shown = new Set(shownIds)
     const hiddenByFilter = [...next].filter((id) => !shown.has(id)).length
     toast({
       title: `${plural(next.size, 'row')} selected`,
-      description: `${plural(matched.size, 'row')} match${matched.size === 1 ? 'es' : ''} “${selExpr.trim()}”.${hiddenByFilter ? ` ${hiddenByFilter} of the selected ${hiddenByFilter === 1 ? 'is' : 'are'} hidden by the filters.` : ''}`,
+      description: `${plural(matched.size, 'row')} match${matched.size === 1 ? 'es' : ''} “${text.trim()}”.${hiddenByFilter ? ` ${hiddenByFilter} of the selected ${hiddenByFilter === 1 ? 'is' : 'are'} hidden by the filters.` : ''}`,
       key: 'table-select',
     })
   }
@@ -805,6 +845,33 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
             <Button size="sm" variant={showFilters ? 'primary' : 'outline'} aria-pressed={showFilters} onClick={() => setShowFilters((v) => !v)} title="Filter any column: > 5, 0.1-0.5, != 0, or words">
               <Filter className="h-3.5 w-3.5" /> Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}
             </Button>
+            <label className="relative flex min-w-[14rem] flex-1 items-center max-sm:w-full" title={`A rule on any column, by its name in brackets: ${tab === 'subcatchments' ? '[Area] > 0.5 and [% Imperv] < 50' : LINK_KIND_TABS.has(tab) ? '[Length] > 300' : '[Max depth] > 4'}. Press Enter to keep only the rows that match.`}>
+              <span className="pointer-events-none absolute left-2 text-[11.5px] font-medium text-muted">Where</span>
+              <input
+                value={whereText}
+                onChange={(e) => {
+                  setWhereText(e.target.value)
+                  setWhereError(null)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && whereText.trim()) keepOnlyWhere()
+                  if (e.key === 'Escape') {
+                    setWhereText('')
+                    setKeepWhere('')
+                    setWhereError(null)
+                  }
+                }}
+                placeholder={tab === 'subcatchments' ? 'area > 0.5 and pct_imperv < 50' : LINK_KIND_TABS.has(tab) ? 'length > 300' : 'max_depth < 4 and elevation > 100'}
+                aria-label="Rows where"
+                className={cn('field h-7 w-full pl-12 font-mono text-[12px]', whereError && 'border-warning', keepWhere && keepWhere === whereText.trim() && 'border-accent')}
+              />
+            </label>
+            <Button size="sm" variant={keepWhere && keepWhere === whereText.trim() ? 'primary' : 'outline'} disabled={!whereText.trim()} onClick={keepOnlyWhere} title="Show only the rows where the rule is true">
+              Keep only
+            </Button>
+            <Button size="sm" variant="outline" disabled={!whereText.trim()} onClick={() => selectByExpr(whereText, 'new', setWhereError)} title="Select the rows where the rule is true (they stay in view with the rest)">
+              Select
+            </Button>
             <Button
               size="sm"
               variant={showTools ? 'primary' : 'outline'}
@@ -904,12 +971,29 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
             </Button>
                 </div>
               )}
-              {network.data && kind === tab && (onlyIds || selected.size > 0) && (
+              {network.data && kind === tab && whereError && <p className="shrink-0 border-b border-border bg-surface/60 px-3 py-1.5 text-[12px] text-warning">{whereError}</p>}
+              {network.data && kind === tab && (onlyIds || selected.size > 0 || keepWhere) && (
                 <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border bg-surface/60 px-3 py-1.5 text-[12px]">
                   {onlyIds && (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-accent/12 px-2.5 py-1 text-accent-soft">
                       Showing {filtered.length} from the map selection
                       <button type="button" onClick={clearOnly} aria-label="Show all rows" className="rounded-full p-0.5 hover:bg-accent/20">
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  )}
+                  {keepWhere && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-accent/12 px-2.5 py-1 text-accent-soft">
+                      {plural(filtered.length, 'row')} where <span className="font-mono">{keepWhere}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setKeepWhere('')
+                          setWhereText('')
+                        }}
+                        aria-label="Show all rows"
+                        className="rounded-full p-0.5 hover:bg-accent/20"
+                      >
                         <X className="h-3 w-3" />
                       </button>
                     </span>
@@ -993,7 +1077,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                       placeholder={tab === 'subcatchments' ? 'area > 0.5 and pct_imperv < 50' : LINK_KIND_TABS.has(tab) ? 'contains(from_node, "MH0") or length > 300' : 'max_depth < 4 and elevation > 100'}
                       aria-label="Select by expression"
                     />
-                    <Button size="sm" variant="outline" disabled={!selExpr.trim()} onClick={selectByExpr}>
+                    <Button size="sm" variant="outline" disabled={!selExpr.trim()} onClick={() => selectByExpr()}>
                       Apply
                     </Button>
                   </div>
@@ -1152,6 +1236,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                               compact ? 'py-1.5' : 'py-2',
                               c.num && 'text-right',
                               c.key === 'id' && 'sticky left-8 z-20 bg-elevated',
+                              c.source === 'result' && 'bg-accent/[0.06] text-accent-soft',
                               showGroups && groupStarts.has(c.key) && 'border-l',
                             )}
                           >
@@ -1258,6 +1343,7 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                                     'border-b border-border/60',
                                     compact ? 'px-0.5 py-0' : 'px-1 py-0.5',
                                     changed && 'bg-accent/[0.05] shadow-[inset_2px_0_0_var(--color-accent)]',
+                                    c.source === 'result' && !changed && 'bg-accent/[0.035]',
                                     c.num && 'text-right [&_input]:text-right',
                                     c.key === 'id' && cn('sticky left-8 z-10 cursor-pointer select-none px-3 font-medium text-fg', stickyBg),
                                     showGroups && groupStarts.has(c.key) && 'border-l border-l-border/60',
@@ -1326,12 +1412,14 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                       {filtered.length === 0 && (
                         <tr>
                           <td colSpan={cols.length + 2} className="px-3 py-8 text-center text-[13px] text-muted">
-                            Nothing matches {filter.trim() ? `“${filter.trim()}”` : onlySelected ? 'the selection' : 'the filters'}.{' '}
+                            Nothing matches {filter.trim() ? `“${filter.trim()}”` : keepWhere ? `“${keepWhere}”` : onlySelected ? 'the selection' : 'the filters'}.{' '}
                             <button
                               type="button"
                               className="text-accent-soft hover:underline"
                               onClick={() => {
                                 setFilter('')
+                                setKeepWhere('')
+                                setWhereText('')
                                 setColFilters({})
                                 setOnlySelected(false)
                                 if (onlyIds) clearOnly()
@@ -1343,6 +1431,31 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
                         </tr>
                       )}
                     </tbody>
+                    {filtered.length > 1 && (
+                      <tfoot className="sticky bottom-0 z-30 bg-elevated text-[11.5px] text-muted">
+                        <tr>
+                          <td className="sticky left-0 z-20 w-8 min-w-8 max-w-8 border-t border-border bg-elevated" />
+                          {cols.map((c) => {
+                            const st = c.num && c.key !== 'id' ? footStats.get(c.key) : null
+                            return (
+                              <td
+                                key={c.key}
+                                className={cn(
+                                  'whitespace-nowrap border-t border-border px-2 py-1',
+                                  c.num && 'text-right',
+                                  c.key === 'id' && 'sticky left-8 z-20 bg-elevated px-3 font-medium text-fg-soft',
+                                  c.source === 'result' && 'bg-[color-mix(in_srgb,var(--color-accent)_5%,var(--color-elevated))]',
+                                )}
+                                title={st ? `Over ${plural(st.n, 'row')} shown: min ${statText(st.min)}, mean ${statText(st.mean)}, max ${statText(st.max)}` : undefined}
+                              >
+                                {c.key === 'id' ? 'min · mean · max' : st ? `${statText(st.min)} · ${statText(st.mean)} · ${statText(st.max)}` : ''}
+                              </td>
+                            )
+                          })}
+                          <td className="border-t border-border" />
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
               )}
