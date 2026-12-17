@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseEpanet } from './inp'
-import { curvePoints, pumpCurve, systemFlows, windowStats } from './graphData'
+import { curvePoints, onSpans, peakOf, pumpCurve, systemFlows, windowStats } from './graphData'
 
 describe('Graph data', () => {
   it('reads a curve and draws EPANET’s one-point pump curve', () => {
@@ -28,5 +28,22 @@ describe('Graph data', () => {
     expect([s.minAt, s.maxAt]).toEqual([1, 2])
     expect(s.volume).toBeCloseTo(2.5 * 3600)
     expect(windowStats([0], [1], 5, 6, false)).toBeNull()
+  })
+})
+
+describe('Graph labels and strips', () => {
+  const t = [0, 1, 2, 3, 4]
+  it('labels the highest point, or the lowest for pressure, inside the window', () => {
+    expect(peakOf(t, [1, 5, 3, 9, 2], 0, 4)).toEqual({ t: 3, v: 9 })
+    expect(peakOf(t, [1, 5, 3, 9, 2], 0, 2)).toEqual({ t: 1, v: 5 })
+    expect(peakOf(t, [4, 5, 3, 9, 2], 0, 3, true)).toEqual({ t: 2, v: 3 })
+    expect(peakOf(t, [1, 2], 7, 9)).toBeNull()
+  })
+  it('turns on/off steps into spans', () => {
+    expect(onSpans(t, [true, true, false, true, true])).toEqual([
+      [0, 2],
+      [3, 4],
+    ])
+    expect(onSpans(t, [false, false, false, false, false])).toEqual([])
   })
 })

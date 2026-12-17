@@ -2,9 +2,11 @@
  * The Graphs tab: ready-made graphs (system demand and supply, tanks and pumps,
  * pump curves, pressure), graphs saved with the model, pinned elements, two axes,
  * a scenario overlay, field readings, linked zoom, window statistics and exports.
+ * Laid out like SWMM's Graphs: quick graphs and an element tree on the left; Runs,
+ * Time, Field readings, Export and Format above; the numbers table is the legend.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, Download, Gauge, Image as ImageIcon, LineChart as LineIcon, Pin, Plus, Save, Target, Trash2, Cylinder, Spline, X, ZoomOut } from 'lucide-react'
+import { Activity, ChevronDown, Clock, Download, Eye, EyeOff, Gauge, Image as ImageIcon, Layers, LineChart as LineIcon, MoreHorizontal, Pin, Plus, Save, Search, SlidersHorizontal, Target, Trash2, Cylinder, Spline, X } from 'lucide-react'
 import { CartesianGrid, ComposedChart, Legend as ChartLegend, Line, ReferenceArea, ReferenceDot, ReferenceLine, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis } from 'recharts'
 import { cn } from '../lib/cn'
 import type { EpModel } from './inp'
@@ -13,7 +15,8 @@ import { fmt } from './colors'
 import { download, toCsv } from './analysis'
 import { varLabel, TO_CFS } from './labels'
 import type { Selection } from './EpanetMap'
-import { curvePoints, pumpCurve, pumpPoints, seriesOf, systemFlows, unitOf, windowStats, type Graph, type Series, type SeriesVar } from './graphData'
+import { curvePoints, onSpans, peakOf, pumpCurve, pumpPoints, pumpRuns, seriesOf, systemFlows, unitOf, windowStats, type Graph, type Series, type SeriesVar } from './graphData'
+import { limitsKey, presetLimits, type SavedLimits } from './problems'
 import { parseReadings, type Reading } from './calibration'
 import { loadKv, saveKv } from './store'
 import { runStats } from './stats'
@@ -23,6 +26,18 @@ const tick = { fontSize: 11, fill: 'var(--color-muted)' }
 const yFmt = (v: number) => (Math.abs(v) < 1e-4 ? '0' : String(Number(v.toPrecision(4))))
 
 type Ready = 'system' | 'tanks' | 'pumps' | 'pressure'
+/** What the Format menu turns on and off; kept in this browser. */
+type Format = { peaks: boolean; band: boolean; pumps: boolean }
+const FORMAT_KEY = 'epanet-graph-format'
+const loadFormat = (): Format => ({ peaks: true, band: true, pumps: true, ...(JSON.parse(localStorage.getItem(FORMAT_KEY) ?? '{}') as Partial<Format>) })
+const KIND_GROUPS: { kind: string; label: string; node: boolean }[] = [
+  { kind: 'junction', label: 'Junctions', node: true },
+  { kind: 'tank', label: 'Tanks', node: true },
+  { kind: 'reservoir', label: 'Reservoirs', node: true },
+  { kind: 'pipe', label: 'Pipes', node: false },
+  { kind: 'pump', label: 'Pumps', node: false },
+  { kind: 'valve', label: 'Valves', node: false },
+]
 type Show = { type: 'ready'; key: Ready } | { type: 'saved'; id: string } | { type: 'pinned' }
 const READY: { key: Ready; label: string; icon: React.ReactNode }[] = [
   { key: 'system', label: 'System demand and supply', icon: <Activity className="h-4 w-4" /> },
@@ -65,6 +80,30 @@ export function GraphsView(props: {
   const [readings, setReadings] = useState<{ name: string; list: Reading[] } | null>(null)
   const file = useRef<HTMLInputElement>(null)
   const box = useRef<HTMLDivElement>(null)
+  const [hidden, setHidden] = useState<Set<string>>(new Set())
+  const [format, setFormatState] = useState<Format>(() => {
+    try {
+      return loadFormat()
+    } catch {
+      return { peaks: true, band: true, pumps: true }
+    }
+  })
+  const setFormat = (f: Format) => {
+    localStorage.setItem(FORMAT_KEY, JSON.stringify(f))
+    setFormatState(f)
+  }
+  const [menu, setMenu] = useState<'export' | 'format' | 'more' | null>(null)
+  const [query, setQuery] = useState('')
+  const [openGroup, setOpenGroup] = useState<string | null>(null)
+  const [addText, setAddText] = useState('')
+  const [lowLimit, setLowLimit] = useState<number | null>(null)
+  useEffect(() => {
+    let live = true
+    void loadKv<SavedLimits>(limitsKey(props.name)).then((x) => live && setLowLimit(x?.limits.lowPressure ?? null))
+    return () => {
+      live = false
+    }
+  }, [props.name])
 
   useEffect(() => {
     let live = true
@@ -82,6 +121,15 @@ export function GraphsView(props: {
   const flowFactor = TO_CFS[(model.options.UNITS ?? 'GPM').toUpperCase()] ?? 1
   const us = out ? out.flowUnit === 'cfs' : true
   const current = show.type === 'saved' ? saved.find((g) => g.id === show.id) : undefined
+  const runs = useMemo(() => (out ? pumpRuns(out, model) : []), [out, model])
+  const low = lowLimit ?? presetLimits('typical', us).lowPressure
+  const groups = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return KIND_GROUPS.map((g) => {
+      const ids = [...(g.node ? model.nodes.values() : model.links.values())].filter((e) => e.kind === g.kind).map((e) => e.id)
+      return { ...g, total: ids.length, ids: q ? ids.filter((id) => id.toLowerCase().includes(q)) : ids }
+    }).filter((g) => g.total > 0)
+  }, [model, query])
 
   const charts = useMemo<Chart[]>(() => {
     if (!out) return []
@@ -209,6 +257,27 @@ export function GraphsView(props: {
     setShow({ type: 'saved', id: g.id })
   }
   const editCurrent = (series: Series[]) => current && keep(saved.map((g) => (g.id === current.id ? { ...g, series } : g)))
+  /** Add an element to what's showing: a saved graph takes it as a series, anything else pins it. */
+  const addSeries = (el: NonNullable<Selection>) => {
+    if (show.type === 'saved' && current) {
+      if (!current.series.some((x) => x.kind === el.kind && x.id === el.id)) editCurrent([...current.series, { kind: el.kind, id: el.id, v: defaultVar(model, el) }])
+      return
+    }
+    if (!pinned.some((p) => p.kind === el.kind && p.id === el.id)) props.onPin(el)
+    setShow({ type: 'pinned' })
+  }
+  const removeLine = (l: Line_) => {
+    if (!l.series) return
+    if (show.type === 'saved' && current) editCurrent(current.series.filter((x) => !(x.kind === l.series!.kind && x.id === l.series!.id && x.v === l.series!.v)))
+    else if (show.type === 'pinned') props.onUnpin({ kind: l.series.kind, id: l.series.id })
+  }
+  const canRemove = show.type === 'saved' || show.type === 'pinned'
+  const findEl = (text: string): NonNullable<Selection> | null => {
+    const id = text.trim()
+    if (model.nodes.has(id)) return { kind: 'node', id }
+    if (model.links.has(id)) return { kind: 'link', id }
+    return null
+  }
   const onFile = async (f: File | undefined) => {
     if (!f) return
     const r = parseReadings(await f.text(), model)
@@ -247,13 +316,13 @@ export function GraphsView(props: {
         <button type="button" onClick={newGraph} className="mb-2 inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border-strong text-[13px] hover:bg-fg/5">
           <Plus className="h-4 w-4" /> New graph
         </button>
-        <div className="px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">Ready made</div>
+        <div className="px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">Quick graphs</div>
         {READY.map((r) => (
           <button key={r.key} type="button" className={side(show.type === 'ready' && show.key === r.key)} onClick={() => setShow({ type: 'ready', key: r.key })}>
             {r.icon} {r.label}
           </button>
         ))}
-        <div className="px-2 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">Saved with this model</div>
+        <div className="px-2 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">Saved</div>
         {saved.map((g) => (
           <div key={g.id} className="group flex items-center">
             <button type="button" className={cn(side(show.type === 'saved' && show.id === g.id), 'flex-1')} onClick={() => setShow({ type: 'saved', id: g.id })}>
@@ -298,15 +367,41 @@ export function GraphsView(props: {
             + Pin {sel.id}
           </button>
         )}
+        <div className="px-2 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">Elements</div>
+        <label className="mx-1 mb-1 flex h-7 items-center gap-1.5 rounded-md border border-border-strong px-2 text-[12.5px]">
+          <Search className="h-3.5 w-3.5 text-fg-muted" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find an element" aria-label="Find an element to graph" className="min-w-0 flex-1 bg-transparent outline-none" />
+        </label>
+        <div data-testid="epanet-graph-tree">
+          {groups.map((g) => {
+            const open = openGroup === g.kind || (query.trim() !== '' && g.ids.length > 0 && g.ids.length <= 40)
+            return (
+              <div key={g.kind}>
+                <button type="button" className={side(false)} onClick={() => setOpenGroup(openGroup === g.kind ? null : g.kind)} aria-expanded={open}>
+                  <ChevronDown className={cn('h-3.5 w-3.5 text-fg-muted transition-transform', !open && '-rotate-90')} />
+                  {g.label}
+                  <span className="ml-auto text-[11.5px] tabular-nums text-fg-muted">{query.trim() ? `${g.ids.length}/${g.total}` : g.total}</span>
+                </button>
+                {open &&
+                  g.ids.slice(0, 200).map((id) => {
+                    const el = { kind: g.node ? ('node' as const) : ('link' as const), id }
+                    const isOn = pinned.some((p) => p.kind === el.kind && p.id === id) || (current?.series.some((x) => x.kind === el.kind && x.id === id) ?? false)
+                    return (
+                      <button key={id} type="button" onClick={() => addSeries(el)} className={cn('flex w-full items-center gap-1.5 rounded py-0.5 pl-8 pr-2 text-left text-[12.5px] hover:bg-fg/5', isOn ? 'text-accent' : 'text-fg-soft')} title={isOn ? 'On the graph' : 'Add to the graph'}>
+                        <span className="truncate">{id}</span>
+                        {isOn ? <LineIcon className="ml-auto h-3 w-3" /> : <Plus className="ml-auto h-3 w-3 opacity-50" />}
+                      </button>
+                    )
+                  })}
+                {open && g.ids.length > 200 && <p className="py-0.5 pl-8 text-[11.5px] text-fg-muted">{g.ids.length - 200} more: type to narrow</p>}
+              </div>
+            )
+          })}
+        </div>
       </nav>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-2">
           <span className="mr-2 text-[14px] font-semibold">{title}</span>
-          {props.other && (
-            <label className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-[12.5px]">
-              <input type="checkbox" checked={overlay} onChange={(e) => setOverlay(e.target.checked)} /> Dashed: {props.other.name}
-            </label>
-          )}
           {show.type === 'pinned' && (
             <>
               <select
@@ -339,6 +434,16 @@ export function GraphsView(props: {
               </select>
             </>
           )}
+          <span className="ml-auto" />
+          {props.other && (
+            <label className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border px-2 text-[12.5px]" title="Draw the other scenario's run dashed beside this one">
+              <Layers className="h-3.5 w-3.5" /> Runs:
+              <input type="checkbox" checked={overlay} onChange={(e) => setOverlay(e.target.checked)} /> {props.other.name} dashed
+            </label>
+          )}
+          <button type="button" className={bar} onClick={() => setWin(null)} title={win ? 'Back to the whole run' : 'Drag across any chart to zoom all of them'}>
+            <Clock className="h-3.5 w-3.5" /> Time: {win ? `${clock(t0 * 3600)} to ${clock(t1 * 3600)} h` : 'whole run'}
+          </button>
           <button type="button" className={bar} onClick={() => file.current?.click()} title="CSV or EPANET .dat: ID, hour, value">
             <Target className="h-3.5 w-3.5" /> {readings ? `Readings: ${readings.list.length}` : 'Field readings'}
           </button>
@@ -348,23 +453,41 @@ export function GraphsView(props: {
             </button>
           )}
           <input ref={file} type="file" accept=".csv,.dat,.txt" hidden onChange={(e) => void onFile(e.target.files?.[0])} />
-          <button type="button" className={bar} disabled={!win} onClick={() => setWin(null)} title="Drag across any chart to zoom all of them">
-            <ZoomOut className="h-3.5 w-3.5" /> {win ? `Zoom ${clock(t0 * 3600)} to ${clock(t1 * 3600)} h` : 'Whole run'}
-          </button>
-          <button type="button" className={bar} onClick={() => void picture('png')}>
-            <ImageIcon className="h-3.5 w-3.5" /> PNG
-          </button>
-          <button type="button" className={bar} onClick={() => void picture('svg')}>
-            SVG
-          </button>
-          <button type="button" className={bar} onClick={csv} disabled={!timeCharts.length}>
-            <Download className="h-3.5 w-3.5" /> CSV
-          </button>
-          {show.type !== 'saved' && (
-            <button type="button" className={bar} onClick={saveCurrent} disabled={!timeCharts.some((c) => c.lines.some((l) => l.series))}>
+          <Menu label="Export" icon={<Download className="h-3.5 w-3.5" />} open={menu === 'export'} setOpen={(o) => setMenu(o ? 'export' : null)}>
+            <MenuItem onClick={() => void picture('png')}>
+              <ImageIcon className="h-3.5 w-3.5" /> Picture (PNG)
+            </MenuItem>
+            <MenuItem onClick={() => void picture('svg')}>
+              <ImageIcon className="h-3.5 w-3.5" /> Drawing (SVG)
+            </MenuItem>
+            <MenuItem onClick={csv} disabled={!timeCharts.length}>
+              <Download className="h-3.5 w-3.5" /> Numbers (CSV)
+            </MenuItem>
+          </Menu>
+          <Menu label="Format" icon={<SlidersHorizontal className="h-3.5 w-3.5" />} open={menu === 'format'} setOpen={(o) => setMenu(o ? 'format' : null)}>
+            <MenuCheck checked={format.peaks} onChange={(v) => setFormat({ ...format, peaks: v })}>
+              Peak labels on the lines
+            </MenuCheck>
+            <MenuCheck checked={format.band} onChange={(v) => setFormat({ ...format, band: v })}>
+              Shade pressure under {fmt(low)} {us ? 'psi' : 'm'}
+            </MenuCheck>
+            <MenuCheck checked={format.pumps} onChange={(v) => setFormat({ ...format, pumps: v })} disabled={!runs.length}>
+              Pump running strip
+            </MenuCheck>
+          </Menu>
+          <Menu label="More" icon={<MoreHorizontal className="h-3.5 w-3.5" />} open={menu === 'more'} setOpen={(o) => setMenu(o ? 'more' : null)} iconOnly>
+            <MenuItem onClick={saveCurrent} disabled={show.type === 'saved' || !timeCharts.some((c) => c.lines.some((l) => l.series))}>
               <Save className="h-3.5 w-3.5" /> Save graph
-            </button>
-          )}
+            </MenuItem>
+            <MenuItem onClick={newGraph}>
+              <Plus className="h-3.5 w-3.5" /> New graph
+            </MenuItem>
+            {hidden.size > 0 && (
+              <MenuItem onClick={() => setHidden(new Set())}>
+                <Eye className="h-3.5 w-3.5" /> Show hidden lines ({hidden.size})
+              </MenuItem>
+            )}
+          </Menu>
         </div>
         {current && (
           <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-1.5 text-[12px]">
@@ -442,6 +565,11 @@ export function GraphsView(props: {
                 now={out.time(props.period) / 3600}
                 readings={readings?.list ?? null}
                 otherName={props.other?.name ?? null}
+                hidden={hidden}
+                format={format}
+                runs={format.pumps ? runs : []}
+                low={low}
+                lowUnit={us ? 'psi' : 'm'}
               />
             ) : (
               <PumpCard key={ci} c={c} flowUnit={out.flowUnit} us={us} win={[t0, t1]} />
@@ -460,6 +588,7 @@ export function GraphsView(props: {
                     <th className="py-1 text-right font-medium">Highest</th>
                     <th className="py-1 pl-3 text-right font-medium">At</th>
                     <th className="py-1 text-right font-medium">Volume</th>
+                    <th />
                   </tr>
                 </thead>
                 <tbody>
@@ -468,10 +597,19 @@ export function GraphsView(props: {
                     .map((l) => {
                       const s = windowStats(t, l.ys, t0, t1, Boolean(l.flow) && l.unit === 'cfs')
                       return (
-                        <tr key={l.key} className="border-t border-border/60">
+                        <tr key={l.key} className={cn('group border-t border-border/60', hidden.has(l.key) && 'opacity-45')}>
                           <td className="py-1">
-                            <span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: l.color }} />
-                            {l.label} <span className="text-fg-muted">{l.unit}</span>
+                            <button
+                              type="button"
+                              onClick={() => setHidden((h) => { const n = new Set(h); if (n.has(l.key)) n.delete(l.key); else n.add(l.key); return n })}
+                              className="inline-flex items-center gap-1.5 text-left hover:underline"
+                              title={hidden.has(l.key) ? 'Show this line' : 'Hide this line'}
+                              aria-pressed={!hidden.has(l.key)}
+                            >
+                              <span className="inline-block h-[3px] w-4 rounded" style={{ background: l.color }} />
+                              {l.label} <span className="text-fg-muted">{l.unit}</span>
+                              {hidden.has(l.key) ? <EyeOff className="h-3 w-3 text-fg-muted" /> : <Eye className="h-3 w-3 text-fg-muted opacity-0 group-hover:opacity-100" />}
+                            </button>
                           </td>
                           <td className="py-1 text-right">{fmt(s?.min)}</td>
                           <td className="py-1 pl-3 text-right text-fg-muted">{s && Number.isFinite(s.minAt) ? dayClock(s.minAt * 3600) : ''}</td>
@@ -479,12 +617,55 @@ export function GraphsView(props: {
                           <td className="py-1 text-right">{fmt(s?.max)}</td>
                           <td className="py-1 pl-3 text-right text-fg-muted">{s && Number.isFinite(s.maxAt) ? dayClock(s.maxAt * 3600) : ''}</td>
                           <td className="py-1 text-right">{s?.volume != null ? `${Math.round(s.volume).toLocaleString()} ft³` : ''}</td>
+                          <td className="w-6 py-1 text-right">
+                            {canRemove && l.series && (
+                              <button type="button" onClick={() => removeLine(l)} aria-label={`Remove ${l.label}`} title="Take it off the graph" className="rounded p-0.5 text-fg-muted opacity-0 hover:bg-fg/5 hover:text-fg group-hover:opacity-100">
+                                <X className="h-3 w-3" />
+                              </button>
+                            )}
+                          </td>
                         </tr>
                       )
                     })}
                 </tbody>
               </table>
-              <p className="mt-2 text-[11.5px] text-fg-muted">Drag across any chart to zoom them all. Volumes add up flow over time (cfs × seconds).</p>
+              <form
+                className="mt-2 flex items-center gap-1.5"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const el = findEl(addText)
+                  if (el) {
+                    addSeries(el)
+                    setAddText('')
+                  }
+                }}
+              >
+                <Plus className="h-3.5 w-3.5 text-accent" />
+                <input
+                  value={addText}
+                  onChange={(e) => setAddText(e.target.value)}
+                  list="epanet-graph-ids"
+                  placeholder={sel ? `Add series: an ID, or ${sel.id} (selected)` : 'Add series: type an ID'}
+                  aria-label="Add series"
+                  className="h-7 w-64 rounded-md border border-border-strong bg-transparent px-2 text-[12.5px]"
+                />
+                <datalist id="epanet-graph-ids">
+                  {addText.trim().length >= 1 &&
+                    [...model.nodes.keys(), ...model.links.keys()]
+                      .filter((id) => id.toLowerCase().startsWith(addText.trim().toLowerCase()))
+                      .slice(0, 30)
+                      .map((id) => <option key={id} value={id} />)}
+                </datalist>
+                <button type="submit" className="h-7 rounded-md px-2 text-[12.5px] text-accent hover:bg-accent/10 disabled:opacity-45" disabled={!findEl(addText)}>
+                  Add
+                </button>
+                {sel && !findEl(addText) && (
+                  <button type="button" onClick={() => addSeries(sel)} className="h-7 rounded-md px-2 text-[12.5px] text-accent hover:bg-accent/10">
+                    + {sel.id}
+                  </button>
+                )}
+              </form>
+              <p className="mt-2 text-[11.5px] text-fg-muted">This table is the legend: click a name to hide its line. Drag across any chart to zoom them all. Volumes add up flow over time (cfs × seconds).</p>
             </section>
           )}
         </div>
@@ -503,8 +684,16 @@ function TimeChartCard(p: {
   now: number
   readings: Reading[] | null
   otherName: string | null
+  hidden: Set<string>
+  format: Format
+  runs: { id: string; on: boolean[] }[]
+  low: number
+  lowUnit: string
 }) {
-  const { c, t } = p
+  const { t } = p
+  const c = useMemo(() => ({ ...p.c, lines: p.c.lines.filter((l) => !p.hidden.has(l.key)) }), [p.c, p.hidden])
+  const isPressure = (l: Line_) => l.series?.v === 'pressure' || (l.unit === p.lowUnit && /pressure/i.test(l.label))
+  const bandAxis = p.format.band ? (c.lines.find((l) => isPressure(l))?.axis ?? null) : null
   const data = useMemo(() => t.map((h, k) => Object.fromEntries([['t', h], ...c.lines.flatMap((l) => [[l.key, l.ys[k]], ...(l.other ? [[`${l.key}~`, l.other[k]]] : [])])])), [t, c])
   const units = (axis: 'left' | 'right') => [...new Set(c.lines.filter((l) => l.axis === axis).map((l) => l.unit))].join(', ')
   const hasRight = c.lines.some((l) => l.axis === 'right')
@@ -521,7 +710,7 @@ function TimeChartCard(p: {
     p.setDrag(null)
   }
   return (
-    <section className="flex min-h-[280px] flex-col rounded-xl border border-border bg-elevated p-3" data-graph={c.title}>
+    <section className="flex min-h-[280px] flex-col rounded-xl border border-border bg-elevated p-3" data-graph={p.c.title} data-legend={c.lines.map((l) => l.label).join('  ·  ')}>
       <h3 className="mb-1 flex items-center gap-2 text-[13px] font-semibold">
         {c.title}
         {hasRight && <span className="rounded bg-violet-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white">Two axes</span>}
@@ -552,8 +741,20 @@ function TimeChartCard(p: {
               />
             )}
             <Tooltip formatter={(v, name) => [fmt(Number(v)), name]} labelFormatter={(h) => `${clock(Number(h) * 3600)} h`} contentStyle={{ fontSize: 12 }} />
-            <ChartLegend wrapperStyle={{ fontSize: 12 }} verticalAlign="top" height={24} />
-            <ReferenceLine yAxisId="left" x={p.now} stroke="var(--color-accent)" />
+            {bandAxis && (
+              <ReferenceArea
+                yAxisId={bandAxis}
+                y1={0}
+                y2={p.low}
+                fill="#dc2626"
+                fillOpacity={0.07}
+                stroke="none"
+                ifOverflow="hidden"
+                label={{ value: `under ${fmt(p.low)} ${p.lowUnit}`, position: 'insideBottomRight', fontSize: 10.5, fill: '#b91c1c' }}
+              />
+            )}
+            {bandAxis && <ReferenceLine yAxisId={bandAxis} y={p.low} stroke="#dc2626" strokeDasharray="4 3" strokeOpacity={0.6} ifOverflow="hidden" />}
+            <ReferenceLine yAxisId="left" x={p.now} stroke="var(--color-accent)" strokeWidth={1.5} label={{ value: dayClock(p.now * 3600), position: 'insideTopLeft', fontSize: 10.5, fill: 'var(--color-accent)' }} />
             {c.lines.map((l) => (
               <Line
                 key={l.key}
@@ -587,10 +788,46 @@ function TimeChartCard(p: {
               const pts = matches(l)
               return pts.length ? <Scatter key={`${l.key}-r`} yAxisId={l.axis} data={pts} dataKey="v" name={`${l.label}, field`} fill={l.color} shape="diamond" isAnimationActive={false} /> : null
             })}
+            {p.format.peaks &&
+              c.lines.map((l, li) => {
+                const pk = peakOf(t, l.ys, p.win[0], p.win[1], isPressure(l))
+                return pk ? (
+                  <ReferenceDot
+                    key={`${l.key}-pk`}
+                    yAxisId={l.axis}
+                    x={pk.t}
+                    y={pk.v}
+                    r={3.5}
+                    fill={l.color}
+                    stroke="#fff"
+                    ifOverflow="hidden"
+                    label={{ value: `${isPressure(l) ? 'low ' : ''}${fmt(pk.v)}`, position: li % 2 ? 'bottom' : 'top', fontSize: 10.5, fill: l.color, fontWeight: 600 }}
+                  />
+                ) : null
+              })}
             {p.drag && <ReferenceArea yAxisId="left" x1={Math.min(...p.drag)} x2={Math.max(...p.drag)} fill="var(--color-accent)" fillOpacity={0.12} />}
           </ComposedChart>
         </ResponsiveContainer>
       </div>
+      {p.runs.length > 0 && (
+        <div className="mt-1 flex flex-col gap-0.5" style={{ paddingLeft: 56, paddingRight: hasRight ? 60 : 14 }} data-testid="epanet-pump-strip">
+          {p.runs.map((r) => {
+            const span = p.win[1] - p.win[0] || 1
+            const spans = onSpans(t, r.on)
+              .map(([a, b]) => [Math.max(a, p.win[0]), Math.min(b, p.win[1])] as [number, number])
+              .filter(([a, b]) => b > a)
+            return (
+              <div key={r.id} className="relative h-3 rounded-sm bg-fg/[0.05]" title={`Pump ${r.id}: ${spans.length ? 'shaded while running' : 'off all through this window'}`}>
+                {spans.map(([a, b], i) => (
+                  <span key={i} className="absolute inset-y-0 rounded-sm bg-emerald-500/70" style={{ left: `${((a - p.win[0]) / span) * 100}%`, width: `${((b - a) / span) * 100}%` }} />
+                ))}
+                <span className="absolute -left-[54px] top-[-2px] w-[50px] truncate text-right text-[10px] text-fg-muted">{r.id}</span>
+              </div>
+            )
+          })}
+          <span className="text-[10.5px] text-fg-muted">Green: pump running</span>
+        </div>
+      )}
     </section>
   )
 }
@@ -660,7 +897,7 @@ function stackSvg(box: HTMLElement | null): { text: string; w: number; h: number
     if (!svg) continue
     const sw = svg.width.baseVal.value
     const sh = svg.height.baseVal.value
-    const legend = [...sec.querySelectorAll('.recharts-legend-item-text')].map((e) => e.textContent).join('  ·  ')
+    const legend = sec.dataset.legend ?? [...sec.querySelectorAll('.recharts-legend-item-text')].map((e) => e.textContent).join('  ·  ')
     parts.push(
       `<text x="8" y="${y + 18}" font-size="13" font-weight="600" fill="#0f172a">${esc(sec.dataset.graph ?? '')}</text><text x="8" y="${y + 36}" font-size="11" fill="#475569">${esc(legend)}</text><g transform="translate(0,${y + 44})">${svg.innerHTML}</g>`,
     )
@@ -673,4 +910,51 @@ function stackSvg(box: HTMLElement | null): { text: string; w: number; h: number
     w,
     h: y,
   }
+}
+
+function Menu(p: { label: string; icon: React.ReactNode; open: boolean; setOpen: (o: boolean) => void; iconOnly?: boolean; children: React.ReactNode }) {
+  return (
+    <span className="relative">
+      <button
+        type="button"
+        onClick={() => p.setOpen(!p.open)}
+        aria-expanded={p.open}
+        aria-label={p.label}
+        title={p.label}
+        className={cn('inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] hover:bg-fg/5', p.open && 'bg-fg/5')}
+      >
+        {p.icon}
+        {!p.iconOnly && (
+          <>
+            {p.label} <ChevronDown className="h-3 w-3 text-fg-muted" />
+          </>
+        )}
+      </button>
+      {p.open && (
+        <>
+          <span className="fixed inset-0 z-20" onClick={() => p.setOpen(false)} />
+          <span className="absolute right-0 top-8 z-30 flex w-56 flex-col rounded-lg border border-border bg-elevated p-1 text-[12.5px] shadow-lg" role="menu" onClick={(e) => (e.target as HTMLElement).closest('button') && p.setOpen(false)}>
+            {p.children}
+          </span>
+        </>
+      )}
+    </span>
+  )
+}
+
+function MenuItem({ onClick, disabled, children }: { onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
+  return (
+    <button type="button" role="menuitem" onClick={onClick} disabled={disabled} className="flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-fg/5 disabled:opacity-45">
+      {children}
+    </button>
+  )
+}
+
+function MenuCheck({ checked, onChange, disabled, children }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; children: React.ReactNode }) {
+  return (
+    <label className={cn('flex items-center gap-2 rounded px-2 py-1.5 hover:bg-fg/5', disabled && 'opacity-45')}>
+      <input type="checkbox" checked={checked && !disabled} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      {children}
+    </label>
+  )
 }

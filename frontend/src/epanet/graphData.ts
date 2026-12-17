@@ -132,3 +132,44 @@ export function windowStats(
   }
   return n ? { min: lo, minAt: loAt, mean: sum / n, max: hi, maxAt: hiAt, volume: flow ? vol : null } : null
 }
+
+/** Each pump's running state each report time: open or active, with water through it. */
+export function pumpRuns(out: EpanetOut, m: EpModel): { id: string; on: boolean[] }[] {
+  return [...m.links.values()]
+    .filter((l) => l.kind === 'pump')
+    .flatMap((l) => {
+      const i = out.linkIds.indexOf(l.id)
+      if (i < 0) return []
+      const st = out.series('link', 'status', i)
+      const q = out.series('link', 'flow', i)
+      return [{ id: l.id, on: st.map((s, k) => s > 2 && Math.abs(q[k]) > 1e-6) }]
+    })
+}
+
+/**
+ * The point worth a label on a line inside the time window: the lowest for
+ * pressure (where trouble is), the highest for anything else.
+ */
+export function peakOf(t: number[], ys: number[], t0: number, t1: number, low = false): { t: number; v: number } | null {
+  let best: { t: number; v: number } | null = null
+  for (let k = 0; k < t.length; k++) {
+    if (t[k] < t0 - 1e-9 || t[k] > t1 + 1e-9 || !Number.isFinite(ys[k])) continue
+    if (!best || (low ? ys[k] < best.v : ys[k] > best.v)) best = { t: t[k], v: ys[k] }
+  }
+  return best
+}
+
+/** Runs of true as [start, end] hours, for drawing on/off strips. */
+export function onSpans(t: number[], on: boolean[]): [number, number][] {
+  const spans: [number, number][] = []
+  let start: number | null = null
+  for (let k = 0; k < t.length; k++) {
+    if (on[k] && start == null) start = t[k]
+    if (!on[k] && start != null) {
+      spans.push([start, t[k]])
+      start = null
+    }
+  }
+  if (start != null) spans.push([start, t[t.length - 1]])
+  return spans
+}
