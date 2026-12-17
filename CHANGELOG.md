@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: results first in the inspector**
+- Selecting an element after a run opens with a verdict in words, like SWMM's inspector: "Drops to 30 psi at Day 1, 7:00, under 35", "Ends 15 ft lower than it starts", "Runs 6 of 24 h", coloured by how bad it is.
+- Under it, the numbers over the whole run with when they happened: lowest and highest pressure and the swing, tank levels, pump hours and head, peak flow and fastest water.
+
 **SWMM: Problems tab in Results**
 - Results has a Problems tab like the EPANET viewer's: flooding, manholes close to the rim, pipes over capacity, fast and slow pipes, continuity errors and engine warnings, each with a count, a hint and its elements worst first with when it peaked. Click one to see it on the map.
 - Limits come in presets (Typical, New design, Existing system) or your own numbers, kept between visits.
