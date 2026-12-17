@@ -11,6 +11,7 @@ import type { EpModel } from './inp'
 import type { ProfilePoint } from './analysis'
 import type { Callout, Segment } from './profileData'
 import { fmt } from './colors'
+import type { EnvelopePoint } from './surge'
 
 export type BandRow = 'pressure' | 'grade' | 'size' | 'velocity' | 'headloss'
 export const BAND_ROWS: [BandRow, string][] = [
@@ -47,6 +48,9 @@ const C = {
   bg: 'var(--color-elevated)',
 }
 
+/** Surge envelope colour (matches the Surge panel). */
+const SURGE = '#ff4f00'
+
 type Props = {
   model: EpModel
   points: ProfilePoint[]
@@ -61,6 +65,8 @@ type Props = {
   timeLabel: string | null
   rows: BandRow[]
   hasResults: boolean
+  /** A surge run's highest and lowest grade along the path (ft or m), and the vapour line. */
+  surge?: { points: EnvelopePoint[]; label: string; vapour: number } | null
 }
 
 const ROW_H = 17
@@ -90,10 +96,14 @@ export function ProfileChart(p: Props) {
         hi = Math.max(hi, v)
       }
     }
+    for (const e of p.surge?.points ?? []) {
+      lo = Math.min(lo, e.hMin)
+      hi = Math.max(hi, e.hMax)
+    }
     if (!Number.isFinite(lo)) return [0, 1] as const
     const pad = Math.max(2, (hi - lo) * 0.06)
     return [lo - pad * 1.5, hi + pad] as const
-  }, [points])
+  }, [points, p.surge])
   const sy = (v: number) => bottom - ((v - yr[0]) / (yr[1] - yr[0] || 1)) * (bottom - top)
   const step = niceStep(yr[1] - yr[0])
   const xStep = niceStep(total, Math.max(3, Math.floor((R - L) / 110)))
@@ -290,6 +300,21 @@ export function ProfileChart(p: Props) {
           const v = p.pressure(pt.node)
           return <line key={`s${pt.node}${pt.at}`} x1={sx(pt.at)} x2={sx(pt.at)} y1={sy(pt.ground!)} y2={sy(pt.head!)} stroke={pClass(v)} strokeOpacity=".22" />
         })}
+        {p.surge && p.surge.points.length > 1 && (
+          <g data-part="surge">
+            <polygon
+              points={`${p.surge.points.map((e) => `${sx(e.at).toFixed(1)},${sy(e.hMax).toFixed(1)}`).join(' ')} ${[...p.surge.points].reverse().map((e) => `${sx(e.at).toFixed(1)},${sy(e.hMin).toFixed(1)}`).join(' ')}`}
+              fill={SURGE}
+              fillOpacity=".08"
+            />
+            <polyline points={p.surge.points.map((e) => `${sx(e.at).toFixed(1)},${sy(e.hMax).toFixed(1)}`).join(' ')} fill="none" stroke={SURGE} strokeWidth="1.4" />
+            <polyline points={p.surge.points.map((e) => `${sx(e.at).toFixed(1)},${sy(e.hMin).toFixed(1)}`).join(' ')} fill="none" stroke={SURGE} strokeWidth="1.4" />
+            <polyline points={p.surge.points.map((e) => `${sx(e.at).toFixed(1)},${sy(e.ground + p.surge!.vapour).toFixed(1)}`).join(' ')} fill="none" stroke={C.low} strokeWidth="1" strokeDasharray="1 3" />
+            <text x={R - 4} y={top + 12} textAnchor="end" fontSize="11" fill={SURGE}>
+              Surge envelope: {p.surge.label}
+            </text>
+          </g>
+        )}
         {points.some((pt) => ok(pt.head)) && <polyline points={line((pt) => pt.head)} fill="none" stroke={C.hgl} strokeWidth="2.6" strokeLinejoin="round" data-part="hgl" />}
         {points.map((pt) => ok(pt.head) && <circle key={`d${pt.node}${pt.at}`} cx={sx(pt.at)} cy={sy(pt.head)} r="2.4" fill={C.bg} stroke={C.hgl} strokeWidth="1.3" />)}
       </g>

@@ -27,16 +27,19 @@ import {
   pumpShutoffs,
   steadyFrom,
   summarizeSurge,
+  surgeReport,
   surgeRows,
   toPressure,
   VALVE_TYPES,
   WAVE_SPEEDS,
   type SurgeEvent,
+  type SurgeReport,
   type SurgeResult,
   type SurgeSummary,
   type ValveType,
 } from './surge'
 import { runSurge } from './surgeRun'
+import type { SurgeWorkerRequest } from './surge.worker'
 
 type What = 'trip' | 'close' | 'hydrant-shut' | 'hydrant-open'
 type Show = 'lowest' | 'highest' | 'wave'
@@ -71,6 +74,8 @@ export function SurgePanel(props: {
   onPick: (s: { kind: 'node' | 'link'; id: string }) => void
   onClose: () => void
   modelName: string
+  /** The run on show (for the Profile envelope and the Report), or null. */
+  onResult?: (r: { res: SurgeResult; label: string; report: SurgeReport } | null) => void
 }) {
   const { model, out, us } = props
   const pu = us ? 'psi' : 'm'
@@ -94,7 +99,11 @@ export function SurgePanel(props: {
   const [rating, setRating] = useState(us ? 150 : 105)
   const [busy, setBusy] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [run, setRun] = useState<{ res: SurgeResult; sum: SurgeSummary; label: string } | null>(null)
+  const [run, setRun] = useState<{ res: SurgeResult; sum: SurgeSummary; label: string; input: SurgeWorkerRequest[number]; start: string } | null>(null)
+  const [fixes, setFixes] = useState<{ label: string; res: SurgeResult }[]>([])
+  const [pick, setPick] = useState(-1)
+  const [vesselAt, setVesselAt] = useState('')
+  const [vesselSize, setVesselSize] = useState(us ? 300 : 8)
   const [show, setShow] = useState<Show>('lowest')
   const [frame, setFrame] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -168,11 +177,16 @@ export function SurgePanel(props: {
         events.push({ kind: 'demand', node: target, at, over, from: q, to: 0 })
       }
       const shutoff = pumpShutoffs(model, (id) => curvePoints(props.text, id))
-      const [res] = await runSurge([{ model, steady: st, us, events, waveSpeed: speed, duration, shutoff }], (s) => setBusy(s), ac.signal)
-      const label = `${WHATS.find((w) => w.id === what)!
-        .label.replace(/^A /, '')
-        .replace(/^a /, '')}: ${target}`
-      setRun({ res, sum: summarizeSurge(res, model, rating), label })
+      const input = { model, steady: st, us, events, waveSpeed: speed, duration, shutoff }
+      const [res] = await runSurge([input], (s) => setBusy(s), ac.signal)
+      const what0 = WHATS.find((w) => w.id === what)!.label.replace(/^An? /, '')
+      const label = `${what0.charAt(0).toUpperCase()}${what0.slice(1)}: ${target}`
+      const sum0 = summarizeSurge(res, model, rating)
+      setRun({ res, sum: sum0, label, input, start: `EPANET at ${clock(out.time(startP))} h` })
+      setFixes([])
+      setPick(-1)
+      const tlink = model.links.get(target)
+      setVesselAt(what === 'trip' && tlink ? tlink.to : ((sum0.below.length ? sum0.lowest?.id : sum0.highest?.id) ?? ''))
       setFrame(0)
       setShow('lowest')
     } catch (e) {
@@ -184,12 +198,64 @@ export function SurgePanel(props: {
 
   // Re-check the rating without re-running.
   const sum = useMemo(() => (run ? summarizeSurge(run.res, model, rating) : null), [run, model, rating])
+  // The run on the map: the base, or a fix picked from the table.
+  const shown = run ? (pick >= 0 && fixes[pick] ? fixes[pick] : run) : null
+  const sumS = useMemo(() => (shown ? summarizeSurge(shown.res, model, rating) : null), [shown, model, rating])
+  const fixSums = useMemo(() => fixes.map((f) => ({ label: f.label, sum: summarizeSurge(f.res, model, rating) })), [fixes, model, rating])
+  useEffect(() => {
+    if (!run || !sum || !shown) return props.onResult?.(null)
+    props.onResult?.({ res: shown.res, label: shown === run ? run.label : `${run.label}, ${shown.label}`, report: surgeReport(run.label, run.start, run.res, sum, rating, fixSums) })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run, shown, sum, fixSums, rating])
+
+  /** Re-run the same event with changes, side by side. */
+  const tryFixes = async (variants: { label: string; change: (i: SurgeWorkerRequest[number]) => SurgeWorkerRequest[number] }[]) => {
+    if (!run) return
+    setError(null)
+    setPlaying(false)
+    const ac = new AbortController()
+    abort.current = ac
+    setBusy(0)
+    try {
+      const res = await runSurge(
+        variants.map((v) => v.change(run.input)),
+        (s) => setBusy(s),
+        ac.signal,
+      )
+      const added = variants.map((v, i) => ({ label: v.label, res: res[i] }))
+      setFixes((f) => [...f.filter((x) => !added.some((a) => a.label === x.label)), ...added])
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') setError((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+  const ev0 = run?.input.events[0]
+  const slower = () => {
+    if (!ev0 || ev0.kind === 'trip') return
+    const base = ev0.over
+    const overs = base > 0 ? [2, 4, 8].map((k) => base * k) : [2, 5, 10, 30]
+    void tryFixes(overs.map((o) => ({ label: `Over ${fmt(o)} s`, change: (i) => ({ ...i, events: [{ ...ev0, over: o }] }) })))
+  }
+  const flywheel = () => {
+    if (!ev0 || ev0.kind !== 'trip') return
+    const l = model.links.get(ev0.link)
+    const q = l ? (run!.input.steady.flow.get(l.id) ?? 0) : 0
+    const h = l ? (run!.input.steady.head.get(l.to) ?? 0) - (run!.input.steady.head.get(l.from) ?? 0) : 0
+    const i0 = ev0.inertia ?? pumpInertia(pumpKw(q, h, us), us)
+    void tryFixes([3, 10, 30].map((k) => ({ label: `Flywheel, ${k}× inertia`, change: (i) => ({ ...i, events: [{ ...ev0, inertia: i0 * k }] }) })))
+  }
+  const vessel = () => {
+    if (!model.nodes.has(vesselAt)) return setError(`There’s no node ${vesselAt} for the air vessel.`)
+    const v = vesselSize
+    void tryFixes([{ label: `Air vessel ${v.toLocaleString()} ${us ? 'ft³' : 'm³'} at ${vesselAt}`, change: (i) => ({ ...i, vessels: [...(i.vessels ?? []), { node: vesselAt, volume: v }] }) }])
+  }
 
   // Paint the map.
   const scale = useMemo(() => surgeScale(us, rating), [us, rating])
   useEffect(() => {
-    if (!run) return props.setOverlay(null)
-    const r = run.res
+    if (!shown) return props.setOverlay(null)
+    const r = shown.res
     const nodes = new Map<string, number>()
     const links = new Map<string, number>()
     if (show === 'wave') {
@@ -213,11 +279,11 @@ export function SurgePanel(props: {
     const label = show === 'wave' ? `pressure at ${r.frameTimes[frame]?.toFixed(2) ?? 0} s` : show === 'lowest' ? 'lowest pressure during the surge' : 'highest pressure during the surge'
     props.setOverlay({ nodes: { values: nodes, coloring: { ...scale.coloring, label } }, links: { values: links, coloring: { ...scale.coloring, label } } })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run, show, frame, scale])
+  }, [shown, show, frame, scale])
   useEffect(() => () => props.setOverlay(null), []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Play the wave: about 15 s for the whole run.
-  const nFrames = run?.res.frameTimes.length ?? 0
+  const nFrames = shown?.res.frameTimes.length ?? 0
   useEffect(() => {
     if (!playing || !nFrames) return
     const step = Math.max(1, Math.round(nFrames / 300))
@@ -235,8 +301,9 @@ export function SurgePanel(props: {
 
   // Graph at the clicked node, else the lowest one.
   const graphNode = sel?.kind === 'node' && run?.res.nodeIds.includes(sel.id) ? sel.id : (sum?.lowest?.id ?? null)
-  const series = useMemo(() => (run && graphNode ? pressureSeries(run.res, graphNode) : null), [run, graphNode])
-  const speedSeries = run && what === 'trip' ? run.res.pumpSpeed.get(target) : undefined
+  const series = useMemo(() => (shown && graphNode ? pressureSeries(shown.res, graphNode) : null), [shown, graphNode])
+  const baseSeries = useMemo(() => (run && shown !== run && graphNode ? pressureSeries(run.res, graphNode) : null), [run, shown, graphNode])
+  const speedSeries = shown && ev0?.kind === 'trip' ? shown.res.pumpSpeed.get(ev0.link) : undefined
 
   const h3 = 'm-0 mb-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-muted'
   const field = 'flex flex-col gap-0.5 text-[12.5px]'
@@ -434,35 +501,38 @@ export function SurgePanel(props: {
         {error && <p className="m-0 text-[12px] text-danger">{error}</p>}
       </section>
 
-      {run && sum && (
+      {run && sum && shown && sumS && (
         <section className="flex flex-col gap-3" data-testid="surge-results">
-          <h3 className={cn(h3, 'mb-0')}>{run.label}</h3>
+          <h3 className={cn(h3, 'mb-0')}>
+            {run.label}
+            {shown !== run && <span className="normal-case text-[#ff4f00]"> · {shown.label}</span>}
+          </h3>
           <div className="grid grid-cols-2 gap-2 text-[12.5px]">
             <Verdict
               title="Lowest"
-              value={sum.lowest ? (sum.lowest.p <= toPressure(-30, us) ? `Vapour (${fmt(sum.lowest.p)} ${pu})` : `${fmt(sum.lowest.p)} ${pu}`) : '—'}
-              bad={!!sum.lowest && sum.lowest.p < 0}
-              detail={sum.lowest ? `at ${sum.lowest.id}, ${t(sum.lowest.t)}` : ''}
-              onClick={sum.lowest ? () => props.onPick({ kind: 'node', id: sum.lowest!.id }) : undefined}
+              value={sumS.lowest ? (sumS.lowest.p <= toPressure(-30, us) ? `Vapour (${fmt(sumS.lowest.p)} ${pu})` : `${fmt(sumS.lowest.p)} ${pu}`) : '—'}
+              bad={!!sumS.lowest && sumS.lowest.p < 0}
+              detail={sumS.lowest ? `at ${sumS.lowest.id}, ${t(sumS.lowest.t)}` : ''}
+              onClick={sumS.lowest ? () => props.onPick({ kind: 'node', id: sumS.lowest!.id }) : undefined}
             />
             <Verdict
               title="Highest"
-              value={sum.highest ? `${fmt(sum.highest.p)} ${pu}` : '—'}
-              bad={!!sum.highest && sum.highest.p > rating}
-              detail={sum.highest ? `at ${sum.highest.id}, ${t(sum.highest.t)}` : ''}
-              onClick={sum.highest ? () => props.onPick({ kind: 'node', id: sum.highest!.id }) : undefined}
+              value={sumS.highest ? `${fmt(sumS.highest.p)} ${pu}` : '—'}
+              bad={!!sumS.highest && sumS.highest.p > rating}
+              detail={sumS.highest ? `at ${sumS.highest.id}, ${t(sumS.highest.t)}` : ''}
+              onClick={sumS.highest ? () => props.onPick({ kind: 'node', id: sumS.highest!.id }) : undefined}
             />
           </div>
           <p className="m-0 text-[12.5px]">
-            {sum.below.length ? `${sum.below.length} junction${sum.below.length === 1 ? '' : 's'} fall below 0 ${pu}` : `No junction falls below 0 ${pu}`}
+            {sumS.below.length ? `${sumS.below.length} junction${sumS.below.length === 1 ? '' : 's'} fall below 0 ${pu}` : `No junction falls below 0 ${pu}`}
             {'; '}
-            {sum.over.length ? `${sum.over.length} go over the ${rating} ${pu} rating` : `none go over the ${rating} ${pu} rating`}. Biggest rise {fmt(sum.rise)} {pu}, biggest drop {fmt(sum.drop)}{' '}
+            {sumS.over.length ? `${sumS.over.length} go over the ${rating} ${pu} rating` : `none go over the ${rating} ${pu} rating`}. Biggest rise {fmt(sumS.rise)} {pu}, biggest drop {fmt(sumS.drop)}{' '}
             {pu}.
           </p>
-          {(run.res.cavities.nodes.size > 0 || run.res.cavities.pipes.size > 0) && (
+          {(shown.res.cavities.nodes.size > 0 || shown.res.cavities.pipes.size > 0) && (
             <p className="m-0 rounded-md bg-danger/10 px-2 py-1.5 text-[12.5px] text-danger">
-              The water column splits (vapour) at {run.res.cavities.nodes.size} junction{run.res.cavities.nodes.size === 1 ? '' : 's'} and in {run.res.cavities.pipes.size} pipe
-              {run.res.cavities.pipes.size === 1 ? '' : 's'}. When it rejoins, the spike can burst pipes: this needs protection.
+              The water column splits (vapour) at {shown.res.cavities.nodes.size} junction{shown.res.cavities.nodes.size === 1 ? '' : 's'} and in {shown.res.cavities.pipes.size} pipe
+              {shown.res.cavities.pipes.size === 1 ? '' : 's'}. When it rejoins, the spike can burst pipes: this needs protection.
             </p>
           )}
 
@@ -506,9 +576,81 @@ export function SurgePanel(props: {
                   onChange={(e) => setFrame(Number(e.target.value))}
                   aria-label="Surge time"
                 />
-                <span className="w-14 text-right tabular-nums">{(run.res.frameTimes[frame] ?? 0).toFixed(2)} s</span>
+                <span className="w-14 text-right tabular-nums">{(shown.res.frameTimes[frame] ?? 0).toFixed(2)} s</span>
               </div>
             )}
+          </div>
+
+          <div className="flex flex-col gap-2 rounded-lg border border-border p-3 text-[12.5px]" data-testid="surge-fixes">
+            <h3 className={cn(h3, 'mb-0')}>Try a fix</h3>
+            <div className="flex flex-wrap gap-1.5">
+              {ev0 && ev0.kind !== 'trip' && (
+                <Button size="sm" onClick={slower} disabled={busy != null}>
+                  {ev0.kind === 'close' ? 'Close slower' : 'Slower'}
+                </Button>
+              )}
+              {ev0?.kind === 'trip' && (
+                <Button size="sm" onClick={flywheel} disabled={busy != null}>
+                  Flywheel
+                </Button>
+              )}
+            </div>
+            <div className="flex items-end gap-1.5">
+              <label className="flex flex-1 flex-col gap-0.5">
+                <span className="text-fg-soft">Air vessel at</span>
+                <input className={cn(input, 'h-7')} list="surge-nodes" value={vesselAt} onChange={(e) => setVesselAt(e.target.value)} aria-label="Air vessel node" />
+                <datalist id="surge-nodes">
+                  {junctions.slice(0, 5000).map((id) => (
+                    <option key={id} value={id} />
+                  ))}
+                </datalist>
+              </label>
+              <label className="flex w-[74px] flex-col gap-0.5">
+                <span className="text-fg-soft">{us ? 'ft³' : 'm³'}</span>
+                <input className={cn(input, 'h-7')} type="number" min={1} value={vesselSize} onChange={(e) => setVesselSize(Math.max(1, Number(e.target.value) || 1))} aria-label="Air vessel size" />
+              </label>
+              <Button size="sm" onClick={vessel} disabled={busy != null || !vesselAt}>
+                Try
+              </Button>
+            </div>
+            {fixes.length > 0 && (
+              <table className="w-full border-collapse text-[12px]">
+                <thead>
+                  <tr className="text-left text-muted">
+                    <th className="py-1 font-medium" />
+                    <th className="py-1 pl-2 text-right font-medium">Lowest</th>
+                    <th className="py-1 pl-2 text-right font-medium">Highest</th>
+                    <th className="py-1 pl-2 text-right font-medium" title={`Junctions below 0 ${pu}`}>
+                      &lt;0
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[{ label: 'As set up', sum }, ...fixSums].map((f, i) => {
+                    const ok = f.sum.below.length === 0 && f.sum.over.length === 0
+                    return (
+                      <tr
+                        key={f.label}
+                        onClick={() => setPick(i - 1)}
+                        className={cn('cursor-pointer border-t border-border hover:bg-fg/[0.04]', pick === i - 1 && 'bg-[#ff4f00]/10')}
+                        aria-selected={pick === i - 1}
+                      >
+                        <td className="py-1 pr-1">
+                          {f.label}
+                          {ok && <span className="ml-1 text-[#1e8a55]">✓</span>}
+                        </td>
+                        <td className="py-1 pl-2 text-right tabular-nums">{f.sum.lowest ? fmt(f.sum.lowest.p) : '—'}</td>
+                        <td className="py-1 pl-2 text-right tabular-nums">{f.sum.highest ? fmt(f.sum.highest.p) : '—'}</td>
+                        <td className="py-1 pl-2 text-right tabular-nums">{f.sum.below.length}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            )}
+            <p className="m-0 text-[11.5px] text-muted">
+              {fixes.length ? `Click a row to show it on the map. ✓: nothing below 0 ${pu} or over ${rating} ${pu}.` : 'Each fix re-runs the same event and lines up with this one.'}
+            </p>
           </div>
 
           {series && graphNode && (
@@ -516,14 +658,20 @@ export function SurgePanel(props: {
               <h3 className={h3}>
                 Pressure at {graphNode}, {pu}
               </h3>
-              <MiniChart t={series.t} ys={[series.p]} colors={['#ff4f00']} lines={[0, rating]} cursor={show === 'wave' ? run.res.frameTimes[frame] : null} />
-              <p className="m-0 mt-1 text-[11.5px] text-muted">Click a junction on the map to graph it. Dashed: 0 and the pipe rating.</p>
+              <MiniChart
+                t={series.t}
+                ys={baseSeries ? [baseSeries.p, series.p] : [series.p]}
+                colors={baseSeries ? ['#9ca3af', '#ff4f00'] : ['#ff4f00']}
+                lines={[0, rating]}
+                cursor={show === 'wave' ? shown.res.frameTimes[frame] : null}
+              />
+              <p className="m-0 mt-1 text-[11.5px] text-muted">Click a junction on the map to graph it. Dashed: 0 and the pipe rating.{baseSeries && ' Grey: as set up.'}</p>
             </div>
           )}
           {speedSeries && (
             <div className="rounded-lg border border-border p-3">
               <h3 className={h3}>Pump {target} speed, share of full</h3>
-              <MiniChart t={run.res.frameTimes} ys={[speedSeries]} colors={['#3b8fd0']} lines={[]} cursor={show === 'wave' ? run.res.frameTimes[frame] : null} min={0} max={1} />
+              <MiniChart t={shown.res.frameTimes} ys={[speedSeries]} colors={['#3b8fd0']} lines={[]} cursor={show === 'wave' ? shown.res.frameTimes[frame] : null} min={0} max={1} />
             </div>
           )}
 
@@ -531,9 +679,9 @@ export function SurgePanel(props: {
             <summary className="cursor-pointer">How close is this?</summary>
             <ul className="m-0 mt-1 flex flex-col gap-1 pl-4">
               <li>
-                {run.res.points.toLocaleString()} pipe points, {run.res.steps.toLocaleString()} steps of {fmtDt(run.res.dt)}.
+                {shown.res.points.toLocaleString()} pipe points, {shown.res.steps.toLocaleString()} steps of {fmtDt(shown.res.dt)}.
               </li>
-              {run.res.notes.map((n) => (
+              {shown.res.notes.map((n) => (
                 <li key={n}>{n}</li>
               ))}
               <li>Friction is steady (fitted to EPANET’s headloss), so the real wave dies away a little faster than here.</li>

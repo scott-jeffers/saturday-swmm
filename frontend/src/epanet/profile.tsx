@@ -12,6 +12,7 @@ import { fmt } from './colors'
 import { DEFAULT_LIMITS, download, profile, toCsv } from './analysis'
 import { callouts, profileEnds, profileRows, routeVia, segments } from './profileData'
 import { BAND_ROWS, type BandRow, ProfileChart, ProfileLegend } from './profileChart'
+import { surgeAlong, vapourHead, type SurgeResult } from './surge'
 import { loadKv, saveKv } from './store'
 
 export type SavedProfile = { name: string; from: string; to: string; via: string[] }
@@ -111,6 +112,8 @@ export function ProfileView(props: {
   /** Route along the flow at the time shown (else the shortest open route). */
   follow: boolean
   setFollow: (v: boolean) => void
+  /** The last surge run, drawn as an envelope along the path. */
+  surge?: { res: SurgeResult; label: string } | null
 }) {
   const { model, out, period, us, from, to, via } = props
   const stops = useMemo(() => [from, ...via, to].map((s) => s.trim()), [from, via, to])
@@ -119,6 +122,7 @@ export function ProfileView(props: {
   const points = useMemo(() => (path ? profile(model, path, out, period) : []), [model, path, out, period])
   const segs = useMemo(() => (path ? segments(model, path, out, period) : []), [model, path, out, period])
   const notes = useMemo(() => callouts(model, segs, us, out?.flowUnit), [model, segs, us, out])
+  const surge = useMemo(() => (path && props.surge ? { points: surgeAlong(model, path, props.surge.res), label: props.surge.label, vapour: vapourHead(us) } : null), [model, path, props.surge, us])
   // Open on something useful: the source to the lowest pressure over the run.
   const ends = useMemo(() => profileEnds(model, out), [model, out])
   const autoFor = useRef<EpModel | null>(null)
@@ -464,6 +468,7 @@ export function ProfileView(props: {
               timeLabel={out ? dayClock(out.time(period)) : null}
               rows={BAND_ROWS.map((b) => b[0]).filter((r) => rows.has(r))}
               hasResults={!!out}
+              surge={surge}
             />
           </div>
           <ProfileLegend hasResults={!!out} limits={limits} unit={pu} />

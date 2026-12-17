@@ -64,6 +64,7 @@ import { DesignPanel } from './designPanel'
 import { QaPanel } from './qaPanel'
 import { PumpPanel } from './pumpPanel'
 import { SurgePanel } from './surgePanel'
+import type { SurgeReport, SurgeResult } from './surge'
 import { QualityPanel } from './qualityPanel'
 import { AskPanel } from './askPanel'
 import { Running } from './eta'
@@ -220,6 +221,8 @@ export default function EpanetPage() {
   const [qaOpen, setQaOpen] = useState(false)
   const [pumpsOpen, setPumpsOpen] = useState(false)
   const [surgeOpen, setSurgeOpen] = useState(false)
+  // The surge run on show: its envelope goes on the Profile and its numbers in the Report.
+  const [surge, setSurge] = useState<{ res: SurgeResult; label: string; report: SurgeReport } | null>(null)
   const [qualityOpen, setQualityOpen] = useState(false)
   const [askOpen, setAskOpen] = useState(false)
   const [calSource, setCalSource] = useState<{ name: string; text: string; fallback: CalVar } | null>(null)
@@ -844,6 +847,7 @@ export default function EpanetPage() {
     setCrit(null)
     setOps(null)
     setSurgeOpen(false)
+    setSurge(null)
     setOverlay(null)
   }, [loaded?.text])
   // Esc cancels a link being drawn; leaving edit mode drops it.
@@ -2127,6 +2131,7 @@ export default function EpanetPage() {
                 setVia={setProfVia}
                 follow={profFollow}
                 setFollow={setProfFollow}
+                surge={surge}
                 picking={pick === 'from' || pick === 'to' ? pick : null}
                 onPick={(w) => {
                   setTraceFrom(null)
@@ -2204,6 +2209,7 @@ export default function EpanetPage() {
                   setOverlay(null)
                 }}
                 modelName={loaded.name}
+                onResult={setSurge}
               />
             ) : selected ? (
               <Inspector
@@ -2616,6 +2622,7 @@ export default function EpanetPage() {
           name={loaded.name}
           seconds={run.status === 'done' ? run.seconds : null}
           scenarios={reportScenarios}
+          surge={surge?.report ?? null}
           onPick={(s, p) => {
             setShowReport(false)
             setPeriod(p)

@@ -1138,3 +1138,72 @@ export function surgeRows(r: SurgeResult, model: EpModel): (string | number)[][]
 export function flowFromModel(q: number, out: { us: boolean; flowUnits: string }): number {
   return out.us ? q : q * (SI_TO_CMS[out.flowUnits] ?? 1)
 }
+
+/** One point of the surge envelope along a profile path: distance, highest and lowest head, ground. */
+export type EnvelopePoint = { at: number; hMax: number; hMin: number; ground: number }
+
+/**
+ * The surge envelope along a path (nodes with the link that reaches each and
+ * the distance along), using every computed point inside each pipe.
+ */
+export function surgeAlong(model: EpModel, path: { node: string; link: string | null; at: number }[], r: SurgeResult): EnvelopePoint[] {
+  const pts: EnvelopePoint[] = []
+  const nodeAt = (id: string, at: number) => {
+    const i = r.nodeIds.indexOf(id)
+    if (i < 0) return
+    const n = model.nodes.get(id)
+    if (n?.kind === 'reservoir') return
+    pts.push({ at, hMax: r.hMax[i], hMin: r.hMin[i], ground: r.elevation[i] })
+  }
+  path.forEach((step, k) => {
+    if (k > 0 && step.link) {
+      const prev = path[k - 1]
+      const p = r.pipes.get(step.link)
+      const l = model.links.get(step.link)
+      if (p && l && p.reaches > 1) {
+        const forward = l.from === prev.node
+        const n = p.reaches
+        for (let j = 1; j < n; j++) {
+          const idx = forward ? j : n - j
+          const f = j / n
+          const z = p.z0 + ((p.z1 - p.z0) * idx) / n
+          pts.push({ at: prev.at + (step.at - prev.at) * f, hMax: p.hMax[idx], hMin: p.hMin[idx], ground: z })
+        }
+      }
+    }
+    nodeAt(step.node, step.at)
+  })
+  return pts
+}
+
+/** What the Report shows for the last surge run: the event, its worst numbers and any fixes tried. */
+export type SurgeReport = { label: string; rows: [string, string][]; fixes: { head: string[]; rows: string[][] } | null }
+
+const f1 = (x: number) => (Math.abs(x) >= 100 ? x.toFixed(0) : x.toFixed(1))
+
+/** The surge section of the Report. `fixes` are other runs of the same event, labelled. */
+export function surgeReport(label: string, start: string, r: SurgeResult, sum: SurgeSummary, rating: number, fixes: { label: string; sum: SurgeSummary }[] = []): SurgeReport {
+  const u = r.us ? 'psi' : 'm'
+  const at = (x: { id: string; p: number; t: number } | null) => (x ? `${f1(x.p)} ${u} at ${x.id}, ${f1(x.t)} s` : '—')
+  const rows: [string, string][] = [
+    ['Event', label],
+    ['Starting state', start],
+    ['Lowest pressure', at(sum.lowest)],
+    ['Highest pressure', at(sum.highest)],
+    [`Junctions below 0 ${u}`, String(sum.below.length)],
+    [`Junctions over the ${rating} ${u} rating`, String(sum.over.length)],
+    ['Vapour (column separation)', r.cavities.nodes.size || r.cavities.pipes.size ? `yes: ${r.cavities.nodes.size} junctions, ${r.cavities.pipes.size} pipes` : 'no'],
+    ['Solver', `method of characteristics, ${r.points.toLocaleString()} points, ${r.steps.toLocaleString()} steps of ${fmtDt(r.dt)}`],
+  ]
+  const all = [{ label: 'As set up', sum }, ...fixes]
+  return {
+    label,
+    rows,
+    fixes: fixes.length
+      ? {
+          head: ['', `Lowest (${u})`, `Highest (${u})`, `Below 0 ${u}`, `Over ${rating} ${u}`],
+          rows: all.map((x) => [x.label, x.sum.lowest ? f1(x.sum.lowest.p) : '—', x.sum.highest ? f1(x.sum.highest.p) : '—', String(x.sum.below.length), String(x.sum.over.length)]),
+        }
+      : null,
+  }
+}
