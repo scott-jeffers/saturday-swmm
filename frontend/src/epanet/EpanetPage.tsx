@@ -46,8 +46,9 @@ import { MAX_LINK, readShare, readShareExtras, shareHash, shareHashWith, type Sh
 import { SharePanel, type ShareOptions } from './sharePanel'
 import { differenceRange, differences, inputChanges, newScenarioId, type ScenarioSet } from './scenarios'
 import { ComparePanel, CompareManyCard, ScenarioPicker, type ScenarioResult } from './scenarioPanel'
+import { ReportView } from './reportView'
 import { loadKv, loadScenarios, saveKv, saveScenarios } from './store'
-import { applyPatch, descendants, makeBase, patchOf, scenarioNumbers, updateFromParent, type TreeScenario } from './scenarioTree'
+import { applyPatch, compareRows, descendants, makeBase, patchOf, scenarioNumbers, updateFromParent, type TreeScenario } from './scenarioTree'
 import { limitsKey, type SavedLimits } from './problems'
 import { DEFAULT_LIMITS } from './analysis'
 import { FirePanel, fireScale, type FireRun } from './firePanel'
@@ -1040,6 +1041,13 @@ export default function EpanetPage() {
   // Scenario tree actions.
   const scenText = (id: string) => (scen && id === scen.active ? (loadedRef.current?.text ?? '') : (scen?.items.find((i) => i.id === id)?.text ?? ''))
   const scenLim = scenLimits ?? { low: DEFAULT_LIMITS(us).lowPressure, high: DEFAULT_LIMITS(us).highPressure }
+  const reportScenarios = (() => {
+    if (!scen || scen.items.length < 2) return null
+    const have = scen.items.map((i) => ({ name: i.name, r: scenResults.get(scenText(i.id)) })).filter((x) => x.r && x.r !== 'running' && x.r !== 'error')
+    if (have.length < 2) return null
+    const nums = have.map((x) => x.r as Exclude<ScenarioResult, 'running' | 'error'>)
+    return { names: have.map((x) => x.name), rows: compareRows(nums, { p: out?.pressureUnit ?? 'psi', v: us ? 'ft/s' : 'm/s', l: us ? 'ft' : 'm', q: out?.flowUnit ?? 'cfs' }, scenLim.low, scenLim.high) }
+  })()
   const runAll = () => {
     const l = loadedRef.current
     if (!scen || !l) return
@@ -1603,7 +1611,7 @@ export default function EpanetPage() {
               </div>
             </>
           )}
-          {loaded && rpt && (
+          {loaded && out && (
             <Button variant="ghost" onClick={() => setShowReport(true)}>
               <FileText className="h-4 w-4" /> Report
             </Button>
@@ -2350,18 +2358,23 @@ export default function EpanetPage() {
           }}
         />
       )}
-      {showReport && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6" onClick={() => setShowReport(false)}>
-          <div className="flex max-h-full w-full max-w-4xl flex-col rounded-xl border border-border bg-elevated shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center border-b border-border px-4 py-2">
-              <span className="text-[13px] font-semibold">EPANET report</span>
-              <button type="button" className="ml-auto text-muted hover:text-fg" onClick={() => setShowReport(false)} aria-label="Close report">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <pre className="m-0 overflow-auto p-4 font-mono text-[11.5px] leading-snug text-fg-soft">{rpt}</pre>
-          </div>
-        </div>
+      {showReport && loaded && out && (
+        <ReportView
+          model={loaded.model}
+          text={loaded.text}
+          out={out}
+          rpt={rpt}
+          name={loaded.name}
+          seconds={run.status === 'done' ? run.seconds : null}
+          scenarios={reportScenarios}
+          onPick={(s, p) => {
+            setShowReport(false)
+            setPeriod(p)
+            setView('map')
+            goTo(s)
+          }}
+          onClose={() => setShowReport(false)}
+        />
       )}
     </div>
   )

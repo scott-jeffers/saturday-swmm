@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: Report**
+- Report is a full run report instead of the raw engine text: a summary (lowest and highest pressure, fastest water, peak demand, each tank and pump, out of range counts, a supply and demand balance in ft³), a supply and demand chart, what happened when (tank and pump changes from the engine log), pressure and pipe tables, tanks, pumps and valves, the problems picked in Problems, a scenario compare table, and the model inputs.
+- Click any row to see that element on the map at that time. Tables has min, mean and max for every element, with CSV per table or every table as one Excel file. Engine log keeps the .rpt with a filter.
+- Print or PDF prints just the report. The Report button shows whenever there are results.
+
 **EPANET viewer: Share**
 - Share opens a panel: the link, Copy link, a QR code for short links, and an embed snippet (read only, without the top bar's tools).
 - Choose what the link opens besides the model: this view (tab, time, colours, selection, profile, map position), scenarios (each as its changes, so the link stays small), saved graphs and problem limits, and read only (Edit a copy turns editing back on).
