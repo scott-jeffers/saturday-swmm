@@ -125,3 +125,40 @@ export function profileRows(points: ProfilePoint[], segs: Segment[], pressure: (
   })
 }
 const round = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? null : Number(v.toPrecision(6)))
+
+/** Ends worth opening the Profile on: a source, a tank, and the junction with the lowest pressure over the run. */
+export type ProfileEnds = { source: string | null; tank: string | null; lowest: { id: string; v: number; period: number } | null }
+
+/**
+ * The source is the first reservoir (else the first tank). The lowest junction is
+ * the lowest pressure at any report time (not pump suction); without results, the highest junction.
+ */
+export function profileEnds(m: EpModel, out: { nodeIds: string[]; periods: number; values: (k: 'node', v: 'pressure', p: number) => ArrayLike<number> } | null): ProfileEnds {
+  let source: string | null = null
+  let tank: string | null = null
+  for (const n of m.nodes.values()) {
+    if (n.kind === 'reservoir' && !source) source = n.id
+    if (n.kind === 'tank' && !tank) tank = n.id
+  }
+  source ??= tank
+  let lowest: ProfileEnds['lowest'] = null
+  if (out) {
+    // Pump suction pressure comes from the supply level, so it is left out (as in the Report and the scenario compare).
+    const suction = new Set([...m.links.values()].filter((l) => l.kind === 'pump').map((l) => l.from))
+    const junction = out.nodeIds.map((id) => m.nodes.get(id)?.kind === 'junction' && !suction.has(id))
+    for (let p = 0; p < out.periods; p++) {
+      const v = out.values('node', 'pressure', p)
+      for (let i = 0; i < junction.length; i++) if (junction[i] && Number.isFinite(v[i]) && (!lowest || v[i] < lowest.v)) lowest = { id: out.nodeIds[i], v: v[i], period: p }
+    }
+  } else {
+    let hi = -Infinity
+    for (const n of m.nodes.values()) {
+      const e = Number(n.attrs.Elevation)
+      if (n.kind === 'junction' && Number.isFinite(e) && e > hi) {
+        hi = e
+        lowest = { id: n.id, v: NaN, period: 0 }
+      }
+    }
+  }
+  return { source, tank, lowest }
+}

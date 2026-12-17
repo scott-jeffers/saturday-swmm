@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: Profile opens on a useful path**
+- After a run, Profile opens from the source (the reservoir, else a tank) to the junction with the lowest pressure over the whole run, so there's a profile to read straight away.
+- Quick buttons beside the ends: From the source, To the tank, To the lowest pressure.
+- The profile's "lowest pressure" note skips pump suction junctions, like the Report.
+
 **SWMM: Results summary says where and when**
 - Under each summary number, the element behind it: when the flooding peaks, which manhole floods most and when, which manhole and pipe stayed surcharged longest.
 - A new "What happened when" list on the Summary tab: the first and last flooding peaks, the fastest flooding, the fullest storage, the biggest flow and the outfall peaks, in time order. Click one to see it on the map.
