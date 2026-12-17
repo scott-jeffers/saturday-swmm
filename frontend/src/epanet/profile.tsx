@@ -4,30 +4,17 @@
  * velocity and head loss under it, saved profiles, a table and exports.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Bookmark, ChevronDown, Crosshair, Download, Layers3, Plus, Repeat2, Table2, Trash2, X } from 'lucide-react'
-import { CartesianGrid, ComposedChart, Legend as ChartLegend, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Bookmark, ChevronDown, Crosshair, Download, Layers3, Plus, Repeat2, Table2, Trash2, Waves, X } from 'lucide-react'
 import { cn } from '../lib/cn'
 import type { EpModel } from './inp'
-import { clock, type EpanetOut } from './out'
+import { dayClock, type EpanetOut } from './out'
 import { fmt } from './colors'
 import { DEFAULT_LIMITS, download, profile, toCsv } from './analysis'
-import { callouts, pathVia, profileEnds, profileRows, type Segment, segments } from './profileData'
+import { callouts, profileEnds, profileRows, routeVia, segments } from './profileData'
+import { BAND_ROWS, type BandRow, ProfileChart, ProfileLegend } from './profileChart'
 import { loadKv, saveKv } from './store'
 
-const tick = { fontSize: 11, fill: 'var(--color-muted)' }
-const yFmt = (v: number) => (Math.abs(v) < 1e-4 ? '0' : String(Number(v.toPrecision(4))))
-/** The chart's plot area starts this far in (margin + Y axis) and stops this far from the right; strips line up with it. */
-const PLOT_LEFT = 68
-const PLOT_RIGHT = 16
-
 export type SavedProfile = { name: string; from: string; to: string; via: string[] }
-type Strip = 'pressure' | 'size' | 'velocity' | 'headloss'
-const STRIPS: [Strip, string][] = [
-  ['pressure', 'Pressure'],
-  ['size', 'Pipe size'],
-  ['velocity', 'Velocity'],
-  ['headloss', 'Head loss'],
-]
 
 function NodeInput({
   label,
@@ -121,13 +108,17 @@ export function ProfileView(props: {
   setVia: (v: string[]) => void
   picking: 'from' | 'to' | null
   onPick: (which: 'from' | 'to') => void
+  /** Route along the flow at the time shown (else the shortest open route). */
+  follow: boolean
+  setFollow: (v: boolean) => void
 }) {
   const { model, out, period, us, from, to, via } = props
   const stops = useMemo(() => [from, ...via, to].map((s) => s.trim()), [from, via, to])
-  const path = useMemo(() => (from && to ? pathVia(model, stops) : null), [model, stops, from, to])
+  const route = useMemo(() => (from && to ? routeVia(model, stops, out ? { out, period } : null, props.follow) : null), [model, stops, from, to, out, period, props.follow])
+  const path = route?.path ?? null
   const points = useMemo(() => (path ? profile(model, path, out, period) : []), [model, path, out, period])
   const segs = useMemo(() => (path ? segments(model, path, out, period) : []), [model, path, out, period])
-  const notes = useMemo(() => callouts(model, segs, us), [model, segs, us])
+  const notes = useMemo(() => callouts(model, segs, us, out?.flowUnit), [model, segs, us, out])
   // Open on something useful: the source to the lowest pressure over the run.
   const ends = useMemo(() => profileEnds(model, out), [model, out])
   const autoFor = useRef<EpModel | null>(null)
@@ -142,7 +133,10 @@ export function ProfileView(props: {
   }, [model, out, ends])
   const quick = 'inline-flex h-7 items-center rounded-md px-2 text-[12.5px] text-accent-soft hover:bg-accent/10 disabled:opacity-40'
   const len = us ? 'ft' : 'm'
-  const [strips, setStrips] = useState<Set<Strip>>(() => new Set(JSON.parse(localStorage.getItem('epanet-profile-strips') ?? '["pressure","size"]') as Strip[]))
+  const [rows, setRows] = useState<Set<BandRow>>(() => {
+    const raw = JSON.parse(localStorage.getItem('epanet-profile-rows') ?? 'null') as BandRow[] | null
+    return new Set(raw ?? ['pressure', 'grade', 'size', 'velocity', 'headloss'])
+  })
   const [asTable, setAsTable] = useState(false)
   const [saved, setSaved] = useState<SavedProfile[]>([])
   useEffect(() => {
@@ -156,12 +150,12 @@ export function ProfileView(props: {
     setSaved(list)
     void saveKv(`profiles:${props.name}`, list.length ? list : null)
   }
-  const toggleStrip = (s: Strip) => {
-    const n = new Set(strips)
-    if (n.has(s)) n.delete(s)
-    else n.add(s)
-    setStrips(n)
-    localStorage.setItem('epanet-profile-strips', JSON.stringify([...n]))
+  const toggleRow = (r: BandRow) => {
+    const n = new Set(rows)
+    if (n.has(r)) n.delete(r)
+    else n.add(r)
+    setRows(n)
+    localStorage.setItem('epanet-profile-rows', JSON.stringify([...n]))
   }
 
   const pressureOf = useMemo(() => {
@@ -185,18 +179,16 @@ export function ProfileView(props: {
   }, [points, pressureOf, model])
 
   const chartBox = useRef<HTMLDivElement>(null)
-  const [w, setW] = useState(800)
+  const [size, setSize] = useState({ w: 800, h: 520 })
   useLayoutEffect(() => {
     const el = chartBox.current
     if (!el) return
-    // The chart and the strips sit inside the box's 16 px padding.
-    const ro = new ResizeObserver(() => setW(el.clientWidth - 32))
+    const measure = () => setSize({ w: Math.max(320, el.clientWidth), h: Math.max(300, el.clientHeight) })
+    const ro = new ResizeObserver(measure)
     ro.observe(el)
-    setW(el.clientWidth - 32)
+    measure()
     return () => ro.disconnect()
   }, [path, asTable])
-  const total = path ? path[path.length - 1].at || 1 : 1
-  const X = (at: number) => PLOT_LEFT + (at / total) * Math.max(10, w - PLOT_LEFT - PLOT_RIGHT)
 
   const fileBase = `${props.name.replace(/\.inp$/i, '')}-profile-${from}-${to}`
   const csv = () => {
@@ -218,7 +210,7 @@ export function ProfileView(props: {
     download(`${fileBase}.csv`, toCsv([head, ...profileRows(points, segs, pressureOf)]))
   }
   const picture = async (kind: 'svg' | 'png') => {
-    const svg = composeSvg(chartBox.current)
+    const svg = composeSvg(chartBox.current, `${from} → ${to}${out ? ` · ${dayClock(out.time(period))}` : ''}`)
     if (!svg) return
     if (kind === 'svg') return download(`${fileBase}.svg`, svg.text, 'image/svg+xml')
     const img = new Image()
@@ -241,8 +233,12 @@ export function ProfileView(props: {
   }
 
   const limits = DEFAULT_LIMITS(us)
-  const pColor = (v: number | null) => (v == null ? '#94a3b8' : v < 0 ? '#dc2626' : v < limits.lowPressure ? '#f97316' : v > limits.highPressure ? '#7c3aed' : '#16a34a')
-  const kindColor = (s: Segment) => (s.kind === 'pump' ? '#ea580c' : s.kind === 'valve' ? '#16a34a' : '#94a3b8')
+  const pu = out?.pressureUnit ?? (us ? 'psi' : 'm')
+  // Junctions only, and not pump suction: its pressure comes from the supply level.
+  const suction = new Set([...model.links.values()].filter((l) => l.kind === 'pump').map((l) => l.from))
+  const served = points.filter((pt) => model.nodes.get(pt.node)?.kind === 'junction' && !suction.has(pt.node))
+  const over = served.filter((pt) => (pressureOf(pt.node) ?? -Infinity) > limits.highPressure).length
+  const under = served.filter((pt) => (pressureOf(pt.node) ?? Infinity) < limits.lowPressure).length
 
   return (
     <div className="absolute inset-0 flex flex-col bg-surface" data-testid="epanet-profile">
@@ -280,11 +276,22 @@ export function ProfileView(props: {
           <Plus className="h-3.5 w-3.5" /> Via a node
         </button>
         <span className="mx-0.5 h-5 w-px bg-border" />
+        <button
+          type="button"
+          aria-pressed={props.follow}
+          disabled={!out}
+          onClick={() => props.setFollow(!props.follow)}
+          title={props.follow ? 'The route follows the water at the time shown, through open pipes only. Click for the shortest open route.' : 'Route along the flow at the time shown'}
+          className={cn('inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12.5px] disabled:opacity-45', props.follow && out ? 'border-accent/50 bg-accent/10 font-medium text-accent' : 'border-border-strong text-fg-soft hover:bg-fg/5')}
+        >
+          <Waves className="h-3.5 w-3.5" /> Follow the flow
+        </button>
+        <span className="text-[12px] text-muted">Ends:</span>
         <button type="button" className={quick} disabled={!ends.source || ends.source === from} onClick={() => ends.source && props.setFrom(ends.source)} title={ends.source ? `Start at ${ends.source}` : 'No reservoir or tank'}>
-          From the source
+          Source
         </button>
         <button type="button" className={quick} disabled={!ends.tank || ends.tank === to} onClick={() => ends.tank && props.setTo(ends.tank)} title={ends.tank ? `End at tank ${ends.tank}` : 'No tank'}>
-          To the tank
+          Tank
         </button>
         <button
           type="button"
@@ -293,9 +300,9 @@ export function ProfileView(props: {
           onClick={() => ends.lowest && props.setTo(ends.lowest.id)}
           title={ends.lowest ? (Number.isFinite(ends.lowest.v) ? `End at ${ends.lowest.id}: ${fmt(ends.lowest.v)} ${out?.pressureUnit ?? ''} at its lowest` : `End at ${ends.lowest.id}, the highest junction`) : ''}
         >
-          To the lowest pressure
+          Lowest pressure
         </button>
-        <Menu label="Saved profiles" icon={<Bookmark className="h-3.5 w-3.5" />} testId="epanet-profile-saved">
+        <Menu label="Saved" icon={<Bookmark className="h-3.5 w-3.5" />} testId="epanet-profile-saved">
           {(close) => (
             <>
               <button
@@ -334,11 +341,11 @@ export function ProfileView(props: {
             </>
           )}
         </Menu>
-        <Menu label="Strips" icon={<Layers3 className="h-3.5 w-3.5" />}>
+        <Menu label="Rows" icon={<Layers3 className="h-3.5 w-3.5" />}>
           {() =>
-            STRIPS.map(([s, label]) => (
-              <label key={s} className={cn(item, 'cursor-pointer')}>
-                <input type="checkbox" checked={strips.has(s)} onChange={() => toggleStrip(s)} /> {label}
+            BAND_ROWS.map(([r, label]) => (
+              <label key={r} className={cn(item, 'cursor-pointer')}>
+                <input type="checkbox" checked={rows.has(r)} onChange={() => toggleRow(r)} /> {label}
               </label>
             ))
           }
@@ -382,13 +389,6 @@ export function ProfileView(props: {
         >
           <Table2 className="h-3.5 w-3.5" /> Table
         </button>
-        {path && (
-          <span className="ml-auto text-[12px] text-muted">
-            {path.length - 1} links, {fmt(path[path.length - 1].at)} {len}
-            {lowest && ` · lowest pressure ${fmt(lowest.v)} ${out?.pressureUnit ?? ''} at ${lowest.id}`}
-            {out && ` · at ${clock(out.time(period))} h`}
-          </span>
-        )}
       </div>
       {!from || !to ? (
         <div className="flex flex-1 items-center justify-center p-8 text-center text-[13px] text-muted">
@@ -436,153 +436,52 @@ export function ProfileView(props: {
           </table>
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col p-4" ref={chartBox}>
-          <div className="min-h-0 flex-1" data-testid="epanet-profile-chart">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={points} margin={{ top: 8, right: PLOT_RIGHT, bottom: 18, left: 8 }}>
-                <CartesianGrid stroke="var(--color-border)" strokeDasharray="3 3" />
-                <XAxis
-                  dataKey="at"
-                  type="number"
-                  domain={[0, 'dataMax']}
-                  tick={tick}
-                  tickFormatter={yFmt}
-                  label={{ value: `Distance along the path (${len})`, position: 'insideBottom', offset: -10, fontSize: 11, fill: 'var(--color-muted)' }}
-                />
-                <YAxis
-                  tick={tick}
-                  tickFormatter={yFmt}
-                  width={60}
-                  domain={['auto', 'auto']}
-                  label={{ value: `Elevation (${len})`, angle: -90, position: 'insideLeft', fontSize: 11, fill: 'var(--color-muted)' }}
-                />
-                <Tooltip
-                  formatter={(v, name) => [`${fmt(Number(v))} ${len}`, name]}
-                  labelFormatter={(_, pl) => {
-                    const pt = pl?.[0]?.payload as { node: string; at: number } | undefined
-                    if (!pt) return ''
-                    const pr = pressureOf(pt.node)
-                    return `Node ${pt.node} · ${fmt(pt.at)} ${len}${pr != null ? ` · ${fmt(pr)} ${out?.pressureUnit ?? ''}` : ''}`
-                  }}
-                  contentStyle={{ fontSize: 12 }}
-                />
-                <ChartLegend wrapperStyle={{ fontSize: 12 }} verticalAlign="top" height={26} />
-                {notes.map((n, i) => (
-                  <ReferenceLine
-                    key={i}
-                    x={n.at}
-                    stroke={n.kind === 'pump' ? '#ea580c' : '#16a34a'}
-                    strokeDasharray="3 3"
-                    label={{
-                      value: n.text,
-                      position: `inside${i % 2 ? 'Bottom' : 'Top'}${n.at < total / 2 ? 'Left' : 'Right'}` as 'insideTopLeft',
-                      fontSize: 11.5,
-                      fill: n.kind === 'pump' ? '#c2410c' : '#15803d',
-                    }}
-                  />
-                ))}
-                <Line name="Ground" dataKey="ground" type="linear" stroke="#8b6b4a" strokeWidth={2} dot={false} isAnimationActive={false} />
-                {out && <Line name="Highest grade over the run" dataKey="maxHead" type="linear" stroke="#94a3b8" strokeDasharray="5 4" strokeWidth={1.5} dot={false} isAnimationActive={false} />}
-                {out && <Line name="Lowest grade over the run" dataKey="minHead" type="linear" stroke="#64748b" strokeDasharray="2 3" strokeWidth={1.5} dot={false} isAnimationActive={false} />}
-                {out && <Line name="Hydraulic grade now" dataKey="head" type="linear" stroke="var(--color-accent)" strokeWidth={2.5} dot={{ r: 2.5 }} isAnimationActive={false} />}
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-          {[...strips].length > 0 && (
-            <div className="mt-1 border-t border-border" data-testid="epanet-profile-strips">
-              {STRIPS.filter(([s]) => strips.has(s)).map(([s, label]) => (
-                <StripRow key={s} id={s} label={s === 'pressure' && out ? `${label} at ${clock(out.time(period))} h` : label} w={w}>
-                  {s === 'pressure' &&
-                    points.map((pt) => {
-                      const v = pressureOf(pt.node)
-                      return <rect key={pt.node} x={X(pt.at) - 3} y={v == null ? 20 : 4} width={6} height={v == null ? 6 : 22} rx={1.5} fill={pColor(v)} />
-                    })}
-                  {s === 'size' &&
-                    segs.map((sg) => {
-                      const d = sg.diameter ?? 0
-                      const max = Math.max(1, ...segs.map((x) => x.diameter ?? 0))
-                      const h = sg.kind === 'pipe' ? Math.max(2, (d / max) * 20) : 20
-                      return (
-                        <g key={sg.link}>
-                          <rect x={X(sg.x0)} y={15 - h / 2} width={Math.max(1, X(sg.x1) - X(sg.x0))} height={h} fill={kindColor(sg)} opacity={0.9} />
-                          {X(sg.x1) - X(sg.x0) > 44 && sg.kind === 'pipe' && (
-                            <text x={(X(sg.x0) + X(sg.x1)) / 2} y={36} fontSize={10.5} textAnchor="middle" fill="var(--color-muted)">
-                              {Number(d.toPrecision(4))} {us ? 'in' : 'mm'}
-                            </text>
-                          )}
-                        </g>
-                      )
-                    })}
-                  {(s === 'velocity' || s === 'headloss') &&
-                    (() => {
-                      const vals = segs.map((sg) => (s === 'velocity' ? sg.velocity : sg.kind === 'pipe' ? sg.headloss : null) ?? 0)
-                      const max = Math.max(1e-9, ...vals)
-                      return segs.map((sg, i) => {
-                        const h = (vals[i] / max) * 26
-                        const hot = s === 'velocity' ? vals[i] > limits.highVelocity : vals[i] > (us ? 10 : 10)
-                        return <rect key={sg.link} x={X(sg.x0)} y={30 - h} width={Math.max(1, X(sg.x1) - X(sg.x0))} height={h} fill={hot ? '#0369a1' : '#7dd3fc'} />
-                      })
-                    })()}
-                </StripRow>
-              ))}
-              <div className="flex flex-wrap items-center gap-3 pl-[68px] pt-1 text-[11.5px] text-fg-muted">
-                {strips.has('pressure') && (
-                  <>
-                    <Key c="#16a34a" t={`${limits.lowPressure} to ${limits.highPressure} ${us ? 'psi' : 'm'}`} />
-                    <Key c="#f97316" t={`under ${limits.lowPressure}`} />
-                    <Key c="#7c3aed" t={`over ${limits.highPressure}`} />
-                  </>
-                )}
-                {strips.has('size') && segs.some((x) => x.kind === 'pump') && <Key c="#ea580c" t="pump" />}
-                {strips.has('size') && segs.some((x) => x.kind === 'valve') && <Key c="#16a34a" t="valve" />}
-                {strips.has('velocity') && <Key c="#0369a1" t={`velocity over ${limits.highVelocity} ${us ? 'ft/s' : 'm/s'}`} />}
-                {strips.has('headloss') && <Key c="#0369a1" t={`head loss over 10 ${us ? 'ft/1000 ft' : 'm/km'}`} />}
-                <span className="ml-auto">Right-click a node on the map: Profile from here.</span>
-              </div>
+        <div className="flex min-h-0 flex-1 flex-col p-3">
+          {path && (
+            <div className="mb-2 truncate px-1 text-[12.5px] text-muted" data-testid="epanet-profile-summary">
+              <b className="font-semibold text-fg">{from} → {to}</b>{' · '}
+              {path.length - 1} links, {fmt(path[path.length - 1].at)} {len}
+              {route?.mode === 'flow' && out && ` · follows the flow at ${dayClock(out.time(period))}`}
+              {route?.mode === 'open' && (props.follow ? ' · no route follows the flow now, so the shortest open route' : ' · shortest open route')}
+              {route?.mode === 'any' && out && ' · runs through a closed link'}
+              {lowest && ` · lowest ${fmt(lowest.v)} ${pu} at ${lowest.id}`}
+              {over > 0 && ` · ${over} over ${limits.highPressure}`}
+              {under > 0 && ` · ${under} under ${limits.lowPressure}`}
             </div>
           )}
+          <div className="min-h-0 flex-1 rounded-lg border border-border bg-elevated" ref={chartBox}>
+            <ProfileChart
+              model={model}
+              points={points}
+              segs={segs}
+              notes={notes}
+              pressure={pressureOf}
+              width={size.w}
+              height={size.h}
+              us={us}
+              pressureUnit={pu}
+              limits={limits}
+              timeLabel={out ? dayClock(out.time(period)) : null}
+              rows={BAND_ROWS.map((b) => b[0]).filter((r) => rows.has(r))}
+              hasResults={!!out}
+            />
+          </div>
+          <ProfileLegend hasResults={!!out} limits={limits} unit={pu} />
         </div>
       )}
     </div>
   )
 }
 
-function StripRow({ id, label, w, children }: { id: string; label: string; w: number; children: React.ReactNode }) {
-  return (
-    <div className="relative h-11 border-b border-border/60">
-      <span className="absolute left-0 top-1 w-[64px] text-[11px] leading-tight text-fg-soft">{label}</span>
-      <svg width={w} height={42} className="block" data-strip={id} data-label={label}>
-        {children}
-      </svg>
-    </div>
-  )
-}
-
-function Key({ c, t }: { c: string; t: string }) {
-  return (
-    <span className="inline-flex items-center gap-1">
-      <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: c }} />
-      {t}
-    </span>
-  )
-}
-
-/** The chart and its strips as one SVG, with the theme's colours filled in. */
-function composeSvg(box: HTMLElement | null): { text: string; w: number; h: number } | null {
-  const chart = box?.querySelector('[data-testid="epanet-profile-chart"] .recharts-wrapper > svg.recharts-surface') as SVGSVGElement | null
-  if (!box || !chart) return null
+/** The drawing as one SVG with a title, the theme's colours filled in. */
+function composeSvg(box: HTMLElement | null, title: string): { text: string; w: number; h: number } | null {
+  const chart = box?.querySelector('svg[data-testid="epanet-profile-chart"]') as SVGSVGElement | null
+  if (!chart) return null
   const css = getComputedStyle(document.documentElement)
-  const resolve = (s: string) => s.replace(/var\((--[\w-]+)\)/g, (_, v: string) => css.getPropertyValue(v).trim() || '#64748b')
-  const cw = chart.width.baseVal.value
-  const ch = chart.height.baseVal.value
-  const parts: string[] = [`<g transform="translate(0,24)">${chart.innerHTML}</g>`]
-  let y = ch + 24
-  for (const s of box.querySelectorAll<SVGSVGElement>('svg[data-strip]')) {
-    parts.push(`<text x="4" y="${y + 14}" font-size="11" fill="#475569">${escapeXml((s.dataset.label ?? '').replace(/ at .*/, ''))}</text><g transform="translate(0,${y})">${s.innerHTML}</g>`)
-    y += 44
-  }
-  const legend = [...box.querySelectorAll('.recharts-legend-item-text')].map((e) => e.textContent).join('  ·  ')
-  const text = `<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${y + 8}" font-family="Inter, system-ui, sans-serif"><rect width="100%" height="100%" fill="#ffffff"/><text x="${cw / 2}" y="16" font-size="12" text-anchor="middle" fill="#334155">${escapeXml(legend)}</text>${resolve(parts.join(''))}</svg>`
-  return { text, w: cw, h: y + 8 }
+  const resolve = (s: string) => s.replace(/var\((--[\w-]+)(?:,\s*([^)]+))?\)/g, (_, v: string, d?: string) => css.getPropertyValue(v).trim() || d?.trim() || '#64748b')
+  const w = chart.width.baseVal.value
+  const h = chart.height.baseVal.value
+  const text = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h + 30}" font-family="Inter, system-ui, sans-serif"><rect width="100%" height="100%" fill="#ffffff"/><text x="16" y="20" font-size="14" font-weight="600" fill="#16202a">${escapeXml(title)}</text><g transform="translate(0,30)">${resolve(chart.innerHTML)}</g></svg>`
+  return { text, w, h: h + 30 }
 }
 const escapeXml = (s: string) => s.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]!)

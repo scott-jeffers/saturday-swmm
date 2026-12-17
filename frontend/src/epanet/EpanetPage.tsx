@@ -18,7 +18,8 @@ import { findCrs, looksLikeLngLat, transformFor, type Placement, type ToLngLat, 
 import { EpanetMap, KIND_COLOR, type MapContext, type ExtraLayer, type Basemap, type Focus, type Highlight, type Kind, type MapTool, type Selection } from './EpanetMap'
 import { fmt, RAMP, type Coloring } from './colors'
 import { KIND_NAME, qualityLabel, TO_CFS, VAR_LABEL } from './labels'
-import { download, shortestPath, traceDownstream } from './analysis'
+import { download, traceDownstream } from './analysis'
+import { routeVia } from './profileData'
 import { FindBox, LayersPanel, measureText, ToolsMenu, ToolStrip, type ToolAction } from './mapPanels'
 import { AddLayerDialog, ExtraLayersList, MapButtons, PlaceBox, startRecording } from './mapExtras'
 import type { Map as MapLibreMap } from 'maplibre-gl'
@@ -152,6 +153,11 @@ export default function EpanetPage() {
   const [profFrom, setProfFrom] = useState('')
   const [profTo, setProfTo] = useState('')
   const [profVia, setProfVia] = useState<string[]>([])
+  const [profFollow, setProfFollowState] = useState(() => localStorage.getItem('epanet-profile-follow') !== '0')
+  const setProfFollow = (v: boolean) => {
+    setProfFollowState(v)
+    localStorage.setItem('epanet-profile-follow', v ? '1' : '0')
+  }
   const [traceFrom, setTraceFrom] = useState<string | null>(null)
   const [pinned, setPinned] = useState<NonNullable<Selection>[]>([])
   const [printOpen, setPrintOpen] = useState(false)
@@ -1267,7 +1273,10 @@ export default function EpanetPage() {
   const linkOpts: [LinkVar | 'none', string][] = [['none', 'Type'], ...COLOUR_LINK.filter((v) => v !== 'quality' || hasQuality).map((v) => [v, v === 'quality' ? qualityLabel(out) : VAR_LABEL[v]] as [LinkVar, string])]
 
   // Tools: the profile path and a downstream trace are drawn over the network.
-  const profilePath = useMemo(() => (loaded && profFrom && profTo ? shortestPath(loaded.model, profFrom, profTo) : null), [loaded, profFrom, profTo])
+  const profilePath = useMemo(
+    () => (loaded && profFrom && profTo ? (routeVia(loaded.model, [profFrom, ...profVia, profTo], out ? { out, period: p } : null, profFollow)?.path ?? null) : null),
+    [loaded, profFrom, profTo, profVia, out, p, profFollow],
+  )
   const trace = useMemo(() => (loaded && out && traceFrom ? traceDownstream(loaded.model, out, p, traceFrom) : null), [loaded, out, p, traceFrom])
   const highlight = useMemo<Highlight>(() => {
     if (overlay?.outline) return overlay.outline
@@ -1997,6 +2006,8 @@ export default function EpanetPage() {
                 setTo={setProfTo}
                 via={profVia}
                 setVia={setProfVia}
+                follow={profFollow}
+                setFollow={setProfFollow}
                 picking={pick === 'from' || pick === 'to' ? pick : null}
                 onPick={(w) => {
                   setTraceFrom(null)
