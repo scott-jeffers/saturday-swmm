@@ -27,3 +27,12 @@ describe('symbology', () => {
     expect(samplePalette(['#000000', '#ffffff'], 2, true)).toEqual(['#ffffff', '#000000'])
   })
 })
+
+describe('palettes', () => {
+  it('have unique ids and #rrggbb stops', async () => {
+    const { PALETTES } = await import('./symbology')
+    expect(new Set(PALETTES.map((p) => p.id)).size).toBe(PALETTES.length)
+    for (const p of PALETTES) for (const c of p.colors) expect(c).toMatch(/^#[0-9a-f]{6}$/)
+    expect(PALETTES.length).toBeGreaterThanOrEqual(30)
+  })
+})

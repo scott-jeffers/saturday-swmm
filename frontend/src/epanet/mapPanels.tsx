@@ -4,18 +4,20 @@
  * nothing here depends on SWMM's layer or project state.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, CircleDot, Lasso, Flame, Gauge, Target, ShieldAlert, Upload, Route, Layers, MapPin, Video, PanelLeftClose, Printer, Ruler, Search, Spline, SquareDashed, Waypoints, X, Users, Droplets, TrendingUp, ListChecks, Zap, Beaker, MessageCircleQuestion } from 'lucide-react'
+import { ChevronDown, CircleDot, Eye, EyeOff, Paintbrush, RotateCcw, Table2, MousePointerClick, Palette, Lasso, Flame, Gauge, Target, ShieldAlert, Upload, Route, Layers, MapPin, Video, PanelLeftClose, Printer, Ruler, Search, Spline, SquareDashed, Waypoints, X, Users, Droplets, TrendingUp, ListChecks, Zap, Beaker, MessageCircleQuestion } from 'lucide-react'
 import { cn } from '../lib/cn'
 import { CrsSearch } from '../components/ui/CrsSearch'
 import type { EpModel } from './inp'
 import { nodeCounts } from './inp'
 import type { LinkVar, NodeVar } from './out'
 import type { Placement } from './geo'
-import { BASEMAPS, KIND_COLOR, LINK_KINDS, NODE_KINDS, type Basemap, type Kind, type MapTool } from './EpanetMap'
+import { BASEMAPS, KIND_COLOR, kindColor, LINK_KINDS, NODE_KINDS, type Basemap, type Kind, type KindStyle, type KindStyles, type MapTool } from './EpanetMap'
+import { MapContextMenu, type MenuItem } from '../components/map/MapContextMenu'
 import { KIND_PLURAL } from './labels'
 import { areaText, distanceText } from './labels'
 import type { MeasureResult } from '../components/map/MeasureTool'
-import { defaultGraduated, GRAD_METHODS, GRAD_PALETTES, rampCss, type Graduated, type GradMethod } from '../lib/graduated'
+import { defaultGraduated, GRAD_METHODS, rampCss, type Graduated, type GradMethod } from '../lib/graduated'
+import { RampPicker } from '../components/map/GraduatedEditor'
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -86,8 +88,48 @@ export function LayersPanel(props: {
   setLinkGrad: (g: Graduated | null) => void
   /** The added layers (web services and GIS files). */
   added: React.ReactNode
+  /** Each kind's colour, size and opacity (right-click a layer, or its brush). */
+  kindStyle: KindStyles
+  setKindStyle: (k: Kind, s: KindStyle | null) => void
+  /** Select every element of a kind (and zoom to them). */
+  onSelectKind?: (k: Kind) => void
+  /** Show a kind in the Table. */
+  onTableKind?: (k: Kind) => void
   onClose: () => void
 }) {
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
+  const [styling, setStyling] = useState<Kind | null>(null)
+  const [rampOpen, setRampOpen] = useState<{ which: 'node' | 'link'; seq: number } | null>(null)
+  const ic = 'h-3.5 w-3.5'
+  const menuAt = (e: React.MouseEvent, items: MenuItem[]) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setMenu({ x: e.clientX, y: e.clientY, items })
+  }
+  const kindMenu = (e: React.MouseEvent, k: Kind) =>
+    menuAt(e, [
+      { kind: 'header', label: KIND_PLURAL[k] },
+      { label: props.visible[k] ? 'Hide' : 'Show', icon: props.visible[k] ? <EyeOff className={ic} /> : <Eye className={ic} />, onSelect: () => props.setVisible(k, !props.visible[k]) },
+      { label: 'Style: colour, size, opacity…', icon: <Paintbrush className={ic} />, onSelect: () => setStyling(k) },
+      ...(props.kindStyle[k] ? [{ label: 'Reset the style', icon: <RotateCcw className={ic} />, onSelect: () => props.setKindStyle(k, null) }] : []),
+      { kind: 'separator' },
+      ...(props.onSelectKind ? [{ label: `Select all ${KIND_PLURAL[k].toLowerCase()}`, icon: <MousePointerClick className={ic} />, disabled: !counts[k], onSelect: () => props.onSelectKind?.(k) }] : []),
+      ...(props.onTableKind ? [{ label: 'Show in the Table', icon: <Table2 className={ic} />, disabled: !counts[k], onSelect: () => props.onTableKind?.(k) }] : []),
+    ])
+  const colourMenu = (e: React.MouseEvent, which: 'node' | 'link') => {
+    const grad = which === 'node' ? props.nodeGrad : props.linkGrad
+    const setGrad = which === 'node' ? props.setNodeGrad : props.setLinkGrad
+    const v = which === 'node' ? props.nodeVar : props.linkVar
+    menuAt(e, [
+      { kind: 'header', label: which === 'node' ? 'Node colours' : 'Link colours' },
+      { label: 'Ramp and classes…', icon: <Palette className={ic} />, disabled: v === 'none', onSelect: () => {
+        if (!grad) setGrad(DEFAULT_GRAD)
+        setRampOpen({ which, seq: Date.now() })
+      } },
+      ...(grad ? [{ label: 'Back to the standard ramp', icon: <RotateCcw className={ic} />, onSelect: () => setGrad(null) }] : []),
+      ...(v !== 'none' ? [{ label: 'Colour by type instead', icon: <Paintbrush className={ic} />, onSelect: () => (which === 'node' ? props.setNodeVar('none') : props.setLinkVar('none')) }] : []),
+    ])
+  }
   const counts = useMemo(() => nodeCounts(props.model), [props.model])
   const crsText = props.placement.kind === 'epsg' ? props.placement.code : props.placement.kind === 'lnglat' ? 'EPSG:4326' : 'local'
   const [crs, setCrsText] = useState(crsText)
@@ -104,10 +146,20 @@ export function LayersPanel(props: {
       </div>
       <Section title="EPANET model">
         {[...NODE_KINDS, ...LINK_KINDS].map((k) => (
-          <Check key={k} checked={props.visible[k]} onChange={(v) => props.setVisible(k, v)} hint={String(counts[k])}>
-            {k === 'pipe' ? <span className="h-[3px] w-3 rounded" style={{ background: KIND_COLOR[k] }} /> : <span className="h-2.5 w-2.5 rounded-full" style={{ background: KIND_COLOR[k] }} />}
-            {KIND_PLURAL[k]}
-          </Check>
+          <div key={k} className="group flex flex-col gap-1" onContextMenu={(e) => kindMenu(e, k)} title="Right-click for style and options">
+            <div className="flex items-center gap-1">
+              <div className="min-w-0 flex-1">
+                <Check checked={props.visible[k]} onChange={(v) => props.setVisible(k, v)} hint={String(counts[k])}>
+                  {k === 'pipe' ? <span className="h-[3px] w-3 rounded" style={{ background: kindColor(k, props.kindStyle) }} /> : <span className="h-2.5 w-2.5 rounded-full" style={{ background: kindColor(k, props.kindStyle) }} />}
+                  {KIND_PLURAL[k]}
+                </Check>
+              </div>
+              <button type="button" onClick={() => setStyling(styling === k ? null : k)} className={cn('rounded p-0.5 text-muted hover:text-fg', styling === k ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100')} aria-label={`Style ${KIND_PLURAL[k].toLowerCase()}`} title="Style">
+                <Paintbrush className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            {styling === k && <KindStyleEditor kind={k} value={props.kindStyle[k] ?? {}} onChange={(st) => props.setKindStyle(k, st)} onClose={() => setStyling(null)} />}
+          </div>
         ))}
         <Check checked={props.labels} onChange={props.setLabels} hint="zoomed in">
           IDs as labels
@@ -115,10 +167,22 @@ export function LayersPanel(props: {
       </Section>
       {props.hasResults && (
         <Section title="Colour by">
-          <Select label="Nodes" value={props.nodeVar} options={props.nodeOpts} onChange={props.setNodeVar} />
-          <Select label="Links" value={props.linkVar} options={props.linkOpts} onChange={props.setLinkVar} />
-          {props.nodeVar !== 'none' && <ColourStyle what="Node colours" value={props.nodeGrad} onChange={props.setNodeGrad} />}
-          {props.linkVar !== 'none' && <ColourStyle what="Link colours" value={props.linkGrad} onChange={props.setLinkGrad} />}
+          <div onContextMenu={(e) => colourMenu(e, 'node')}>
+            <Select label="Nodes" value={props.nodeVar} options={props.nodeOpts} onChange={props.setNodeVar} />
+          </div>
+          <div onContextMenu={(e) => colourMenu(e, 'link')}>
+            <Select label="Links" value={props.linkVar} options={props.linkOpts} onChange={props.setLinkVar} />
+          </div>
+          {props.nodeVar !== 'none' && (
+            <div onContextMenu={(e) => colourMenu(e, 'node')}>
+              <ColourStyle what="Node colours" value={props.nodeGrad} onChange={props.setNodeGrad} openSeq={rampOpen?.which === 'node' ? rampOpen.seq : 0} />
+            </div>
+          )}
+          {props.linkVar !== 'none' && (
+            <div onContextMenu={(e) => colourMenu(e, 'link')}>
+              <ColourStyle what="Link colours" value={props.linkGrad} onChange={props.setLinkGrad} openSeq={rampOpen?.which === 'link' ? rampOpen.seq : 0} />
+            </div>
+          )}
           <Check checked={props.flowArrows} onChange={props.setFlowArrows} hint="animated">
             Flow arrows
           </Check>
@@ -169,9 +233,56 @@ export function LayersPanel(props: {
           {props.placement.kind === 'lnglat' ? 'Longitude/latitude.' : props.placement.kind === 'epsg' ? `Projected, ${props.placement.code}.` : 'A local plan, not placed on the earth.'} Type a code, name or zone (2272, UTM 18N, Pennsylvania South ft) to place it.
         </p>
       </Section>
+      <p className="m-0 px-3 py-2 text-[11px] leading-snug text-muted">Right-click a layer to change its style.</p>
+      {menu && <MapContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </aside>
   )
 }
+
+const SIZE_STEPS = [0.5, 0.75, 1, 1.5, 2, 3]
+
+/** A kind's colour, size and opacity: right-click a layer in the Layers panel, or its brush. */
+function KindStyleEditor({ kind, value, onChange, onClose }: { kind: Kind; value: KindStyle; onChange: (s: KindStyle | null) => void; onClose: () => void }) {
+  const set = (p: KindStyle) => onChange({ ...value, ...p })
+  const isLink = (LINK_KINDS as readonly string[]).includes(kind)
+  const size = value.size ?? 1
+  const row = 'flex items-center gap-2'
+  const lab = 'w-14 shrink-0 text-fg-soft'
+  return (
+    <div className="ml-5 flex flex-col gap-1.5 rounded-md border border-border p-2 text-[11.5px]" aria-label={`${KIND_PLURAL[kind]} style`}>
+      <label className={row}>
+        <span className={lab}>Colour</span>
+        <input type="color" value={kindColor(kind, { [kind]: value })} onChange={(e) => set({ color: e.target.value })} className="h-6 w-10 cursor-pointer rounded border border-border-strong bg-transparent p-0" aria-label={`${KIND_PLURAL[kind]} colour`} />
+      </label>
+      <div className="flex flex-wrap gap-1 pl-16">
+        {SWATCHES.map((c) => (
+          <button key={c} type="button" onClick={() => set({ color: c })} className="h-3.5 w-3.5 rounded-full ring-1 ring-black/15" style={{ background: c }} aria-label={`Colour ${c}`} title={c} />
+        ))}
+      </div>
+      <label className={row}>
+        <span className={lab}>{isLink ? 'Width' : 'Size'}</span>
+        <input type="range" min={0} max={SIZE_STEPS.length - 1} step={1} value={Math.max(0, SIZE_STEPS.indexOf(SIZE_STEPS.reduce((a, b) => (Math.abs(b - size) < Math.abs(a - size) ? b : a))))} onChange={(e) => set({ size: SIZE_STEPS[Number(e.target.value)] })} className="min-w-0 flex-1 accent-[var(--color-accent)]" aria-label={`${KIND_PLURAL[kind]} ${isLink ? 'width' : 'size'}`} />
+        <span className="w-8 text-right tabular-nums">×{size}</span>
+      </label>
+      <label className={row}>
+        <span className={lab}>Opacity</span>
+        <input type="range" min={0.1} max={1} step={0.05} value={value.opacity ?? 1} onChange={(e) => set({ opacity: Number(e.target.value) })} className="min-w-0 flex-1 accent-[var(--color-accent)]" aria-label={`${KIND_PLURAL[kind]} opacity`} />
+        <span className="w-8 text-right tabular-nums">{Math.round((value.opacity ?? 1) * 100)}%</span>
+      </label>
+      <p className="m-0 text-[10.5px] leading-snug text-muted">While the map is coloured by a result, the ramp sets the colour; size and opacity still apply.</p>
+      <div className="flex justify-between">
+        <button type="button" className="text-muted hover:text-fg" onClick={() => onChange(null)}>
+          Reset
+        </button>
+        <button type="button" className="font-medium text-accent hover:underline" onClick={onClose}>
+          Done
+        </button>
+      </div>
+    </div>
+  )
+}
+
+const SWATCHES = ['#2563eb', '#0891b2', '#16a34a', '#ea580c', '#dc2626', '#7c3aed', '#64748b', '#111827']
 
 const LOCAL_CRS = [{ code: 'local', name: 'Local plan, not placed on the earth', area: 'Shown on a plain grid' }]
 
@@ -365,8 +476,11 @@ export function measureText(tool: MapTool, r: MeasureResult | null, us: boolean)
  * How results colour the map: the standard ramp, or a palette with classes
  * (natural breaks, quantile…) or a smooth gradient, like the SWMM layer editor.
  */
-function ColourStyle({ what, value, onChange }: { what: string; value: Graduated | null; onChange: (g: Graduated | null) => void }) {
+function ColourStyle({ what, value, onChange, openSeq = 0 }: { what: string; value: Graduated | null; onChange: (g: Graduated | null) => void; openSeq?: number }) {
   const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (openSeq) setOpen(true)
+  }, [openSeq])
   const g = value ?? DEFAULT_GRAD
   const set = (patch: Partial<Graduated>) => onChange({ ...g, ...patch })
   return (
@@ -384,20 +498,10 @@ function ColourStyle({ what, value, onChange }: { what: string; value: Graduated
           </label>
           {value && (
             <>
-              <label className="flex items-center gap-2">
+              <div className="flex items-center gap-2">
                 <span className="w-14 shrink-0 text-fg-soft">Ramp</span>
-                <select value={g.palette} onChange={(e) => set({ palette: e.target.value })} className="h-7 min-w-0 flex-1 rounded-md border border-border-strong bg-elevated px-1 text-[12px]" aria-label={`${what}: ramp`}>
-                  {GRAD_PALETTES.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={Boolean(g.reverse)} onChange={(e) => set({ reverse: e.target.checked })} className="h-3.5 w-3.5 accent-[var(--color-accent)]" />
-                Reverse
-              </label>
+                <RampPicker palette={g.palette} reverse={g.reverse} onChange={set} label={`${what}: ramp`} />
+              </div>
               <div className="flex rounded-md bg-fg/[0.05] p-0.5" role="radiogroup" aria-label={`${what}: style`}>
                 {(['classes', 'continuous'] as const).map((m) => (
                   <button key={m} type="button" role="radio" aria-checked={g.mode === m} onClick={() => set({ mode: m })} className={cn('flex-1 rounded px-2 py-0.5 text-[11.5px]', g.mode === m ? 'bg-elevated font-medium shadow-sm' : 'text-muted')}>
