@@ -5,6 +5,36 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: Edit**
+- Select many (drag a loop with Area, Shift or Ctrl click, or Edit together from the selection bar) and the panel edits them all: type a value to set it on every one, or +10, -5, *1.1, +10% to change each one's own. Mixed fields show their range. Tabs split a mixed selection by type.
+- Lengths from the map for pipes, elevations from the ground (USGS 3DEP) for nodes, reverse links, delete many.
+- A second edit bar: Bends (click a pipe to add a bend, click a bend to take it out), Reverse, Copy (beside the originals, new IDs like J5_c), Join pipes at a junction where two same-size pipes meet, and New element defaults (pipe size and C, junction demand and pattern, valve type and setting) kept in this browser.
+- Delete in the edit bar works on the whole selection; one undo takes back each change.
+
+**EPANET viewer: Map**
+- Show: Now, Worst or Range. Worst colours each element by its worst value over the whole run (lowest pressure, biggest flow either way); Range shows how much each value swings. The legend says which.
+- Values as labels next to each node and pipe once zoomed in, and filled contours of the node colouring over the junctions.
+- Right-click menu on any node or pipe: open it, add it to Graphs, start or end a profile, show it in the Table, select everything up- or downstream by the flow, pipes of the same size, edit it, or try a change in a new scenario. On the map it copies coordinates.
+- Select an area (L, or Tools): drag a loop around what you want; Shift adds. Shift or Ctrl click adds or drops one element. A bar shows what's selected, with Table, Graph and Copy IDs, and the Table ticks the same rows.
+
+**EPANET viewer: Table**
+- One tab per element type (Junctions, Tanks, Reservoirs, Pipes, Pumps, Valves), each with its own inputs: C and minor loss for pipes, levels for tanks, type and setting for valves, curve and speed for pumps.
+- Inputs are white and editable: click a cell and type (Enter goes down, Tab across), or paste a block from a spreadsheet. Edits go into the .inp like the inspector's and the model runs again; Undo and Redo sit in the table bar (Ctrl Z).
+- Results at the slider time or the lowest, highest or average over the whole run, plus each junction's pressure swing. Flow over the run is by size, either way.
+- Expressions: Select where (Pressure < 35 and Elevation > 400), Keep only where, and Set a column (Roughness - 10, Base demand * 1.3) on the selected rows or all rows shown.
+- A min · mean · max footer for every number column, columns you can hide (remembered), and CSV of what is shown.
+
+**EPANET viewer: demands from customer data**
+- Tools → Demands from customer data: load meter, parcel or billing points (GeoJSON, shapefile, GeoPackage, KML; parcels use their centre). Each point's use (ft³/day, cfs, billing gallons per day or month, m³/day, L/s, or a rate per point) goes to the nearest pipe's two ends (more to the nearer) or the nearest junction, within a distance you set. Replace or add to existing demands, apply growth, and set a daily pattern (a typical residential day is added if missing). Results are written in the model's flow units and shown in cfs.
+
+**EPANET viewer: isolation valves and shutdown plans**
+- Tools → Isolation valves: place them at every tee (on every leg, or every leg but the largest) or from your GIS layer of valve points (each snapped to the nearest pipe end). They're kept in the .inp's [TAGS] section, which EPANET carries along, and drawn on the map from zoom 14.
+- With valves, a main break shuts what crews would actually shut: the segment between valves. The panel lists the valves to close and prints a shutdown plan (valves with check boxes, pipes shut, junctions without water). Criticality ranks every valve segment, and the panel flags a segment that holds a big share of the system.
+
+**EPANET viewer fixes**
+- Going back to Saturday-SWMM from the EPANET viewer (the header link or the browser's Back) left a blank page: the flow arrows tried to tidy up a map that was already gone. Fixed.
+- The map legend folds away to a small "Legend" button, and stays folded until you open it again.
+
 **How to get a NEER API key, as a video**
 - A 37-second how-to (NEER's workspace menu › Workspace settings › API keys › New key) plays inside the Run in NEER key dialog when you click its thumbnail, and is on the Learn page under Running in NEER. The key shown in the recording is blurred. The dialog's steps now follow NEER's own menus.
 

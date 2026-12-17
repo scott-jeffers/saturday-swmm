@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, Download, FileText, GitBranch, Pencil, Settings2, Share2, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Upload, Waypoints, X, Zap } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Download, FileText, GitBranch, Pencil, Settings2, Share2, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Upload, Waypoints, X, Zap, ChevronDown, ChevronUp } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Button } from '../components/ui'
 import { cn } from '../lib/cn'
@@ -15,10 +15,10 @@ import { bounds, nodeCounts, parseEpanet, type EpModel, type LinkKind, type XY }
 import { clock, EpanetOut, EpanetOutError, LINK_VARS, NODE_VARS, STATUS_TEXT, type LinkVar, type NodeVar } from './out'
 import { runEpanet } from './engine/run'
 import { findCrs, looksLikeLngLat, transformFor, type Placement, type ToLngLat, type Transform } from './geo'
-import { EpanetMap, KIND_COLOR, type ExtraLayer, type Basemap, type Focus, type Highlight, type Kind, type MapTool, type Selection } from './EpanetMap'
+import { EpanetMap, KIND_COLOR, type MapContext, type ExtraLayer, type Basemap, type Focus, type Highlight, type Kind, type MapTool, type Selection } from './EpanetMap'
 import { fmt, RAMP, type Coloring } from './colors'
 import { KIND_NAME, qualityLabel, TO_CFS, VAR_LABEL } from './labels'
-import { download, shortestPath, toCsv, traceDownstream } from './analysis'
+import { download, shortestPath, traceDownstream } from './analysis'
 import { FindBox, LayersPanel, measureText, ToolsMenu, ToolStrip, type ToolAction } from './mapPanels'
 import { AddLayerDialog, ExtraLayersList, MapButtons, PlaceBox, startRecording } from './mapExtras'
 import type { Map as MapLibreMap } from 'maplibre-gl'
@@ -30,6 +30,12 @@ import { PrintMapDialog } from '../components/map/PrintMapDialog'
 import type { MeasureResult } from '../components/map/MeasureTool'
 import { loadExtras, loadSaved, save, saveExtras, type Bookmark } from './store'
 import { addLink, addNode, deleteLinks, deleteNodes, ID_PREFIX, metresBetween, moveNode, nextId, setAttr, setOption, setSectionBody, setTitle, splitPipe, type EditResult } from './edit'
+import { TableView } from './table'
+import { DefaultsDialog, EditExtras, ManyPanel, type ExtraTool, type ManyValue } from './multiEdit'
+import { bendIndex, copyElements, joinPipes, loadDefaults, reverseLinks, saveDefaults, setMany, setVertices, type NewDefaults } from './bulkEdit'
+import { groundSampler } from '../components/map/layers/demSampler'
+import { MapMenu, SelectionBar, ShowCard, type MenuActions } from './mapSelect'
+import { contourBands, extent as valueExtent, sameSizePipes, selKey, showLabel, showValues, splitKey, traceFlow, type ShowMode } from './mapShow'
 import { AttrEditor, EditBar, ModelSetupDialog, namesIn, TOOL_HINT, type EditTool, type SetupChanges } from './editing'
 import { MAX_LINK, readShare, shareHash } from './share'
 import { differenceRange, differences, newScenarioId, type ScenarioSet } from './scenarios'
@@ -41,6 +47,9 @@ import { CritPanel, type CritState, type Overlay } from './critPanel'
 import { OpsPanel, type OpsTab } from './opsPanel'
 import { BuildDialog, type BuildMode } from './buildDialog'
 import { CalibPanel } from './calibPanel'
+import { ValvePanel } from './valvePanel'
+import { DemandDialog } from './demandDialog'
+import { readValves, valveMarkers } from './valves'
 import type { CalVar } from './calibration'
 import type { EditClick } from './EpanetMap'
 import { EPANET_EXAMPLES, looksLikeEpanet, takeEpanetExample, takeHandedOff } from './entry'
@@ -161,8 +170,21 @@ export default function EpanetPage() {
   const [ops, setOps] = useState<OpsTab | null>(null)
   const [building, setBuilding] = useState<BuildMode | null>(null)
   const [calib, setCalib] = useState(false)
+  const [valvesOpen, setValvesOpen] = useState(false)
+  const [demandsOpen, setDemandsOpen] = useState(false)
   const [calSource, setCalSource] = useState<{ name: string; text: string; fallback: CalVar } | null>(null)
   const [overlay, setOverlay] = useState<Overlay>(null)
+  // Map: Now / Worst / Range, values as labels, contours, many selected, area select, right-click menu.
+  const [showMode, setShowMode] = useState<ShowMode>('now')
+  const [valueLabels, setValueLabels] = useState(false)
+  const [contoursOn, setContoursOn] = useState(false)
+  const [multi, setMulti] = useState<Set<string>>(() => new Set())
+  const [lasso, setLasso] = useState(false)
+  const [menu, setMenu] = useState<MapContext | null>(null)
+  const [extraTool, setExtraTool] = useState<ExtraTool | null>(null)
+  const [defaultsOpen, setDefaultsOpen] = useState(false)
+  const [newDefaults, setNewDefaults] = useState<NewDefaults>(loadDefaults)
+  const [tableKind, setTableKind] = useState<{ kind: string; seq: number } | null>(null)
   const [cmp, setCmp] = useState<{ text: string; model: EpModel; out: EpanetOut | null } | null>(null)
   const lastPipe = useRef<{ Diameter?: number; Roughness?: number }>({})
   const input = useRef<HTMLInputElement>(null)
@@ -488,13 +510,14 @@ export default function EpanetPage() {
   const pipeDefaults = () => {
     const hl = (loadedRef.current?.model.options.HEADLOSS ?? 'H-W').toUpperCase()
     return {
-      Diameter: lastPipe.current.Diameter ?? (us0 ? 8 : 200),
-      Roughness: lastPipe.current.Roughness ?? (hl === 'D-W' ? (us0 ? 0.5 : 0.15) : hl === 'C-M' ? 0.012 : 130),
+      Diameter: newDefaults.pipe.Diameter ?? lastPipe.current.Diameter ?? (us0 ? 8 : 200),
+      Roughness: newDefaults.pipe.Roughness ?? lastPipe.current.Roughness ?? (hl === 'D-W' ? (us0 ? 0.5 : 0.15) : hl === 'C-M' ? 0.012 : 130),
     }
   }
   const onEditClick = (e: EditClick) => {
     const l = loadedRef.current
     if (!l || !xf) return
+    if (extraTool === 'bends') return onBendClick(e)
     const m = l.model
     const xy = xf.from(e.lngLat)
     const t = editTool
@@ -509,7 +532,13 @@ export default function EpanetPage() {
         if (commit(splitPipe(l.text, m, e.link, id, xy, fractionAlong(m, e.link, xy), elev))) setSelected({ kind: 'node', id })
         return
       }
-      const attrs: Record<string, number> = t === 'reservoir' ? { 'Total head': Math.round(elev + (us0 ? 50 : 15)) } : { Elevation: elev }
+      const jd = newDefaults.junction
+      const attrs: Record<string, number | string> =
+        t === 'reservoir'
+          ? { 'Total head': Math.round(elev + (us0 ? 50 : 15)) }
+          : t === 'junction'
+            ? { Elevation: elev, ...(jd['Base demand'] != null ? { 'Base demand': Number((jd['Base demand'] / (us ? (TO_CFS[modelFlow] ?? 1) : 1)).toPrecision(6)) } : {}), ...(jd['Demand pattern'] ? { 'Demand pattern': jd['Demand pattern'] } : {}) }
+            : { Elevation: elev }
       if (commit(addNode(l.text, t, id, xy, attrs))) setSelected({ kind: 'node', id })
       return
     }
@@ -537,9 +566,141 @@ export default function EpanetPage() {
       const pts = [...draft.pts, nodeLngLat(end) ?? e.lngLat]
       const id = nextId(m, ID_PREFIX[draft.kind])
       const verts = draft.pts.slice(1).map((p) => xf.from(p))
-      const attrs: Record<string, number | string> = draft.kind === 'pipe' ? { Length: lengthOf(pts), ...pipeDefaults() } : draft.kind === 'valve' ? { Diameter: pipeDefaults().Diameter, Type: 'PRV', Setting: us0 ? 50 : 35 } : {}
+      const attrs: Record<string, number | string> = draft.kind === 'pipe' ? { Length: lengthOf(pts), ...pipeDefaults() } : draft.kind === 'valve' ? { Diameter: pipeDefaults().Diameter, Type: newDefaults.valve.Type ?? 'PRV', Setting: newDefaults.valve.Setting ?? (us0 ? 50 : 35) } : {}
       if (commit(addLink(l.text, draft.kind, id, draft.from, end, verts, attrs))) setSelected({ kind: 'link', id })
       setDraft(null)
+    }
+  }
+  // Bends: click a pipe to add one where you clicked, click a bend to take it out.
+  const onBendClick = (e: EditClick) => {
+    const l = loadedRef.current
+    if (!l || !xf || !mapObj) return
+    const m = l.model
+    const click = mapObj.project(e.lngLat)
+    // A click on a pipe only takes out that pipe's own bends (bends of other pipes can sit close by).
+    const near = e.link ? [[e.link, m.vertices.get(e.link) ?? []] as const] : [...m.vertices]
+    for (const [id, vs] of near) {
+      const i = vs.findIndex((v) => {
+        const q = mapObj.project(xf.to(v))
+        return Math.hypot(q.x - click.x, q.y - click.y) < 9
+      })
+      if (i >= 0) {
+        commit(setVertices(l.text, id, vs.filter((_, j) => j !== i)))
+        return
+      }
+    }
+    const link = e.link ? m.links.get(e.link) : undefined
+    if (!link) return setToast('Click on a pipe to add a bend, or on a bend to take it out.')
+    const a = m.coords.get(link.from)
+    const b = m.coords.get(link.to)
+    if (!a || !b) return
+    const vs = m.vertices.get(link.id) ?? []
+    const xy = xf.from(e.lngLat)
+    const at = bendIndex([a, ...vs, b], xy)
+    commit(setVertices(l.text, link.id, [...vs.slice(0, at), xy, ...vs.slice(at)]))
+  }
+  const bendDots = useMemo(() => (editing && extraTool === 'bends' && loaded && xf ? [...loaded.model.vertices.values()].flat().map((v) => xf.to(v)) : null), [editing, extraTool, loaded, xf])
+  // The selection being edited: the many selected, else the one in the panel.
+  const editKeys = (): string[] => (multi.size ? [...multi] : selected ? [selKey(selected.kind, selected.id)] : [])
+  const manyFlow = us ? (TO_CFS[modelFlow] ?? 1) : 1
+  const applyMany = (keys: string[], changes: { attr: string; value: ManyValue }[]) => {
+    const l = loadedRef.current
+    if (!l) return
+    let r: ReturnType<typeof setMany> = { text: l.text }
+    for (const c of changes) {
+      if ('error' in r) break
+      // Base demand is shown in cfs; the model keeps its own flow units.
+      const v: ManyValue = c.attr !== 'Base demand' ? c.value : typeof c.value === 'number' ? c.value / manyFlow : typeof c.value === 'function' ? ((f) => (old: number | string | undefined) => Number(f(Number(old) * manyFlow)) / manyFlow)(c.value) : c.value
+      r = setMany(r.text, l.model, keys, c.attr, v)
+    }
+    if (commit(r)) setToast(`Set ${changes.map((c) => c.attr.toLowerCase()).join(', ')} on ${keys.length.toLocaleString()} elements.`)
+  }
+  const reverseSel = (keys: string[]) => {
+    const l = loadedRef.current
+    const ids = keys.filter((k) => k.startsWith('link:')).map((k) => k.slice(5))
+    if (l && ids.length && commit(reverseLinks(l.text, l.model, ids))) setToast(`Reversed ${ids.length.toLocaleString()} link${ids.length === 1 ? '' : 's'}.`)
+  }
+  const removeSel = (keys: string[]) => {
+    const l = loadedRef.current
+    if (!l) return
+    const nodes = keys.filter((k) => k.startsWith('node:')).map((k) => k.slice(5))
+    const links = keys.filter((k) => k.startsWith('link:')).map((k) => k.slice(5))
+    let r: EditResult = links.length ? deleteLinks(l.text, l.model, links) : { text: l.text }
+    if (!('error' in r) && nodes.length) r = deleteNodes(r.text, parseEpanet(r.text), nodes)
+    if (commit(r)) {
+      setMulti(new Set())
+      setSelected(null)
+    }
+  }
+  const copySel = () => {
+    const l = loadedRef.current
+    const keys = editKeys()
+    if (!l || !xf || !mapObj || !keys.length) return
+    const c = mapObj.getCenter()
+    const p0 = mapObj.project(c)
+    const a = xf.from([c.lng, c.lat])
+    const b = mapObj.unproject([p0.x + 40, p0.y + 40])
+    const bb = xf.from([b.lng, b.lat])
+    const r = copyElements(l.text, l.model, keys, [bb[0] - a[0], bb[1] - a[1]])
+    if (commit(r) && r.keys) {
+      setMulti(new Set(r.keys))
+      setSelected(null)
+      setToast(`Copied ${r.keys.length.toLocaleString()} elements beside the originals.`)
+    }
+  }
+  const joinJunction = (): string | null => {
+    const keys = editKeys()
+    if (keys.length !== 1 || !keys[0].startsWith('node:') || !loaded) return null
+    const id = keys[0].slice(5)
+    return loaded.model.nodes.get(id)?.kind === 'junction' ? id : null
+  }
+  const joinSel = () => {
+    const l = loadedRef.current
+    const j = joinJunction()
+    if (!l || !j) return
+    const r = joinPipes(l.text, l.model, j)
+    if (commit(r) && r.id) {
+      setMulti(new Set())
+      setSelected({ kind: 'link', id: r.id })
+    }
+  }
+  const lengthsFromMap = (keys: string[]) => {
+    const l = loadedRef.current
+    if (!l || !xf) return
+    let t = l.text
+    let n = 0
+    for (const k of keys) {
+      const lk = l.model.links.get(k.slice(5))
+      const a = lk && l.model.coords.get(lk.from)
+      const b = lk && l.model.coords.get(lk.to)
+      if (!lk || !a || !b) continue
+      const r = setAttr(t, l.model, { kind: 'link', id: lk.id }, 'Length', lengthOf([a, ...(l.model.vertices.get(lk.id) ?? []), b].map((q) => xf.to(q))))
+      if ('error' in r) return setNotice(r.error)
+      t = r.text
+      n++
+    }
+    if (commit({ text: t })) setToast(`Lengths of ${n.toLocaleString()} pipes now follow the map.`)
+  }
+  const elevationsFromGround = async (keys: string[]) => {
+    const l = loadedRef.current
+    if (!l || !xf) return
+    if (placement.kind === 'local') return setNotice('Give the model a coordinate system first (Model setup), so the ground can be looked up.')
+    const ids = keys.filter((k) => k.startsWith('node:')).map((k) => k.slice(5)).filter((id) => l.model.coords.has(id))
+    setToast(`Looking up the ground under ${ids.length.toLocaleString()} nodes…`)
+    try {
+      const pts = ids.map((id) => xf.to(l.model.coords.get(id)!))
+      const at = await groundSampler(pts)
+      let t = loadedRef.current!.text
+      const m = loadedRef.current!.model
+      ids.forEach((id, i) => {
+        const g = at(pts[i][0], pts[i][1])
+        if (!Number.isFinite(g)) return
+        const r = setAttr(t, m, { kind: 'node', id }, 'Elevation', Math.round((us0 ? g / 0.3048 : g) * 10) / 10)
+        if (!('error' in r)) t = r.text
+      })
+      if (commit({ text: t })) setToast(`Elevations of ${ids.length.toLocaleString()} nodes now come from the ground (USGS 3DEP / Terrarium).`)
+    } catch {
+      setNotice('Couldn’t reach the elevation tiles just now.')
     }
   }
   const onMoveNode = (id: string, ll: [number, number]) => {
@@ -566,6 +727,25 @@ export default function EpanetPage() {
     if (!l) return
     if (commit(setAttr(l.text, l.model, sel, attr, v)) && sel.kind === 'link' && l.model.links.get(sel.id)?.kind === 'pipe' && (attr === 'Diameter' || attr === 'Roughness') && typeof v === 'number') lastPipe.current[attr] = v
   }
+  useEffect(() => {
+    setMulti(new Set())
+    setMenu(null)
+    setLasso(false)
+  }, [modelName])
+  // L: select an area; Esc: stop.
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
+      if (e.key === 'Escape') setLasso(false)
+      else if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey && !e.altKey && view === 'map' && !editing && loadedRef.current) setLasso((x) => !x)
+    }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [view, editing])
+  useEffect(() => {
+    if (!editing) setExtraTool(null)
+  }, [editing])
   // Fire flow results belong to one version of the model.
   useEffect(() => setFire(null), [loaded?.text])
   useEffect(() => {
@@ -631,6 +811,13 @@ export default function EpanetPage() {
   const linkScale = useMemo(() => (out && lv !== 'none' && linkGrad ? scaleOver(out, 'link', lv, lv === 'flow', linkGrad) : null), [out, lv, linkGrad])
   const cmpName = scen?.items.find((x) => x.id === scen.compare)?.name ?? ''
   const showFire = Boolean(fireOpen && fire && out)
+  const valves = useMemo(() => (loaded ? readValves(loaded.text) : new Map<string, Set<string>>()), [loaded])
+  const valveDots = useMemo(() => (loaded && toLngLat && valves.size ? valveMarkers(loaded.model, valves, toLngLat) : undefined), [loaded, toLngLat, valves])
+  // Worst and Range need the map's own results colours (not a comparison, fire flow or a tool's).
+  const showBusy = overlay ? 'A tool is colouring the map just now.' : showFire ? 'Fire flow is colouring the map just now.' : cmpOut ? 'Comparing scenarios: the map shows the change at each time.' : null
+  const mode: ShowMode = showBusy || !out ? 'now' : showMode
+  const nodeShow = useMemo(() => (out && nv !== 'none' && mode !== 'now' ? showValues(out, 'node', nv, mode) : null), [out, nv, mode])
+  const linkShow = useMemo(() => (out && lv !== 'none' && mode !== 'now' ? showValues(out, 'link', lv, mode) : null), [out, lv, mode])
   const nodeColoring = useMemo<Coloring | null>(() => {
     if (overlay?.nodes) return overlay.nodes.coloring
     if (showFire && fire) return { range: [0, fire.cap], abs: false, unit: flowUnit, label: `fire flow available at ${fmt(fire.residual)} ${us ? 'psi' : 'm'}`, scale: fireScale(fire.required, fire.cap) }
@@ -640,8 +827,12 @@ export default function EpanetPage() {
       const r = differenceRange(out, cmpOut, 'node', nv)
       return { range: r, abs: false, unit: out.unit('node', nv), label: `change in ${label.toLowerCase()} vs ${cmpName}`, scale: divergingScale(r, nv === 'pressure' ? (us ? 1 : 0.7) : 0) }
     }
+    if (nodeShow) {
+      const [lo, hi] = valueExtent(nodeShow)
+      return { range: mode === 'range' ? [0, hi] : [lo, hi], abs: false, unit: out.unit('node', nv), label: showLabel(out, 'node', nv, mode, label), scale: mode === 'range' ? null : nodeScale }
+    }
     return { range: out.range('node', nv), abs: false, unit: out.unit('node', nv), label, scale: nodeScale }
-  }, [out, nv, nodeScale, cmpOut, cmpName, us, showFire, fire, flowUnit, overlay])
+  }, [out, nv, nodeScale, cmpOut, cmpName, us, showFire, fire, flowUnit, overlay, nodeShow, mode])
   const linkColoring = useMemo<Coloring | null>(() => {
     if (overlay?.links) return overlay.links.coloring
     if (!out || lv === 'none') return null
@@ -650,11 +841,43 @@ export default function EpanetPage() {
       const r = differenceRange(out, cmpOut, 'link', lv, lv === 'flow')
       return { range: r, abs: false, unit: out.unit('link', lv), label: `change in ${label.toLowerCase()}${lv === 'flow' ? ' (either direction)' : ''} vs ${cmpName}`, scale: divergingScale(r, 0) }
     }
+    if (linkShow) {
+      const [lo, hi] = valueExtent(linkShow)
+      return { range: mode === 'range' ? [0, hi] : [lo, hi], abs: false, unit: out.unit('link', lv), label: showLabel(out, 'link', lv, mode, label), scale: mode === 'range' ? null : linkScale }
+    }
     return { range: out.range('link', lv, lv === 'flow'), abs: lv === 'flow', unit: out.unit('link', lv), label, scale: linkScale }
-  }, [out, lv, linkScale, cmpOut, cmpName, overlay])
+  }, [out, lv, linkScale, cmpOut, cmpName, overlay, linkShow, mode])
   const p = out ? Math.min(period, out.periods - 1) : 0
-  const nodeValues = useMemo(() => (overlay?.nodes && out ? Float32Array.from(out.nodeIds, (id) => overlay.nodes!.values.get(id) ?? NaN) : showFire && fire && out ? Float32Array.from(out.nodeIds, (id) => fire.results.get(id)?.available ?? NaN) : out && nv !== 'none' ? (cmpOut ? differences(out, cmpOut, 'node', nv, p) : out.values('node', nv, p)) : null), [out, nv, p, cmpOut, showFire, fire, overlay])
-  const linkValues = useMemo(() => (overlay?.links && out ? Float32Array.from(out.linkIds, (id) => overlay.links!.values.get(id) ?? NaN) : out && lv !== 'none' ? (cmpOut ? differences(out, cmpOut, 'link', lv, p, lv === 'flow') : out.values('link', lv, p)) : null), [out, lv, p, cmpOut, overlay])
+  const nodeValues = useMemo(() => (overlay?.nodes && out ? Float32Array.from(out.nodeIds, (id) => overlay.nodes!.values.get(id) ?? NaN) : showFire && fire && out ? Float32Array.from(out.nodeIds, (id) => fire.results.get(id)?.available ?? NaN) : nodeShow ? nodeShow : out && nv !== 'none' ? (cmpOut ? differences(out, cmpOut, 'node', nv, p) : out.values('node', nv, p)) : null), [out, nv, p, cmpOut, showFire, fire, overlay, nodeShow])
+  const linkValues = useMemo(() => (overlay?.links && out ? Float32Array.from(out.linkIds, (id) => overlay.links!.values.get(id) ?? NaN) : linkShow ? linkShow : out && lv !== 'none' ? (cmpOut ? differences(out, cmpOut, 'link', lv, p, lv === 'flow') : out.values('link', lv, p)) : null), [out, lv, p, cmpOut, overlay, linkShow])
+  // Values as labels, in the colouring's units.
+  const valueText = useMemo(() => {
+    if (!valueLabels) return null
+    const one = (vals: Float32Array | null, c: Coloring | null, order: string[]) => {
+      if (!vals || !c) return undefined
+      const idx = new Map(order.map((id, i) => [id, i]))
+      const u = c.unit ? ` ${c.unit}` : ''
+      return (id: string) => {
+        const v = vals[idx.get(id) ?? -1]
+        return v == null || !Number.isFinite(v) ? '' : c.names ? (c.names[Math.round(v)] ?? fmt(v)) : `${fmt(v)}${u}`
+      }
+    }
+    return { node: one(nodeValues, nodeColoring, nodeOrder), link: one(linkValues, linkColoring, linkOrder) }
+  }, [valueLabels, nodeValues, linkValues, nodeColoring, linkColoring, nodeOrder, linkOrder])
+  // Contour bands of the node colouring (plain ramps only), over junctions.
+  const contourWhat = nodeColoring && !nodeColoring.scale && !nodeColoring.names ? nodeColoring.label.replace(/ over the run.*$/, '') : null
+  const contours = useMemo(() => {
+    if (!contoursOn || !contourWhat || !nodeValues || !nodeColoring || !toLngLat || !loaded || placement.kind === 'local') return null
+    const pts = nodeOrder.flatMap((id, i) => {
+      const xy = loaded.model.coords.get(id)
+      if (!xy || loaded.model.nodes.get(id)?.kind !== 'junction') return []
+      const [x, y] = toLngLat(xy)
+      return [{ x, y, v: nodeValues[i] }]
+    })
+    // Over the junctions' own spread: a reservoir's 0 psi would wash every band out.
+    const [lo, hi] = valueExtent(pts.map((q) => q.v))
+    return contourBands(pts, lo, hi)
+  }, [contoursOn, contourWhat, nodeValues, nodeColoring, toLngLat, loaded, nodeOrder, placement])
   const linkFlows = useMemo(() => (out && flowArrows ? out.values('link', 'flow', p) : null), [out, flowArrows, p])
   // The network's extent in longitude/latitude (for Add a layer and the whole-network button).
   const extent = useMemo<[number, number, number, number] | null>(() => {
@@ -733,21 +956,129 @@ export default function EpanetPage() {
     setFocus({ ...s, seq: Date.now() })
     setView('map')
   }
+  const toggleMulti = (s: NonNullable<Selection>) =>
+    setMulti((m) => {
+      const n = new Set(m)
+      if (!n.size && selected && !(selected.kind === s.kind && selected.id === s.id)) n.add(selKey(selected.kind, selected.id))
+      const k = selKey(s.kind, s.id)
+      if (n.has(k)) n.delete(k)
+      else n.add(k)
+      return n
+    })
+  const copyText = (t: string) => {
+    void navigator.clipboard?.writeText(t).then(
+      () => setToast('Copied.'),
+      () => setToast('This browser didn’t allow copying.'),
+    )
+  }
+  const menuHeadline = (s: Selection) => {
+    if (!s || !loaded) return 'Map'
+    const kind = (s.kind === 'node' ? loaded.model.nodes.get(s.id)?.kind : loaded.model.links.get(s.id)?.kind) ?? s.kind
+    const bits = [`${kind} ${s.id}`]
+    const d = s.kind === 'link' ? loaded.model.links.get(s.id)?.attrs.Diameter : undefined
+    if (typeof d === 'number' && kind === 'pipe') bits.push(`${fmt(d)} ${us ? 'in' : 'mm'}`)
+    const vals = s.kind === 'node' ? nodeValues : linkValues
+    const c = s.kind === 'node' ? nodeColoring : linkColoring
+    const i = (s.kind === 'node' ? nodeOrder : linkOrder).indexOf(s.id)
+    const v = vals && i >= 0 ? vals[i] : NaN
+    if (c && Number.isFinite(v) && !c.names) bits.push(`${fmt(v)} ${c.unit}${mode === 'worst' ? ' worst' : mode === 'range' ? ' swing' : ''}`.trim())
+    return bits.join(' · ')
+  }
+  const menuActs: MenuActions = {
+    open: (s) => setSelected(s),
+    graph: (s) => {
+      pin(s)
+      setToast(`${s.id} added to Graphs.`)
+    },
+    profile: (id, end) => {
+      setTraceFrom(null)
+      setPick(null)
+      if (end === 'from') {
+        setProfFrom(id)
+        if (profTo && profTo !== id) setView('profile')
+        else {
+          setProfTo('')
+          setPick('to')
+        }
+      } else {
+        setProfTo(id)
+        if (profFrom && profFrom !== id) setView('profile')
+        else setPick('from')
+      }
+    },
+    table: (s) => {
+      if (!loaded) return
+      setMulti(new Set([selKey(s.kind, s.id)]))
+      const k = s.kind === 'node' ? loaded.model.nodes.get(s.id)?.kind : loaded.model.links.get(s.id)?.kind
+      if (k) setTableKind({ kind: k, seq: Date.now() })
+      setView('table')
+    },
+    connected: (s, how) => {
+      if (!loaded) return
+      if (how === 'size') {
+        setMulti(new Set(sameSizePipes(loaded.model, s.id).map((id) => selKey('link', id))))
+        return
+      }
+      if (!out) return
+      let start = s.id
+      if (s.kind === 'link') {
+        const l = loaded.model.links.get(s.id)
+        const q = out.values('link', 'flow', p)[out.linkIds.indexOf(s.id)] ?? 0
+        if (!l) return
+        start = q >= 0 === (how === 'down') ? l.to : l.from
+      }
+      const t = traceFlow(loaded.model, out, p, start, how)
+      const keys = [...[...t.nodes].map((id) => selKey('node', id)), ...[...t.links].map((id) => selKey('link', id))]
+      if (s.kind === 'link') keys.push(selKey('link', s.id))
+      setMulti(new Set(keys))
+      setToast(`${keys.length.toLocaleString()} elements ${how === 'down' ? 'downstream' : 'upstream'}, following the flow at ${clock(out.time(p))} h.`)
+    },
+    area: () => setLasso(true),
+    edit: (s) => {
+      setSelected(s)
+      setEditing(true)
+      setEditTool('select')
+    },
+    scenario: (s) => {
+      if (!scen) return setScenOpen(true)
+      newScenario(`Change at ${s.id}`)
+      setSelected(s)
+      setEditing(true)
+      setEditTool('select')
+    },
+    copy: copyText,
+    clear: () => {
+      setMulti(new Set())
+      setSelected(null)
+    },
+  }
   const onTool = (t: ToolAction) => {
     setPick(null)
+    if (t === 'select') {
+      setTool(null)
+      setLasso(true)
+      return
+    }
     if (t === 'distance' || t === 'area') {
       setTool(t)
       return
     }
     setTool(null)
-    if (t === 'fire') {
+    const closePanels = () => {
+      setFireOpen(false)
+      setCrit(null)
+      setOps(null)
       setCalib(false)
+      setValvesOpen(false)
+    }
+    if (t === 'fire') {
+      closePanels()
       setCrit(null)
       setOps(null)
       setFireOpen(true)
       setSelected(null)
     } else if (t === 'critical') {
-      setFireOpen(false)
+      closePanels()
       setOps(null)
       setCalib(false)
       setCrit({ mode: 'all' })
@@ -755,14 +1086,21 @@ export default function EpanetPage() {
     } else if (t === 'import' || t === 'streets') {
       if (placement.kind === 'local') setNotice('Give the model a coordinate system first (Model setup), so new pipes land in the right place.')
       else setBuilding(t === 'import' ? 'file' : 'streets')
+    } else if (t === 'demands') {
+      if (placement.kind === 'local' || !toLngLat) setNotice('Give the model a coordinate system first (Model setup), so customer points line up with it.')
+      else setDemandsOpen(true)
+    } else if (t === 'valves') {
+      closePanels()
+      setValvesOpen(true)
+      setSelected(null)
     } else if (t === 'calibrate') {
-      setFireOpen(false)
+      closePanels()
       setCrit(null)
       setOps(null)
       setCalib(true)
       setSelected(null)
     } else if (t === 'ops') {
-      setCalib(false)
+      closePanels()
       setFireOpen(false)
       setCrit(null)
       setOps('tanks')
@@ -999,10 +1337,23 @@ export default function EpanetPage() {
                   extraLayers={extraLayers}
                   onMap={setMapObj}
                   fitKey={`${loaded.name}|${placement.kind === 'epsg' ? placement.code : placement.kind}`}
-                  editTool={editing && view === 'map' ? editTool : null}
+                  editTool={editing && view === 'map' ? (extraTool === 'bends' ? 'bend' : editTool) : null}
+                  bendDots={bendDots}
                   onEditClick={onEditClick}
                   onMoveNode={onMoveNode}
                   draft={draft?.pts ?? null}
+                  isoValves={valveDots}
+                  multi={multi}
+                  onToggle={toggleMulti}
+                  valueText={valueText}
+                  contours={contours}
+                  onContext={(c) => setMenu(c)}
+                  lasso={lasso}
+                  onLasso={(keys, add) => {
+                    setMulti((m) => (add ? new Set([...m, ...keys]) : new Set(keys)))
+                    setLasso(false)
+                    if (!add && !keys.length) setToast('Nothing inside that area.')
+                  }}
                 />
               )}
               <MapButtons map={mapObj} onFit={fitAll} bookmarks={bookmarks} setBookmarks={setBookmarks} />
@@ -1033,16 +1384,63 @@ export default function EpanetPage() {
                       canRedo={future.length > 0}
                       onUndo={undo}
                       onRedo={redo}
-                      canDelete={Boolean(selected)}
-                      onDelete={deleteSelected}
+                      canDelete={Boolean(selected) || multi.size > 0}
+                      onDelete={() => (multi.size ? removeSel([...multi]) : deleteSelected())}
                       onDone={() => setEditing(false)}
                     />
+                    <EditExtras
+                      tool={lasso ? 'area' : extraTool}
+                      setTool={(t) => {
+                        setLasso(t === 'area')
+                        setExtraTool(t === 'bends' ? 'bends' : null)
+                        if (t === 'bends') setEditTool('select')
+                      }}
+                      canReverse={editKeys().some((k) => k.startsWith('link:'))}
+                      onReverse={() => reverseSel(editKeys())}
+                      canCopy={editKeys().length > 0}
+                      onCopy={copySel}
+                      canJoin={Boolean(joinJunction())}
+                      onJoin={joinSel}
+                      onDefaults={() => setDefaultsOpen(true)}
+                    />
                     <div className="pointer-events-auto rounded-md bg-elevated/90 px-2 py-1 text-[12px] text-fg-soft shadow-sm" role="status">
-                      {draft ? `${draft.kind === 'pipe' ? 'Pipe' : draft.kind === 'pump' ? 'Pump' : 'Valve'} from ${draft.from}: ${draft.kind === 'pipe' ? 'click to add bends, then click the end node.' : 'click the end node.'} Esc cancels.` : TOOL_HINT[editTool]}
+                      {draft ? `${draft.kind === 'pipe' ? 'Pipe' : draft.kind === 'pump' ? 'Pump' : 'Valve'} from ${draft.from}: ${draft.kind === 'pipe' ? 'click to add bends, then click the end node.' : 'click the end node.'} Esc cancels.` : extraTool === 'bends' ? TOOL_HINT.bend : TOOL_HINT[editTool]}
                     </div>
                   </div>
                 )}
                 <div className="pointer-events-auto flex max-w-xl flex-col gap-2">
+                  {lasso && (
+                    <div className="pointer-events-auto self-start rounded-lg bg-elevated/95 px-3 py-1.5 text-[12.5px] shadow-md" role="status">
+                      <span className="font-medium">Select an area:</span> drag a loop around what you want. Shift adds to the selection. Esc stops.
+                    </div>
+                  )}
+                  {multi.size > 0 && (
+                    <SelectionBar
+                      model={loaded.model}
+                      keys={multi}
+                      hasResults={Boolean(out)}
+                      onTable={() => {
+                        const first = splitKey([...multi][0])
+                        const k = first.kind === 'node' ? loaded.model.nodes.get(first.id)?.kind : loaded.model.links.get(first.id)?.kind
+                        if (k) setTableKind({ kind: k, seq: Date.now() })
+                        setView('table')
+                      }}
+                      onGraph={() => {
+                        for (const k of [...multi].slice(0, 8)) pin(splitKey(k))
+                        setView('graphs')
+                      }}
+                      onCopy={() => copyText([...multi].map((k) => splitKey(k).id).join('\n'))}
+                      onClear={() => setMulti(new Set())}
+                      onEdit={
+                        editing
+                          ? undefined
+                          : () => {
+                              setEditing(true)
+                              setEditTool('select')
+                            }
+                      }
+                    />
+                  )}
                   {placeOpen && <PlaceBox map={mapObj} onClose={() => setPlaceOpen(false)} />}
                   {recording && (
                     <ToolStrip onClose={() => void toggleRecording()}>
@@ -1089,6 +1487,35 @@ export default function EpanetPage() {
                 </div>
               </div>
               <Legend nodeColoring={nodeColoring} linkColoring={linkColoring} />
+              <DefaultsDialog
+                open={defaultsOpen}
+                onClose={() => setDefaultsOpen(false)}
+                value={newDefaults}
+                onSave={(d) => {
+                  setNewDefaults(d)
+                  saveDefaults(d)
+                }}
+                us={us}
+                patterns={namesIn(loaded.text, 'PATTERNS')}
+              />
+              {out && (
+                <div className="pointer-events-none absolute bottom-16 left-3 z-10">
+                  <ShowCard mode={mode} setMode={setShowMode} valueLabels={valueLabels} setValueLabels={setValueLabels} contours={contoursOn} setContours={setContoursOn} contourWhat={placement.kind === 'local' ? null : contourWhat} busy={showBusy} />
+                </div>
+              )}
+              {menu && view === 'map' && (
+                <MapMenu
+                  at={{ x: menu.x, y: menu.y }}
+                  hit={menu.hit}
+                  lngLat={menu.lngLat}
+                  model={loaded.model}
+                  headline={menuHeadline(menu.hit)}
+                  hasResults={Boolean(out)}
+                  hasSelection={multi.size > 0 || Boolean(selected)}
+                  onClose={() => setMenu(null)}
+                  act={menuActs}
+                />
+              )}
               <AddLayerDialog
                 open={addOpen}
                 onClose={() => setAddOpen(false)}
@@ -1101,7 +1528,7 @@ export default function EpanetPage() {
                 count={extraLayers.length}
               />
             </div>
-            {view === 'table' && <ResultsTable model={loaded.model} out={out} period={p} flowFactor={us ? (TO_CFS[modelFlow] ?? 1) : 1} flowUnit={flowUnit} name={loaded.name} onPick={goTo} />}
+            {view === 'table' && <TableView model={loaded.model} text={loaded.text} out={out} period={p} flowFactor={us ? (TO_CFS[modelFlow] ?? 1) : 1} flowUnit={flowUnit} name={loaded.name} onPick={goTo} onEdit={commit} undo={editing ? undefined : { canUndo: past.length > 0, canRedo: future.length > 0, onUndo: undo, onRedo: redo }} selected={multi} onSelect={(k, ids) => setMulti(new Set(ids.map((id) => selKey(k, id))))} showKind={tableKind} />}
             {view === 'profile' && (
               <ProfileView
                 model={loaded.model}
@@ -1148,7 +1575,17 @@ export default function EpanetPage() {
             )}
           </div>
           <aside className="flex w-[340px] shrink-0 flex-col overflow-y-auto border-l border-border bg-elevated">
-            {selected ? (
+            {editing && multi.size > 1 ? (
+              <ManyPanel
+                model={loaded.model}
+                keys={multi}
+                unitOf={(k, a) => (a === 'Base demand' ? flowUnit : k === 'tank' && a === 'Diameter' ? (us ? 'ft' : 'm') : attrUnit(a, us, flowUnit))}
+                show={(a, v) => (a === 'Base demand' ? v * manyFlow : v)}
+                onApply={applyMany}
+                actions={{ lengths: lengthsFromMap, elevations: placement.kind === 'local' ? undefined : (k) => void elevationsFromGround(k), reverse: reverseSel, remove: removeSel }}
+                onClose={() => setMulti(new Set())}
+              />
+            ) : selected ? (
               <Inspector
                 model={loaded.model}
                 out={out}
@@ -1196,6 +1633,23 @@ export default function EpanetPage() {
                     : undefined
                 }
               />
+            ) : valvesOpen ? (
+              <ValvePanel
+                model={loaded.model}
+                text={loaded.text}
+                valves={valves}
+                us={us}
+                crs={placement.kind === 'epsg' ? placement.code : placement.kind === 'lnglat' ? 'EPSG:4326' : null}
+                toLngLat={placement.kind !== 'local' ? toLngLat : null}
+                onChange={(t, note) => {
+                  if (commit({ text: t })) setNotice(note)
+                }}
+                onCriticality={() => {
+                  setValvesOpen(false)
+                  if (out) setCrit({ mode: 'all' })
+                }}
+                onClose={() => setValvesOpen(false)}
+              />
             ) : calib && out ? (
               <CalibPanel
                 model={loaded.model}
@@ -1240,6 +1694,8 @@ export default function EpanetPage() {
                 flowUnit={flowUnit}
                 lowLimit={DEFAULT_LIMITS(us).lowPressure}
                 setOverlay={setOverlay}
+                valves={valves}
+                modelName={loaded.name}
                 onBreak={(pipe) => setCrit({ mode: 'break', pipe })}
                 onAll={() => setCrit({ mode: 'all' })}
                 onPick={(s) => goTo(s)}
@@ -1347,6 +1803,21 @@ export default function EpanetPage() {
         />
       )}
 
+      {demandsOpen && loaded && toLngLat && (
+        <DemandDialog
+          model={loaded.model}
+          text={loaded.text}
+          us={us}
+          crs={placement.kind === 'epsg' ? placement.code : placement.kind === 'lnglat' ? 'EPSG:4326' : null}
+          toLngLat={toLngLat}
+          patterns={namesIn(loaded.text, 'PATTERNS')}
+          onClose={() => setDemandsOpen(false)}
+          onDone={(t, note) => {
+            setDemandsOpen(false)
+            if (commit({ text: t })) setNotice(note)
+          }}
+        />
+      )}
       {building && (
         <BuildDialog
           mode={building}
@@ -1462,9 +1933,29 @@ function Legend({ nodeColoring, linkColoring }: { nodeColoring: Coloring | null;
       )}
     </div>
   )
+  const [open, setOpen] = useState(() => localStorage.getItem('epanet-legend') !== 'closed')
+  const toggle = () => {
+    localStorage.setItem('epanet-legend', open ? 'closed' : 'open')
+    setOpen(!open)
+  }
+  if (!open)
+    return (
+      <button
+        type="button"
+        onClick={toggle}
+        className="map-overlay absolute bottom-8 right-3 z-10 inline-flex items-center gap-1.5 rounded-lg border border-border bg-elevated/95 px-2.5 py-1.5 text-[12px] text-fg-soft shadow-md backdrop-blur hover:text-fg"
+        aria-label="Show legend"
+        aria-expanded={false}
+        data-testid="epanet-legend"
+      >
+        Legend <ChevronUp className="h-3.5 w-3.5" />
+      </button>
+    )
   return (
-    <div className="map-overlay absolute bottom-8 right-3 z-10 flex w-56 flex-col gap-2 rounded-xl border border-border bg-elevated/95 p-3 shadow-md backdrop-blur" data-testid="epanet-legend">
-      <span className="sr-only">Legend</span>
+    <div className="map-overlay absolute bottom-8 right-3 z-10 flex w-56 flex-col gap-2 rounded-xl border border-border bg-elevated/95 p-3 pt-2 shadow-md backdrop-blur" data-testid="epanet-legend">
+      <button type="button" onClick={toggle} className="-mb-1 flex items-center text-[11px] font-semibold uppercase tracking-wide text-muted hover:text-fg" aria-label="Hide legend" aria-expanded>
+        Legend <ChevronDown className="ml-auto h-3.5 w-3.5" />
+      </button>
       {nodeColoring && row(nodeColoring, 'Nodes')}
       {linkColoring && row(linkColoring, linkColoring.abs ? 'Links, either direction' : 'Links')}
       <KindKey />
@@ -1718,112 +2209,6 @@ function Inspector(props: {
         </table>
         )}
       </section>
-    </div>
-  )
-}
-
-const MAX_ROWS = 3000
-
-function ResultsTable({ model, out, period, flowFactor, flowUnit, name, onPick }: { model: EpModel; out: EpanetOut | null; period: number; flowFactor: number; flowUnit: string; name: string; onPick: (s: NonNullable<Selection>) => void }) {
-  const [kind, setKind] = useState<'node' | 'link'>('node')
-  const [filter, setFilter] = useState('')
-  const [sort, setSort] = useState<{ col: number; desc: boolean }>({ col: 0, desc: false })
-  const us = flowUnit === 'cfs'
-  const len = us ? 'ft' : 'm'
-  const cols: { name: string; unit: string }[] =
-    kind === 'node'
-      ? [{ name: 'ID', unit: '' }, { name: 'Type', unit: '' }, { name: 'Elevation', unit: len }, { name: 'Base demand', unit: flowUnit }, ...(out ? NODE_VARS.filter((v) => v !== 'quality' || out.qualityKind !== 'none').map((v) => ({ name: v === 'quality' ? qualityLabel(out) : VAR_LABEL[v], unit: out.unit('node', v), v })) : [])]
-      : [{ name: 'ID', unit: '' }, { name: 'Type', unit: '' }, { name: 'From', unit: '' }, { name: 'To', unit: '' }, { name: 'Length', unit: len }, { name: 'Diameter', unit: us ? 'in' : 'mm' }, ...(out ? (['flow', 'velocity', 'headloss', 'status', ...(out.qualityKind !== 'none' ? ['quality'] : [])] as LinkVar[]).map((v) => ({ name: v === 'quality' ? qualityLabel(out) : VAR_LABEL[v], unit: out.unit('link', v), v })) : [])]
-
-  const rows = useMemo(() => {
-    const ids = kind === 'node' ? [...model.nodes.keys()] : [...model.links.keys()]
-    const outIds = out ? (kind === 'node' ? out.nodeIds : out.linkIds) : []
-    const idx = new Map(outIds.map((id, i) => [id, i]))
-    const res = out
-      ? (kind === 'node' ? NODE_VARS : (['flow', 'velocity', 'headloss', 'status', 'quality'] as LinkVar[])).filter((v) => v !== 'quality' || out.qualityKind !== 'none').map((v) => out.values(kind, v, period))
-      : []
-    const q = filter.trim().toLowerCase()
-    const all = ids.map((id) => {
-      const i = idx.get(id) ?? -1
-      if (kind === 'node') {
-        const n = model.nodes.get(id)!
-        const bd = n.attrs['Base demand']
-        return [id, KIND_NAME[n.kind], (n.attrs.Elevation ?? n.attrs['Total head']) as number, typeof bd === 'number' ? bd * flowFactor : null, ...res.map((r) => (i >= 0 ? r[i] : null))] as (string | number | null)[]
-      }
-      const l = model.links.get(id)!
-      // Head loss per 1000 ft is a pipe value; pumps and valves show it in the inspector, in ft.
-      return [id, KIND_NAME[l.kind], l.from, l.to, (l.attrs.Length ?? null) as number | null, (l.attrs.Diameter ?? null) as number | null, ...res.map((r, k) => (i < 0 || (k === 2 && l.kind !== 'pipe') ? null : r[i]))] as (string | number | null)[]
-    })
-    const filtered = q ? all.filter((r) => String(r[0]).toLowerCase().includes(q) || String(r[1]).toLowerCase().includes(q)) : all
-    const c = sort.col
-    filtered.sort((a, b) => {
-      const x = a[c]
-      const y = b[c]
-      const d = typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''), undefined, { numeric: true })
-      return sort.desc ? -d : d
-    })
-    return filtered
-  }, [kind, model, out, period, filter, sort, flowFactor])
-
-  const statusCol = kind === 'link' && out ? cols.findIndex((c) => c.name === 'Status') : -1
-  return (
-    <div className="absolute inset-0 flex flex-col bg-surface">
-      <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-        <span className="inline-flex rounded-md border border-border-strong p-0.5">
-          {(['node', 'link'] as const).map((k) => (
-            <button key={k} type="button" onClick={() => { setKind(k); setSort({ col: 0, desc: false }) }} className={cn('h-7 rounded px-2.5 text-[12.5px]', kind === k ? 'bg-accent-fill text-white' : 'text-fg-soft hover:text-fg')}>
-              {k === 'node' ? 'Nodes' : 'Links'}
-            </button>
-          ))}
-        </span>
-        <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter by ID or type" className="h-7 w-48 rounded-md border border-border-strong bg-elevated px-2 text-[12.5px]" />
-        <span className="ml-auto text-[12px] text-muted">
-          {rows.length.toLocaleString()} rows{out ? `, results at ${clock(out.time(period))} h` : ''}
-        </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            const head = cols.map((c) => (c.unit ? `${c.name} (${c.unit})` : c.name))
-            const body = rows.map((r) => r.map((v, i) => (i === statusCol && typeof v === 'number' ? (STATUS_TEXT[Math.round(v)] ?? v) : v)))
-            const when = out ? `-${clock(out.time(period)).replace(':', 'h')}` : ''
-            download(`${name.replace(/\.inp$/i, '')}-${kind === 'node' ? 'nodes' : 'links'}${when}.csv`, toCsv([head, ...body]))
-          }}
-        >
-          <Download className="h-3.5 w-3.5" /> CSV
-        </Button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-auto">
-        <table className="w-full border-collapse text-[12.5px]">
-          <thead className="sticky top-0 bg-elevated">
-            <tr>
-              {cols.map((c, i) => (
-                <th
-                  key={c.name}
-                  onClick={() => setSort((s) => ({ col: i, desc: s.col === i ? !s.desc : false }))}
-                  className={cn('cursor-pointer select-none whitespace-nowrap border-b border-border px-3 py-1.5 font-medium text-fg-soft hover:text-fg', i >= 2 ? 'text-right' : 'text-left')}
-                >
-                  {c.name}
-                  {c.unit && <span className="ml-1 font-normal text-muted">{c.unit}</span>}
-                  {sort.col === i && <span className="ml-1">{sort.desc ? '▼' : '▲'}</span>}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.slice(0, MAX_ROWS).map((r) => (
-              <tr key={String(r[0])} onClick={() => onPick({ kind, id: String(r[0]) })} className="cursor-pointer border-b border-border hover:bg-fg/[0.04]">
-                {r.map((v, i) => (
-                  <td key={i} className={cn('whitespace-nowrap px-3 py-1', i >= 2 && typeof v !== 'string' ? 'text-right tabular-nums' : i >= 2 ? 'text-right' : '')}>
-                    {i === statusCol && typeof v === 'number' ? (STATUS_TEXT[Math.round(v)] ?? fmt(v)) : typeof v === 'number' ? fmt(v) : (v ?? '—')}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {rows.length > MAX_ROWS && <p className="m-0 p-3 text-[12px] text-muted">Showing the first {MAX_ROWS.toLocaleString()} rows. Filter or sort to find others.</p>}
-      </div>
     </div>
   )
 }
