@@ -25,7 +25,7 @@ import type { Map as MapLibreMap } from 'maplibre-gl'
 import type { MapRecording } from '../lib/mapRecorder'
 import { gradLegend, gradScale, type Graduated, type GradScale } from '../lib/graduated'
 import { GradLegend } from '../components/map/GraduatedEditor'
-import { ProblemsView } from './views'
+import { ProblemsView } from './problemsView'
 import { GraphsView } from './graphs'
 import { ProfileView } from './profile'
 import { PrintMapDialog } from '../components/map/PrintMapDialog'
@@ -1570,11 +1570,24 @@ export default function EpanetPage() {
                 out={out}
                 us={us}
                 name={loaded.name}
+                rpt={rpt}
+                fire={fire}
                 onPick={(s, at) => {
                   setPeriod(at)
                   setPlaying(false)
                   goTo(s)
                 }}
+                onShowAll={(keys, label) => {
+                  setView('map')
+                  setSelected(null)
+                  setMulti(new Set(keys))
+                  setToast(`${keys.length.toLocaleString()} elements with ${label} selected on the map.`)
+                }}
+                onFireFlow={() => {
+                  setView('map')
+                  onTool('fire')
+                }}
+                onReport={() => setShowReport(true)}
               />
             )}
           </div>
