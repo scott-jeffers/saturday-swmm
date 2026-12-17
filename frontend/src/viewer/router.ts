@@ -27,6 +27,7 @@ import type { DerivedId, TwoDPackage } from './twod'
 import { readMeshZ, sectionAlong, TriangleGrid } from './twodSection'
 
 declare const __APP_VERSION__: string
+import { findCrsRow, loadCrsCatalog, searchCatalog } from '../lib/crsCatalog'
 const VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'
 export const DOWNLOAD_URL = 'https://saturday-swmm.com/#desktop'
 export const DESKTOP_ONLY = 'This needs Saturday-SWMM Desktop, which runs SWMM on your computer.'
@@ -58,20 +59,8 @@ async function fetchMeshZ(pkg: TwoDPackage): Promise<Float32Array | null> {
 const DEFAULT_CRS = 'EPSG:25832'
 
 // ------------------------------------------------------------------ CRS
-type CrsRow = [number, string, string, string]
-let catalog: Promise<CrsRow[]> | null = null
-export function crsCatalog(): Promise<CrsRow[]> {
-  catalog ??= fetch(`${import.meta.env.BASE_URL}crs-epsg.json`).then((r) => {
-    if (!r.ok) throw new Error('Couldn’t load the coordinate system list')
-    return r.json() as Promise<CrsRow[]>
-  })
-  return catalog
-}
-export async function lookupCrs(code: string): Promise<CrsRow | null> {
-  const n = Number(code.replace(/^EPSG:/i, ''))
-  if (!Number.isInteger(n)) return null
-  return (await crsCatalog()).find((r) => r[0] === n) ?? null
-}
+export const crsCatalog = loadCrsCatalog
+export const lookupCrs = findCrsRow
 const PRESETS = [
   ['EPSG:4326', 'WGS 84 (longitude/latitude)'],
   ['EPSG:3857', 'Web Mercator'],
@@ -83,22 +72,7 @@ const PRESETS = [
   ['EPSG:2229', 'NAD83 / California zone 5 (ftUS)'],
 ]
 async function searchCrs(q: string, limit: number) {
-  const rows = await crsCatalog()
-  const s = q.trim().toLowerCase().replace(/^epsg:/, '')
-  if (!s) return []
-  const words = s.split(/\s+/)
-  const score = (r: CrsRow) => {
-    if (String(r[0]) === s) return 0
-    if (String(r[0]).startsWith(s)) return 1
-    const hay = `${r[1]} ${r[2]}`.toLowerCase()
-    return words.every((w) => hay.includes(w)) ? (r[1].toLowerCase().includes(words[0]) ? 2 : 3) : -1
-  }
-  return rows
-    .map((r) => [score(r), r] as const)
-    .filter(([sc]) => sc >= 0)
-    .sort((a, b) => a[0] - b[0] || a[1][0] - b[1][0])
-    .slice(0, limit)
-    .map(([, r]) => ({ auth_code: `EPSG:${r[0]}`, name: r[1], area_of_use: r[2] || null, proj4: r[3], source: 'local' }))
+  return searchCatalog(await loadCrsCatalog(), q, limit).map((h) => ({ auth_code: h.code, name: h.name, area_of_use: h.area || null, proj4: h.proj4, source: 'local' }))
 }
 
 // ------------------------------------------------------------- results

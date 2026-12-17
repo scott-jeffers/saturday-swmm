@@ -1,10 +1,12 @@
 import { IS_VIEWER } from '../lib/mode'
 import { DesktopOnly } from './DesktopOnly'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, type CrsSearchHit } from '../api/client'
+import { api } from '../api/client'
 import { Button, Switch } from './ui'
+import { CrsSearch, type CrsOption } from './ui/CrsSearch'
 import { cn } from '../lib/cn'
+import { epsgNumber } from '../lib/crsCatalog'
 
 type CrsPickerProps = {
   value: string
@@ -21,13 +23,14 @@ type CrsPickerProps = {
 }
 
 function normalizeAuthCode(raw: string): string {
-  const s = raw.trim()
-  if (!s) return ''
-  if (/^\d{3,7}$/.test(s)) return `EPSG:${s}`
-  if (/^epsg:\d{3,7}$/i.test(s)) return `EPSG:${s.split(':')[1]}`
-  return s
+  const n = epsgNumber(raw)
+  return n != null ? `EPSG:${n}` : raw.trim()
 }
 
+/**
+ * SWMM's coordinate system box: the shared type-ahead over the offline EPSG list, plus (Desktop)
+ * the online EPSG registry and an Apply button.
+ */
 export function CrsPicker({
   value,
   onChange,
@@ -36,67 +39,44 @@ export function CrsPicker({
   applyPending,
   applyLabel = 'Apply',
   className,
-  placeholder = 'EPSG:2272 or Pennsylvania South',
-  compact = false,
+  placeholder,
 }: CrsPickerProps) {
-  const listId = useId()
-  const wrapRef = useRef<HTMLDivElement>(null)
   const [online, setOnline] = useState(false)
-  const [open, setOpen] = useState(false)
   const [debouncedQ, setDebouncedQ] = useState(value)
-
   useEffect(() => {
-    const t = window.setTimeout(() => setDebouncedQ(value.trim()), 280)
+    const t = window.setTimeout(() => setDebouncedQ(value.trim()), 350)
     return () => window.clearTimeout(t)
   }, [value])
 
-  useEffect(() => {
-    const onDoc = (e: MouseEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false)
-    }
-    document.addEventListener('mousedown', onDoc)
-    return () => document.removeEventListener('mousedown', onDoc)
-  }, [])
-
-  const presets = useQuery({
-    queryKey: ['crs-presets'],
-    queryFn: api.getCrsPresets,
-    staleTime: 60 * 60_000,
-  })
-
+  // The online registry is searched only when asked for (Desktop); the offline list covers every EPSG code PROJ knows.
   const search = useQuery({
-    queryKey: ['crs-search', debouncedQ, online],
-    queryFn: () => api.searchCrs(debouncedQ, { online, limit: 20 }),
-    enabled: debouncedQ.length >= 2,
+    queryKey: ['crs-search', debouncedQ, true],
+    queryFn: () => api.searchCrs(debouncedQ, { online: true, limit: 20 }),
+    enabled: online && !IS_VIEWER && debouncedQ.length >= 2 && epsgNumber(debouncedQ) == null,
     staleTime: 30_000,
   })
-
-  const hits = search.data?.hits ?? []
-  const warning = search.data?.warning
-
-  const pick = (hit: CrsSearchHit | string) => {
-    const code = typeof hit === 'string' ? normalizeAuthCode(hit) : hit.auth_code
-    onChange(code)
-    setOpen(false)
-  }
+  const more: CrsOption[] = (search.data?.hits ?? [])
+    .filter((h) => h.source !== 'local')
+    .map((h) => ({ code: h.auth_code, name: h.name, area: h.area_of_use ?? undefined, tag: 'online' }))
 
   return (
-    <div ref={wrapRef} className={cn('relative space-y-2', className)}>
+    <div className={cn('space-y-2', className)}>
       <div className="flex gap-2">
-        <input
-          className="min-w-0 flex-1 rounded-md border border-border bg-surface px-2 py-1.5 text-sm text-fg"
+        <CrsSearch
+          className="min-w-0 flex-1"
           value={value}
-          onChange={(e) => {
-            onChange(e.target.value)
-            setOpen(true)
-          }}
-          onFocus={() => setOpen(true)}
+          onChange={onChange}
+          onPick={(c) => onChange(normalizeAuthCode(c))}
           placeholder={placeholder}
-          spellCheck={false}
-          role="combobox"
-          aria-expanded={open}
-          aria-controls={listId}
-          aria-autocomplete="list"
+          more={more}
+          describe
+          footer={
+            online && search.isFetching ? (
+              <p className="m-0 px-2.5 py-1.5 text-[11px] text-muted">Searching the online EPSG registry…</p>
+            ) : search.data?.warning ? (
+              <p className="m-0 px-2.5 py-1.5 text-[11px] text-warning">{search.data.warning}</p>
+            ) : null
+          }
         />
         {onApply && (
           <Button
@@ -116,68 +96,6 @@ export function CrsPicker({
           <Switch checked={IS_VIEWER ? false : online} onCheckedChange={setOnline} />
         </label>
       </DesktopOnly>
-
-      {presets.data && presets.data.length > 0 && (
-        <div className={cn('flex flex-wrap gap-1', compact && 'max-h-16 overflow-auto')}>
-          {presets.data.map((p) => (
-            <button
-              key={p.auth_code}
-              type="button"
-              title={p.name ?? p.auth_code}
-              className={cn(
-                'rounded-md border border-border bg-surface/80 px-1.5 py-0.5 text-[10px] text-muted hover:border-accent hover:text-fg',
-                normalizeAuthCode(value) === p.auth_code &&
-                  'border-accent text-fg bg-accent/10',
-              )}
-              onClick={() => pick(p.auth_code)}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {open && debouncedQ.length >= 2 && (
-        <div
-          id={listId}
-          role="listbox"
-          className="absolute z-40 mt-0 max-h-56 w-full overflow-auto rounded-lg border border-border bg-elevated shadow-[var(--shadow-panel)]"
-        >
-          {search.isFetching && (
-            <p className="px-2 py-1.5 text-[11px] text-muted">Searching…</p>
-          )}
-          {warning && (
-            <p className="border-b border-border px-2 py-1.5 text-[11px] text-amber-600 dark:text-amber-400">
-              {warning}
-            </p>
-          )}
-          {!search.isFetching && hits.length === 0 && (
-            <p className="px-2 py-1.5 text-[11px] text-muted">No matches</p>
-          )}
-          {hits.map((hit) => (
-            <button
-              key={`${hit.source}-${hit.auth_code}`}
-              type="button"
-              role="option"
-              className="flex w-full flex-col gap-0.5 border-b border-border/60 px-2 py-1.5 text-left last:border-0 hover:bg-border/30"
-              onClick={() => pick(hit)}
-            >
-              <span className="flex items-center justify-between gap-2 text-xs font-medium text-fg">
-                <span>{hit.auth_code}</span>
-                <span className="text-[10px] font-normal text-muted">
-                  {hit.source === 'local' ? 'local' : 'online'}
-                </span>
-              </span>
-              <span className="text-[11px] text-muted line-clamp-2">{hit.name}</span>
-              {hit.area_of_use && (
-                <span className="text-[10px] text-muted/80 line-clamp-1">
-                  {hit.area_of_use}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   )
 }
