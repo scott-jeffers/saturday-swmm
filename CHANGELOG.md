@@ -24,6 +24,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Expressions: Select where (Pressure < 35 and Elevation > 400), Keep only where, and Set a column (Roughness - 10, Base demand * 1.3) on the selected rows or all rows shown.
 - A min · mean · max footer for every number column, columns you can hide (remembered), and CSV of what is shown.
 
+**EPANET viewer: demands from customer data**
+- Tools → Demands from customer data: load meter, parcel or billing points (GeoJSON, shapefile, GeoPackage, KML; parcels use their centre). Each point's use (ft³/day, cfs, billing gallons per day or month, m³/day, L/s, or a rate per point) goes to the nearest pipe's two ends (more to the nearer) or the nearest junction, within a distance you set. Replace or add to existing demands, apply growth, and set a daily pattern (a typical residential day is added if missing). Results are written in the model's flow units and shown in cfs.
+
 **EPANET viewer: isolation valves and shutdown plans**
 - Tools → Isolation valves: place them at every tee (on every leg, or every leg but the largest) or from your GIS layer of valve points (each snapped to the nearest pipe end). They're kept in the .inp's [TAGS] section, which EPANET carries along, and drawn on the map from zoom 14.
 - With valves, a main break shuts what crews would actually shut: the segment between valves. The panel lists the valves to close and prints a shutdown plan (valves with check boxes, pipes shut, junctions without water). Criticality ranks every valve segment, and the panel flags a segment that holds a big share of the system.

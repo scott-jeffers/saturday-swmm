@@ -4,7 +4,7 @@
  * nothing here depends on SWMM's layer or project state.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, CircleDot, Lasso, Flame, Gauge, Target, ShieldAlert, Upload, Route, Layers, MapPin, Video, PanelLeftClose, Printer, Ruler, Search, Spline, SquareDashed, Waypoints, X } from 'lucide-react'
+import { ChevronDown, CircleDot, Lasso, Flame, Gauge, Target, ShieldAlert, Upload, Route, Layers, MapPin, Video, PanelLeftClose, Printer, Ruler, Search, Spline, SquareDashed, Waypoints, X, Users } from 'lucide-react'
 import { cn } from '../lib/cn'
 import type { EpModel } from './inp'
 import { nodeCounts } from './inp'
@@ -273,7 +273,7 @@ export function FindBox({ model, onFind, active }: { model: EpModel; onFind: (s:
   )
 }
 
-export type ToolAction = 'select' | 'distance' | 'area' | 'profile' | 'trace' | 'print' | 'place' | 'record' | 'fire' | 'critical' | 'ops' | 'import' | 'streets' | 'calibrate' | 'valves'
+export type ToolAction = 'select' | 'distance' | 'area' | 'profile' | 'trace' | 'print' | 'place' | 'record' | 'fire' | 'critical' | 'ops' | 'import' | 'streets' | 'calibrate' | 'valves' | 'demands'
 
 export function ToolsMenu({ onTool, hasResults, placed }: { onTool: (t: ToolAction) => void; hasResults: boolean; placed: boolean }) {
   const [open, setOpen] = useState(false)
@@ -295,6 +295,7 @@ export function ToolsMenu({ onTool, hasResults, placed }: { onTool: (t: ToolActi
     { id: 'streets', label: 'Add pipes along streets in view', icon: <Route className="h-4 w-4" />, off: placed ? undefined : 'Needs a coordinate system' },
     { id: 'ops', label: 'Tanks, pumps and water age', icon: <Gauge className="h-4 w-4" />, off: hasResults ? undefined : 'Needs results' },
     { id: 'calibrate', label: 'Calibrate to field readings', icon: <Target className="h-4 w-4" />, off: hasResults ? undefined : 'Needs results' },
+    { id: 'demands', label: 'Demands from customer data', icon: <Users className="h-4 w-4" />, off: placed ? undefined : 'Needs a coordinate system' },
     { id: 'valves', label: 'Isolation valves', icon: <CircleDot className="h-4 w-4" /> },
     { id: 'critical', label: 'Criticality of every pipe', icon: <ShieldAlert className="h-4 w-4" />, off: hasResults ? undefined : 'Needs results' },
     { id: 'place', label: 'Go to a place', icon: <MapPin className="h-4 w-4" />, off: placed ? undefined : 'Place the network on the earth first' },
