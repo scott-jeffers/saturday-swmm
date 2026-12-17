@@ -218,13 +218,10 @@ export function EpanetMap(p: Props) {
     m.on('click', (e) => {
       if (latest.current.tool) return
       if (Date.now() - dragEnd.current < 250) return
-      const hits = m.queryRenderedFeatures(
-        [
-          [e.point.x - 6, e.point.y - 6],
-          [e.point.x + 6, e.point.y + 6],
-        ],
-        { layers: ['ep-nodes', 'ep-links', 'ep-marks'].filter((l) => m.getLayer(l)) },
-      )
+      const hits = m.queryRenderedFeatures([
+        [e.point.x - 6, e.point.y - 6],
+        [e.point.x + 6, e.point.y + 6],
+      ], { layers: ['ep-nodes', 'ep-links', 'ep-marks'].filter((l) => m.getLayer(l)) })
       const h = hits.find((f) => f.layer.id === 'ep-nodes') ?? hits[0]
       const et = latest.current.editTool
       if (et && et !== 'select') {
@@ -248,13 +245,10 @@ export function EpanetMap(p: Props) {
     m.on('contextmenu', (e) => {
       if (latest.current.tool || !latest.current.onContext) return
       e.preventDefault()
-      const hits = m.queryRenderedFeatures(
-        [
-          [e.point.x - 6, e.point.y - 6],
-          [e.point.x + 6, e.point.y + 6],
-        ],
-        { layers: ['ep-nodes', 'ep-links', 'ep-marks'].filter((l) => m.getLayer(l)) },
-      )
+      const hits = m.queryRenderedFeatures([
+        [e.point.x - 6, e.point.y - 6],
+        [e.point.x + 6, e.point.y + 6],
+      ], { layers: ['ep-nodes', 'ep-links', 'ep-marks'].filter((l) => m.getLayer(l)) })
       const h = hits.find((f) => f.layer.id === 'ep-nodes') ?? hits[0]
       latest.current.onContext({
         x: e.point.x,
@@ -399,13 +393,7 @@ export function EpanetMap(p: Props) {
     if (pts.length && fitted.current !== p.fitKey) {
       fitted.current = p.fitKey
       const b = pts.reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [Infinity, Infinity, -Infinity, -Infinity])
-      m.fitBounds(
-        [
-          [b[0], b[1]],
-          [b[2], b[3]],
-        ],
-        { padding: 50, duration: 0, maxZoom: 18 },
-      )
+      m.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 50, duration: 0, maxZoom: 18 })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.model, p.toLngLat])
@@ -594,14 +582,7 @@ export function EpanetMap(p: Props) {
       if (!m.getLayer('buildings-3d')) {
         const before = ['measure-fill'].find((id) => m.getLayer(id))
         m.addLayer(
-          {
-            id: 'buildings-3d',
-            type: 'fill-extrusion',
-            source: 'ofm',
-            'source-layer': 'building',
-            minzoom: buildingMinZoom(DEFAULT_BUILDING_STYLE),
-            paint: buildingPaint(DEFAULT_BUILDING_STYLE, light, false),
-          },
+          { id: 'buildings-3d', type: 'fill-extrusion', source: 'ofm', 'source-layer': 'building', minzoom: buildingMinZoom(DEFAULT_BUILDING_STYLE), paint: buildingPaint(DEFAULT_BUILDING_STYLE, light, false) },
           before,
         )
       } else {
@@ -854,8 +835,7 @@ export function EpanetMap(p: Props) {
       if (!m.getSource('ofm')) m.addSource('ofm', { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors' })
       if (!m.getSource(BRIDGES_SOURCE)) m.addSource(BRIDGES_SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
       const minzoom = bridgeMinZoom(DEFAULT_BUILDING_STYLE)
-      if (!m.getLayer(BRIDGES_PROBE_LAYER))
-        m.addLayer({ id: BRIDGES_PROBE_LAYER, type: 'line', source: 'ofm', 'source-layer': 'transportation', minzoom, filter: BRIDGE_FILTER, paint: { 'line-opacity': 0 } }, 'ep-links-sel')
+      if (!m.getLayer(BRIDGES_PROBE_LAYER)) m.addLayer({ id: BRIDGES_PROBE_LAYER, type: 'line', source: 'ofm', 'source-layer': 'transportation', minzoom, filter: BRIDGE_FILTER, paint: { 'line-opacity': 0 } }, 'ep-links-sel')
       else m.setLayoutProperty(BRIDGES_PROBE_LAYER, 'visibility', 'visible')
       const paint = bridgePaint(light, exag)
       if (!m.getLayer(BRIDGES_LAYER)) m.addLayer({ id: BRIDGES_LAYER, type: 'fill-extrusion', source: BRIDGES_SOURCE, minzoom, paint }, m.getLayer('buildings-3d') ? 'buildings-3d' : 'ep-links-sel')
@@ -901,13 +881,7 @@ export function EpanetMap(p: Props) {
     else if (f.geometry.type === 'LineString') {
       const cs = f.geometry.coordinates as [number, number][]
       const b = cs.reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [Infinity, Infinity, -Infinity, -Infinity])
-      m.fitBounds(
-        [
-          [b[0], b[1]],
-          [b[2], b[3]],
-        ],
-        { padding: 120, maxZoom: 17.5, duration: 600 },
-      )
+      m.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 120, maxZoom: 17.5, duration: 600 })
     }
   }, [p.focus])
 
@@ -974,10 +948,7 @@ export function EpanetMap(p: Props) {
         </svg>
       )}
       {readout && (
-        <div
-          className="pointer-events-none absolute bottom-9 left-2 z-10 rounded-md border border-border bg-elevated/90 px-2 py-1 font-mono text-[11.5px] tabular-nums text-fg-soft shadow-sm"
-          data-testid="epanet-readout"
-        >
+        <div className="pointer-events-none absolute bottom-9 left-2 z-10 rounded-md border border-border bg-elevated/90 px-2 py-1 font-mono text-[11.5px] tabular-nums text-fg-soft shadow-sm" data-testid="epanet-readout">
           {readout}
         </div>
       )}

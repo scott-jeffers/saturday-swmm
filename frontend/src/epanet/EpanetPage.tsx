@@ -6,31 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import {
-  AlertTriangle,
-  ArrowLeft,
-  Download,
-  FileText,
-  GitBranch,
-  Pencil,
-  Settings2,
-  Share2,
-  FolderOpen,
-  Layers,
-  LineChart as LineChartIcon,
-  Map as MapIcon,
-  Pause,
-  Pin,
-  Play,
-  Spline,
-  Table2,
-  Upload,
-  Waypoints,
-  X,
-  Zap,
-  ChevronDown,
-  ChevronUp,
-} from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Download, FileText, GitBranch, Pencil, Settings2, Share2, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Upload, Waypoints, X, Zap, ChevronDown, ChevronUp } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Button } from '../components/ui'
 import { cn } from '../lib/cn'
@@ -575,8 +551,7 @@ export default function EpanetPage() {
       const pts = [...draft.pts, nodeLngLat(end) ?? e.lngLat]
       const id = nextId(m, ID_PREFIX[draft.kind])
       const verts = draft.pts.slice(1).map((p) => xf.from(p))
-      const attrs: Record<string, number | string> =
-        draft.kind === 'pipe' ? { Length: lengthOf(pts), ...pipeDefaults() } : draft.kind === 'valve' ? { Diameter: pipeDefaults().Diameter, Type: 'PRV', Setting: us0 ? 50 : 35 } : {}
+      const attrs: Record<string, number | string> = draft.kind === 'pipe' ? { Length: lengthOf(pts), ...pipeDefaults() } : draft.kind === 'valve' ? { Diameter: pipeDefaults().Diameter, Type: 'PRV', Setting: us0 ? 50 : 35 } : {}
       if (commit(addLink(l.text, draft.kind, id, draft.from, end, verts, attrs))) setSelected({ kind: 'link', id })
       setDraft(null)
     }
@@ -603,8 +578,7 @@ export default function EpanetPage() {
   const onSetAttr = (sel: NonNullable<Selection>, attr: string, v: number | string) => {
     const l = loadedRef.current
     if (!l) return
-    if (commit(setAttr(l.text, l.model, sel, attr, v)) && sel.kind === 'link' && l.model.links.get(sel.id)?.kind === 'pipe' && (attr === 'Diameter' || attr === 'Roughness') && typeof v === 'number')
-      lastPipe.current[attr] = v
+    if (commit(setAttr(l.text, l.model, sel, attr, v)) && sel.kind === 'link' && l.model.links.get(sel.id)?.kind === 'pipe' && (attr === 'Diameter' || attr === 'Roughness') && typeof v === 'number') lastPipe.current[attr] = v
   }
   useEffect(() => {
     setMulti(new Set())
@@ -690,20 +664,13 @@ export default function EpanetPage() {
   const valves = useMemo(() => (loaded ? readValves(loaded.text) : new Map<string, Set<string>>()), [loaded])
   const valveDots = useMemo(() => (loaded && toLngLat && valves.size ? valveMarkers(loaded.model, valves, toLngLat) : undefined), [loaded, toLngLat, valves])
   // Worst and Range need the map's own results colours (not a comparison, fire flow or a tool's).
-  const showBusy = overlay
-    ? 'A tool is colouring the map just now.'
-    : showFire
-      ? 'Fire flow is colouring the map just now.'
-      : cmpOut
-        ? 'Comparing scenarios: the map shows the change at each time.'
-        : null
+  const showBusy = overlay ? 'A tool is colouring the map just now.' : showFire ? 'Fire flow is colouring the map just now.' : cmpOut ? 'Comparing scenarios: the map shows the change at each time.' : null
   const mode: ShowMode = showBusy || !out ? 'now' : showMode
   const nodeShow = useMemo(() => (out && nv !== 'none' && mode !== 'now' ? showValues(out, 'node', nv, mode) : null), [out, nv, mode])
   const linkShow = useMemo(() => (out && lv !== 'none' && mode !== 'now' ? showValues(out, 'link', lv, mode) : null), [out, lv, mode])
   const nodeColoring = useMemo<Coloring | null>(() => {
     if (overlay?.nodes) return overlay.nodes.coloring
-    if (showFire && fire)
-      return { range: [0, fire.cap], abs: false, unit: flowUnit, label: `fire flow available at ${fmt(fire.residual)} ${us ? 'psi' : 'm'}`, scale: fireScale(fire.required, fire.cap) }
+    if (showFire && fire) return { range: [0, fire.cap], abs: false, unit: flowUnit, label: `fire flow available at ${fmt(fire.residual)} ${us ? 'psi' : 'm'}`, scale: fireScale(fire.required, fire.cap) }
     if (!out || nv === 'none') return null
     const label = nv === 'quality' ? qualityLabel(out) : VAR_LABEL[nv]
     if (cmpOut) {
@@ -731,34 +698,8 @@ export default function EpanetPage() {
     return { range: out.range('link', lv, lv === 'flow'), abs: lv === 'flow', unit: out.unit('link', lv), label, scale: linkScale }
   }, [out, lv, linkScale, cmpOut, cmpName, overlay, linkShow, mode])
   const p = out ? Math.min(period, out.periods - 1) : 0
-  const nodeValues = useMemo(
-    () =>
-      overlay?.nodes && out
-        ? Float32Array.from(out.nodeIds, (id) => overlay.nodes!.values.get(id) ?? NaN)
-        : showFire && fire && out
-          ? Float32Array.from(out.nodeIds, (id) => fire.results.get(id)?.available ?? NaN)
-          : nodeShow
-            ? nodeShow
-            : out && nv !== 'none'
-              ? cmpOut
-                ? differences(out, cmpOut, 'node', nv, p)
-                : out.values('node', nv, p)
-              : null,
-    [out, nv, p, cmpOut, showFire, fire, overlay, nodeShow],
-  )
-  const linkValues = useMemo(
-    () =>
-      overlay?.links && out
-        ? Float32Array.from(out.linkIds, (id) => overlay.links!.values.get(id) ?? NaN)
-        : linkShow
-          ? linkShow
-          : out && lv !== 'none'
-            ? cmpOut
-              ? differences(out, cmpOut, 'link', lv, p, lv === 'flow')
-              : out.values('link', lv, p)
-            : null,
-    [out, lv, p, cmpOut, overlay, linkShow],
-  )
+  const nodeValues = useMemo(() => (overlay?.nodes && out ? Float32Array.from(out.nodeIds, (id) => overlay.nodes!.values.get(id) ?? NaN) : showFire && fire && out ? Float32Array.from(out.nodeIds, (id) => fire.results.get(id)?.available ?? NaN) : nodeShow ? nodeShow : out && nv !== 'none' ? (cmpOut ? differences(out, cmpOut, 'node', nv, p) : out.values('node', nv, p)) : null), [out, nv, p, cmpOut, showFire, fire, overlay, nodeShow])
+  const linkValues = useMemo(() => (overlay?.links && out ? Float32Array.from(out.linkIds, (id) => overlay.links!.values.get(id) ?? NaN) : linkShow ? linkShow : out && lv !== 'none' ? (cmpOut ? differences(out, cmpOut, 'link', lv, p, lv === 'flow') : out.values('link', lv, p)) : null), [out, lv, p, cmpOut, overlay, linkShow])
   // Values as labels, in the colouring's units.
   const valueText = useMemo(() => {
     if (!valueLabels) return null
@@ -827,14 +768,8 @@ export default function EpanetPage() {
     else setRecording(r)
   }
 
-  const nodeOpts: [NodeVar | 'none', string][] = [
-    ['none', 'Type'],
-    ...COLOUR_NODE.filter((v) => v !== 'quality' || hasQuality).map((v) => [v, v === 'quality' ? qualityLabel(out) : VAR_LABEL[v]] as [NodeVar, string]),
-  ]
-  const linkOpts: [LinkVar | 'none', string][] = [
-    ['none', 'Type'],
-    ...COLOUR_LINK.filter((v) => v !== 'quality' || hasQuality).map((v) => [v, v === 'quality' ? qualityLabel(out) : VAR_LABEL[v]] as [LinkVar, string]),
-  ]
+  const nodeOpts: [NodeVar | 'none', string][] = [['none', 'Type'], ...COLOUR_NODE.filter((v) => v !== 'quality' || hasQuality).map((v) => [v, v === 'quality' ? qualityLabel(out) : VAR_LABEL[v]] as [NodeVar, string])]
+  const linkOpts: [LinkVar | 'none', string][] = [['none', 'Type'], ...COLOUR_LINK.filter((v) => v !== 'quality' || hasQuality).map((v) => [v, v === 'quality' ? qualityLabel(out) : VAR_LABEL[v]] as [LinkVar, string])]
 
   // Tools: the profile path and a downstream trace are drawn over the network.
   const profilePath = useMemo(() => (loaded && profFrom && profTo ? shortestPath(loaded.model, profFrom, profTo) : null), [loaded, profFrom, profTo])
@@ -1300,15 +1235,13 @@ export default function EpanetPage() {
                       onDone={() => setEditing(false)}
                     />
                     <div className="pointer-events-auto rounded-md bg-elevated/90 px-2 py-1 text-[12px] text-fg-soft shadow-sm" role="status">
-                      {draft
-                        ? `${draft.kind === 'pipe' ? 'Pipe' : draft.kind === 'pump' ? 'Pump' : 'Valve'} from ${draft.from}: ${draft.kind === 'pipe' ? 'click to add bends, then click the end node.' : 'click the end node.'} Esc cancels.`
-                        : TOOL_HINT[editTool]}
+                      {draft ? `${draft.kind === 'pipe' ? 'Pipe' : draft.kind === 'pump' ? 'Pump' : 'Valve'} from ${draft.from}: ${draft.kind === 'pipe' ? 'click to add bends, then click the end node.' : 'click the end node.'} Esc cancels.` : TOOL_HINT[editTool]}
                     </div>
                   </div>
                 )}
                 <div className="pointer-events-auto flex max-w-xl flex-col gap-2">
                   {lasso && (
-                    <div className="pointer-events-auto rounded-lg bg-elevated/95 px-3 py-1.5 text-[12.5px] shadow-md" role="status">
+                    <div className="pointer-events-auto self-start rounded-lg bg-elevated/95 px-3 py-1.5 text-[12.5px] shadow-md" role="status">
                       <span className="font-medium">Select an area:</span> drag a loop around what you want. Shift adds to the selection. Esc stops.
                     </div>
                   )}
@@ -1349,11 +1282,7 @@ export default function EpanetPage() {
                   )}
                   {pick && (
                     <ToolStrip onClose={() => setPick(null)}>
-                      {pick === 'trace'
-                        ? 'Click a node to trace the water downstream of it.'
-                        : pick === 'from'
-                          ? 'Profile: click the node to start from.'
-                          : `Profile from ${profFrom}: click the node to end at.`}
+                      {pick === 'trace' ? 'Click a node to trace the water downstream of it.' : pick === 'from' ? 'Profile: click the node to start from.' : `Profile from ${profFrom}: click the node to end at.`}
                     </ToolStrip>
                   )}
                   {trace && traceFrom && (
@@ -1383,16 +1312,7 @@ export default function EpanetPage() {
               <Legend nodeColoring={nodeColoring} linkColoring={linkColoring} />
               {out && (
                 <div className="pointer-events-none absolute bottom-16 left-3 z-10">
-                  <ShowCard
-                    mode={mode}
-                    setMode={setShowMode}
-                    valueLabels={valueLabels}
-                    setValueLabels={setValueLabels}
-                    contours={contoursOn}
-                    setContours={setContoursOn}
-                    contourWhat={placement.kind === 'local' ? null : contourWhat}
-                    busy={showBusy}
-                  />
+                  <ShowCard mode={mode} setMode={setShowMode} valueLabels={valueLabels} setValueLabels={setValueLabels} contours={contoursOn} setContours={setContoursOn} contourWhat={placement.kind === 'local' ? null : contourWhat} busy={showBusy} />
                 </div>
               )}
               {menu && view === 'map' && (
@@ -1420,23 +1340,7 @@ export default function EpanetPage() {
                 count={extraLayers.length}
               />
             </div>
-            {view === 'table' && (
-              <TableView
-                model={loaded.model}
-                text={loaded.text}
-                out={out}
-                period={p}
-                flowFactor={us ? (TO_CFS[modelFlow] ?? 1) : 1}
-                flowUnit={flowUnit}
-                name={loaded.name}
-                onPick={goTo}
-                onEdit={commit}
-                undo={editing ? undefined : { canUndo: past.length > 0, canRedo: future.length > 0, onUndo: undo, onRedo: redo }}
-                selected={multi}
-                onSelect={(k, ids) => setMulti(new Set(ids.map((id) => selKey(k, id))))}
-                showKind={tableKind}
-              />
-            )}
+            {view === 'table' && <TableView model={loaded.model} text={loaded.text} out={out} period={p} flowFactor={us ? (TO_CFS[modelFlow] ?? 1) : 1} flowUnit={flowUnit} name={loaded.name} onPick={goTo} onEdit={commit} undo={editing ? undefined : { canUndo: past.length > 0, canRedo: future.length > 0, onUndo: undo, onRedo: redo }} selected={multi} onSelect={(k, ids) => setMulti(new Set(ids.map((id) => selKey(k, id))))} showKind={tableKind} />}
             {view === 'profile' && (
               <ProfileView
                 model={loaded.model}
@@ -1646,14 +1550,16 @@ export default function EpanetPage() {
           <Button variant="ghost" size="icon" onClick={() => setPlaying((x) => !x)} aria-label={playing ? 'Pause' : 'Play'}>
             {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
           </Button>
-          <input type="range" min={0} max={out.periods - 1} value={p} onChange={(e) => setPeriod(Number(e.target.value))} className="flex-1 accent-[var(--color-accent)]" aria-label="Time" />
-          <select
-            value={speed}
-            onChange={(e) => setSpeed(Number(e.target.value))}
-            className="h-7 rounded-md border border-border-strong bg-elevated px-1 text-[12px]"
-            aria-label="Play speed"
-            title="Play speed"
-          >
+          <input
+            type="range"
+            min={0}
+            max={out.periods - 1}
+            value={p}
+            onChange={(e) => setPeriod(Number(e.target.value))}
+            className="flex-1 accent-[var(--color-accent)]"
+            aria-label="Time"
+          />
+          <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))} className="h-7 rounded-md border border-border-strong bg-elevated px-1 text-[12px]" aria-label="Play speed" title="Play speed">
             {SPEEDS.map((x) => (
               <option key={x} value={x}>
                 {x}×
@@ -1742,10 +1648,15 @@ function StartPanel({ over, onChoose, onExample, onBuild }: { over: boolean; onC
       <div className="mx-auto max-w-4xl px-6 py-12">
         <h1 className="m-0 text-2xl font-semibold tracking-[-0.01em]">Look at an EPANET model</h1>
         <p className="mb-7 mt-2 max-w-2xl text-[13.5px] leading-relaxed text-fg-soft">
-          Open a water distribution model from EPANET. It runs with EPANET 2.3 right here in your browser, and you can step through pressure, head, demand, flow, velocity and water quality on the map.
-          Flows are shown in cfs. Your files stay on this computer.
+          Open a water distribution model from EPANET. It runs with EPANET 2.3 right here in your browser, and you can step through pressure,
+          head, demand, flow, velocity and water quality on the map. Flows are shown in cfs. Your files stay on this computer.
         </p>
-        <div className={cn('flex flex-col items-start gap-3 rounded-2xl border-2 border-dashed p-6 transition-colors', over ? 'border-accent bg-accent/10' : 'border-border-strong bg-elevated/40')}>
+        <div
+          className={cn(
+            'flex flex-col items-start gap-3 rounded-2xl border-2 border-dashed p-6 transition-colors',
+            over ? 'border-accent bg-accent/10' : 'border-border-strong bg-elevated/40',
+          )}
+        >
           <span className="text-[15px] font-semibold">Open your files</span>
           <span className="text-[12.5px] leading-relaxed text-fg-soft">
             Drop an EPANET <code>.inp</code> anywhere on this page. Add the <code>.out</code> from a run in EPANET to see those results instead of running here.
@@ -1756,9 +1667,7 @@ function StartPanel({ over, onChoose, onExample, onBuild }: { over: boolean; onC
         </div>
         <div className="mt-3 flex flex-col items-start gap-3 rounded-2xl border border-border bg-elevated/40 p-6">
           <span className="text-[15px] font-semibold">Start a new model</span>
-          <span className="text-[12.5px] leading-relaxed text-fg-soft">
-            Build the pipes from your GIS layer of mains, or lay them under the streets of a town from OpenStreetMap. Then add a source and edit it here.
-          </span>
+          <span className="text-[12.5px] leading-relaxed text-fg-soft">Build the pipes from your GIS layer of mains, or lay them under the streets of a town from OpenStreetMap. Then add a source and edit it here.</span>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => onBuild('file')}>
               <Upload className="h-4 w-4" /> From a GIS file
@@ -1889,18 +1798,7 @@ function Summary({ loaded, out, run, us, flowUnit, onRun }: { loaded: Loaded; ou
     ['Valves', String(c.valve)],
     ['Flow units', us ? `cfs (model in ${(m.options.UNITS ?? 'GPM').toUpperCase()})` : flowUnit],
     ['Head loss', m.options.HEADLOSS ?? 'H-W'],
-    [
-      'Quality',
-      out
-        ? out.qualityKind === 'none'
-          ? 'None'
-          : out.qualityKind === 'chemical'
-            ? `${out.chemName || 'Chemical'} (${out.chemUnits || 'mg/L'})`
-            : out.qualityKind === 'age'
-              ? 'Water age'
-              : `Trace from ${(m.options.QUALITY ?? '').split(/\s+/)[1] ?? 'source'}`
-        : (m.options.QUALITY ?? 'None'),
-    ],
+    ['Quality', out ? (out.qualityKind === 'none' ? 'None' : out.qualityKind === 'chemical' ? `${out.chemName || 'Chemical'} (${out.chemUnits || 'mg/L'})` : out.qualityKind === 'age' ? 'Water age' : `Trace from ${(m.options.QUALITY ?? '').split(/\s+/)[1] ?? 'source'}`) : (m.options.QUALITY ?? 'None')],
     ['Duration', m.times.DURATION ?? '0'],
   ]
   return (
@@ -1913,9 +1811,7 @@ function Summary({ loaded, out, run, us, flowUnit, onRun }: { loaded: Loaded; ou
         {run.status === 'running' && <span className="text-fg-soft">Running EPANET…</span>}
         {run.status === 'done' && (
           <span className="text-fg-soft">
-            {run.fromFile
-              ? 'Results from the .out file.'
-              : `Ran with EPANET 2.3 in ${run.seconds != null && run.seconds < 1 ? `${Math.max(1, Math.round(run.seconds * 1000))} ms` : `${run.seconds?.toFixed(1)} s`}.`}
+            {run.fromFile ? 'Results from the .out file.' : `Ran with EPANET 2.3 in ${run.seconds != null && run.seconds < 1 ? `${Math.max(1, Math.round(run.seconds * 1000))} ms` : `${run.seconds?.toFixed(1)} s`}.`}
             {out && ` ${out.periods} report times, every ${clock(out.reportStep)} h.`}
             {out?.warnings && ' EPANET gave warnings: see the Report.'}
           </span>
@@ -2085,19 +1981,19 @@ function Inspector(props: {
             curves={props.curves}
           />
         ) : (
-          <table className="w-full text-[12.5px]">
-            <tbody>
-              {attrs.map(([k, v, u]) => (
-                <tr key={k} className="border-b border-border last:border-0">
-                  <td className="py-1 pr-2 text-muted">{k}</td>
-                  <td className="py-1 text-right tabular-nums">
-                    {v}
-                    {u && v !== '—' ? <span className="ml-1 text-muted">{u}</span> : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <table className="w-full text-[12.5px]">
+          <tbody>
+            {attrs.map(([k, v, u]) => (
+              <tr key={k} className="border-b border-border last:border-0">
+                <td className="py-1 pr-2 text-muted">{k}</td>
+                <td className="py-1 text-right tabular-nums">
+                  {v}
+                  {u && v !== '—' ? <span className="ml-1 text-muted">{u}</span> : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
         )}
       </section>
     </div>
@@ -2106,11 +2002,7 @@ function Inspector(props: {
 
 /** A name for a model opened from a share link: its title, else "Shared model". */
 function nameFrom(text: string): string {
-  const t = parseEpanet(text)
-    .title.split(/\s{2,}|\.\s/)[0]
-    ?.trim()
-    .slice(0, 40)
-    .replace(/[^\w\- ]+/g, '')
+  const t = parseEpanet(text).title.split(/\s{2,}|\.\s/)[0]?.trim().slice(0, 40).replace(/[^\w\- ]+/g, '')
   return `${t || 'Shared model'}.inp`
 }
 
