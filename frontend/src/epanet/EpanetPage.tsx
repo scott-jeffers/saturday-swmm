@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, Download, FileText, GitBranch, Pencil, Settings2, Share2, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Waypoints, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Download, FileText, GitBranch, Pencil, Settings2, Share2, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Waypoints, X, Zap } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Button } from '../components/ui'
 import { cn } from '../lib/cn'
@@ -37,6 +37,7 @@ import { ComparePanel, ScenarioPicker } from './scenarioPanel'
 import { loadScenarios, saveScenarios } from './store'
 import { DEFAULT_LIMITS } from './analysis'
 import { FirePanel, fireScale, type FireRun } from './firePanel'
+import { CritPanel, type CritState, type Overlay } from './critPanel'
 import type { EditClick } from './EpanetMap'
 import { EPANET_EXAMPLES, looksLikeEpanet, takeEpanetExample, takeHandedOff } from './entry'
 import net1 from './examples/Net1.inp?raw'
@@ -152,6 +153,8 @@ export default function EpanetPage() {
   const [scenOpen, setScenOpen] = useState(false)
   const [fireOpen, setFireOpen] = useState(false)
   const [fire, setFire] = useState<FireRun | null>(null)
+  const [crit, setCrit] = useState<CritState | null>(null)
+  const [overlay, setOverlay] = useState<Overlay>(null)
   const [cmp, setCmp] = useState<{ text: string; model: EpModel; out: EpanetOut | null } | null>(null)
   const lastPipe = useRef<{ Diameter?: number; Roughness?: number }>({})
   const input = useRef<HTMLInputElement>(null)
@@ -555,6 +558,10 @@ export default function EpanetPage() {
   }
   // Fire flow results belong to one version of the model.
   useEffect(() => setFire(null), [loaded?.text])
+  useEffect(() => {
+    setCrit(null)
+    setOverlay(null)
+  }, [loaded?.text])
   // Esc cancels a link being drawn; leaving edit mode drops it.
   useEffect(() => {
     if (!draft) return
@@ -614,6 +621,7 @@ export default function EpanetPage() {
   const cmpName = scen?.items.find((x) => x.id === scen.compare)?.name ?? ''
   const showFire = Boolean(fireOpen && fire && out)
   const nodeColoring = useMemo<Coloring | null>(() => {
+    if (overlay?.nodes) return overlay.nodes.coloring
     if (showFire && fire) return { range: [0, fire.cap], abs: false, unit: flowUnit, label: `fire flow available at ${fmt(fire.residual)} ${us ? 'psi' : 'm'}`, scale: fireScale(fire.required, fire.cap) }
     if (!out || nv === 'none') return null
     const label = nv === 'quality' ? qualityLabel(out) : VAR_LABEL[nv]
@@ -622,8 +630,9 @@ export default function EpanetPage() {
       return { range: r, abs: false, unit: out.unit('node', nv), label: `change in ${label.toLowerCase()} vs ${cmpName}`, scale: divergingScale(r, nv === 'pressure' ? (us ? 1 : 0.7) : 0) }
     }
     return { range: out.range('node', nv), abs: false, unit: out.unit('node', nv), label, scale: nodeScale }
-  }, [out, nv, nodeScale, cmpOut, cmpName, us, showFire, fire, flowUnit])
+  }, [out, nv, nodeScale, cmpOut, cmpName, us, showFire, fire, flowUnit, overlay])
   const linkColoring = useMemo<Coloring | null>(() => {
+    if (overlay?.links) return overlay.links.coloring
     if (!out || lv === 'none') return null
     const label = lv === 'quality' ? qualityLabel(out) : VAR_LABEL[lv]
     if (cmpOut) {
@@ -631,10 +640,10 @@ export default function EpanetPage() {
       return { range: r, abs: false, unit: out.unit('link', lv), label: `change in ${label.toLowerCase()}${lv === 'flow' ? ' (either direction)' : ''} vs ${cmpName}`, scale: divergingScale(r, 0) }
     }
     return { range: out.range('link', lv, lv === 'flow'), abs: lv === 'flow', unit: out.unit('link', lv), label, scale: linkScale }
-  }, [out, lv, linkScale, cmpOut, cmpName])
+  }, [out, lv, linkScale, cmpOut, cmpName, overlay])
   const p = out ? Math.min(period, out.periods - 1) : 0
-  const nodeValues = useMemo(() => (showFire && fire && out ? Float32Array.from(out.nodeIds, (id) => fire.results.get(id)?.available ?? NaN) : out && nv !== 'none' ? (cmpOut ? differences(out, cmpOut, 'node', nv, p) : out.values('node', nv, p)) : null), [out, nv, p, cmpOut, showFire, fire])
-  const linkValues = useMemo(() => (out && lv !== 'none' ? (cmpOut ? differences(out, cmpOut, 'link', lv, p, lv === 'flow') : out.values('link', lv, p)) : null), [out, lv, p, cmpOut])
+  const nodeValues = useMemo(() => (overlay?.nodes && out ? Float32Array.from(out.nodeIds, (id) => overlay.nodes!.values.get(id) ?? NaN) : showFire && fire && out ? Float32Array.from(out.nodeIds, (id) => fire.results.get(id)?.available ?? NaN) : out && nv !== 'none' ? (cmpOut ? differences(out, cmpOut, 'node', nv, p) : out.values('node', nv, p)) : null), [out, nv, p, cmpOut, showFire, fire, overlay])
+  const linkValues = useMemo(() => (overlay?.links && out ? Float32Array.from(out.linkIds, (id) => overlay.links!.values.get(id) ?? NaN) : out && lv !== 'none' ? (cmpOut ? differences(out, cmpOut, 'link', lv, p, lv === 'flow') : out.values('link', lv, p)) : null), [out, lv, p, cmpOut, overlay])
   const linkFlows = useMemo(() => (out && flowArrows ? out.values('link', 'flow', p) : null), [out, flowArrows, p])
   // The network's extent in longitude/latitude (for Add a layer and the whole-network button).
   const extent = useMemo<[number, number, number, number] | null>(() => {
@@ -682,10 +691,11 @@ export default function EpanetPage() {
   const profilePath = useMemo(() => (loaded && profFrom && profTo ? shortestPath(loaded.model, profFrom, profTo) : null), [loaded, profFrom, profTo])
   const trace = useMemo(() => (loaded && out && traceFrom ? traceDownstream(loaded.model, out, p, traceFrom) : null), [loaded, out, p, traceFrom])
   const highlight = useMemo<Highlight>(() => {
+    if (overlay?.outline) return overlay.outline
     if (trace) return trace
     if (profilePath) return { nodes: new Set(profilePath.map((s) => s.node)), links: new Set(profilePath.flatMap((s) => (s.link ? [s.link] : []))) }
     return null
-  }, [trace, profilePath])
+  }, [trace, profilePath, overlay])
 
   const onMapSelect = (s: Selection) => {
     setSelected(s)
@@ -720,7 +730,12 @@ export default function EpanetPage() {
     }
     setTool(null)
     if (t === 'fire') {
+      setCrit(null)
       setFireOpen(true)
+      setSelected(null)
+    } else if (t === 'critical') {
+      setFireOpen(false)
+      setCrit({ mode: 'all' })
       setSelected(null)
     } else if (t === 'place') setPlaceOpen(true)
     else if (t === 'record') void toggleRecording()
@@ -1127,6 +1142,16 @@ export default function EpanetPage() {
                       }
                     : undefined
                 }
+                onBreak={
+                  selected.kind === 'link' && out && loaded.model.links.get(selected.id)?.kind === 'pipe'
+                    ? () => {
+                        setFireOpen(false)
+                        setCrit({ mode: 'break', pipe: selected.id })
+                        setSelected(null)
+                        setView('map')
+                      }
+                    : undefined
+                }
                 onProfile={
                   selected.kind === 'node'
                     ? () => {
@@ -1138,6 +1163,24 @@ export default function EpanetPage() {
                       }
                     : undefined
                 }
+              />
+            ) : crit && out ? (
+              <CritPanel
+                state={crit}
+                model={loaded.model}
+                text={loaded.text}
+                out={out}
+                us={us}
+                flowUnit={flowUnit}
+                lowLimit={DEFAULT_LIMITS(us).lowPressure}
+                setOverlay={setOverlay}
+                onBreak={(pipe) => setCrit({ mode: 'break', pipe })}
+                onAll={() => setCrit({ mode: 'all' })}
+                onPick={(s) => goTo(s)}
+                onClose={() => {
+                  setCrit(null)
+                  setOverlay(null)
+                }}
               />
             ) : fireOpen && out ? (
               <FirePanel
@@ -1305,7 +1348,20 @@ function Legend({ nodeColoring, linkColoring }: { nodeColoring: Coloring | null;
         {what}: {c.label}
         {c.unit ? ` (${c.unit})` : ''}
       </span>
-      {c.scale ? <GradLegend rows={gradLegend(c.scale)} /> : <Ramp ramp={ramp} c={c} />}
+      {c.names && c.scale?.mode === 'classes' ? (
+        <span className="flex flex-col gap-0.5">
+          {c.names.map((n, i) => (
+            <span key={n} className="inline-flex items-center gap-1.5 text-[11px] text-fg-soft">
+              <span className="h-2.5 w-2.5 rounded-sm" style={{ background: c.scale!.mode === 'classes' ? c.scale!.colors[i] : undefined }} />
+              {n}
+            </span>
+          ))}
+        </span>
+      ) : c.scale ? (
+        <GradLegend rows={gradLegend(c.scale)} />
+      ) : (
+        <Ramp ramp={ramp} c={c} />
+      )}
     </div>
   )
   return (
@@ -1425,6 +1481,7 @@ function Inspector(props: {
   onPin: () => void
   onTrace?: () => void
   onProfile?: () => void
+  onBreak?: () => void
 }) {
   const { model, out, sel, period, us, modelFlow, flowUnit } = props
   const el = sel.kind === 'node' ? model.nodes.get(sel.id) : model.links.get(sel.id)
@@ -1475,6 +1532,11 @@ function Inspector(props: {
         {props.onTrace && (
           <Button variant="outline" size="sm" onClick={props.onTrace}>
             <Waypoints className="h-3.5 w-3.5" /> Trace downstream
+          </Button>
+        )}
+        {props.onBreak && (
+          <Button variant="outline" size="sm" onClick={props.onBreak}>
+            <Zap className="h-3.5 w-3.5" /> Main break here
           </Button>
         )}
       </div>
