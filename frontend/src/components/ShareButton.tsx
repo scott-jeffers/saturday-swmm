@@ -3,8 +3,10 @@
  * same example or library model, with the map as it is now. A model opened from
  * the computer can't be reached by a link, so for it the button is greyed out.
  */
-import { Check, Copy, Share2 } from 'lucide-react'
-import { useState, useSyncExternalStore } from 'react'
+import { Check, Code2, Copy, QrCode, Share2 } from 'lucide-react'
+import qrcode from 'qrcode-generator'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { embedSnippet } from '../lib/embed'
 import { cn } from '../lib/cn'
 import { fingerprint } from '../lib/fingerprint'
 import { getPref } from '../lib/prefs'
@@ -44,6 +46,19 @@ function currentShareState(): ShareState | null {
   return state
 }
 
+/** A QR code as SVG markup, or null when the link is too long for a phone to read. */
+function qrSvg(text: string): string | null {
+  if (text.length > 1800) return null
+  try {
+    const q = qrcode(0, 'L')
+    q.addData(text)
+    q.make()
+    return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true })
+  } catch {
+    return null
+  }
+}
+
 const btn = 'inline-flex h-7 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs font-medium'
 
 export function ShareButton({ compact = false }: { compact?: boolean }) {
@@ -52,7 +67,21 @@ export function ShareButton({ compact = false }: { compact?: boolean }) {
   useModelSourcePref()
   const { src, edited } = shareability()
   const [link, setLink] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<'link' | 'embed' | null>(null)
+  /** Share the map as it is (layers, view, run, time), or just the model. */
+  const [withView, setWithView] = useState(true)
+  const [extra, setExtra] = useState<'qr' | 'embed' | null>(null)
+  const [full, setFull] = useState<ShareState | null>(null)
+  // Rebuild the link when "this view" is switched.
+  useEffect(() => {
+    if (!full) return
+    let live = true
+    const state: ShareState = withView ? full : { m: full.m, ...(full.r ? { r: full.r } : {}) }
+    void encodeShare(state).then((v) => live && setLink(shareUrl(v)))
+    return () => {
+      live = false
+    }
+  }, [withView, full])
   if (!getProject()) return null
 
   if (!src) {
@@ -66,11 +95,11 @@ export function ShareButton({ compact = false }: { compact?: boolean }) {
     )
   }
 
-  const copy = async (url: string) => {
+  const copy = async (url: string, what: 'link' | 'embed' = 'link') => {
     try {
       await navigator.clipboard.writeText(url)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1800)
+      setCopied(what)
+      window.setTimeout(() => setCopied(null), 1800)
     } catch {
       toast({ title: 'Couldn’t copy the link', description: 'Select it and copy it by hand.', tone: 'danger' })
     }
@@ -80,8 +109,10 @@ export function ShareButton({ compact = false }: { compact?: boolean }) {
     const state = currentShareState()
     if (!state) return
     const url = shareUrl(await encodeShare(state))
+    setFull(state)
+    setWithView(true)
     setLink(url)
-    setCopied(false)
+    setCopied(null)
     void copy(url)
   }
 
@@ -93,8 +124,20 @@ export function ShareButton({ compact = false }: { compact?: boolean }) {
           {!compact && <span className="max-lg:hidden">Share</span>}
         </button>
       </Tooltip>
-      <Dialog open={link != null} onOpenChange={(o) => !o && setLink(null)}>
-        <DialogContent title="Share this view" description="Anyone with the link opens this model with the same layers, styles, view, runs and time step.">
+      <Dialog
+        open={link != null}
+        onOpenChange={(o) => {
+          if (!o) {
+            setLink(null)
+            setFull(null)
+            setExtra(null)
+          }
+        }}
+      >
+        <DialogContent
+          title="Share this view"
+          description={withView ? 'Anyone with the link opens this model with the same layers, styles, view, runs and time step.' : 'Anyone with the link opens this model as published, with its usual map.'}
+        >
           <div className="flex gap-2">
             <input
               readOnly
@@ -104,10 +147,45 @@ export function ShareButton({ compact = false }: { compact?: boolean }) {
               aria-label="Share link"
             />
             <Button size="sm" variant="primary" onClick={() => link && void copy(link)}>
-              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              {copied ? 'Copied' : 'Copy'}
+              {copied === 'link' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied === 'link' ? 'Copied' : 'Copy'}
             </Button>
           </div>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12.5px]">
+            <label className="inline-flex items-center gap-1.5">
+              <input type="checkbox" className="accent-[var(--color-accent)]" checked={withView} onChange={(e) => setWithView(e.target.checked)} />
+              This view (layers, styles, camera, run, time)
+            </label>
+            <span className="flex-1" />
+            <Button size="sm" variant={extra === 'qr' ? 'primary' : 'outline'} aria-pressed={extra === 'qr'} onClick={() => setExtra((x) => (x === 'qr' ? null : 'qr'))}>
+              <QrCode className="h-3.5 w-3.5" /> QR code
+            </Button>
+            <Button size="sm" variant={extra === 'embed' ? 'primary' : 'outline'} aria-pressed={extra === 'embed'} onClick={() => setExtra((x) => (x === 'embed' ? null : 'embed'))}>
+              <Code2 className="h-3.5 w-3.5" /> Embed
+            </Button>
+          </div>
+          {extra === 'qr' &&
+            link &&
+            (qrSvg(link) ? (
+              <div className="mt-3 flex items-center gap-4">
+                <div className="h-40 w-40 shrink-0 rounded-md border border-border bg-white p-1" dangerouslySetInnerHTML={{ __html: qrSvg(link)! }} aria-label="QR code of the link" role="img" />
+                <p className="m-0 text-[12px] text-muted">Point a phone camera at it to open the model there. Handy on a slide or a printed plan.</p>
+              </div>
+            ) : (
+              <p className="mb-0 mt-3 text-[12px] text-muted">This link is too long for a QR code. Untick “This view” for a shorter one.</p>
+            ))}
+          {extra === 'embed' && link && (
+            <div className="mt-3">
+              <p className="m-0 mb-1.5 text-[12px] text-muted">Paste into a web page: the map opens without the app’s bars, with a link to open it in full.</p>
+              <div className="flex gap-2">
+                <textarea readOnly value={embedSnippet(link)} onFocus={(e) => e.currentTarget.select()} rows={3} className="field min-w-0 flex-1 resize-none py-1.5 font-mono text-[11.5px]" aria-label="Embed code" />
+                <Button size="sm" variant="outline" onClick={() => void copy(embedSnippet(link), 'embed')}>
+                  {copied === 'embed' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copied === 'embed' ? 'Copied' : 'Copy'}
+                </Button>
+              </div>
+            </div>
+          )}
           {edited && <p className="mb-0 mt-3 text-[12px] text-warning">Your edits to the model aren’t in the link: it opens the model as published.</p>}
         </DialogContent>
       </Dialog>
