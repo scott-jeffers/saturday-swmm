@@ -40,6 +40,7 @@ const SHARED = [
   'lib/graduated',
   'lib/gisSources',
   'lib/mapRecorder',
+  'lib/zip',
 ]
 /** What a shared block must never pull in, even indirectly: SWMM model, project, results and share-link code. */
 const SWMM_STATE = [
