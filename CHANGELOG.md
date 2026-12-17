@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: Table**
+- One tab per element type (Junctions, Tanks, Reservoirs, Pipes, Pumps, Valves), each with its own inputs: C and minor loss for pipes, levels for tanks, type and setting for valves, curve and speed for pumps.
+- Inputs are white and editable: click a cell and type (Enter goes down, Tab across), or paste a block from a spreadsheet. Edits go into the .inp like the inspector's and the model runs again; Undo and Redo sit in the table bar (Ctrl Z).
+- Results at the slider time or the lowest, highest or average over the whole run, plus each junction's pressure swing. Flow over the run is by size, either way.
+- Expressions: Select where (Pressure < 35 and Elevation > 400), Keep only where, and Set a column (Roughness - 10, Base demand * 1.3) on the selected rows or all rows shown.
+- A min · mean · max footer for every number column, columns you can hide (remembered), and CSV of what is shown.
+
 **EPANET viewer: isolation valves and shutdown plans**
 - Tools → Isolation valves: place them at every tee (on every leg, or every leg but the largest) or from your GIS layer of valve points (each snapped to the nearest pipe end). They're kept in the .inp's [TAGS] section, which EPANET carries along, and drawn on the map from zoom 14.
 - With valves, a main break shuts what crews would actually shut: the segment between valves. The panel lists the valves to close and prints a shutdown plan (valves with check boxes, pipes shut, junctions without water). Criticality ranks every valve segment, and the panel flags a segment that holds a big share of the system.

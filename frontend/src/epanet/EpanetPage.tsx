@@ -18,7 +18,7 @@ import { findCrs, looksLikeLngLat, transformFor, type Placement, type ToLngLat, 
 import { EpanetMap, KIND_COLOR, type ExtraLayer, type Basemap, type Focus, type Highlight, type Kind, type MapTool, type Selection } from './EpanetMap'
 import { fmt, RAMP, type Coloring } from './colors'
 import { KIND_NAME, qualityLabel, TO_CFS, VAR_LABEL } from './labels'
-import { download, shortestPath, toCsv, traceDownstream } from './analysis'
+import { download, shortestPath, traceDownstream } from './analysis'
 import { FindBox, LayersPanel, measureText, ToolsMenu, ToolStrip, type ToolAction } from './mapPanels'
 import { AddLayerDialog, ExtraLayersList, MapButtons, PlaceBox, startRecording } from './mapExtras'
 import type { Map as MapLibreMap } from 'maplibre-gl'
@@ -30,6 +30,7 @@ import { PrintMapDialog } from '../components/map/PrintMapDialog'
 import type { MeasureResult } from '../components/map/MeasureTool'
 import { loadExtras, loadSaved, save, saveExtras, type Bookmark } from './store'
 import { addLink, addNode, deleteLinks, deleteNodes, ID_PREFIX, metresBetween, moveNode, nextId, setAttr, setOption, setSectionBody, setTitle, splitPipe, type EditResult } from './edit'
+import { TableView } from './table'
 import { AttrEditor, EditBar, ModelSetupDialog, namesIn, TOOL_HINT, type EditTool, type SetupChanges } from './editing'
 import { MAX_LINK, readShare, shareHash } from './share'
 import { differenceRange, differences, newScenarioId, type ScenarioSet } from './scenarios'
@@ -1118,7 +1119,7 @@ export default function EpanetPage() {
                 count={extraLayers.length}
               />
             </div>
-            {view === 'table' && <ResultsTable model={loaded.model} out={out} period={p} flowFactor={us ? (TO_CFS[modelFlow] ?? 1) : 1} flowUnit={flowUnit} name={loaded.name} onPick={goTo} />}
+            {view === 'table' && <TableView model={loaded.model} text={loaded.text} out={out} period={p} flowFactor={us ? (TO_CFS[modelFlow] ?? 1) : 1} flowUnit={flowUnit} name={loaded.name} onPick={goTo} onEdit={commit} undo={editing ? undefined : { canUndo: past.length > 0, canRedo: future.length > 0, onUndo: undo, onRedo: redo }} />}
             {view === 'profile' && (
               <ProfileView
                 model={loaded.model}
@@ -1774,112 +1775,6 @@ function Inspector(props: {
         </table>
         )}
       </section>
-    </div>
-  )
-}
-
-const MAX_ROWS = 3000
-
-function ResultsTable({ model, out, period, flowFactor, flowUnit, name, onPick }: { model: EpModel; out: EpanetOut | null; period: number; flowFactor: number; flowUnit: string; name: string; onPick: (s: NonNullable<Selection>) => void }) {
-  const [kind, setKind] = useState<'node' | 'link'>('node')
-  const [filter, setFilter] = useState('')
-  const [sort, setSort] = useState<{ col: number; desc: boolean }>({ col: 0, desc: false })
-  const us = flowUnit === 'cfs'
-  const len = us ? 'ft' : 'm'
-  const cols: { name: string; unit: string }[] =
-    kind === 'node'
-      ? [{ name: 'ID', unit: '' }, { name: 'Type', unit: '' }, { name: 'Elevation', unit: len }, { name: 'Base demand', unit: flowUnit }, ...(out ? NODE_VARS.filter((v) => v !== 'quality' || out.qualityKind !== 'none').map((v) => ({ name: v === 'quality' ? qualityLabel(out) : VAR_LABEL[v], unit: out.unit('node', v), v })) : [])]
-      : [{ name: 'ID', unit: '' }, { name: 'Type', unit: '' }, { name: 'From', unit: '' }, { name: 'To', unit: '' }, { name: 'Length', unit: len }, { name: 'Diameter', unit: us ? 'in' : 'mm' }, ...(out ? (['flow', 'velocity', 'headloss', 'status', ...(out.qualityKind !== 'none' ? ['quality'] : [])] as LinkVar[]).map((v) => ({ name: v === 'quality' ? qualityLabel(out) : VAR_LABEL[v], unit: out.unit('link', v), v })) : [])]
-
-  const rows = useMemo(() => {
-    const ids = kind === 'node' ? [...model.nodes.keys()] : [...model.links.keys()]
-    const outIds = out ? (kind === 'node' ? out.nodeIds : out.linkIds) : []
-    const idx = new Map(outIds.map((id, i) => [id, i]))
-    const res = out
-      ? (kind === 'node' ? NODE_VARS : (['flow', 'velocity', 'headloss', 'status', 'quality'] as LinkVar[])).filter((v) => v !== 'quality' || out.qualityKind !== 'none').map((v) => out.values(kind, v, period))
-      : []
-    const q = filter.trim().toLowerCase()
-    const all = ids.map((id) => {
-      const i = idx.get(id) ?? -1
-      if (kind === 'node') {
-        const n = model.nodes.get(id)!
-        const bd = n.attrs['Base demand']
-        return [id, KIND_NAME[n.kind], (n.attrs.Elevation ?? n.attrs['Total head']) as number, typeof bd === 'number' ? bd * flowFactor : null, ...res.map((r) => (i >= 0 ? r[i] : null))] as (string | number | null)[]
-      }
-      const l = model.links.get(id)!
-      // Head loss per 1000 ft is a pipe value; pumps and valves show it in the inspector, in ft.
-      return [id, KIND_NAME[l.kind], l.from, l.to, (l.attrs.Length ?? null) as number | null, (l.attrs.Diameter ?? null) as number | null, ...res.map((r, k) => (i < 0 || (k === 2 && l.kind !== 'pipe') ? null : r[i]))] as (string | number | null)[]
-    })
-    const filtered = q ? all.filter((r) => String(r[0]).toLowerCase().includes(q) || String(r[1]).toLowerCase().includes(q)) : all
-    const c = sort.col
-    filtered.sort((a, b) => {
-      const x = a[c]
-      const y = b[c]
-      const d = typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''), undefined, { numeric: true })
-      return sort.desc ? -d : d
-    })
-    return filtered
-  }, [kind, model, out, period, filter, sort, flowFactor])
-
-  const statusCol = kind === 'link' && out ? cols.findIndex((c) => c.name === 'Status') : -1
-  return (
-    <div className="absolute inset-0 flex flex-col bg-surface">
-      <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-        <span className="inline-flex rounded-md border border-border-strong p-0.5">
-          {(['node', 'link'] as const).map((k) => (
-            <button key={k} type="button" onClick={() => { setKind(k); setSort({ col: 0, desc: false }) }} className={cn('h-7 rounded px-2.5 text-[12.5px]', kind === k ? 'bg-accent-fill text-white' : 'text-fg-soft hover:text-fg')}>
-              {k === 'node' ? 'Nodes' : 'Links'}
-            </button>
-          ))}
-        </span>
-        <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter by ID or type" className="h-7 w-48 rounded-md border border-border-strong bg-elevated px-2 text-[12.5px]" />
-        <span className="ml-auto text-[12px] text-muted">
-          {rows.length.toLocaleString()} rows{out ? `, results at ${clock(out.time(period))} h` : ''}
-        </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            const head = cols.map((c) => (c.unit ? `${c.name} (${c.unit})` : c.name))
-            const body = rows.map((r) => r.map((v, i) => (i === statusCol && typeof v === 'number' ? (STATUS_TEXT[Math.round(v)] ?? v) : v)))
-            const when = out ? `-${clock(out.time(period)).replace(':', 'h')}` : ''
-            download(`${name.replace(/\.inp$/i, '')}-${kind === 'node' ? 'nodes' : 'links'}${when}.csv`, toCsv([head, ...body]))
-          }}
-        >
-          <Download className="h-3.5 w-3.5" /> CSV
-        </Button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-auto">
-        <table className="w-full border-collapse text-[12.5px]">
-          <thead className="sticky top-0 bg-elevated">
-            <tr>
-              {cols.map((c, i) => (
-                <th
-                  key={c.name}
-                  onClick={() => setSort((s) => ({ col: i, desc: s.col === i ? !s.desc : false }))}
-                  className={cn('cursor-pointer select-none whitespace-nowrap border-b border-border px-3 py-1.5 font-medium text-fg-soft hover:text-fg', i >= 2 ? 'text-right' : 'text-left')}
-                >
-                  {c.name}
-                  {c.unit && <span className="ml-1 font-normal text-muted">{c.unit}</span>}
-                  {sort.col === i && <span className="ml-1">{sort.desc ? '▼' : '▲'}</span>}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.slice(0, MAX_ROWS).map((r) => (
-              <tr key={String(r[0])} onClick={() => onPick({ kind, id: String(r[0]) })} className="cursor-pointer border-b border-border hover:bg-fg/[0.04]">
-                {r.map((v, i) => (
-                  <td key={i} className={cn('whitespace-nowrap px-3 py-1', i >= 2 && typeof v !== 'string' ? 'text-right tabular-nums' : i >= 2 ? 'text-right' : '')}>
-                    {i === statusCol && typeof v === 'number' ? (STATUS_TEXT[Math.round(v)] ?? fmt(v)) : typeof v === 'number' ? fmt(v) : (v ?? '—')}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {rows.length > MAX_ROWS && <p className="m-0 p-3 text-[12px] text-muted">Showing the first {MAX_ROWS.toLocaleString()} rows. Filter or sort to find others.</p>}
-      </div>
     </div>
   )
 }
