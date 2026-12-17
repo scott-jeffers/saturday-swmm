@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**How to get a NEER API key, as a video**
+- A 37-second how-to (NEER's workspace menu › Workspace settings › API keys › New key) plays inside the Run in NEER key dialog when you click its thumbnail, and is on the Learn page under Running in NEER. The key shown in the recording is blurred. The dialog's steps now follow NEER's own menus.
+
 **EPANET viewer: calibration**
 - Tools → Calibrate to field readings: load a CSV (`ID, time, value`, optionally the variable) or an EPANET calibration file of pressures, heads, tank levels, flows (cfs) or water quality. Each place shows its mean and RMS error and a chart of the run against the readings; the map colours the places by mean error; CSV out.
 - Fit roughness: scales the Hazen-Williams C of pipes under 8 in, 8 to 12 in and over 12 in (all together first, then each group) to bring the run closest to the readings, on several engines at once, then Apply (undoable). "Try with made-up readings" makes a sample from the model with smoother pipes to see it work.
@@ -51,7 +54,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 **Run in NEER, with your own NEER API key**
 - The arrow next to Run now offers Run in NEER: the model (with the storm, rain files and 2D mesh it reads) goes to NEER's servers, runs there, and the report and output come back as a run, like any other. 2D models run on NEER's OpenSWMM 6 preview; their 2D surface results stay in NEER for now. Power runs on the Runs page go to NEER too, all cells at once.
-- A key dialog explains how to get a free key (a free account at app.neer.ai comes with about 5 hours of simulation a month; Account › API keys), checks the key with NEER, and says how it is kept: in this browser only (this tab, or this device if you tick Remember), sent only to NEER, never in a project, share link or GitHub save. Saturday-SWMM has no server and never sees it. Forget key removes it.
+- A key dialog explains how to get a free key (a free account at app.neer.ai comes with about 5 hours of simulation a month; workspace menu › Workspace settings › API keys), checks the key with NEER, and says how it is kept: in this browser only (this tab, or this device if you tick Remember), sent only to NEER, never in a project, share link or GitHub save. Saturday-SWMM has no server and never sees it. Forget key removes it.
 - NEER's API only answers its own website for now, so from saturday-swmm.com the requests go through the Saturday-SWMM Runner on your computer, which passes the key to NEER for each request and keeps nothing. It only reaches NEER's API and the upload addresses NEER hands out.
 - The new Graettinger 2D example has its share links in the frozen list.
 

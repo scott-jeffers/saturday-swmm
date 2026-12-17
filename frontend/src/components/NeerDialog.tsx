@@ -2,7 +2,7 @@
  * Run in NEER: the person's own NEER API key. How to get a free one, how it's kept (in this
  * browser only, never on a Saturday-SWMM server: there is none), and a check that it works.
  */
-import { ExternalLink, KeyRound, Loader2, ShieldCheck } from 'lucide-react'
+import { ExternalLink, KeyRound, Loader2, Play, ShieldCheck } from 'lucide-react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Button, Dialog, DialogContent } from './ui'
 import { forgetNeerKey, neerKey, neerKeyRemembered, neerMe, NEER_APP, resetNeerRoute, setNeerKey, subscribeNeerKey } from '../lib/neer'
@@ -10,6 +10,9 @@ import { setRunPlace } from '../viewer/engine/runComputer'
 
 const field = 'field mt-1 w-full'
 const label = 'block text-[12px] font-medium text-fg-soft'
+/** The how-to on the Learn page (saturday-swmm.com/learn/#neer-api-key), played here on request. */
+const HOWTO_VIDEO = 'https://saturday-swmm.com/media/howto-20-neer-api-key.mp4'
+const HOWTO_POSTER = 'https://saturday-swmm.com/media/howto-20-neer-api-key.jpg'
 
 export const useNeerKey = () => useSyncExternalStore(subscribeNeerKey, neerKey)
 
@@ -26,6 +29,7 @@ export function NeerDialog({ open, onOpenChange, onSetUpRunner }: { open: boolea
   const [checking, setChecking] = useState(false)
   const [err, setErr] = useState<{ text: string; runner: boolean } | null>(null)
   const [ok, setOk] = useState<string | null>(null)
+  const [video, setVideo] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -33,6 +37,7 @@ export function NeerDialog({ open, onOpenChange, onSetUpRunner }: { open: boolea
     setErr(null)
     setOk(null)
     setRemember(neerKeyRemembered())
+    setVideo(false)
   }, [open])
 
   const check = async (k: string) => {
@@ -64,19 +69,45 @@ export function NeerDialog({ open, onOpenChange, onSetUpRunner }: { open: boolea
         <div className="flex flex-col gap-4 text-[13px]">
           <section>
             <p className="m-0 mb-1.5 font-medium text-fg">Get a free API key</p>
-            <ol className="m-0 flex list-decimal flex-col gap-1 pl-5 text-fg-soft">
-              <li>
-                Make a free account at{' '}
-                <a href={NEER_APP} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-accent-soft hover:underline">
-                  app.neer.ai <ExternalLink className="h-3 w-3" />
-                </a>
-                , or sign in if you have one. A free account comes with about 5 hours of simulation a month.
-              </li>
-              <li>
-                In NEER, open <b>Account › API keys</b> and create a key. Name it <code>Saturday-SWMM</code> so you know what it’s for.
-              </li>
-              <li>Copy the key and paste it below.</li>
-            </ol>
+            <div className="flex items-start gap-4">
+              <ol className="m-0 flex min-w-0 flex-1 list-decimal flex-col gap-1 pl-5 text-fg-soft">
+                <li>
+                  Make a free account at{' '}
+                  <a href={NEER_APP} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-accent-soft hover:underline">
+                    app.neer.ai <ExternalLink className="h-3 w-3" />
+                  </a>
+                  , or sign in if you have one. A free account comes with about 5 hours of simulation a month.
+                </li>
+                <li>
+                  In NEER, open the workspace menu (top left) › <b>Workspace settings</b> › <b>API keys</b> › <b>New key</b>. Name it <code>Saturday-SWMM</code> so you know what it’s for, and click <b>Create key</b>.
+                </li>
+                <li>Copy the key straight away (NEER shows it only once) and paste it below.</li>
+              </ol>
+              {!video && (
+                <button
+                  type="button"
+                  onClick={() => setVideo(true)}
+                  aria-label="Watch how to create a NEER API key (37 seconds)"
+                  className="group relative shrink-0 overflow-hidden rounded-md border border-border"
+                >
+                  <img src={HOWTO_POSTER} alt="" width={160} height={100} className="block h-[100px] w-[160px] object-cover" />
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/10 group-hover:bg-black/20">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-black shadow">
+                      <Play className="ml-0.5 h-4 w-4 fill-current" />
+                    </span>
+                  </span>
+                  <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1 text-[10.5px] text-white">Watch · 0:37</span>
+                </button>
+              )}
+            </div>
+            {video && (
+              <div className="mt-2">
+                <video src={HOWTO_VIDEO} poster={HOWTO_POSTER} controls autoPlay muted playsInline className="block w-full rounded-md border border-border" />
+                <button type="button" onClick={() => setVideo(false)} className="mt-1 text-[12px] text-muted hover:text-fg">
+                  Hide video
+                </button>
+              </div>
+            )}
           </section>
 
           {key ? (
@@ -168,7 +199,7 @@ export function NeerDialog({ open, onOpenChange, onSetUpRunner }: { open: boolea
               </li>
               <li>It’s never put in a saved project, a share link or a GitHub save.</li>
               <li>
-                Treat it like a password: don’t paste it into emails or chats. Anyone who has it can run models on your NEER account (it can’t change your account or billing). If it gets out, delete it in NEER and make a new one.
+                Treat it like a password: don’t paste it into emails or chats. Anyone who has it can run models on your NEER account (it can’t change your account or billing). If it gets out, switch it off or delete it in NEER (Workspace settings › API keys) and make a new one.
               </li>
               <li>On a shared computer, don’t tick Remember, and use Forget key when you’re done.</li>
               <li>Runs use your NEER account’s simulation time, and the model you run is uploaded to your NEER account.</li>

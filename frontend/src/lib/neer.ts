@@ -142,7 +142,7 @@ async function json<T>(path: string, init: { method?: string; body?: unknown } =
     } catch {
       /* not JSON */
     }
-    if (r.status === 401) throw new NeerError('NEER didn’t accept the API key. Check it in NEER (Account › API keys), or make a new one.', 401)
+    if (r.status === 401) throw new NeerError('NEER didn’t accept the API key. Check it in NEER (Workspace settings › API keys), or make a new one.', 401)
     if (r.status === 402) throw new NeerError(detail || 'Your NEER account is out of simulation time this month.', 402)
     if (r.status === 429) throw new NeerError('NEER is busy (too many requests). Try again in a minute.', 429)
     throw new NeerError(detail || `NEER answered ${r.status}`, r.status)
