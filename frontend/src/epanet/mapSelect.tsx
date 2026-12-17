@@ -12,21 +12,41 @@ import { describeSelection, type ShowMode } from './mapShow'
 
 const SHOW_HELP: Record<ShowMode, string> = {
   now: 'Values at the time on the slider.',
-  worst: 'Worst over the whole run: lowest pressure, biggest flow and velocity. The time slider is ignored.',
+  worst: 'Peak over the whole run: lowest pressure, biggest flow and velocity. The time slider is ignored.',
   range: 'How much each value swings over the run (highest minus lowest). The time slider is ignored.',
 }
 
-/** Now / Worst / Range, values as labels and contours: a small card over the map. */
+export const SHOW_NAME: Record<ShowMode, string> = { now: 'Now', worst: 'Peak', range: 'Range' }
+
+/** Now · Peak · Range on the timeline, as SWMM has it: what the map's colours show. */
+export function ShowModeSwitch(p: { mode: ShowMode; setMode: (m: ShowMode) => void; busy: string | null }) {
+  return (
+    <div role="radiogroup" aria-label="Show" className="inline-flex shrink-0 rounded-md border border-border-strong p-0.5 text-[12px]" data-testid="epanet-show-mode">
+      {(['now', 'worst', 'range'] as const).map((m) => (
+        <button
+          key={m}
+          type="button"
+          role="radio"
+          aria-checked={p.mode === m}
+          disabled={m !== 'now' && Boolean(p.busy)}
+          onClick={() => p.setMode(m)}
+          title={m !== 'now' && p.busy ? p.busy : SHOW_HELP[m]}
+          className={cn('rounded px-2 py-0.5 font-medium disabled:opacity-40', p.mode === m ? 'bg-accent-fill text-white' : 'text-fg-soft hover:bg-fg/5')}
+        >
+          {SHOW_NAME[m]}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Values as labels and contours: a small card over the map. (Now · Peak · Range sits on the timeline.) */
 export function ShowCard(p: {
-  mode: ShowMode
-  setMode: (m: ShowMode) => void
   valueLabels: boolean
   setValueLabels: (v: boolean) => void
   contours: boolean
   setContours: (v: boolean) => void
   contourWhat: string | null
-  /** Why Worst and Range are off just now (comparing, fire flow, a tool's colours), or null. */
-  busy: string | null
 }) {
   const [open, setOpen] = useState(() => localStorage.getItem('epanet-show') !== 'closed')
   const toggle = () => {
@@ -34,30 +54,14 @@ export function ShowCard(p: {
     setOpen(!open)
   }
   return (
-    <div className="pointer-events-auto w-64 rounded-xl border border-border bg-elevated/95 text-[12.5px] shadow-md backdrop-blur" data-testid="epanet-show">
+    <div className="pointer-events-auto w-56 rounded-xl border border-border bg-elevated/95 text-[12.5px] shadow-md backdrop-blur" data-testid="epanet-show">
       <button type="button" onClick={toggle} aria-expanded={open} className="flex w-full items-center gap-2 px-3 py-2 text-left">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-fg-muted">Show</span>
-        {!open && <span className="text-fg-soft">{p.mode === 'now' ? 'Now' : p.mode === 'worst' ? 'Worst' : 'Range'}</span>}
+        {!open && <span className="text-fg-soft">{[p.valueLabels && 'labels', p.contours && p.contourWhat && 'contours'].filter(Boolean).join(', ')}</span>}
         <ChevronDown className={cn('ml-auto h-3.5 w-3.5 text-fg-muted transition-transform', !open && '-rotate-90')} />
       </button>
       {open && (
         <div className="space-y-2 px-3 pb-3">
-          <div role="radiogroup" aria-label="Show" className="flex rounded-lg border border-border p-0.5">
-            {(['now', 'worst', 'range'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                role="radio"
-                aria-checked={p.mode === m}
-                disabled={m !== 'now' && Boolean(p.busy)}
-                onClick={() => p.setMode(m)}
-                className={cn('flex-1 rounded-md px-2 py-1 font-medium disabled:opacity-40', p.mode === m ? 'bg-accent-fill text-white' : 'text-fg-soft hover:bg-fg/5')}
-              >
-                {m === 'now' ? 'Now' : m === 'worst' ? 'Worst' : 'Range'}
-              </button>
-            ))}
-          </div>
-          <p className="text-[11.5px] leading-snug text-fg-muted">{p.busy && p.mode === 'now' ? p.busy : SHOW_HELP[p.mode]}</p>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={p.valueLabels} onChange={(e) => p.setValueLabels(e.target.checked)} />
             Values as labels <span className="ml-auto text-[11px] text-fg-muted">zoomed in</span>

@@ -235,7 +235,7 @@ export function EpanetMap(p: Props) {
       dragRotate: false,
       pitchWithRotate: true,
     })
-    m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
+    // Zoom buttons live with the other map buttons on the left (MapButtons), as in SWMM.
     map.current = m
     setCurrentMap(m)
     ;(window as unknown as { __epMap?: MapLibreMap }).__epMap = m

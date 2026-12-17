@@ -7,7 +7,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import type { Map as MapLibreMap } from 'maplibre-gl'
-import { Bookmark as BookmarkIcon, ChevronDown, ChevronUp, Compass, Expand, Eye, EyeOff, Loader2, Maximize2, Paintbrush, Trash2, X } from 'lucide-react'
+import { Bookmark as BookmarkIcon, ChevronDown, ChevronUp, Compass, Expand, Eye, EyeOff, Loader2, Maximize2, Minus, Paintbrush, Plus, Trash2, X } from 'lucide-react'
 import { MapContextMenu, type MenuItem } from '../components/map/MapContextMenu'
 import { Button } from '../components/ui'
 import { cn } from '../lib/cn'
@@ -57,11 +57,17 @@ export function MapButtons({ map, onFit, bookmarks, setBookmarks }: { map: MapLi
     setName('')
   }
   return (
-    <div className="pointer-events-none absolute right-[10px] top-[84px] z-10 flex flex-col items-end gap-2">
+    <div className="pointer-events-none relative z-10 flex flex-col items-start gap-2" data-testid="epanet-map-buttons">
       <div className="pointer-events-auto flex flex-col overflow-hidden rounded border border-border bg-elevated shadow-sm">
+        <button type="button" className={btn} title="Zoom in" aria-label="Zoom in" onClick={() => map.zoomIn({ duration: 250 })}>
+          <Plus className="h-4 w-4" />
+        </button>
+        <button type="button" className={cn(btn, 'border-t border-border')} title="Zoom out" aria-label="Zoom out" onClick={() => map.zoomOut({ duration: 250 })}>
+          <Minus className="h-4 w-4" />
+        </button>
         <button
           type="button"
-          className={btn}
+          className={cn(btn, 'border-t border-border')}
           title="Point north"
           aria-label="Point north"
           onClick={() => map.easeTo({ bearing: 0, duration: 400 })}
