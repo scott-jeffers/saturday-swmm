@@ -58,6 +58,7 @@ import { ValvePanel } from './valvePanel'
 import { PressurePanel } from './pressurePanel'
 import { DesignPanel } from './designPanel'
 import { QaPanel } from './qaPanel'
+import { PumpPanel } from './pumpPanel'
 import { Running } from './eta'
 import { DemandDialog } from './demandDialog'
 import { readValves, valveMarkers } from './valves'
@@ -200,6 +201,7 @@ export default function EpanetPage() {
   const [pressureOpen, setPressureOpen] = useState(false)
   const [designOpen, setDesignOpen] = useState(false)
   const [qaOpen, setQaOpen] = useState(false)
+  const [pumpsOpen, setPumpsOpen] = useState(false)
   const [calSource, setCalSource] = useState<{ name: string; text: string; fallback: CalVar } | null>(null)
   const [overlay, setOverlay] = useState<Overlay>(null)
   // Map: Now / Worst / Range, values as labels, contours, many selected, area select, right-click menu.
@@ -1318,6 +1320,7 @@ export default function EpanetPage() {
       setPressureOpen(false)
       setDesignOpen(false)
       setQaOpen(false)
+      setPumpsOpen(false)
     }
     if (t === 'fire') {
       closePanels()
@@ -1337,6 +1340,9 @@ export default function EpanetPage() {
     } else if (t === 'demands') {
       if (placement.kind === 'local' || !toLngLat) setNotice('Give the model a coordinate system first (Model setup), so customer points line up with it.')
       else setDemandsOpen(true)
+    } else if (t === 'pumps') {
+      closePanels()
+      setPumpsOpen(true)
     } else if (t === 'qa') {
       closePanels()
       setQaOpen(true)
@@ -1936,6 +1942,16 @@ export default function EpanetPage() {
                       }
                     : undefined
                 }
+              />
+            ) : pumpsOpen ? (
+              <PumpPanel
+                model={loaded.model}
+                text={loaded.text}
+                us={us}
+                onApply={(t, note) => {
+                  if (commit({ text: t })) setNotice(note)
+                }}
+                onClose={() => setPumpsOpen(false)}
               />
             ) : qaOpen ? (
               <QaPanel

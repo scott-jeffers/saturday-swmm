@@ -53,6 +53,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Right-click menu on any node or pipe: open it, add it to Graphs, start or end a profile, show it in the Table, select everything up- or downstream by the flow, pipes of the same size, edit it, or try a change in a new scenario. On the map it copies coordinates.
 - Select an area (L, or Tools): drag a loop around what you want; Shift adds. Shift or Ctrl click adds or drops one element. A bar shows what's selected, with Table, Graph and Copy IDs, and the Table ticks the same rows.
 
+**EPANET viewer: pump schedules at least cost**
+- Tools → Pump schedules at least cost: pick the pumps, set a $/kWh price for each hour (a typical time-of-use day to start), a pressure to keep and the most starts a day, and it finds the on/off hours that cost least while tanks stay in range and end the day where they started (junctions already below the pressure today may not get worse). Shows cost and kWh a day before and after, a 24-hour grid per pump and tank levels; Apply writes clock-time controls (replacing that pump's old controls, undoable). Exton: $141 → $112 a day.
+
 **EPANET viewer: Table**
 - One tab per element type (Junctions, Tanks, Reservoirs, Pipes, Pumps, Valves), each with its own inputs: C and minor loss for pipes, levels for tanks, type and setting for valves, curve and speed for pumps.
 - Inputs are white and editable: click a cell and type (Enter goes down, Tab across), or paste a block from a spreadsheet. Edits go into the .inp like the inspector's and the model runs again; Undo and Redo sit in the table bar (Ctrl Z).
