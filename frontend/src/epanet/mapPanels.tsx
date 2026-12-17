@@ -4,7 +4,7 @@
  * nothing here depends on SWMM's layer or project state.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, CircleDot, Eye, EyeOff, Paintbrush, RotateCcw, Table2, MousePointerClick, Palette, Lasso, Flame, Gauge, Target, ShieldAlert, Upload, Route, Layers, MapPin, Video, PanelLeftClose, Printer, Ruler, Search, Spline, SquareDashed, Waypoints, X, Users, Droplets, TrendingUp, ListChecks, Zap, Beaker, MessageCircleQuestion } from 'lucide-react'
+import { ChevronDown, CircleDot, Eye, EyeOff, Paintbrush, RotateCcw, Table2, MousePointerClick, Palette, Lasso, Flame, Gauge, Target, ShieldAlert, Upload, Route, Layers, MapPin, Video, PanelLeftClose, Printer, Ruler, Search, Spline, SquareDashed, Waypoints, X, Users, Droplets, TrendingUp, ListChecks, Zap, Beaker, MessageCircleQuestion, Activity } from 'lucide-react'
 import { cn } from '../lib/cn'
 import { CrsSearch } from '../components/ui/CrsSearch'
 import type { EpModel } from './inp'
@@ -395,7 +395,7 @@ export function FindBox({ model, onFind, active }: { model: EpModel; onFind: (s:
   )
 }
 
-export type ToolAction = 'select' | 'distance' | 'area' | 'profile' | 'trace' | 'print' | 'place' | 'record' | 'fire' | 'critical' | 'ops' | 'import' | 'streets' | 'calibrate' | 'valves' | 'demands' | 'pressure' | 'design' | 'qa' | 'pumps' | 'quality' | 'ask'
+export type ToolAction = 'select' | 'distance' | 'area' | 'profile' | 'trace' | 'print' | 'place' | 'record' | 'fire' | 'critical' | 'ops' | 'import' | 'streets' | 'calibrate' | 'valves' | 'demands' | 'pressure' | 'design' | 'qa' | 'pumps' | 'quality' | 'ask' | 'surge'
 
 export function ToolsMenu({ onTool, hasResults, placed }: { onTool: (t: ToolAction) => void; hasResults: boolean; placed: boolean }) {
   const [open, setOpen] = useState(false)
@@ -413,6 +413,7 @@ export function ToolsMenu({ onTool, hasResults, placed }: { onTool: (t: ToolActi
     { id: 'select', label: 'Select an area (L)', icon: <Lasso className="h-4 w-4" /> },
     { id: 'trace', label: 'Trace downstream of a node', icon: <Waypoints className="h-4 w-4" />, off: hasResults ? undefined : 'Needs results' },
     { id: 'fire', label: 'Fire flow at every junction', icon: <Flame className="h-4 w-4" />, off: hasResults ? undefined : 'Needs results' },
+    { id: 'surge', label: 'Surge (water hammer)', icon: <Activity className="h-4 w-4" />, off: hasResults ? undefined : 'Needs results' },
     { id: 'import', label: 'Add pipes from a GIS file', icon: <Upload className="h-4 w-4" />, off: placed ? undefined : 'Needs a coordinate system' },
     { id: 'streets', label: 'Add pipes along streets in view', icon: <Route className="h-4 w-4" />, off: placed ? undefined : 'Needs a coordinate system' },
     { id: 'ops', label: 'Tanks, pumps and water age', icon: <Gauge className="h-4 w-4" />, off: hasResults ? undefined : 'Needs results' },
