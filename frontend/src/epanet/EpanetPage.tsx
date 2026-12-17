@@ -64,10 +64,7 @@ import { DesignPanel } from './designPanel'
 import { QaPanel } from './qaPanel'
 import { PumpPanel } from './pumpPanel'
 import { SurgePanel } from './surgePanel'
-<<<<<<< HEAD
 import type { SurgeReport, SurgeResult } from './surge'
-=======
->>>>>>> origin/main
 import { QualityPanel } from './qualityPanel'
 import { AskPanel } from './askPanel'
 import { Running } from './eta'
@@ -224,11 +221,8 @@ export default function EpanetPage() {
   const [qaOpen, setQaOpen] = useState(false)
   const [pumpsOpen, setPumpsOpen] = useState(false)
   const [surgeOpen, setSurgeOpen] = useState(false)
-<<<<<<< HEAD
   // The surge run on show: its envelope goes on the Profile and its numbers in the Report.
   const [surge, setSurge] = useState<{ res: SurgeResult; label: string; report: SurgeReport } | null>(null)
-=======
->>>>>>> origin/main
   const [qualityOpen, setQualityOpen] = useState(false)
   const [askOpen, setAskOpen] = useState(false)
   const [calSource, setCalSource] = useState<{ name: string; text: string; fallback: CalVar } | null>(null)
@@ -853,10 +847,7 @@ export default function EpanetPage() {
     setCrit(null)
     setOps(null)
     setSurgeOpen(false)
-<<<<<<< HEAD
     setSurge(null)
-=======
->>>>>>> origin/main
     setOverlay(null)
   }, [loaded?.text])
   // Esc cancels a link being drawn; leaving edit mode drops it.
@@ -2218,10 +2209,7 @@ export default function EpanetPage() {
                   setOverlay(null)
                 }}
                 modelName={loaded.name}
-<<<<<<< HEAD
                 onResult={setSurge}
-=======
->>>>>>> origin/main
               />
             ) : selected ? (
               <Inspector

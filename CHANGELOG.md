@@ -11,12 +11,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Says which junctions fall below 0 psi or go over the pipe rating, and warns when the water column splits (vapour).
 - Valve types (gate, butterfly, ball) close as real valves do: a gate valve cuts most of the flow in the last tenth of its stroke.
 - Method of characteristics, started from EPANET's own heads and flows; checked against Joukowsky's a·V/g and against EPANET for slow closures.
-<<<<<<< HEAD
 - Try a fix: close slower (2×, 4×, 8× the time), a flywheel on the pump (3×, 10×, 30× inertia) or an air vessel at any junction. Each re-runs the same event and lines up in a table; click a row to see it on the map and graph it against the original.
 - The Profile tab draws the surge envelope (highest and lowest grade along the path, every point inside each pipe) and the vapour line.
 - The Report gets a Surge section: the event, its worst numbers and the fixes tried.
-=======
->>>>>>> origin/main
 
 **Design storms: HydroCAD's SCS curves, Chicago, Bui and city storms (from Purple-Roof)**
 - SCS Type I, IA, II and III 24-hr storms, and Type II and III 6-hr and 12-hr, now follow the SCS mass-curve formulas HydroCAD uses. The Type II 24-hr 5-minute peak rose from 1.37 to 1.50 in/hr per inch of rain (about 9 percent), the same as Purple-Roof and HydroCAD.

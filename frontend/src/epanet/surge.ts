@@ -1138,7 +1138,6 @@ export function surgeRows(r: SurgeResult, model: EpModel): (string | number)[][]
 export function flowFromModel(q: number, out: { us: boolean; flowUnits: string }): number {
   return out.us ? q : q * (SI_TO_CMS[out.flowUnits] ?? 1)
 }
-<<<<<<< HEAD
 
 /** One point of the surge envelope along a profile path: distance, highest and lowest head, ground. */
 export type EnvelopePoint = { at: number; hMax: number; hMin: number; ground: number }
@@ -1208,5 +1207,3 @@ export function surgeReport(label: string, start: string, r: SurgeResult, sum: S
       : null,
   }
 }
-=======
->>>>>>> origin/main

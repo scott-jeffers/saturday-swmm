@@ -5,11 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { runEpanetModule } from './engine/core'
 import { parseEpanet } from './inp'
 import { EpanetOut } from './out'
-<<<<<<< HEAD
 import { chooseStep, joukowsky, valveTau, summarizeSurge, surgeAlong, surgeReport, pumpInertia, simulateSurge, steadyFrom, vapourHead, type Steady } from './surge'
-=======
-import { chooseStep, joukowsky, valveTau, pumpInertia, simulateSurge, steadyFrom, vapourHead, type Steady } from './surge'
->>>>>>> origin/main
 
 const ex = (n: string) => readFileSync(join(__dirname, 'examples', n), 'utf8')
 const run = async (t: string) => {
@@ -198,7 +194,6 @@ describe('surge: real networks', () => {
     expect(worstDrop).toBeGreaterThan(5)
   }, 60000)
 })
-<<<<<<< HEAD
 
 describe('surge: profile envelope and report', () => {
   it('runs along a path through every pipe point, either way round', () => {
@@ -240,5 +235,3 @@ describe('surge: profile envelope and report', () => {
     expect(rep.fixes!.rows.map((r) => r[0])).toEqual(['As set up', 'Over 8 s'])
   })
 })
-=======
->>>>>>> origin/main
