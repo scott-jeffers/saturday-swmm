@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: Scenarios**
+- A scenario tree: each new scenario is a child of the one you are on and keeps its parent's changes plus its own. When a parent changes, its children show "out of date"; one click brings them up to date and keeps their own changes.
+- Run all, a status dot per scenario, and tick two or more to compare them side by side in a table over the map (lowest pressure, junctions under and over the limits, fastest water, tank range, pump time on, peak demand), with Difference map for any two.
+- Notes, Lock (a locked scenario can't be edited), Make base, and .inp or a link for any one scenario.
+
 **EPANET viewer: Problems**
 - Checks grouped down the side with counts: negative, low and high pressure, pressure swings, fast water, steep head loss, tanks that empty or fill to the top, pumps outside their curve, valves that can't hold their setting, EPANET warnings from the report, and hydrants short after a fire flow run.
 - Limit presets (Typical service, New design, Existing system) or your own limits, kept with each model.
