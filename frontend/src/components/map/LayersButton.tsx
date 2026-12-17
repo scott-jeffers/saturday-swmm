@@ -470,6 +470,7 @@ function LayersBody(p: LayersButtonProps) {
   const backgrounds = BACKGROUNDS.filter((b) => p.hasCrs || b.mode === 'projected' || b.mode === 'custom' || b.mode === p.basemap)
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-1.5 py-2 text-[12.5px]">
+      <ColourByBlock rows={rows} {...p} />
       <Group title="SWMM model" open={openGroups.swmm} onToggle={() => flip('swmm')}>
         <ul className="m-0 list-none p-0">
           {rows.map((r) => {
@@ -1015,5 +1016,65 @@ function Slider({
         className="h-1.5 w-full cursor-pointer accent-[var(--color-accent)]"
       />
     </label>
+  )
+}
+
+type ColourTarget = 'node' | 'link' | 'subcatchment'
+const targetOf = (r: Row): ColourTarget => (r.shape === 'line' ? 'link' : r.shape === 'area' ? 'subcatchment' : 'node')
+const COLOUR_TARGETS: [ColourTarget, string][] = [
+  ['node', 'Nodes'],
+  ['link', 'Links'],
+  ['subcatchment', 'Areas'],
+]
+
+/**
+ * "Colour by" at the top of Layers, as the EPANET viewer has it: one choice for all
+ * node layers, all link layers and the subcatchments. Each layer's own style (in its
+ * fold-out) can still differ; the box then says "Mixed".
+ */
+function ColourByBlock(p: LayersButtonProps & { rows: Row[] }) {
+  const choiceOf = (r: Row) => {
+    const st = p.style[r.key]
+    return st?.colourBy === 'single' ? 'single' : st?.graduated ? st.graduated.attr : LIVE_ATTR
+  }
+  const shown = COLOUR_TARGETS.map(([t, label]) => ({ t, label, rows: p.rows.filter((r) => targetOf(r) === t && r.key !== 'outfall' && r.key !== 'storage') })).filter((x) => x.rows.length)
+  if (!shown.length) return null
+  const set = (rows: Row[], v: string) => {
+    for (const r of rows) {
+      const st = p.style[r.key]
+      if (v === 'single') p.onStyle(r.key, { graduated: undefined, colourBy: 'single' })
+      else if (v === LIVE_ATTR) p.onStyle(r.key, { graduated: undefined, colourBy: undefined })
+      else p.onStyle(r.key, { colourBy: undefined, graduated: { ...(st?.graduated ?? defaultGraduated(v)), attr: v } })
+    }
+  }
+  return (
+    <section className="mb-2 space-y-1.5 border-b border-border px-1.5 pb-2.5" data-testid="layers-colour-by">
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Colour by</div>
+      {shown.map(({ t, label, rows }) => {
+        const choices = [...new Set(rows.map(choiceOf))]
+        const value = choices.length === 1 ? choices[0] : 'mixed'
+        const opts = p.attributes?.[t] ?? []
+        return (
+          <label key={t} className="flex items-center gap-2 text-[12.5px] text-fg-soft">
+            <span className="w-12 shrink-0">{label}</span>
+            <select className="field h-7 min-w-0 flex-1 py-0 text-[12px]" value={value} onChange={(e) => set(rows, e.target.value)} aria-label={`Colour ${label.toLowerCase()} by`}>
+              {value === 'mixed' && (
+                <option value="mixed" disabled>
+                  Mixed (set per layer)
+                </option>
+              )}
+              <option value={LIVE_ATTR}>{LIVE_LABEL[t]} (results)</option>
+              <option value="single">Type colour</option>
+              {opts.map((o) => (
+                <option key={o.key} value={o.key}>
+                  {o.label}
+                  {o.unit ? ` (${o.unit})` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        )
+      })}
+    </section>
   )
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Droplets, Layers2, Mountain, Pause, Play, Video } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Droplets, Mountain, Pause, Play, Video } from 'lucide-react'
 import { Button } from '../ui'
 import { cn } from '../../lib/cn'
 
@@ -263,6 +263,25 @@ export function TimeSlider({
         )}
       </span>
       <div className="flex items-center gap-1">
+        <div role="radiogroup" aria-label="Show" className="inline-flex shrink-0 rounded-md border border-border-strong p-0.5 text-[12px]" data-testid="swmm-show-mode">
+          {([false, true] as const).map((all) => (
+            <button
+              key={String(all)}
+              type="button"
+              role="radio"
+              aria-checked={showAllPeaks === all}
+              disabled={disabled}
+              title={all ? "Show each element's maximum over the whole run instead of one time step" : 'Values at the time on the slider'}
+              onClick={() => {
+                onPlayingChange?.(false)
+                onShowAllPeaksChange?.(all)
+              }}
+              className={cn('rounded px-2 py-0.5 font-medium disabled:opacity-40', showAllPeaks === all ? 'bg-accent-fill text-white' : 'text-fg-soft hover:bg-fg/5')}
+            >
+              {all ? 'Peak' : 'Now'}
+            </button>
+          ))}
+        </div>
         <Button
           size="sm"
           variant="ghost"
@@ -276,21 +295,7 @@ export function TimeSlider({
           }}
         >
           <Mountain className="h-3.5 w-3.5" />
-          Peak
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          active={showAllPeaks}
-          disabled={disabled}
-          title="Show each element's maximum over the whole run instead of one time step"
-          onClick={() => {
-            onPlayingChange?.(false)
-            onShowAllPeaksChange?.(!showAllPeaks)
-          }}
-        >
-          <Layers2 className="h-3.5 w-3.5" />
-          All peaks
+          Peak time
         </Button>
         {spill && (
           <Button
