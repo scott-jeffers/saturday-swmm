@@ -85,7 +85,7 @@ export function formatLine(t: string[], comment = ';'): string {
 }
 
 /** Insert a line at the end of a section (before its trailing blank lines), making the section if it's missing. */
-function append(lines: Lines, sec: string, line: string): void {
+export function appendLine(lines: string[], sec: string, line: string): void {
   let start = -1
   for (let i = 0; i < lines.length; i++) if (sectionOf(lines[i]) === sec) start = i
   if (start < 0) {
@@ -139,7 +139,7 @@ export function moveNode(text: string, id: string, xy: XY): EditResult {
   const at = findLine(lines, 'COORDINATES', (t) => t[0] === id)
   const line = formatLine([id, fmtCoord(xy[0]), fmtCoord(xy[1])], '')
   if (at >= 0) lines[at] = line
-  else append(lines, 'COORDINATES', line)
+  else appendLine(lines, 'COORDINATES', line)
   return { text: join(lines, eolOf(text)) }
 }
 
@@ -173,8 +173,8 @@ export function addNode(text: string, kind: NodeKind, id: string, xy: XY, attrs:
     while (t.length <= i) t.push('')
     t[i] = numText(all[k])
   }
-  append(lines, SECTION[kind], formatLine(t))
-  append(lines, 'COORDINATES', formatLine([id, fmtCoord(xy[0]), fmtCoord(xy[1])], ''))
+  appendLine(lines, SECTION[kind], formatLine(t))
+  appendLine(lines, 'COORDINATES', formatLine([id, fmtCoord(xy[0]), fmtCoord(xy[1])], ''))
   return { text: join(lines, eolOf(text)) }
 }
 
@@ -190,8 +190,8 @@ export function addLink(text: string, kind: LinkKind, id: string, from: string, 
     if (attrs.Head) t.push('HEAD', String(attrs.Head))
     else t.push('POWER', numText(attrs.Power ?? 20))
   }
-  append(lines, SECTION[kind], formatLine(t))
-  for (const v of vertices) append(lines, 'VERTICES', formatLine([id, fmtCoord(v[0]), fmtCoord(v[1])], ''))
+  appendLine(lines, SECTION[kind], formatLine(t))
+  for (const v of vertices) appendLine(lines, 'VERTICES', formatLine([id, fmtCoord(v[0]), fmtCoord(v[1])], ''))
   return { text: join(lines, eolOf(text)) }
 }
 
@@ -302,7 +302,7 @@ export function setOption(text: string, sec: 'OPTIONS' | 'TIMES', key: string, v
   if (at >= 0) {
     if (value.trim() === '') lines.splice(at, 1)
     else lines[at] = line
-  } else if (value.trim() !== '') append(lines, sec, line)
+  } else if (value.trim() !== '') appendLine(lines, sec, line)
   return { text: join(lines, eolOf(text)) }
 }
 const TWO_WORD_FIRST = new Set(['DEMAND MULTIPLIER', 'DEMAND MODEL', 'EMITTER EXPONENT', 'EMITTER BACKFLOW', 'SPECIFIC GRAVITY', 'PATTERN TIMESTEP', 'PATTERN START', 'QUALITY TIMESTEP', 'REPORT TIMESTEP', 'REPORT START'])

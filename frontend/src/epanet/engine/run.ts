@@ -22,3 +22,37 @@ export function runEpanet(inpText: string): Promise<RunOutcome> {
     worker.postMessage({ inpText, wasmUrl: new URL(wasmUrl, window.location.href).href })
   })
 }
+
+/**
+ * Many runs of variants of one model (fire flow, criticality): a few workers,
+ * each keeping its compiled engine, take the next job as they finish.
+ * `make(i)` builds job i's .inp; `onDone(i, outcome)` gets each result. Stops
+ * early when `signal` aborts.
+ */
+export async function runMany(count: number, make: (i: number) => string, onDone: (i: number, r: RunOutcome) => void, signal?: AbortSignal): Promise<void> {
+  const n = Math.max(1, Math.min(count, Math.max(1, Math.floor((navigator.hardwareConcurrency || 4) / 2)), 6))
+  const url = new URL(wasmUrl, window.location.href).href
+  let next = 0
+  const lane = async () => {
+    const worker = new Worker(new URL('./epanet.worker.ts', import.meta.url), { type: 'module' })
+    try {
+      while (next < count && !signal?.aborted) {
+        const i = next++
+        const r = await new Promise<RunOutcome>((resolve) => {
+          worker.onmessage = (e: MessageEvent<EpanetWorkerReply>) => {
+            const m = e.data
+            if (m.type === 'error') return resolve({ ok: false, error: m.message })
+            if (m.run.exitCode !== 0 || !m.run.outBuf) return resolve({ ok: false, error: runError(m.run) || `EPANET stopped (exit code ${m.run.exitCode})`, run: m.run })
+            resolve({ ok: true, run: m.run })
+          }
+          worker.onerror = (e) => resolve({ ok: false, error: e.message || 'EPANET could not start in this browser' })
+          worker.postMessage({ inpText: make(i), wasmUrl: url })
+        })
+        onDone(i, r)
+      }
+    } finally {
+      worker.terminate()
+    }
+  }
+  await Promise.all(Array.from({ length: n }, lane))
+}

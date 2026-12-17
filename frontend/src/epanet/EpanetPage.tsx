@@ -36,6 +36,7 @@ import { differenceRange, differences, newScenarioId, type ScenarioSet } from '.
 import { ComparePanel, ScenarioPicker } from './scenarioPanel'
 import { loadScenarios, saveScenarios } from './store'
 import { DEFAULT_LIMITS } from './analysis'
+import { FirePanel, fireScale, type FireRun } from './firePanel'
 import type { EditClick } from './EpanetMap'
 import { EPANET_EXAMPLES, looksLikeEpanet, takeEpanetExample, takeHandedOff } from './entry'
 import net1 from './examples/Net1.inp?raw'
@@ -149,6 +150,8 @@ export default function EpanetPage() {
   const [scen, setScen] = useState<ScenarioSet | null>(null)
   const [scenFor, setScenFor] = useState<string | null>(null)
   const [scenOpen, setScenOpen] = useState(false)
+  const [fireOpen, setFireOpen] = useState(false)
+  const [fire, setFire] = useState<FireRun | null>(null)
   const [cmp, setCmp] = useState<{ text: string; model: EpModel; out: EpanetOut | null } | null>(null)
   const lastPipe = useRef<{ Diameter?: number; Roughness?: number }>({})
   const input = useRef<HTMLInputElement>(null)
@@ -550,6 +553,8 @@ export default function EpanetPage() {
     if (!l) return
     if (commit(setAttr(l.text, l.model, sel, attr, v)) && sel.kind === 'link' && l.model.links.get(sel.id)?.kind === 'pipe' && (attr === 'Diameter' || attr === 'Roughness') && typeof v === 'number') lastPipe.current[attr] = v
   }
+  // Fire flow results belong to one version of the model.
+  useEffect(() => setFire(null), [loaded?.text])
   // Esc cancels a link being drawn; leaving edit mode drops it.
   useEffect(() => {
     if (!draft) return
@@ -607,7 +612,9 @@ export default function EpanetPage() {
   const nodeScale = useMemo(() => (out && nv !== 'none' && nodeGrad ? scaleOver(out, 'node', nv, false, nodeGrad) : null), [out, nv, nodeGrad])
   const linkScale = useMemo(() => (out && lv !== 'none' && linkGrad ? scaleOver(out, 'link', lv, lv === 'flow', linkGrad) : null), [out, lv, linkGrad])
   const cmpName = scen?.items.find((x) => x.id === scen.compare)?.name ?? ''
+  const showFire = Boolean(fireOpen && fire && out)
   const nodeColoring = useMemo<Coloring | null>(() => {
+    if (showFire && fire) return { range: [0, fire.cap], abs: false, unit: flowUnit, label: `fire flow available at ${fmt(fire.residual)} ${us ? 'psi' : 'm'}`, scale: fireScale(fire.required, fire.cap) }
     if (!out || nv === 'none') return null
     const label = nv === 'quality' ? qualityLabel(out) : VAR_LABEL[nv]
     if (cmpOut) {
@@ -615,7 +622,7 @@ export default function EpanetPage() {
       return { range: r, abs: false, unit: out.unit('node', nv), label: `change in ${label.toLowerCase()} vs ${cmpName}`, scale: divergingScale(r, nv === 'pressure' ? (us ? 1 : 0.7) : 0) }
     }
     return { range: out.range('node', nv), abs: false, unit: out.unit('node', nv), label, scale: nodeScale }
-  }, [out, nv, nodeScale, cmpOut, cmpName, us])
+  }, [out, nv, nodeScale, cmpOut, cmpName, us, showFire, fire, flowUnit])
   const linkColoring = useMemo<Coloring | null>(() => {
     if (!out || lv === 'none') return null
     const label = lv === 'quality' ? qualityLabel(out) : VAR_LABEL[lv]
@@ -626,7 +633,7 @@ export default function EpanetPage() {
     return { range: out.range('link', lv, lv === 'flow'), abs: lv === 'flow', unit: out.unit('link', lv), label, scale: linkScale }
   }, [out, lv, linkScale, cmpOut, cmpName])
   const p = out ? Math.min(period, out.periods - 1) : 0
-  const nodeValues = useMemo(() => (out && nv !== 'none' ? (cmpOut ? differences(out, cmpOut, 'node', nv, p) : out.values('node', nv, p)) : null), [out, nv, p, cmpOut])
+  const nodeValues = useMemo(() => (showFire && fire && out ? Float32Array.from(out.nodeIds, (id) => fire.results.get(id)?.available ?? NaN) : out && nv !== 'none' ? (cmpOut ? differences(out, cmpOut, 'node', nv, p) : out.values('node', nv, p)) : null), [out, nv, p, cmpOut, showFire, fire])
   const linkValues = useMemo(() => (out && lv !== 'none' ? (cmpOut ? differences(out, cmpOut, 'link', lv, p, lv === 'flow') : out.values('link', lv, p)) : null), [out, lv, p, cmpOut])
   const linkFlows = useMemo(() => (out && flowArrows ? out.values('link', 'flow', p) : null), [out, flowArrows, p])
   // The network's extent in longitude/latitude (for Add a layer and the whole-network button).
@@ -712,7 +719,10 @@ export default function EpanetPage() {
       return
     }
     setTool(null)
-    if (t === 'place') setPlaceOpen(true)
+    if (t === 'fire') {
+      setFireOpen(true)
+      setSelected(null)
+    } else if (t === 'place') setPlaceOpen(true)
     else if (t === 'record') void toggleRecording()
     else if (t === 'print') setPrintOpen(true)
     else if (t === 'trace') {
@@ -1128,6 +1138,19 @@ export default function EpanetPage() {
                       }
                     : undefined
                 }
+              />
+            ) : fireOpen && out ? (
+              <FirePanel
+                model={loaded.model}
+                text={loaded.text}
+                out={out}
+                us={us}
+                flowUnit={flowUnit}
+                modelFlow={modelFlow}
+                run={fire}
+                setRun={setFire}
+                onPick={(id) => goTo({ kind: 'node', id })}
+                onClose={() => setFireOpen(false)}
               />
             ) : scen && (scenOpen || scen.compare) ? (
               <ComparePanel
