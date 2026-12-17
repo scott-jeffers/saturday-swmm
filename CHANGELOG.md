@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**SWMM: small fixes from the SWMM and EPANET design review**
+- Elements table: report volumes (Total flood volume and others the report prints in Mgal or 1000 ft³) now show in ft³.
+- Graphs opens on the ready-made System flows graph when you have results and haven't picked a graph yet.
+- The system Flooding series is now called "Flooding out of the network": ponded water that returns isn't counted, which is why it can read 0 while Results shows a flood volume above the rims.
+
 **EPANET viewer: Report**
 - Report is a full run report instead of the raw engine text: a summary (lowest and highest pressure, fastest water, peak demand, each tank and pump, out of range counts, a supply and demand balance in ft³), a supply and demand chart, what happened when (tank and pump changes from the engine log), pressure and pipe tables, tanks, pumps and valves, the problems picked in Problems, a scenario compare table, and the model inputs.
 - Click any row to see that element on the map at that time. Tables has min, mean and max for every element, with CSV per table or every table as one Excel file. Engine log keeps the .rpt with a filter.

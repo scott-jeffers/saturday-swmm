@@ -56,7 +56,7 @@ export const SYSTEM_VARS: [string, string, string, number][] = [
   ['gw_inflow', 'Groundwater inflow', 'flow', 6],
   ['rdii', 'RDII inflow', 'flow', 7],
   ['external_inflow', 'External inflow', 'flow', 8],
-  ['flooding', 'Flooding', 'flow', 10],
+  ['flooding', 'Flooding out of the network', 'flow', 10],
   ['outflow', 'Outfall outflow', 'flow', 11],
   ['storage', 'Stored volume', 'volume', 12],
   ['snow_depth', 'Snow depth', 'length', 2],

@@ -98,7 +98,7 @@ export const VARIABLES: Record<MapKind | 'system', VariableInfo[]> = {
     { id: 'rainfall', label: 'Rainfall', unit: 'rainfall' },
     { id: 'runoff', label: 'Runoff', unit: 'flow' },
     { id: 'outflow', label: 'Outfall outflow', unit: 'flow' },
-    { id: 'flooding', label: 'Flooding', unit: 'flow' },
+    { id: 'flooding', label: 'Flooding out of the network', unit: 'flow' },
     { id: 'lateral_inflow', label: 'Total lateral inflow', unit: 'flow' },
     { id: 'dwf', label: 'Dry-weather inflow', unit: 'flow' },
     { id: 'gw_inflow', label: 'Groundwater inflow', unit: 'flow' },
