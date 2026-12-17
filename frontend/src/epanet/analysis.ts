@@ -28,8 +28,11 @@ function adjacency(m: EpModel): Map<string, Edge[]> {
 
 export type PathStep = { node: string; link: string | null; at: number }
 
-/** The shortest path by pipe length between two nodes (Dijkstra), as nodes with their distance along it; null if not connected. */
-export function shortestPath(m: EpModel, from: string, to: string): PathStep[] | null {
+/**
+ * The shortest path by pipe length between two nodes (Dijkstra), as nodes with their distance along it; null if not connected.
+ * `allow` can rule out a step along a link from one node to the next (a closed pipe, or against the flow).
+ */
+export function shortestPath(m: EpModel, from: string, to: string, allow?: (link: string, from: string, to: string) => boolean): PathStep[] | null {
   if (!m.nodes.has(from) || !m.nodes.has(to)) return null
   if (from === to) return [{ node: from, link: null, at: 0 }]
   const adj = adjacency(m)
@@ -52,7 +55,7 @@ export function shortestPath(m: EpModel, from: string, to: string): PathStep[] |
     if (u === to) break
     done.add(u)
     for (const e of adj.get(u) ?? []) {
-      if (done.has(e.to)) continue
+      if (done.has(e.to) || (allow && !allow(e.link, u, e.to))) continue
       const nd = best + e.len
       if (nd < (dist.get(e.to) ?? Infinity)) {
         dist.set(e.to, nd)
