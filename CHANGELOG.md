@@ -37,6 +37,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Expressions: Select where (Pressure < 35 and Elevation > 400), Keep only where, and Set a column (Roughness - 10, Base demand * 1.3) on the selected rows or all rows shown.
 - A min · mean · max footer for every number column, columns you can hide (remembered), and CSV of what is shown.
 
+**EPANET viewer: pressure-driven demand and leakage**
+- Tools → Pressure and leakage: the run's flow balance in cfs (supplied, to customers, leaked, unmet demand), a switch to pressure-driven demand with minimum and full pressures, a leak size fitted to a target share of water lost (EPANET 2.3 [LEAKAGE] on every pipe), and a what-if that lowers PRV settings (or reservoir heads) and compares leakage and unmet demand on a copy.
+
 **EPANET viewer: demands from customer data**
 - Tools → Demands from customer data: load meter, parcel or billing points (GeoJSON, shapefile, GeoPackage, KML; parcels use their centre). Each point's use (ft³/day, cfs, billing gallons per day or month, m³/day, L/s, or a rate per point) goes to the nearest pipe's two ends (more to the nearer) or the nearest junction, within a distance you set. Replace or add to existing demands, apply growth, and set a daily pattern (a typical residential day is added if missing). Results are written in the model's flow units and shown in cfs.
 

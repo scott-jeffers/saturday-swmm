@@ -50,6 +50,7 @@ import { OpsPanel, type OpsTab } from './opsPanel'
 import { BuildDialog, type BuildMode } from './buildDialog'
 import { CalibPanel } from './calibPanel'
 import { ValvePanel } from './valvePanel'
+import { PressurePanel } from './pressurePanel'
 import { DemandDialog } from './demandDialog'
 import { readValves, valveMarkers } from './valves'
 import type { CalVar } from './calibration'
@@ -175,6 +176,7 @@ export default function EpanetPage() {
   const [calib, setCalib] = useState(false)
   const [valvesOpen, setValvesOpen] = useState(false)
   const [demandsOpen, setDemandsOpen] = useState(false)
+  const [pressureOpen, setPressureOpen] = useState(false)
   const [calSource, setCalSource] = useState<{ name: string; text: string; fallback: CalVar } | null>(null)
   const [overlay, setOverlay] = useState<Overlay>(null)
   // Map: Now / Worst / Range, values as labels, contours, many selected, area select, right-click menu.
@@ -1073,6 +1075,7 @@ export default function EpanetPage() {
       setOps(null)
       setCalib(false)
       setValvesOpen(false)
+      setPressureOpen(false)
     }
     if (t === 'fire') {
       closePanels()
@@ -1092,6 +1095,10 @@ export default function EpanetPage() {
     } else if (t === 'demands') {
       if (placement.kind === 'local' || !toLngLat) setNotice('Give the model a coordinate system first (Model setup), so customer points line up with it.')
       else setDemandsOpen(true)
+    } else if (t === 'pressure') {
+      closePanels()
+      setPressureOpen(true)
+      setSelected(null)
     } else if (t === 'valves') {
       closePanels()
       setValvesOpen(true)
@@ -1641,6 +1648,18 @@ export default function EpanetPage() {
                       }
                     : undefined
                 }
+              />
+            ) : pressureOpen ? (
+              <PressurePanel
+                model={loaded.model}
+                text={loaded.text}
+                rpt={rpt}
+                us={us}
+                flowUnit={flowUnit}
+                onApply={(t, note) => {
+                  if (commit({ text: t })) setNotice(note)
+                }}
+                onClose={() => setPressureOpen(false)}
               />
             ) : valvesOpen ? (
               <ValvePanel
