@@ -37,6 +37,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Expressions: Select where (Pressure < 35 and Elevation > 400), Keep only where, and Set a column (Roughness - 10, Base demand * 1.3) on the selected rows or all rows shown.
 - A min · mean · max footer for every number column, columns you can hide (remembered), and CSV of what is shown.
 
+**EPANET viewer: pipe sizing at least cost**
+- Tools → Pipe sizing at least cost: set a goal (minimum pressure at every junction, top pipe velocity, demand growth, an optional fire flow in cfs at a junction) and it finds the cheapest pipe upsizes at the busiest hour from an editable cost table ($ per ft by size; rough ductile iron prices to start). Junctions that miss the goal even with near-lossless pipes are named and left out (they need a booster or a zone change). Upsized pipes show on the map; a capital plan spreads them over years by budget, exports as CSV, and Apply writes the sizes into the model (undo puts them back).
+
 **EPANET viewer: pressure-driven demand and leakage**
 - Tools → Pressure and leakage: the run's flow balance in cfs (supplied, to customers, leaked, unmet demand), a switch to pressure-driven demand with minimum and full pressures, a leak size fitted to a target share of water lost (EPANET 2.3 [LEAKAGE] on every pipe), and a what-if that lowers PRV settings (or reservoir heads) and compares leakage and unmet demand on a copy.
 

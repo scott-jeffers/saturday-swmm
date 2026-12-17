@@ -51,6 +51,7 @@ import { BuildDialog, type BuildMode } from './buildDialog'
 import { CalibPanel } from './calibPanel'
 import { ValvePanel } from './valvePanel'
 import { PressurePanel } from './pressurePanel'
+import { DesignPanel } from './designPanel'
 import { DemandDialog } from './demandDialog'
 import { readValves, valveMarkers } from './valves'
 import type { CalVar } from './calibration'
@@ -122,6 +123,7 @@ export default function EpanetPage() {
   const [nodeVar, setNodeVar] = useState<NodeVar | 'none'>('pressure')
   const [linkVar, setLinkVar] = useState<LinkVar | 'none'>('flow')
   const [selected, setSelected] = useState<Selection>(null)
+  const selNode = selected?.kind === 'node' ? selected.id : null
   const [view, setView] = useState<View>('map')
   const [speed, setSpeed] = useState(1)
   const [visible, setVisible] = useState(ALL_VISIBLE)
@@ -177,6 +179,7 @@ export default function EpanetPage() {
   const [valvesOpen, setValvesOpen] = useState(false)
   const [demandsOpen, setDemandsOpen] = useState(false)
   const [pressureOpen, setPressureOpen] = useState(false)
+  const [designOpen, setDesignOpen] = useState(false)
   const [calSource, setCalSource] = useState<{ name: string; text: string; fallback: CalVar } | null>(null)
   const [overlay, setOverlay] = useState<Overlay>(null)
   // Map: Now / Worst / Range, values as labels, contours, many selected, area select, right-click menu.
@@ -1076,6 +1079,7 @@ export default function EpanetPage() {
       setCalib(false)
       setValvesOpen(false)
       setPressureOpen(false)
+      setDesignOpen(false)
     }
     if (t === 'fire') {
       closePanels()
@@ -1095,6 +1099,9 @@ export default function EpanetPage() {
     } else if (t === 'demands') {
       if (placement.kind === 'local' || !toLngLat) setNotice('Give the model a coordinate system first (Model setup), so customer points line up with it.')
       else setDemandsOpen(true)
+    } else if (t === 'design') {
+      closePanels()
+      setDesignOpen(true)
     } else if (t === 'pressure') {
       closePanels()
       setPressureOpen(true)
@@ -1648,6 +1655,24 @@ export default function EpanetPage() {
                       }
                     : undefined
                 }
+              />
+            ) : designOpen && out ? (
+              <DesignPanel
+                model={loaded.model}
+                text={loaded.text}
+                out={out}
+                us={us}
+                modelName={loaded.name}
+                selectedNode={selNode}
+                setOverlay={setOverlay}
+                onApply={(t, note) => {
+                  if (commit({ text: t })) setNotice(note)
+                }}
+                onPick={(s) => goTo(s)}
+                onClose={() => {
+                  setDesignOpen(false)
+                  setOverlay(null)
+                }}
               />
             ) : pressureOpen ? (
               <PressurePanel
