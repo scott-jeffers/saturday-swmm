@@ -65,6 +65,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Expressions: Select where (Pressure < 35 and Elevation > 400), Keep only where, and Set a column (Roughness - 10, Base demand * 1.3) on the selected rows or all rows shown.
 - A min · mean · max footer for every number column, columns you can hide (remembered), and CSV of what is shown.
 
+**EPANET viewer: check, simplify, export to GIS**
+- Tools → Check, simplify, export to GIS. Check: unconnected nodes (with a one-click remove), nodes cut off from every tank and reservoir, very short pipes, pipes sharing both ends, odd sizes and roughness, missing or spiky elevations, stacked nodes, lengths far from the drawn length, tank levels that don't fit, pumps without a curve, and patterns or curves named but not defined; they're outlined on the map and each goes to its element.
+- Simplify: merge pipes in a row through junctions without customers (same size only, or a Hazen-Williams equivalent size) and trim small dead ends (their demand moves up the branch). The preview runs both models and shows the largest pressure difference at the junctions that stay; Apply is undoable. Exton: 298 → 214 nodes, within 0.09 psi.
+- Export nodes and pipes as GeoJSON or zipped shapefiles (WGS84 with .prj when the model is placed), with inputs and results over the run (lowest, mean, highest pressure; highest flow and velocity).
+
 **EPANET viewer: pipe sizing at least cost**
 - Tools → Pipe sizing at least cost: set a goal (minimum pressure at every junction, top pipe velocity, demand growth, an optional fire flow in cfs at a junction) and it finds the cheapest pipe upsizes at the busiest hour from an editable cost table ($ per ft by size; rough ductile iron prices to start). Junctions that miss the goal even with near-lossless pipes are named and left out (they need a booster or a zone change). Upsized pipes show on the map; a capital plan spreads them over years by budget, exports as CSV, and Apply writes the sizes into the model (undo puts them back).
 

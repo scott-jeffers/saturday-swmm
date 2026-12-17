@@ -58,6 +58,7 @@ import { CalibPanel } from './calibPanel'
 import { ValvePanel } from './valvePanel'
 import { PressurePanel } from './pressurePanel'
 import { DesignPanel } from './designPanel'
+import { QaPanel } from './qaPanel'
 import { DemandDialog } from './demandDialog'
 import { readValves, valveMarkers } from './valves'
 import type { CalVar } from './calibration'
@@ -203,6 +204,7 @@ export default function EpanetPage() {
   const [demandsOpen, setDemandsOpen] = useState(false)
   const [pressureOpen, setPressureOpen] = useState(false)
   const [designOpen, setDesignOpen] = useState(false)
+  const [qaOpen, setQaOpen] = useState(false)
   const [calSource, setCalSource] = useState<{ name: string; text: string; fallback: CalVar } | null>(null)
   const [overlay, setOverlay] = useState<Overlay>(null)
   // Map: Now / Worst / Range, values as labels, contours, many selected, area select, right-click menu.
@@ -1399,6 +1401,7 @@ export default function EpanetPage() {
       setValvesOpen(false)
       setPressureOpen(false)
       setDesignOpen(false)
+      setQaOpen(false)
     }
     if (t === 'fire') {
       closePanels()
@@ -1418,6 +1421,9 @@ export default function EpanetPage() {
     } else if (t === 'demands') {
       if (placement.kind === 'local' || !toLngLat) setNotice('Give the model a coordinate system first (Model setup), so customer points line up with it.')
       else setDemandsOpen(true)
+    } else if (t === 'qa') {
+      closePanels()
+      setQaOpen(true)
     } else if (t === 'design') {
       closePanels()
       setDesignOpen(true)
@@ -2042,6 +2048,25 @@ export default function EpanetPage() {
                       }
                     : undefined
                 }
+              />
+            ) : qaOpen ? (
+              <QaPanel
+                model={loaded.model}
+                text={loaded.text}
+                out={out}
+                us={us}
+                modelName={loaded.name}
+                lnglat={placement.kind === 'lnglat'}
+                toLngLat={placement.kind !== 'local' ? toLngLat : null}
+                setOverlay={setOverlay}
+                onApply={(t, note) => {
+                  if (commit({ text: t })) setNotice(note)
+                }}
+                onPick={(s) => goTo(s)}
+                onClose={() => {
+                  setQaOpen(false)
+                  setOverlay(null)
+                }}
               />
             ) : designOpen && out ? (
               <DesignPanel
