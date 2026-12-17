@@ -13,6 +13,7 @@ import type { Feature, FeatureCollection, Geometry, Position } from 'geojson'
 import type { GisWebSource } from '../api/client'
 import proj4 from 'proj4'
 import { ensureCrs, projectToWgs84 } from './projection'
+import { findCrsRow } from './crsCatalog'
 
 export const LABEL_FONT = ['Noto Sans Regular']
 export const GLYPHS_URL = 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf'
@@ -241,15 +242,9 @@ function firstCoord(g: Geometry | null): Position | null {
   return Array.isArray(c) && typeof c[0] === 'number' ? (c as Position) : null
 }
 
-type CrsRow = [number, string, string, string]
-let catalog: Promise<CrsRow[]> | null = null
-
 /** proj4 definition of an EPSG code, from the app's coordinate system list. */
 export async function proj4For(code: string): Promise<string | null> {
-  const n = Number(code.replace(/^EPSG:/i, ''))
-  if (!Number.isInteger(n)) return null
-  catalog ??= fetch(`${import.meta.env.BASE_URL}crs-epsg.json`).then((r) => (r.ok ? (r.json() as Promise<CrsRow[]>) : []))
-  return (await catalog).find((r) => r[0] === n)?.[3] ?? null
+  return (await findCrsRow(code).catch(() => null))?.[3] ?? null
 }
 
 /**
