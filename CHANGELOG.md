@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: Graphs stacked like SWMM's**
+- Charts stack full width, one under the other, sharing the height, with the numbers table under them.
+- The table says when the lowest and highest values happened ("Day 1, 7:00"), and a zoomed window reads in the same clock.
+
 **SWMM Online: more ways to share**
 - The Share dialog can leave out the view (layers, camera, run, time) for a short link that opens the model as published.
 - QR code for the link, for a slide or a printed plan.
