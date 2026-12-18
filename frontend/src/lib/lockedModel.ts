@@ -16,7 +16,8 @@
 
 import type { GisLayerStyle, GisWebSource } from '../api/client'
 
-export type LockedRun = { rpt: string; out?: string; ss2d?: string; label: string }
+/** One run. `storm` names its entry in the package's storms/storms.json (the Runs page's storm column). */
+export type LockedRun = { rpt: string; out?: string; ss2d?: string; label: string; storm?: string; storm_name?: string }
 /** A background layer: a GeoJSON file in the package, or a web service. */
 export type LockedLayer = {
   name: string
