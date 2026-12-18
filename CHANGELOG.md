@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: Philadelphia showcase example**
+- A new example on the start page's EPANET tab: Manayunk and Roxborough, from the Schuylkill up to Ridge Avenue. Real city street centerlines, USGS 3DEP lidar ground and 10,000 city building footprints for demand; the water system on them is invented to show every tool.
+- Uses every EPANET element and option: three pressure zones, a river plant with three high-service pumps (one standby on a rule, one on clock-time controls, one rated by power only), a variable-speed booster with a lag pump, a standpipe with a throttle valve and two-compartment mixing, a bowl tank with a volume curve, PRV, PSV, FCV, TCV, GPV and PBV valves, check-valve pipes, closed zone-boundary valves, isolation valves at every intersection, an emitter, background leakage, four demand categories, energy prices, chlorine with bulk and wall decay and a booster dose, map labels.
+- Opens with a tour the first time: 7 scenarios (booster power failure, plant pump out, school fire, trunk main break, 2050 demand, cast-iron renewal), 4 saved graphs, 2 profiles and the morning peak on the map. Share link `#/epanet?ex=philly`.
+- Scenarios now say when they change status, controls, rules, demands, patterns and other non-element sections, instead of "no changes".
+- Built by `scripts/build_philly_epanet_example.py` and `scripts/build_philly_showcase.ts`.
+
 **EPANET viewer: Surge (water hammer)**
 - Tools → Surge: what a pump losing power, a valve or pipe closing, or a hydrant opening or shutting does to pressures in the first seconds to minutes. Runs in the browser from any EPANET time (Exton's pump trip, 60 s, in about 2 s).
 - The map shows the lowest or highest pressure of the surge, or plays the wave; a graph shows pressure at any clicked junction, and the pump's spin-down.

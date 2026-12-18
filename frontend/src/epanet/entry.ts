@@ -37,6 +37,11 @@ export async function epanetFilesIn(files: File[]): Promise<File[] | null> {
 export type EpanetExampleCard = { key: string; thumb: string; title: string; place: string; size: string; about: string; tags: string[]; real: boolean }
 export const EPANET_EXAMPLES: EpanetExampleCard[] = [
   {
+    key: 'philly', thumb: 'epanet-philly', title: 'Philadelphia showcase', place: 'Manayunk and Roxborough, Philadelphia, Pennsylvania', size: 'Under 1 MB', real: true,
+    about: 'Every tool in one model. Real city streets, lidar ground and 10,000 buildings from the Schuylkill up to Ridge Avenue, on an invented three-zone water system: river plant, variable-speed booster, standpipe, bowl tank, PRVs, an emergency interconnect, isolation valves, leaks and chlorine. Opens with 7 scenarios, graphs and profiles ready to explore.',
+    tags: ['606 junctions', '3 pressure zones', '7 scenarios'],
+  },
+  {
     key: 'exton', thumb: 'epanet-exton', title: 'Exton water system', place: 'Exton, Pennsylvania, United States', size: 'Under 1 MB', real: true,
     about: 'Real streets, lidar ground and 1,042 buildings in Exton village, on an invented water system: an elevated tank, a supply pump, a hilltop booster and three PRVs for the low end of town. Chlorine decay over 3 days.',
     tags: ['289 junctions', 'Tank, pumps, PRVs', 'Chlorine'],

@@ -21,7 +21,12 @@ export type EpModel = {
   times: Record<string, string>
   /** Sections found, in file order, with how many data lines each has. */
   sections: { name: string; lines: number }[]
+  /** Data lines (tokens joined by one space) of the sections that aren't elements, so scenarios can say what changed there. */
+  other?: Record<string, string[]>
 }
+
+/** Sections kept in `EpModel.other`. */
+export const OTHER_SECTIONS = ['STATUS', 'CONTROLS', 'RULES', 'DEMANDS', 'PATTERNS', 'CURVES', 'ENERGY', 'EMITTERS', 'LEAKAGE', 'SOURCES', 'REACTIONS', 'MIXING', 'QUALITY']
 
 /** Tokens of a data line: whitespace split, quotes stripped, `;` comment dropped. */
 export function tokens(line: string): string[] {
@@ -70,6 +75,7 @@ export function parseEpanet(text: string): EpModel {
     const t = tokens(line)
     if (!t.length) continue
     sectionLines.set(sec, (sectionLines.get(sec) ?? 0) + 1)
+    if (OTHER_SECTIONS.includes(sec)) ((m.other ??= {})[sec] ??= []).push(t.join(' '))
     switch (sec) {
       case 'JUNCTIONS':
         m.nodes.set(t[0], { id: t[0], kind: 'junction', attrs: { Elevation: num(t[1] ?? '0'), 'Base demand': num(t[2] ?? '0'), 'Demand pattern': t[3] ?? '' } })

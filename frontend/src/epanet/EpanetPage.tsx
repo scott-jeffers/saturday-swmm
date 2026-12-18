@@ -77,8 +77,12 @@ import net1 from './examples/Net1.inp?raw'
 import net2 from './examples/Net2.inp?raw'
 import net3 from './examples/Net3.inp?raw'
 import exton from './examples/Exton.inp?raw'
+import philly from './examples/Philly.inp?raw'
+import phillyShowcase from './examples/Philly.showcase.json'
 
-const EXAMPLE_TEXT: Record<string, { name: string; text: string }> = {
+/** `showcase`: a ready-made tour (scenarios, saved graphs and profiles, the opening view) that comes with the example the first time it opens. */
+const EXAMPLE_TEXT: Record<string, { name: string; text: string; showcase?: ShareExtras }> = {
+  philly: { name: 'Philly.inp', text: philly, showcase: phillyShowcase as unknown as ShareExtras },
   exton: { name: 'Exton.inp', text: exton },
   net1: { name: 'Net1.inp', text: net1 },
   net2: { name: 'Net2.inp', text: net2 },
@@ -352,7 +356,12 @@ export default function EpanetPage() {
   useEffect(() => {
     const ex = EXAMPLES.find((e) => e.key === takeEpanetExample())
     if (ex) {
-      void openModel(ex.name, ex.text, null, null, ex.key)
+      void (async () => {
+        const x = await showcaseFor(ex, {})
+        if (x) await restoreShared(ex.name, ex.text, x)
+        await openModel(ex.name, ex.text, null, null, ex.key)
+        if (x) applyShared(x)
+      })()
       return
     }
     if (location.search) {
@@ -362,7 +371,8 @@ export default function EpanetPage() {
           if (!sh) return
           navigate('/epanet', { replace: true })
           const e = EXAMPLES.find((x) => x.key === sh.example)
-          const x = await readShareExtras(search)
+          const lx = await readShareExtras(search)
+          const x = (e && (await showcaseFor(e, lx))) || lx
           const text = e ? e.text : sh.inp
           if (!text) return setNotice('This share link names an example this version doesn’t have.')
           const name = e ? e.name : nameFrom(text)
@@ -871,6 +881,17 @@ export default function EpanetPage() {
     const l = loadedRef.current
     if (!l) return
     download(l.name.replace(/\.inp$/i, '') + '.inp', l.text, 'text/plain')
+  }
+
+  /**
+   * An example's ready-made tour, the first time it opens in this browser (no
+   * scenarios kept for it yet): its scenarios, graphs and view, with anything a
+   * share link carries on top. Null when there's nothing to add.
+   */
+  const showcaseFor = async (e: { name: string; showcase?: ShareExtras }, link: ShareExtras): Promise<ShareExtras | null> => {
+    if (!e.showcase) return null
+    if (link.scenarios || (await loadScenarios<ScenarioSet>(e.name))) return null
+    return { ...e.showcase, ...Object.fromEntries(Object.entries(link).filter(([, v]) => v !== undefined && v !== false)) }
   }
 
   // Share links: what they carry beyond the model.

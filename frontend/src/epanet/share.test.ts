@@ -20,7 +20,9 @@ const FROZEN = [
     hash: '#/epanet?inp=1zNY27DYBADEP7TJEREjZAR5CO4nLKAU3EADQ0sL9Q-FSWLfvZp6WkOWtpG-DEyETI4CZNbNVsERtjRwRec5XwlSN6y4TchYInVRty6Wf5UIT0bANJ4Fr_m-XYrxPT2MClDBvc',
     nodes: ['J1', 'R1'],
   },
+  { hash: '#/epanet?ex=philly', example: 'philly' },
 ]
+const FILE: Record<string, string> = { exton: 'Exton', philly: 'Philly' }
 
 describe('EPANET share links', () => {
   it('frozen links still open', async () => {
@@ -30,7 +32,7 @@ describe('EPANET share links', () => {
       if ('example' in f) {
         expect(r!.example).toBe(f.example)
         expect(EPANET_EXAMPLES.some((e) => e.key === f.example)).toBe(true)
-        expect(existsSync(join(__dirname, 'examples', `${f.example === 'exton' ? 'Exton' : f.example!.replace('net', 'Net')}.inp`))).toBe(true)
+        expect(existsSync(join(__dirname, 'examples', `${FILE[f.example!] ?? f.example!.replace('net', 'Net')}.inp`))).toBe(true)
       } else {
         const m = parseEpanet(r!.inp!)
         expect([...m.nodes.keys()].sort()).toEqual(f.nodes)
