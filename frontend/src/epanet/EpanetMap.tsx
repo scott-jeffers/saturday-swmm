@@ -111,6 +111,8 @@ type Props = {
   buildings: boolean
   highlight: Highlight
   focus: Focus
+  /** Width of the panel floating over the map's right edge (0 when none): zooms and reveals allow for it. */
+  rightInset?: number
   tool: MapTool
   onMeasure: (r: MeasureResult | null) => void
   /** Crosshair cursor while the page waits for a node to be picked. */
@@ -474,6 +476,9 @@ export function EpanetMap(p: Props) {
 
   // Network geometry and layers: whenever the model or its placement change.
   const geom = useRef<Geom | null>(null)
+  const insetRef = useRef(0)
+  insetRef.current = p.rightInset ?? 0
+  const focusAt = useRef(0)
   const fitted = useRef<string | null>(null)
   useEffect(() => {
     const m = map.current
@@ -1057,13 +1062,45 @@ export function EpanetMap(p: Props) {
     const list = p.focus.kind === 'node' ? g.nodeFeatures : g.linkFeatures
     const f = list.find((x) => x.properties!.id === p.focus!.id)
     if (!f) return
-    if (f.geometry.type === 'Point') m.easeTo({ center: f.geometry.coordinates as [number, number], zoom: Math.max(m.getZoom(), 16), duration: 600 })
+    // A floating panel covers the right edge: centre in the part of the map still showing.
+    const inset = Math.min(insetRef.current, m.getContainer().clientWidth / 2)
+    focusAt.current = Date.now()
+    if (f.geometry.type === 'Point') m.easeTo({ center: f.geometry.coordinates as [number, number], zoom: Math.max(m.getZoom(), 16), duration: 600, offset: [-inset / 2, 0] })
     else if (f.geometry.type === 'LineString') {
       const cs = f.geometry.coordinates as [number, number][]
       const b = cs.reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], [Infinity, Infinity, -Infinity, -Infinity])
-      m.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 120, maxZoom: 17.5, duration: 600 })
+      m.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 120, bottom: 120, left: 120, right: 120 + inset }, maxZoom: 17.5, duration: 600 })
     }
   }, [p.focus])
+
+  // A clicked element that the floating panel now covers: pan just far enough to bring it
+  // back into the part of the map still showing (as on the SWMM map). Nothing moves when
+  // any of it is already in view, and a zoom to the element (above) centres it instead.
+  const selKey = p.selected ? `${p.selected.kind}:${p.selected.id}` : ''
+  const rightInset = p.rightInset ?? 0
+  useEffect(() => {
+    const m = map.current
+    const g = geom.current
+    const sel = p.selected
+    if (!m || !g || !sel || rightInset <= 0) return
+    if (Date.now() - focusAt.current < 300) return
+    const f = (sel.kind === 'node' ? g.nodeFeatures : g.linkFeatures).find((x) => x.properties!.id === sel.id)
+    if (!f) return
+    const W = m.getContainer().clientWidth
+    const H = m.getContainer().clientHeight
+    const edge = W - rightInset
+    if (edge < 120) return
+    const pts = f.geometry.type === 'Point' ? [f.geometry.coordinates as [number, number]] : f.geometry.type === 'LineString' ? (f.geometry.coordinates as [number, number][]) : []
+    const xs = pts.map((c) => m.project(c)).filter((q) => q.x >= 0 && q.x <= W && q.y >= 0 && q.y <= H).map((q) => q.x)
+    if (!xs.length) return
+    const pad = 48
+    const minX = Math.min(...xs)
+    const maxX = Math.max(...xs)
+    if (minX < edge - pad) return
+    const dx = Math.min(maxX - (edge - pad), minX - pad)
+    if (dx > 0) m.panBy([dx, 0], { duration: 300 })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selKey, rightInset > 0])
 
   // Measuring: the SWMM map's measure tool, as it is.
   useEffect(() => {
