@@ -595,6 +595,15 @@ export async function setProjectLocked(locked: ViewerProject['locked']) {
   notify()
 }
 
+/** Which storm is active, set here without the editor: a results-only (locked) project, whose
+ *  runs are already made, switches storms just by showing that storm's run. */
+export async function setStormLocally(storm: { id: string; name: string }) {
+  if (!project) return
+  project.storm = storm.id === 'model' ? undefined : storm
+  await save()
+  notify()
+}
+
 export async function setProjectFiles(files: Record<string, Uint8Array>) {
   if (!project) return
   project.projectFiles = files

@@ -11,7 +11,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useViewerOpen } from '../hooks/useViewerOpen'
 import { setCompareTarget } from '../lib/compare'
 import { LockedModelError, lockedSite, unlockModel, type LockedHeader } from '../lib/lockedModel'
-import { addGisVectorLayer, addGisWebLayer, getProject, makeCurrent, patchGisLayer, setProjectFiles, setProjectLocked, setResultTwoD, updateResult } from '../viewer/store'
+import { addGisVectorLayer, addGisWebLayer, getProject, makeCurrent, patchGisLayer, setProjectFiles, setProjectLocked, setResultTwoD, setStormLocally, updateResult } from '../viewer/store'
 import { Button, useToast } from './ui'
 
 const field = 'field mt-1 w-full'
@@ -89,14 +89,18 @@ export function LockedModelOpener({ onOpen }: { onOpen: (path: string | null) =>
       }
       // Each run by its storm, with its own 2D results, the first one shown.
       let shown: string | undefined
+      let shownStorm: { id: string; name: string } | undefined
       for (const r of h.runs) {
         const set = p.results.find((x) => x.rptName === r.rpt)
         if (!set) continue
         await updateResult(set.id, { label: r.label, scenarioId: 'base', scenarioName: 'Base', ...(r.storm ? { stormId: r.storm, stormName: r.storm_name ?? r.label } : {}) })
         if (r.ss2d && pkg.files.has(r.ss2d)) await setResultTwoD(set.id, file(r.ss2d))
+        if (!shown && r.storm) shownStorm = { id: r.storm, name: r.storm_name ?? r.label }
         shown ??= set.id
       }
       if (shown) await makeCurrent(shown)
+      // The storm list's tick follows the run on show.
+      if (shownStorm && library['storms/storms.json']) await setStormLocally(shownStorm)
       await setProjectLocked({ title: h.title, subtitle: h.subtitle, site })
       // Background layers, bottom first. One that won't read is skipped; the model still opens.
       let skipped = 0
