@@ -31,6 +31,43 @@ export type ExampleStory = {
 }
 
 const STORIES: Record<string, ExampleStory> = {
+  'Gwinnett.inp': {
+    base: 'Average day',
+    title: 'Gwinnett County, Georgia',
+    about: 'A big county system built from the county’s own public map: two filter plants on Lake Lanier feed 2,000 miles of main, three pressure zones and nine tanks on an average 80 MGD day.',
+    real: 'Every main 12 inches and up plus the smaller loops between them (county size, material and year), the plants and tank sites with their listed sizes, 291,000 meter locations, the ground (USGS 3DEP), roads, schools and city limits.',
+    guessed: 'Zone grades and edges, the PRVs at zone edges, tank heights, the pump-back stations, pump curves and controls. It is a teaching model, not the county’s own.',
+    lines: {
+      'Average day': {
+        look: 'Press play: Lanier and Shoal Creek fill the floating tanks overnight; the Grayson, Rockbridge and Norcross ground tanks fill at night and pump back by day.',
+        show: { p: 31, n: 'pressure', l: 'flow' },
+      },
+      'Hot summer day (1.25x)': {
+        look: 'About 100 MGD. Pressure sags up to 38 psi around Lawrenceville by the evening peak and about 200 more junctions fall below 35 psi.',
+        show: { p: 40, n: 'pressure', l: 'flow', vsBase: true },
+      },
+      'Fire at Collins Hill High School': {
+        look: '7.8 cfs (3,500 gpm) for four hours. Pressure at the school falls about 16 psi, from 59 to 42 psi; the big mains keep it local.',
+        show: { p: 39, n: 'pressure', l: 'flow', vsBase: true, at: 'J2590' },
+      },
+      'Shoal Creek plant down for 12 hours': {
+        look: 'Lanier carries the county alone from 6 am to 6 pm. Pressure near the plants sags up to 29 psi and the Bogan Road tank drops about 13 ft.',
+        show: { p: 40, n: 'pressure', l: 'flow', vsBase: true },
+      },
+      'Lanier Mountain tanks out of service': {
+        look: 'Three 5 MG tanks valved off, yet pressure changes under 6 psi: the plants and the other tanks cover them on an average day.',
+        show: { p: 45, n: 'pressure', l: 'flow', vsBase: true },
+      },
+      'Break on the 78 inch Lanier main': {
+        look: 'Lanier’s water has to go round through the 54 inch interconnect: pressure near the plant falls up to 45 psi, but the county stays in water.',
+        show: { p: 31, n: 'pressure', l: 'flow', vsBase: true },
+      },
+      'Grayson pump station off': {
+        look: 'The Grayson tanks fill but never pump back. The east side loses up to 15 psi through the day.',
+        show: { p: 36, n: 'pressure', l: 'flow', vsBase: true },
+      },
+    },
+  },
   'Downingtown.inp': {
     base: 'Average day',
     title: 'Downingtown, Pennsylvania',

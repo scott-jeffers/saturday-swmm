@@ -177,6 +177,42 @@ describe('EPANET 2.3 compiled to WebAssembly', () => {
     }
   }, 60_000)
 
+  it('Gwinnett: county mains, both plants and nine tanks, runs 3 days clean, pressures sane, its tour scenarios all start', async () => {
+    const text = ex('Gwinnett.inp')
+    const m = parseEpanet(text)
+    expect(m.options.UNITS).toBe('CFS')
+    const n = nodeCounts(m)
+    expect(n.junction).toBeGreaterThan(9000)
+    expect(n.tank).toBe(9)
+    expect(n.reservoir).toBe(2)
+    const mod0 = await mod()
+    const r = await runEpanetModule(mod0, text)
+    expect(r.exitCode).toBe(0)
+    expect(r.rptText).not.toMatch(/WARNING/)
+    const out = new EpanetOut(r.outBuf!)
+    let lo = Infinity
+    let hi = -Infinity
+    for (let p = 0; p < out.periods; p++)
+      out.values('node', 'pressure', p).forEach((v, i) => {
+        if (!/^J\d+$/.test(out.nodeIds[i])) return
+        lo = Math.min(lo, v)
+        hi = Math.max(hi, v)
+      })
+    expect(lo).toBeGreaterThan(10)
+    expect(hi).toBeLessThan(220)
+    const tour = JSON.parse(readFileSync(join(__dirname, 'examples', 'Gwinnett.showcase.json'), 'utf8')) as ShareExtras
+    expect(tour.scenarios!.items.length).toBe(7)
+    expect(tour.layers!.layers.length).toBe(2)
+    // A 3-day run of this model takes about 20 s, so the tour scenarios get one steady-state hour here (EPANET_SLOW=1 runs them in full).
+    const slow = !!process.env.EPANET_SLOW
+    for (const it of tour.scenarios!.items.slice(1)) {
+      const t = applyPatch(text, it.patch)
+      const s = await runEpanetModule(mod0, slow ? t : t.replace(/^(\s*Duration\s+)\S+/im, '$10:00'))
+      expect(s.exitCode, it.name).toBe(0)
+      if (slow) expect(s.rptText, it.name).not.toMatch(/WARNING/)
+    }
+  }, 600_000)
+
   it('reports a broken model instead of crashing', async () => {
     const r = await runEpanetModule(await mod(), '[JUNCTIONS]\nJ1 10\n[PIPES]\nP1 J1 J2 100 12 100\n[END]\n')
     expect(r.exitCode).not.toBe(0)
