@@ -1484,7 +1484,7 @@ Power-user tools for bulk work, and more room for the map.
 
 ## [0.34.0] - 2026-11-22
 
-Split view: work on the map, the long section and the graphs at the same time, the everyday layout in InfoWorks ICM and PCSWMM.
+Split view: work on the map, the long section and the graphs at the same time, the everyday layout in desktop modelling tools.
 
 - **Two new buttons beside the Map / Profile / Graphs / Curves tabs**: put the view you pick beside the map or below it, instead of over it. Click the button again for one view at a time.
 - **The pane follows the map:**
@@ -1840,7 +1840,7 @@ Scenarios and storms are now separate, the way InfoWorks ICM, TUFLOW and HEC-RAS
 
 ## [0.15.0] - 2026-11-19
 
-- **Views as tabs along the top**, the way PCSWMM and InfoWorks ICM work: **Map, Long-section, Hydrograph, Time series and Curves**. Each one is full size. The map stays loaded behind the other tabs, so switching back is instant and keeps your zoom and selection.
+- **Views as tabs along the top**, the way desktop modelling tools work: **Map, Long-section, Hydrograph, Time series and Curves**. Each one is full size. The map stays loaded behind the other tabs, so switching back is instant and keeps your zoom and selection.
 - **The time bar follows you** onto the Long-section and Hydrograph tabs, so you can play a run from any of them. On the Map tab it is a slim strip under the map.
 - **Pick on map** from the Long-section tab switches to the map and comes back once both ends are picked (or you press Escape).
 - **Select from anywhere:** clicking a pipe or manhole in the long-section selects it, and the Hydrograph tab shows that element.
@@ -1877,7 +1877,7 @@ Everything on the review's next-steps list, plus a new logo.
 - **Problems first on Results.** Flooded nodes, then pipes that ran full, worst first, each a click from the map. The full report tables follow.
 - **One home for simulation options.** Model data points to Simulation settings instead of offering a second options grid.
 - **INP editor opens at the section you came from** ("Edit as text" on Model data), and loads big files faster: 36 MB went from 1.6 s to 0.36 s, then 0.08 s.
-- **PCSWMM `*` outlets explained correctly.** OpenSWMM 6 does not accept them even with a 2D mesh. The check and the run error now say so and point to EPA SWMM 5.2, which runs these models.
+- **`*` (2D surface) outlets explained correctly.** OpenSWMM 6 does not accept them even with a 2D mesh. The check and the run error now say so and point to EPA SWMM 5.2, which runs these models.
 - **New logo and favicon.** A pipe cross-section flowing part full, the same in the browser tab, the app and the website, with PNG and Apple touch icons.
 - **Tagline:** "Open, edit and run SWMM models".
 - Empty tabs on Elements are dimmer; the OpenSWMM card no longer claims to be the default.
@@ -1888,7 +1888,7 @@ Fixes from a full QA pass: every API action on the sample and the 36 MB West Whi
 
 - **Undo history is per editing session.** Switching to another project drops the old project's undo stack, so it can never be replayed onto a file opened later from the same path.
 - **Rainfall starts at your model.** The NOAA Atlas 14 location now defaults to the centre of the model instead of Washington DC.
-- **PCSWMM 1D-2D models explain themselves.** The input check flags subcatchments that drain to `*` (the 2D surface) when there is no 2D mesh, and a failed run shows the engine's own error lines and a hint instead of a Python traceback.
+- **1D-2D models with `*` outlets explain themselves.** The input check flags subcatchments that drain to `*` (the 2D surface) when there is no 2D mesh, and a failed run shows the engine's own error lines and a hint instead of a Python traceback.
 - **Run status stays with its project.** "Run failed" no longer follows you into the next project.
 - **Faster map loads on big models.** The network is compressed once and cached: repeat loads on a 9,000-node model went from 0.91 s to 0.065 s.
 - **No more 500 from results with no run.** Missing files answer 404 everywhere.
@@ -2058,7 +2058,7 @@ Fixes from a full QA pass: every API action on the sample and the 36 MB West Whi
 
 ### Added
 - **Browser viewer** at [saturday-swmm.com/viewer](https://saturday-swmm.com/viewer/). Open an
-  `.inp` with the `.rpt` and `.out` from any EPA SWMM 5, PCSWMM, OpenSWMM or Saturday-SWMM run:
+  `.inp` with the `.rpt` and `.out` from any EPA SWMM 5, OpenSWMM, Saturday-SWMM or other SWMM 5 program run:
   the map with peak colours and playback, properties, report tables, charts, long-sections,
   every section of the model, Check model, run comparison and CSV/GeoJSON export. Files are
   read in the browser and never uploaded. Running and editing stay in the desktop app.

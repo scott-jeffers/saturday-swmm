@@ -9,7 +9,7 @@ Layout inside a project folder::
     scenarios/<slug>/.parent.inp      <- the parent as it was at the last fork/sync
 
 Nothing is stored as a "delta": every scenario's .inp opens in EPA SWMM,
-PCSWMM or a text editor on its own. Inheritance works by comparing objects
+another SWMM 5 tool or a text editor on its own. Inheritance works by comparing objects
 (rows keyed by their ID in each section):
 
 * "Changes vs parent" diffs a child against its parent's current file.

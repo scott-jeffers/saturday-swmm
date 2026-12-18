@@ -44,7 +44,7 @@ function tree(list: RunMatrix['scenarios']) {
 const key = (scenario: string, storm: string) => `${scenario}~${storm}`
 
 /** The worse of the runoff and routing continuity errors, in percent. EPA SWMM treats over 10% as
- *  a run to distrust; PCSWMM flags anything over 1%. */
+ *  a run to distrust; we flag anything over 1%. */
 function continuity(c: RunCell): { pct: number; level: 'ok' | 'warn' | 'bad'; text: string } | null {
   const ro = c.summary?.runoff_continuity_pct
   const rt = c.summary?.routing_continuity_pct

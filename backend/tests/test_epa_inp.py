@@ -1,4 +1,4 @@
-"""Tests for INP sanitizing (OpenSWMM 2D sections, PCSWMM '*' outlets)."""
+"""Tests for INP sanitizing (OpenSWMM 2D sections, '*' 2D surface outlets)."""
 
 from app.services.epa_inp import (
     SURFACE_OUTFALL_ID,
@@ -40,7 +40,7 @@ def test_noop_when_no_2d():
     assert "[JUNCTIONS]" in cleaned
 
 
-PCSWMM = """[SUBCATCHMENTS]
+SURFACE_2D = """[SUBCATCHMENTS]
 ;;Name  Gage  Outlet  Area
 S1      RG1   *       2.5   0.3  159  6.6  0
 S2      RG1   J1      1.4   20   171  8.7  0
@@ -64,10 +64,10 @@ S1  1  0
 """
 
 
-def test_pcswmm_star_outlets_and_connect2d():
-    assert read_connect2d_nodes(PCSWMM) == {"J1"}
-    assert surface_outlet_subcatchments(PCSWMM) == ["S1"]
-    text, rep = sanitize_for_pyswmm(PCSWMM, zero_surcharge_nodes={"J1"})
+def test_surface_star_outlets_and_connect2d():
+    assert read_connect2d_nodes(SURFACE_2D) == {"J1"}
+    assert surface_outlet_subcatchments(SURFACE_2D) == ["S1"]
+    text, rep = sanitize_for_pyswmm(SURFACE_2D, zero_surcharge_nodes={"J1"})
     assert rep.surface_subcatchments == ["S1"]
     assert rep.surcharge_zeroed == 1
     assert rep.added_outfall == SURFACE_OUTFALL_ID

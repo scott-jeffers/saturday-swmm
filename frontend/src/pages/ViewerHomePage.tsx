@@ -269,7 +269,7 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
               <span className="mt-1 block text-[12.5px] leading-relaxed text-fg-soft">
                 {project
                   ? 'Drop results (.rpt, .out), rain files (.dat) or a different model anywhere on this page.'
-                  : <>Drop an <code>.inp</code> anywhere on this page, with the <code>.rpt</code> and <code>.out</code> from a run in EPA SWMM, PCSWMM or OpenSWMM, or a saved project (.zip).</>}
+                  : <>Drop an <code>.inp</code> anywhere on this page, with the <code>.rpt</code> and <code>.out</code> from a run in EPA SWMM, OpenSWMM or another SWMM 5 program, or a saved project (.zip).</>}
               </span>
             </span>
             <span className="mt-auto flex flex-wrap gap-2">

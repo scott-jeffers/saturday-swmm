@@ -665,7 +665,7 @@ export const validName = (n: string) => /^[^\s;"[\]]+$/.test(n)
 // ------------------------------------------------- descriptions and section text
 
 /**
- * The `;` comment lines EPA SWMM and PCSWMM write above an item's first line
+ * The `;` comment lines EPA SWMM and other SWMM 5 tools write above an item's first line
  * as its description, and the section's own `;;` column header. The section
  * API drops whole-line comments, so these are read from the .inp text.
  */
