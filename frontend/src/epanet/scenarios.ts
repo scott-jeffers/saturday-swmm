@@ -2,7 +2,7 @@
  * Scenarios: named versions of one model's .inp text (the first is the base),
  * what changed between two of them, and how their results compare.
  */
-import { type EpModel } from './inp'
+import { OTHER_SECTIONS, type EpModel } from './inp'
 import type { EpanetOut } from './out'
 import { KIND_NAME, KIND_PLURAL } from './labels'
 
@@ -18,6 +18,22 @@ const same = (a: unknown, b: unknown) => a === b || (a ?? '') === (b ?? '') || S
 type Change = { what: string; attr: string; id: string; from: unknown; to: unknown }
 
 const fmtV = (v: unknown) => (v === '' || v == null ? 'none' : typeof v === 'number' ? String(Number(v.toPrecision(5))) : String(v))
+
+const OTHER_NAME: Record<string, string> = {
+  STATUS: 'Initial status',
+  CONTROLS: 'Controls',
+  RULES: 'Rules',
+  DEMANDS: 'Demands',
+  PATTERNS: 'Patterns',
+  CURVES: 'Curves',
+  ENERGY: 'Energy settings',
+  EMITTERS: 'Emitters',
+  LEAKAGE: 'Leakage',
+  SOURCES: 'Quality sources',
+  REACTIONS: 'Reactions',
+  MIXING: 'Tank mixing',
+  QUALITY: 'Initial quality',
+}
 
 /** What changed in the inputs from `a` (the base) to `b`, as short lines a person reads. */
 export function inputChanges(a: EpModel, b: EpModel, max = 8): { lines: string[]; count: number } {
@@ -76,6 +92,31 @@ export function inputChanges(a: EpModel, b: EpModel, max = 8): { lines: string[]
       count++
       lines.push(`${cap(k.toLowerCase())}: ${fmtV(x[k])} → ${fmtV(y[k])}`)
     }
+  }
+  // Controls, rules, status, demands, patterns and the like: which section, and for keyed lines which IDs.
+  for (const sec of OTHER_SECTIONS) {
+    const x = a.other?.[sec] ?? []
+    const y = b.other?.[sec] ?? []
+    if (x.join('\n') === y.join('\n')) continue
+    count++
+    const name = OTHER_NAME[sec]
+    if (sec === 'CONTROLS' || sec === 'RULES' || sec === 'ENERGY' || sec === 'REACTIONS') {
+      lines.push(`${name} changed`)
+      continue
+    }
+    const byId = (l: string[]) => {
+      const g = new Map<string, string[]>()
+      for (const s of l) {
+        const id = s.split(' ')[0]
+        g.set(id, [...(g.get(id) ?? []), s])
+      }
+      return g
+    }
+    const gx = byId(x)
+    const gy = byId(y)
+    const ids = [...new Set([...gx.keys(), ...gy.keys()])].filter((id) => (gx.get(id) ?? []).join('\n') !== (gy.get(id) ?? []).join('\n'))
+    if (sec === 'STATUS' && ids.length <= 3) lines.push(`${name}: ${ids.map((id) => `${id} ${(gy.get(id)?.[0].split(' ')[1] ?? 'default').toLowerCase()}`).join(', ')}`)
+    else lines.push(`${name}: ${ids.length <= 3 ? ids.join(', ') : `${ids.length} changed`}`)
   }
   if (lines.length > max) return { lines: [...lines.slice(0, max - 1), `and ${lines.length - max + 1} more changes`], count }
   return { lines, count }

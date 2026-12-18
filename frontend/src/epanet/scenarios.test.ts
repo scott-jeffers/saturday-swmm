@@ -47,3 +47,13 @@ describe('scenarios', () => {
     expect([...differences(oa, oa, 'node', 'pressure', 3)].every((x) => x === 0)).toBe(true)
   })
 })
+
+describe('inputChanges: sections that are not elements', () => {
+  it('names status, controls and demands changes', () => {
+    const a = parseEpanet('[JUNCTIONS]\nJ1 10 1\n[PUMPS]\nPU1 R1 J1 HEAD C1\n[DEMANDS]\nJ1 1 P1\n[CONTROLS]\nLINK PU1 OPEN AT TIME 1\n')
+    const b = parseEpanet('[JUNCTIONS]\nJ1 10 1\n[PUMPS]\nPU1 R1 J1 HEAD C1\n[DEMANDS]\nJ1 1 P1\nJ1 3 FIRE\n[STATUS]\nPU1 Closed\n[CONTROLS]\n')
+    const c = inputChanges(a, b)
+    expect(c.lines).toEqual(['Initial status: PU1 closed', 'Controls changed', 'Demands: J1'])
+    expect(c.count).toBe(3)
+  })
+})
