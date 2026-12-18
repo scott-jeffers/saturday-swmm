@@ -357,7 +357,8 @@ export default function EpanetPage() {
 
   // First visit: files handed over from the start page, else the model kept from last time.
   useEffect(() => {
-    const ex = EXAMPLES.find((e) => e.key === takeEpanetExample())
+    const picked = takeEpanetExample() // take it once: inside find() it was used up on the first card
+    const ex = picked ? EXAMPLES.find((e) => e.key === picked) : undefined
     if (ex) {
       void (async () => {
         const x = await showcaseFor(ex, {})

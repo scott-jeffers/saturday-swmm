@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: example cards open the one you click**
+- Fixed: on the start page's EPANET tab, only the first card (the Philadelphia showcase) opened. Any other card reopened the last model instead, so the Drexel card jumped to the Manayunk showcase.
+
 **EPANET viewer: Drexel campus showcase example**
 - A second showcase on the start page's EPANET tab: Drexel, Powelton Village and Mantua, from the towers by the Schuylkill up to Haverford Avenue. Real city streets, USGS 3DEP lidar ground and 1,800 city building footprints; the same every-tool water system, invented for teaching (the campus as a low zone on PRVs, Powelton Village as the main zone, Mantua on a booster, and a campus chiller plant behind a backflow preventer).
 - Its ground is clean in the 3D view (the AWS terrain tiles have a bad strip in Roxborough, under the Manayunk showcase).
