@@ -42,6 +42,11 @@ export const EPANET_EXAMPLES: EpanetExampleCard[] = [
     tags: ['606 junctions', '3 pressure zones', '7 scenarios'],
   },
   {
+    key: 'drexel', thumb: 'epanet-drexel', title: 'Drexel campus showcase', place: 'Drexel, Powelton Village and Mantua, Philadelphia, Pennsylvania', size: 'Under 1 MB', real: true,
+    about: 'Every tool again, on a city campus. Real streets, lidar ground and 1,800 buildings from the towers by the Schuylkill through Powelton Village to Mantua, on an invented three-zone water system: river plant, variable-speed booster, standpipe, elevated tank, PRVs, a chiller plant behind a backflow preventer, an emergency interconnect, isolation valves, leaks and chlorine. Opens with 7 scenarios, graphs and profiles ready to explore.',
+    tags: ['214 junctions', '3 pressure zones', '7 scenarios'],
+  },
+  {
     key: 'exton', thumb: 'epanet-exton', title: 'Exton water system', place: 'Exton, Pennsylvania, United States', size: 'Under 1 MB', real: true,
     about: 'Real streets, lidar ground and 1,042 buildings in Exton village, on an invented water system: an elevated tank, a supply pump, a hilltop booster and three PRVs for the low end of town. Chlorine decay over 3 days.',
     tags: ['289 junctions', 'Tank, pumps, PRVs', 'Chlorine'],

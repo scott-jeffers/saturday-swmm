@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: Drexel campus showcase example**
+- A second showcase on the start page's EPANET tab: Drexel, Powelton Village and Mantua, from the towers by the Schuylkill up to Haverford Avenue. Real city streets, USGS 3DEP lidar ground and 1,800 city building footprints; the same every-tool water system, invented for teaching (the campus as a low zone on PRVs, Powelton Village as the main zone, Mantua on a booster, and a campus chiller plant behind a backflow preventer).
+- Its ground is clean in the 3D view (the AWS terrain tiles have a bad strip in Roxborough, under the Manayunk showcase).
+- Opens with its own tour: 7 scenarios (booster power failure, plant pump out, a fire at Drexel's Main Building, a trunk main break, 2050 demand, renewing Powelton's 1890s cast iron), 4 graphs and 2 profiles. Share link `#/epanet?ex=drexel`.
+- Built by `scripts/build_drexel_epanet_example.py` and `scripts/build_drexel_showcase.ts`.
+
 **EPANET viewer: Philadelphia showcase example**
 - A new example on the start page's EPANET tab: Manayunk and Roxborough, from the Schuylkill up to Ridge Avenue. Real city street centerlines, USGS 3DEP lidar ground and 10,000 city building footprints for demand; the water system on them is invented to show every tool.
 - Uses every EPANET element and option: three pressure zones, a river plant with three high-service pumps (one standby on a rule, one on clock-time controls, one rated by power only), a variable-speed booster with a lag pump, a standpipe with a throttle valve and two-compartment mixing, a bowl tank with a volume curve, PRV, PSV, FCV, TCV, GPV and PBV valves, check-valve pipes, closed zone-boundary valves, isolation valves at every intersection, an emitter, background leakage, four demand categories, energy prices, chlorine with bulk and wall decay and a booster dose, map labels.
