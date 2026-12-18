@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: hideable Scenarios panel, and the showcases explain themselves**
+- The Scenarios panel has a close button and the same pin as the inspector. Closed, the map gets its full width back; the scenario button at the top brings it back. Comparing no longer forces it open.
+- The Downingtown, Philadelphia and Drexel showcases open with an "About this model" card: what the place is, what in the model is real public data and what is guessed. It folds away and stays folded.
+- Each tour scenario has one plain line on what to look at, and a Show me button that loads it, colours the map by its change from the base where that tells the story, moves the slider to the moment that matters and zooms to the spot for the fires.
+- The change list, notes and how-to text fold under Details for engineers who want them. Models without a story look as before.
+
 **EPANET viewer: example cards open the one you click**
 - Fixed: on the start page's EPANET tab, only the first card (the Philadelphia showcase) opened. Any other card reopened the last model instead, so the Drexel card jumped to the Manayunk showcase.
 
