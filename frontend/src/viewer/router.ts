@@ -14,7 +14,7 @@ import { fingerprint } from '../lib/fingerprint'
 import { buildProfile, getObject, networkPayload, NotFound, simulationWindow } from './inp'
 import { OutError } from './out'
 import { parseReport, summarize } from './rpt'
-import { addGisVectorLayer, addGisWebLayer, getProject, gisPreviewPng, makeCurrent, outOf, patchGisLayer, removeGisLayer, removeResult, setCrs, setProjectFile, updateResult, type ResultSet } from './store'
+import { addGisVectorLayer, addGisWebLayer, getProject, gisPreviewPng, makeCurrent, outOf, patchGisLayer, removeGisLayer, removeResult, setCrs, setProjectFile, setStormLocally, updateResult, type ResultSet } from './store'
 import type { FeatureCollection } from 'geojson'
 import type { GisWebSource } from '../api/client'
 import T from './tables.json'
@@ -163,6 +163,27 @@ function localScenarios(): { active: string; scenarios: (ScenRow & Record<string
   }
 }
 
+const MODEL_STORM: StormRow = { id: 'model', name: 'Model rainfall', kind: 'model', file: null, format: null, interval: null, units: null, start: null, end: null, after_hours: null, total: null, return_period: null, duration_hr: null, note: 'The rain gages as the model sets them' }
+
+/** The project's storm library as storms/storms.json says, before the editor has started:
+ *  listing (and, in a locked project, switching) shouldn't wait for Python to load. */
+export function localStorms(p: { projectFiles?: Record<string, Uint8Array>; storm?: { id: string }; locked?: unknown } = getProject()!): { active: string; storms: StormRow[] } | null {
+  const f = p.projectFiles?.['storms/storms.json']
+  if (!f) return null
+  try {
+    const j = JSON.parse(new TextDecoder().decode(f)) as { storms?: StormRow[] }
+    const list = (j.storms ?? []).filter((s) => s && typeof s.id === 'string' && /^[a-z0-9][a-z0-9-]{0,59}$/.test(s.id))
+    const keys = ['id', 'name', 'kind', 'file', 'format', 'interval', 'units', 'start', 'end', 'after_hours', 'total', 'return_period', 'duration_hr', 'note']
+    const rows = list.map((s) => Object.fromEntries(keys.map((k) => [k, s[k] ?? null])) as StormRow)
+    // A locked project is finished runs only: its model's own rainfall was never run, so it isn't offered.
+    const storms = p.locked && rows.length ? rows : [MODEL_STORM, ...rows]
+    const active = p.storm?.id && storms.some((s) => s.id === p.storm!.id) ? p.storm.id : storms[0]!.id
+    return { active, storms }
+  } catch {
+    return null
+  }
+}
+
 /** The project's scenarios and storms: from the editor once a project has any, else Base and the model's own rain. */
 async function scenariosAndStorms(): Promise<{ scenarios: ScenRow[]; activeScenario: string; storms: StormRow[]; activeStorm: string }> {
   const p = getProject()!
@@ -189,7 +210,11 @@ async function scenariosAndStorms(): Promise<{ scenarios: ScenRow[]; activeScena
     scenarios = local.scenarios
     activeScenario = local.active
   }
-  if (backendStarted() || files.some((k) => k.startsWith('storms/'))) {
+  const localSt = backendStarted() ? null : localStorms()
+  if (localSt) {
+    storms = localSt.storms
+    activeStorm = localSt.active
+  } else if (backendStarted() || files.some((k) => k.startsWith('storms/'))) {
     const j = (await ask('/api/storms')) as { active: string; storms: StormRow[] } | null
     if (j) {
       storms = j.storms
@@ -729,10 +754,13 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
           return r
         }
         // Lists the editor answers once it has started; before that, what an untouched project holds.
-        case '/api/storms':
+        case '/api/storms': {
+          const local = method === 'GET' && !backendStarted() ? localStorms() : null
+          if (local) return ok(local)
           if (!backendStarted() && !Object.keys(p.projectFiles ?? {}).some((k) => k.startsWith('storms/')))
-            return ok({ active: 'model', storms: [{ id: 'model', name: 'Model rainfall', kind: 'model', file: null, format: null, interval: null, units: null, start: null, end: null, after_hours: null, total: null, return_period: null, duration_hr: null, note: 'The rain gages as the model sets them' }] })
+            return ok({ active: 'model', storms: [MODEL_STORM] })
           return await callBackend(method, path, url.search.replace(/^\?/, ''), body)
+        }
         case '/api/snapshots':
           if (!backendStarted() && !Object.keys(p.projectFiles ?? {}).some((k) => k.startsWith('snapshots/'))) return ok({ snapshots: [] })
           return await callBackend(method, path, url.search.replace(/^\?/, ''), body)
@@ -978,6 +1006,16 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
       }
     }
     // Switching scenario or storm shows that pair's newest results (as each has its own on the desktop).
+    // A locked project holds finished runs only: switching storm shows that storm's run,
+    // with no editor to start (it would load Python and the whole model to change nothing).
+    if (p && method === 'PUT' && path === '/api/storms/active' && p.locked && !backendStarted()) {
+      const id = String((body as { id?: unknown } | null)?.id ?? '')
+      const st = localStorms()?.storms.find((x) => x.id === id) ?? (id === 'model' ? MODEL_STORM : null)
+      if (!st) return err(404, `Storm not found: ${id}`)
+      await setStormLocally({ id: st.id, name: String(st.name) })
+      await showResultsFor(p.scenario?.id ?? 'base', st.id)
+      return ok(projectInfo())
+    }
     if (p && method === 'PUT' && (path === '/api/scenarios/active' || path === '/api/storms/active')) {
       const r = await callBackend(method, path, url.search.replace(/^\?/, ''), body)
       if (r.status < 400) {
