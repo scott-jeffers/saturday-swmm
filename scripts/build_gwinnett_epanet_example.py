@@ -1012,7 +1012,7 @@ junc = [nm for nm in wn.junction_name_list if nm.startswith("J")]
 dj = [J(k) for k in dist_nodes]
 tj = [J(k) for k in tnode]
 pmin, pmax = pres[dj].min(), pres[dj].max()
-open(OUT, "w", newline="\r\n").write(text)
+open(OUT, "w", newline="\n").write(text)
 
 print(f"{len(nodes)} junctions ({len(tnode)} on transmission), {len(pipes)} pipes ({sum(p['L'] for p in pipes) / 5280:.0f} mi), {joined} pieces joined through smaller mains")
 print(f"zones {Counter(zone[k] for k in dist_nodes)}; {len(parts)} zone pieces; {len(prv_of)} PRVs ({n_real} at county PRVs), {len(closed)} boundary valves shut")
