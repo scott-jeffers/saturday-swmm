@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<title>Private model preview · Saturday-SWMM</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<style>
+  :root {
+    --paper: #E7ECEE; --paper-2: #DCE3E6; --ink: #18252D; --ink-soft: #4E5E67; --rule: #B8C3C8;
+    --water: #2F80C8; --water-deep: #0B4F8A; --flood: #D9861A;
+    font-family: "Archivo", system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--paper);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-size: 1rem; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  :focus-visible { outline: 3px solid var(--water); outline-offset: 3px; border-radius: 4px; }
+  .top { display: flex; align-items: center; justify-content: space-between; padding: 18px clamp(16px, 4vw, 40px); border-bottom: 1px solid var(--rule); }
+  .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; text-decoration: none; color: inherit; font-variation-settings: "wdth" 112; }
+  .brand img { width: 26px; height: 26px; }
+  .top .note { color: var(--ink-soft); font-size: .9rem; }
+  button { font: inherit; cursor: pointer; }
+  .btn { border: 0; border-radius: 999px; padding: 9px 18px; background: var(--ink); color: var(--paper); font-weight: 600; }
+  .btn:hover { background: var(--water-deep); }
+  .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--rule); }
+
+  /* lock */
+  #lock { min-height: calc(100vh - 66px); display: grid; place-items: center; padding: 24px; }
+  #lock form { width: min(380px, 100%); display: grid; gap: 12px; }
+  #lock h1 { margin: 0 0 4px; font-size: 1.6rem; font-variation-settings: "wdth" 112; letter-spacing: -.01em; }
+  #lock p { margin: 0 0 8px; color: var(--ink-soft); }
+  #lock label { display: grid; gap: 4px; font-size: .9rem; color: var(--ink-soft); }
+  #lock input { font: inherit; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 8px; background: #fff; color: var(--ink); }
+  #msg { min-height: 1.4em; color: #a3361b; font-size: .9rem; margin: 0; }
+
+  /* model */
+  #view { display: none; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; min-height: calc(100vh - 66px); }
+  #map { min-height: 520px; background: var(--paper-2); }
+  aside { border-left: 1px solid var(--rule); padding: 24px; overflow: auto; max-height: calc(100vh - 66px); }
+  aside h1 { margin: 0; font-size: 1.45rem; line-height: 1.2; font-variation-settings: "wdth" 112; letter-spacing: -.01em; }
+  aside .sub { color: var(--ink-soft); margin: 6px 0 20px; font-size: .95rem; }
+  .storms { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin: 8px 0 14px; }
+  .storms button { border: 1px solid var(--rule); background: #fff; border-radius: 8px; padding: 8px 10px; text-align: left; color: var(--ink); }
+  .storms button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+  .storms small { display: block; opacity: .75; font-size: .8rem; }
+  .big { font-size: 2.6rem; font-weight: 700; line-height: 1; font-variation-settings: "wdth" 80; color: var(--water-deep); }
+  .stat { margin: 6px 0 18px; }
+  .stat p { margin: 4px 0 0; color: var(--ink-soft); font-size: .92rem; }
+  .legend { display: flex; gap: 0; margin: 4px 0 4px; }
+  .legend span { flex: 1; height: 10px; }
+  .legend-l { display: flex; justify-content: space-between; color: var(--ink-soft); font-size: .8rem; margin-bottom: 18px; }
+  h2 { font-size: 1rem; margin: 22px 0 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: .88rem; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  th { font-weight: 600; color: var(--ink-soft); }
+  td.r, th.r { text-align: right; }
+  .keys { list-style: none; padding: 0; margin: 0; font-size: .9rem; }
+  .keys li { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+  .keys i { display: inline-block; width: 22px; height: 0; border-top: 3px solid; }
+  .muted { color: var(--ink-soft); font-size: .85rem; }
+  .dl { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } aside { border-left: 0; border-top: 1px solid var(--rule); max-height: none; } #map { min-height: 60vh; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/"><img src="/favicon.svg" alt="">Saturday-SWMM</a>
+  <span class="note" id="who">Private preview</span>
+</header>
+
+<section id="lock">
+  <form id="f" autocomplete="on">
+    <h1>Private model</h1>
+    <p>This model is shared privately and is not public yet. Sign in with the username and password you were given.</p>
+    <label>Username <input id="user" name="username" autocomplete="username" required></label>
+    <label>Password <input id="pass" name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn" id="go" type="submit">Open model</button>
+    <p id="msg" role="status"></p>
+  </form>
+</section>
+
+<section id="view">
+  <div class="layout">
+    <div id="map" aria-label="Model map"></div>
+    <aside>
+      <h1 id="title"></h1>
+      <p class="sub" id="subtitle"></p>
+      <h2 id="storm-h">Storm</h2>
+      <div class="storms" id="storms" role="group" aria-labelledby="storm-h"></div>
+      <div class="stat" id="stat"></div>
+      <div class="legend" aria-hidden="true"><span style="background:#c6dbef"></span><span style="background:#6baed6"></span><span style="background:#2171b5"></span><span style="background:#08306b"></span></div>
+      <div class="legend-l"><span>0.25 ft</span><span>0.5</span><span>1</span><span>2+ ft deep</span></div>
+      <ul class="keys">
+        <li><i style="border-color:#D9861A"></i>Stream and overland channels</li>
+        <li><i style="border-color:#18252D;border-top-width:2px"></i>Storm pipes</li>
+        <li><i style="border-color:#4E5E67;border-top-style:dashed;border-top-width:2px"></i>Model area</li>
+      </ul>
+      <h2>Peak flow leaving the City (cfs)</h2>
+      <div id="peaks"></div>
+      <h2>Model</h2>
+      <div id="about"></div>
+      <h2>Files</h2>
+      <p class="muted">Download an input file and open it in <a href="/app/">Saturday-SWMM Online</a> or the desktop app.</p>
+      <div class="dl" id="files"></div>
+      <p class="dl"><button class="btn ghost" id="lockbtn" type="button">Lock</button></p>
+    </aside>
+  </div>
+</section>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script>
+(() => {
+  "use strict";
+  // Ciphertext only: the model is encrypted where it is built and decrypted here, in the browser.
+  const SRC = "https://scott-jeffers.github.io/falls-church/";
+  const enc = new TextEncoder();
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const n = (v) => Math.round(+v || 0).toLocaleString();
+  const hex = (h) => new Uint8Array(h.match(/../g).map((b) => parseInt(b, 16)));
+  let lock, model, map;
+
+  async function unlock(user, pass) {
+    lock = lock || await (await fetch(SRC + "lock.json", { cache: "no-store" })).json();
+    const base = await crypto.subtle.importKey("raw", enc.encode(`${user}\n${pass}`), "PBKDF2", false, ["deriveKey"]);
+    const key = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: hex(lock.salt), iterations: lock.iterations },
+      base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    const buf = new Uint8Array(await (await fetch(SRC + "data/model.bin", { cache: "no-store" })).arrayBuffer());
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, key, buf.slice(12));
+    const text = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+    return JSON.parse(text);
+  }
+
+  $("f").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("msg").textContent = "Checking…"; $("go").disabled = true;
+    try {
+      model = await unlock($("user").value.trim(), $("pass").value);
+      $("pass").value = "";
+      show();
+    } catch (err) {
+      console.error(err);
+      $("msg").textContent = err && err.name === "OperationError" ? "That username and password don't match. Check both and try again." : "The model could not be loaded. Check your connection and try again.";
+    } finally { $("go").disabled = false; }
+  });
+  $("lockbtn").addEventListener("click", () => location.reload());
+
+  const STORMS = [["2yr", "2-year", "24-hour"], ["10yr", "10-year", "24-hour"], ["100yr", "100-year", "24-hour"], ["2019", "July 8, 2019", "observed"]];
+  const shade = (d) => (d > 2 ? "#08306b" : d > 1 ? "#2171b5" : d > 0.5 ? "#6baed6" : "#c6dbef");
+  const runKey = (runs, k) => Object.keys(runs || {}).find((r) => r.startsWith(k));
+
+  function show() {
+    $("lock").style.display = "none"; $("view").style.display = "block";
+    document.title = `${model.title} · Saturday-SWMM`;
+    $("title").textContent = model.title; $("subtitle").textContent = model.subtitle || "";
+    map = L.map("map", { preferCanvas: true });
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", { maxZoom: 20, attribution: "© OpenStreetMap contributors © CARTO" }).addTo(map);
+    const area = L.geoJSON(model.model_area, { filter: (f) => f.properties.kind !== "upstream of City", style: { color: "#4E5E67", weight: 2, dashArray: "6 5", fill: false }, interactive: false }).addTo(map);
+    map.fitBounds(area.getBounds(), { padding: [10, 10] });
+    let flood = null;
+    const net = L.geoJSON(model.network, {
+      style: (f) => f.properties.kind === "channel" ? { color: "#D9861A", weight: 2.5 } : { color: "#18252D", weight: 1.2, opacity: 0.8 },
+      onEachFeature: (f, l) => l.bindTooltip(esc(f.properties.kind === "channel" ? `Channel ${f.properties.id}: ${n(f.properties.drainage_acres)} acres drain here` : `${f.properties.network}: ${f.properties.size} (${f.properties.estimated})`)),
+    });
+    const btns = $("storms");
+    const avail = STORMS.filter(([k]) => (model.flood_2d?.features || []).some((f) => f.properties["d_" + k] !== undefined));
+    btns.innerHTML = avail.map(([k, a, b]) => `<button type="button" data-k="${k}" aria-pressed="false">${esc(a)}<small>${esc(b)}</small></button>`).join("");
+    function pick(k) {
+      btns.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.k === k)));
+      if (flood) map.removeLayer(flood);
+      flood = L.geoJSON(model.flood_2d, {
+        filter: (f) => (f.properties["d_" + k] || 0) > 0,
+        style: (f) => ({ stroke: false, fillColor: shade(f.properties["d_" + k]), fillOpacity: 0.78 }),
+        onEachFeature: (f, l) => l.bindTooltip(`${f.properties["d_" + k].toFixed(1)} ft deep at peak`),
+      }).addTo(map);
+      net.addTo(map); net.bringToFront();
+      const r2 = model.runs_2d?.runs?.[runKey(model.runs_2d?.runs, k)];
+      $("stat").innerHTML = r2 && !r2.error ? `<div class="big">${n(r2.wet_acres_in_city)} acres</div><p>of the City under more than 3 inches of water at the peak of this storm, ${n(r2.wet_acres)} acres across the whole model area. ${n(r2.cells_over_1ft)} mesh cells are more than a foot deep.</p>` : "";
+    }
+    btns.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) pick(b.dataset.k); });
+    if (avail.length) pick(avail.find(([k]) => k === "100yr") ? "100yr" : avail[0][0]); else net.addTo(map);
+
+    const r = model.runs || {}, names = r.outfall_names || {};
+    const outs = Object.keys(names).sort((a, b) => parseFloat(names[b].split(", ")[1].replace(/,/g, "")) - parseFloat(names[a].split(", ")[1].replace(/,/g, "")));
+    const src = model.runs_2d?.runs && Object.keys(model.runs_2d.runs).length ? model.runs_2d.runs : r.runs || {};
+    $("peaks").innerHTML = `<table><thead><tr><th>Storm</th>${outs.map((o) => `<th class="r">${esc(names[o].split(" outlet")[0])}<br><span class="muted">${esc(names[o].split(", ")[1].replace(" drain here", ""))}</span></th>`).join("")}</tr></thead><tbody>` +
+      STORMS.map(([k, a]) => { const v = src[runKey(src, k)]; if (!v || v.error) return "";
+        return `<tr><td>${esc(a)}</td>${outs.map((o) => { const p = (v.outfall_peaks_cfs || []).find((x) => x[0] === o); return `<td class="r">${p ? n(p[1]) : ""}</td>`; }).join("")}</tr>`; }).join("") + `</tbody></table>`;
+    const m2 = model.runs_2d?.mesh, nets = r.networks || [];
+    $("about").innerHTML = `<table><tbody>
+      <tr><td>Area</td><td class="r">${n(r.acres)} acres</td></tr>
+      <tr><td>Subcatchments</td><td class="r">${n(r.subcatchments)}</td></tr>
+      <tr><td>Channels</td><td class="r">${r.channel_miles} miles</td></tr>
+      ${nets.map((x) => `<tr><td>${esc(x.name)}</td><td class="r">${n(x.pipes)} pipes</td></tr>`).join("")}
+      ${m2 ? `<tr><td>2D mesh</td><td class="r">${n(m2.cells)} cells</td></tr>` : ""}
+      </tbody></table><p class="muted">${esc(model.runs_2d?.limits || r.limits || "")}</p>`;
+    $("files").innerHTML = Object.keys(model.files || {}).map((f) => `<button class="btn ghost" type="button" data-f="${esc(f)}">${esc(f)}</button>`).join("");
+    $("files").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      const url = URL.createObjectURL(new Blob([model.files[b.dataset.f]], { type: "text/plain" }));
+      const a = Object.assign(document.createElement("a"), { href: url, download: b.dataset.f });
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+    });
+  }
+})();
+</script>
+</body>
+</html>
