@@ -61,6 +61,8 @@ export type ViewerProject = {
   scenario?: { id: string; name: string }
   /** The storm runs use now (the model's own rainfall when not set). */
   storm?: { id: string; name: string }
+  /** Opened from a private (encrypted) link: its title, subtitle and the folder it came from. */
+  locked?: { title: string; subtitle?: string; site: string }
 }
 
 /** Extensions taken as rain data files. */
@@ -585,6 +587,14 @@ export async function setProjectFile(path: string, data: Uint8Array | null) {
 }
 
 /** The rest of a project folder opened from a .zip (scenarios, storms, versions…). */
+/** Mark the open model as one unlocked from a private link (shown on the start page). */
+export async function setProjectLocked(locked: ViewerProject['locked']) {
+  if (!project) return
+  project.locked = locked
+  await save()
+  notify()
+}
+
 export async function setProjectFiles(files: Record<string, Uint8Array>) {
   if (!project) return
   project.projectFiles = files
