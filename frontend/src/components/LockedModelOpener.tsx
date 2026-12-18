@@ -11,7 +11,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useViewerOpen } from '../hooks/useViewerOpen'
 import { setCompareTarget } from '../lib/compare'
 import { LockedModelError, lockedSite, unlockModel, type LockedHeader } from '../lib/lockedModel'
-import { addGisVectorLayer, addGisWebLayer, getProject, makeCurrent, patchGisLayer, setProjectLocked, setResultTwoD, updateResult } from '../viewer/store'
+import { addGisVectorLayer, addGisWebLayer, getProject, makeCurrent, patchGisLayer, setProjectFiles, setProjectLocked, setResultTwoD, updateResult } from '../viewer/store'
 import { Button, useToast } from './ui'
 
 const field = 'field mt-1 w-full'
@@ -24,6 +24,8 @@ export function lockedParamOf(hash: string): string | null {
 }
 
 const atStart = typeof window === 'undefined' ? null : lockedParamOf(window.location.hash)
+/** The link the page opened with is read once: the app can remount this component later. */
+let startTaken = false
 
 export function LockedModelOpener({ onOpen }: { onOpen: (path: string | null) => void }) {
   const qc = useQueryClient()
@@ -32,7 +34,11 @@ export function LockedModelOpener({ onOpen }: { onOpen: (path: string | null) =>
   const location = useLocation()
   const openFiles = useViewerOpen(onOpen)
   const fromRoute = new URLSearchParams(location.search).get('locked')
-  const [param, setParam] = useState<string | null>(atStart)
+  const [param, setParam] = useState<string | null>(() => {
+    if (startTaken) return null
+    startTaken = true
+    return atStart
+  })
   const [user, setUser] = useState('')
   const [password, setPassword] = useState('')
   const [err, setErr] = useState<string | null>(null)
@@ -74,12 +80,19 @@ export function LockedModelOpener({ onOpen }: { onOpen: (path: string | null) =>
       const ok = await openFiles(first.map(file), h.crs, () => {})
       const p = getProject()
       if (!ok || !p) throw new LockedModelError('The model opened with errors. Ask for a new link.')
+      // The storm library (storms/…), so each run sits in its own storm column of Runs.
+      const library: Record<string, Uint8Array> = {}
+      for (const [name, bytes] of pkg.files) if (name.startsWith('storms/')) library[name] = bytes
+      if (Object.keys(library).length) {
+        await setProjectFiles(library)
+        ;(await import('../viewer/py/backend')).forgetSync()
+      }
       // Each run by its storm, with its own 2D results, the first one shown.
       let shown: string | undefined
       for (const r of h.runs) {
         const set = p.results.find((x) => x.rptName === r.rpt)
         if (!set) continue
-        await updateResult(set.id, { label: r.label, scenarioId: 'base', scenarioName: 'Base' })
+        await updateResult(set.id, { label: r.label, scenarioId: 'base', scenarioName: 'Base', ...(r.storm ? { stormId: r.storm, stormName: r.storm_name ?? r.label } : {}) })
         if (r.ss2d && pkg.files.has(r.ss2d)) await setResultTwoD(set.id, file(r.ss2d))
         shown ??= set.id
       }
