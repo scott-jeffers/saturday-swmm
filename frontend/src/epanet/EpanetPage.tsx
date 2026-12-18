@@ -162,6 +162,13 @@ export default function EpanetPage() {
   const [profFrom, setProfFrom] = useState('')
   const [profTo, setProfTo] = useState('')
   const [profVia, setProfVia] = useState<string[]>([])
+  // Pinned, the right panel docks beside the map and stays open with nothing selected.
+  // Unpinned, it floats over the map's right edge, so opening it doesn't slide the map (as in Saturday-SWMM).
+  const [panelPinned, setPanelPinnedState] = useState(() => localStorage.getItem('epanet-panel-pinned') === '1')
+  const setPanelPinned = (v: boolean) => {
+    setPanelPinnedState(v)
+    localStorage.setItem('epanet-panel-pinned', v ? '1' : '0')
+  }
   const [profFollow, setProfFollowState] = useState(() => localStorage.getItem('epanet-profile-follow') !== '0')
   const setProfFollow = (v: boolean) => {
     setProfFollowState(v)
@@ -1657,7 +1664,12 @@ export default function EpanetPage() {
     !(ops && out) &&
     !(crit && out) &&
     !(fireOpen && out) &&
-    !(scen && (scenOpen || scen.compare))
+    !(scen && (scenOpen || scen.compare)) &&
+    !panelPinned
+  // The panel comes and goes with the selection once there are results; before that it is always there.
+  const panelFloats = !panelPinned && view === 'map' && Boolean(out) && run.status === 'done'
+  const panelInset = panelFloats && !hideAside ? PANEL_W : 0
+  const pinButton = <PanelPin pinned={panelPinned} onToggle={() => setPanelPinned(!panelPinned)} />
   return (
     <div
       className="flex h-full min-h-0 flex-col bg-surface text-fg"
@@ -1812,7 +1824,7 @@ export default function EpanetPage() {
       {!loaded ? (
         <StartPanel over={over} onChoose={() => void chooseFiles()} onExample={(e) => void openModel(e.name, e.text, null, null, e.key)} onBuild={setBuilding} />
       ) : (
-        <main className="flex min-h-0 flex-1">
+        <main className="relative flex min-h-0 flex-1" style={{ '--inspector-inset': `${panelInset}px` } as React.CSSProperties}>
           {view === 'map' && layersOpen && (
             <LayersPanel
               model={loaded.model}
@@ -1902,6 +1914,7 @@ export default function EpanetPage() {
                   buildings={buildings}
                   highlight={highlight}
                   focus={focus}
+                  rightInset={panelInset}
                   tool={tool}
                   onMeasure={setMeasure}
                   picking={pick != null}
@@ -1932,7 +1945,7 @@ export default function EpanetPage() {
                   }}
                 />
               )}
-              <div className="pointer-events-none absolute left-3 right-3 top-3 z-10 flex flex-col gap-2">
+              <div className="pointer-events-none absolute left-3 right-inset-3 top-3 z-10 flex flex-col gap-2">
                 <div className="flex items-start gap-2">
                   {!layersOpen && (
                     <button
@@ -2208,7 +2221,16 @@ export default function EpanetPage() {
               />
             )}
           </div>
-          <aside className={cn('flex w-[340px] shrink-0 flex-col overflow-y-auto border-l border-border bg-elevated', hideAside && 'hidden')}>
+          <aside
+            aria-label="Inspector"
+            className={cn(
+              'flex shrink-0 flex-col overflow-y-auto border-l border-border bg-elevated',
+              // Floating: over the map's right edge, so the map keeps its size and nothing shifts.
+              panelFloats && 'absolute inset-y-0 right-0 z-30 shadow-[-8px_0_24px_rgba(0,0,0,0.18)]',
+              hideAside && 'hidden',
+            )}
+            style={{ width: PANEL_W }}
+          >
             {editing && multi.size > 1 ? (
               <ManyPanel
                 model={loaded.model}
@@ -2245,7 +2267,11 @@ export default function EpanetPage() {
                 us={us}
                 modelFlow={modelFlow}
                 flowUnit={flowUnit}
-                onClose={() => setSelected(null)}
+                onClose={() => {
+                  setPanelPinned(false)
+                  setSelected(null)
+                }}
+                pin={pinButton}
                 limits={{ low: scenLim.low, high: scenLim.high, fast: DEFAULT_LIMITS(us).highVelocity }}
                 editing={editing}
                 onSet={(a, v) => onSetAttr(selected, a, v)}
@@ -2498,7 +2524,7 @@ export default function EpanetPage() {
                 onLink={(id) => void shareScenario(id)}
               />
             ) : (
-              <Summary loaded={loaded} out={out} run={run} us={us} flowUnit={flowUnit} onRun={() => void runModel(loaded.text)} />
+              <Summary loaded={loaded} out={out} run={run} us={us} flowUnit={flowUnit} onRun={() => void runModel(loaded.text)} pin={out && run.status === 'done' ? pinButton : null} />
             )}
           </aside>
         </main>
@@ -2749,7 +2775,7 @@ function Legend({ nodeColoring, linkColoring, kindStyle, at }: { nodeColoring: C
       <button
         type="button"
         onClick={toggle}
-        className="map-overlay absolute bottom-8 right-3 z-10 inline-flex items-center gap-1.5 rounded-lg border border-border bg-elevated/95 px-2.5 py-1.5 text-[12px] text-fg-soft shadow-md backdrop-blur hover:text-fg"
+        className="map-overlay absolute bottom-8 right-inset-3 z-10 inline-flex items-center gap-1.5 rounded-lg border border-border bg-elevated/95 px-2.5 py-1.5 text-[12px] text-fg-soft shadow-md backdrop-blur hover:text-fg"
         aria-label="Show legend"
         aria-expanded={false}
         data-testid="epanet-legend"
@@ -2758,7 +2784,7 @@ function Legend({ nodeColoring, linkColoring, kindStyle, at }: { nodeColoring: C
       </button>
     )
   return (
-    <div className="map-overlay absolute bottom-8 right-3 z-10 flex w-56 flex-col gap-2 rounded-xl border border-border bg-elevated/95 p-3 pt-2 shadow-md backdrop-blur" data-testid="epanet-legend">
+    <div className="map-overlay absolute bottom-8 right-inset-3 z-10 flex w-56 flex-col gap-2 rounded-xl border border-border bg-elevated/95 p-3 pt-2 shadow-md backdrop-blur" data-testid="epanet-legend">
       <button type="button" onClick={toggle} className="-mb-1 flex items-center text-[11px] font-semibold uppercase tracking-wide text-muted hover:text-fg" aria-label="Hide legend" aria-expanded>
         {at ?? 'Legend'} <ChevronDown className="ml-auto h-3.5 w-3.5" />
       </button>
@@ -2805,7 +2831,25 @@ function scaleOver(out: EpanetOut, what: 'node' | 'link', v: NodeVar | LinkVar, 
   return gradScale(vals, g)
 }
 
-function Summary({ loaded, out, run, us, flowUnit, onRun }: { loaded: Loaded; out: EpanetOut | null; run: RunState; us: boolean; flowUnit: string; onRun: () => void }) {
+const PANEL_W = 340
+
+/** Pin the right panel open: it docks beside the map and stays with nothing selected. */
+function PanelPin({ pinned, onToggle }: { pinned: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pinned}
+      aria-label={pinned ? 'Unpin the inspector' : 'Pin the inspector open'}
+      title={pinned ? 'Pinned: stays open with nothing selected' : 'Pin: keep open with nothing selected'}
+      onClick={onToggle}
+      className={cn('rounded p-1 hover:bg-fg/5', pinned ? 'text-accent' : 'text-muted hover:text-fg')}
+    >
+      <Pin className={cn('h-4 w-4', pinned && 'fill-current')} />
+    </button>
+  )
+}
+
+function Summary({ loaded, out, run, us, flowUnit, onRun, pin }: { loaded: Loaded; out: EpanetOut | null; run: RunState; us: boolean; flowUnit: string; onRun: () => void; pin?: React.ReactNode }) {
   const c = nodeCounts(loaded.model)
   const m = loaded.model
   const rows: [string, string][] = [
@@ -2822,9 +2866,12 @@ function Summary({ loaded, out, run, us, flowUnit, onRun }: { loaded: Loaded; ou
   ]
   return (
     <div className="flex flex-col gap-4 p-4">
-      <div>
-        <h2 className="m-0 text-[15px] font-semibold">{m.title || loaded.name}</h2>
-        <p className="m-0 mt-1 text-[12px] text-muted">Click a node or link on the map to inspect it.</p>
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <h2 className="m-0 text-[15px] font-semibold">{m.title || loaded.name}</h2>
+          <p className="m-0 mt-1 text-[12px] text-muted">Click a node or link on the map to inspect it.</p>
+        </div>
+        {pin}
       </div>
       <div className="rounded-lg border border-border p-3 text-[12.5px]">
         {run.status === 'running' && <Running />}
@@ -2874,6 +2921,8 @@ function Inspector(props: {
   curves: string[]
   pinned: boolean
   onPin: () => void
+  /** The pin that keeps the panel open with nothing selected. */
+  pin?: React.ReactNode
   onTrace?: () => void
   onProfile?: () => void
   onBreak?: () => void
@@ -2923,7 +2972,8 @@ function Inspector(props: {
             </p>
           )}
         </div>
-        <button type="button" onClick={props.onClose} className="text-muted hover:text-fg" aria-label="Close inspector">
+        {props.pin}
+        <button type="button" onClick={props.onClose} className="rounded p-1 text-muted hover:bg-fg/5 hover:text-fg" aria-label="Close inspector" title="Close and clear the selection">
           <X className="h-4 w-4" />
         </button>
       </div>
@@ -2952,7 +3002,7 @@ function Inspector(props: {
       <div className="flex flex-wrap gap-1.5">
         {out && (
           <Button variant="outline" size="sm" onClick={props.onPin} disabled={props.pinned}>
-            <Pin className="h-3.5 w-3.5" /> {props.pinned ? 'In Graphs' : 'Add to Graphs'}
+            <LineChartIcon className="h-3.5 w-3.5" /> {props.pinned ? 'In Graphs' : 'Add to Graphs'}
           </Button>
         )}
         {props.onProfile && (
