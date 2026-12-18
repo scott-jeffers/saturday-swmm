@@ -118,6 +118,33 @@ describe('EPANET 2.3 compiled to WebAssembly', () => {
     }
   }, 60_000)
 
+  it('Drexel showcase: runs clean, every element kind, its tour scenarios all run', async () => {
+    const text = ex('Drexel.inp')
+    const m = parseEpanet(text)
+    const n = nodeCounts(m)
+    expect(n.junction).toBeGreaterThan(200)
+    expect(n.tank).toBe(2)
+    expect(n.reservoir).toBe(2)
+    expect(n.pump).toBe(5)
+    const types = new Set([...m.links.values()].filter((l) => l.kind === 'valve').map((l) => String(l.attrs.Type)))
+    expect([...types].sort()).toEqual(['FCV', 'GPV', 'PBV', 'PRV', 'PSV', 'TCV'])
+    for (const sec of ['DEMANDS', 'EMITTERS', 'LEAKAGE', 'SOURCES', 'MIXING', 'RULES', 'CONTROLS', 'ENERGY', 'TAGS', 'LABELS', 'STATUS']) expect(text, sec).toMatch(new RegExp(`^\\[${sec}\\]`, 'm'))
+    const mod0 = await mod()
+    const r = await runEpanetModule(mod0, text)
+    expect(r.exitCode).toBe(0)
+    expect(r.rptText).not.toMatch(/WARNING/)
+    const out = new EpanetOut(r.outBuf!)
+    let lo = Infinity
+    for (let p = 0; p < out.periods; p++) out.values('node', 'pressure', p).forEach((v, i) => /^J\d+$/.test(out.nodeIds[i]) && (lo = Math.min(lo, v)))
+    expect(lo).toBeGreaterThan(25)
+    const tour = JSON.parse(readFileSync(join(__dirname, 'examples', 'Drexel.showcase.json'), 'utf8')) as ShareExtras
+    expect(tour.scenarios!.items.length).toBe(7)
+    for (const it of tour.scenarios!.items.slice(1)) {
+      const s = await runEpanetModule(mod0, applyPatch(text, it.patch))
+      expect(s.exitCode, it.name).toBe(0)
+    }
+  }, 60_000)
+
   it('reports a broken model instead of crashing', async () => {
     const r = await runEpanetModule(await mod(), '[JUNCTIONS]\nJ1 10\n[PIPES]\nP1 J1 J2 100 12 100\n[END]\n')
     expect(r.exitCode).not.toBe(0)

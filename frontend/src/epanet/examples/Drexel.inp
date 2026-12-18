@@ -1,0 +1,2036 @@
+[TITLE]
+Drexel showcase water network: Drexel, Powelton Village and Mantua, Philadelphia (Saturday-SWMM)
+;Pipes follow City of Philadelphia street centerlines; elevations from USGS 3DEP lidar;
+;demands from 1798 city building footprints. The plant, pumps, tanks, valves and pipe sizes are invented for teaching:
+;this is not the Philadelphia Water Department's system. Every EPANET element and option is used somewhere.
+
+[JUNCTIONS]
+;ID              Elev        Demand      Pattern     ;zone
+J1               89.89       0.000000    RES         ;main zone
+J2               103.55      0.000000    RES         ;high zone
+J3               103.54      0.000000    RES         ;high zone
+J4               106.64      0.002328    RES         ;high zone
+J5               95.73       0.000000    RES         ;high zone
+J6               82.07       0.001494    RES         ;main zone
+J7               87.78       0.007688    RES         ;main zone
+J8               102.70      0.006181    RES         ;high zone
+J9               84.28       0.002139    RES         ;high zone
+J10              79.03       0.002896    RES         ;main zone
+J11              103.92      0.007015    RES         ;high zone
+J12              106.24      0.005648    RES         ;high zone
+J13              54.08       0.000000    RES         ;low zone
+J14              108.35      0.009012    RES         ;high zone
+J15              99.21       0.006830    RES         ;high zone
+J16              76.38       0.002883    RES         ;main zone
+J17              -3.94       0.000000    RES         ;low zone
+J18              104.42      0                       ;high zone, mixed use
+J19              86.83       0                       ;high zone, mixed use; Saint Jude Baptist Church
+J20              81.75       0.007847    RES         ;main zone
+J21              87.61       0.004434    RES         ;main zone
+J22              93.37       0.004396    RES         ;main zone
+J23              82.42       0.002991    RES         ;high zone
+J24              109.35      0.003887    RES         ;high zone
+J25              33.41       0.000000    RES         ;low zone
+J26              99.84       0.008646    RES         ;main zone
+J27              48.27       0.000875    RES         ;low zone
+J28              103.07      0.000968    RES         ;high zone
+J29              110.19      0                       ;high zone, mixed use; Mantua James L Wright Recreation Center Building
+J30              78.47       0                       ;main zone, mixed use; Caring Center Pre-K
+J31              85.53       0                       ;main zone, mixed use
+J32              90.89       0.007369    RES         ;high zone
+J33              107.27      0                       ;high zone, mixed use; Fire Engine 44; Gate To Heaven Ministry
+J34              89.96       0.001886    RES         ;main zone
+J35              95.72       0                       ;main zone, mixed use
+J36              81.37       0.002391    RES         ;high zone
+J37              101.91      0.008191    RES         ;high zone
+J38              46.90       0.001160    RES         ;low zone
+J39              111.71      0                       ;high zone, mixed use; Montessori Genesis II Elementary School; Convention of Glory Ministries
+J40              111.12      0.010592    RES         ;high zone
+J41              105.09      0.006550    RES         ;high zone
+J42              79.71       0.003809    RES         ;main zone
+J43              84.60       0.003575    RES         ;main zone
+J44              87.84       0.003954    RES         ;main zone
+J45              109.27      0.008991    RES         ;high zone
+J46              95.53       0                       ;high zone, mixed use; First United Baptist Church
+J47              89.94       0                       ;high zone, mixed use; Saint Paul UH Church
+J48              99.88       0                       ;main zone, mixed use
+J49              109.82      0.009449    RES         ;high zone
+J50              84.46       0.000000    RES         ;high zone
+J51              107.20      0                       ;high zone, mixed use
+J52              106.96      0                       ;high zone, mixed use
+J53              111.11      0                       ;high zone, mixed use; Kingdom Worship Center Church
+J54              100.76      0                       ;high zone, mixed use
+J55              78.12       0.003425    RES         ;main zone
+J56              80.77       0                       ;main zone, mixed use
+J57              96.01       0.002553    RES         ;high zone
+J58              83.37       0.009789    RES         ;main zone
+J59              107.39      0                       ;high zone, mixed use
+J60              91.65       0.000000    RES         ;high zone
+J61              95.29       0.011503    RES         ;main zone
+J62              110.13      0.018738    RES         ;high zone
+J63              104.24      0                       ;high zone, mixed use
+J64              106.32      0                       ;high zone, mixed use; Mt Pleasant Primitive Baptist Church
+J65              102.11      0                       ;high zone, mixed use
+J66              84.26       0.003592    RES         ;main zone
+J67              109.07      0.014846    RES         ;high zone
+J68              76.29       0.004735    RES         ;main zone
+J69              98.07       0.000000    RES         ;high zone
+J70              86.80       0.003997    RES         ;main zone
+J71              105.18      0.015080    RES         ;high zone
+J72              89.88       0.012482    RES         ;main zone
+J73              104.42      0.014890    RES         ;high zone
+J74              97.82       0.017061    RES         ;main zone
+J75              109.96      0                       ;high zone, mixed use; Tiberino Museum; Tyree Ame Church
+J76              106.82      0.010929    RES         ;high zone
+J77              78.48       0.005240    RES         ;main zone
+J78              104.42      0.003704    RES         ;high zone
+J79              103.19      0.011865    RES         ;high zone
+J80              85.56       0                       ;main zone, mixed use
+J81              98.91       0.015852    RES         ;main zone
+J82              94.96       0.012350    RES         ;main zone
+J83              68.40       0                       ;main zone, mixed use
+J84              102.80      0.014956    RES         ;high zone
+J85              70.90       0.000569    RES         ;main zone
+J86              104.34      0                       ;high zone, mixed use; Metropolitan Baptist Church
+J87              72.66       0.005477    RES         ;main zone
+J88              100.98      0.015189    COM         ;high zone
+J89              77.22       0.007440    RES         ;main zone
+J90              109.10      0.003566    RES         ;high zone
+J91              100.47      0                       ;high zone, mixed use; Samuel Powel Elementary School; Church of Saint Andrew & Saint Monica
+J92              82.16       0.012427    RES         ;main zone
+J93              95.97       0.008833    RES         ;main zone
+J94              92.22       0                       ;main zone, mixed use; Van Rensselaer Hall; Millennium Hall; Ross Commons
+J95              97.50       0.009324    COM         ;main zone
+J96              79.41       0.004440    RES         ;main zone
+J97              102.56      0.009431    RES         ;high zone
+J98              84.24       0                       ;main zone, mixed use; Language and Communication Center; PSA Building
+J99              105.68      0                       ;main zone, mixed use
+J100             97.95       0                       ;main zone, mixed use
+J101             95.21       0.000232    RES         ;main zone
+J102             92.80       0.005410    RES         ;main zone
+J103             93.04       0.003823    COM         ;main zone
+J104             79.41       0                       ;main zone, mixed use
+J105             93.90       0.000000    RES         ;main zone
+J106             87.78       0.003619    RES         ;main zone
+J107             90.63       0.002123    COM         ;main zone
+J108             101.82      0.000000    RES         ;main zone
+J109             88.84       0.012504    COM         ;main zone
+J110             70.45       0.025030    COM         ;main zone
+J111             79.57       0                       ;main zone, mixed use; North Hall
+J112             88.02       0.000000    RES         ;main zone
+J113             95.61       0.000000    RES         ;main zone
+J114             98.43       0                       ;main zone, mixed use; Kelly Hall
+J115             95.17       0.016403    RES         ;main zone
+J116             86.44       0.000000    RES         ;main zone
+J117             92.02       0.012931    COM         ;main zone
+J118             78.33       0.002725    RES         ;main zone
+J119             93.55       0                       ;main zone, mixed use; Towers Hall
+J120             83.76       0.037463    INST        ;main zone; Calhoun Hall; Race Hall
+J121             66.44       0                       ;main zone, mixed use; Lindy Center for Civic Engagement
+J122             97.38       0.007724    RES         ;main zone
+J123             88.78       0.008168    COM         ;main zone
+J124             85.89       0.004597    RES         ;main zone
+J125             106.68      0.000000    RES         ;main zone
+J126             99.89       0.000000    RES         ;main zone
+J127             80.88       0                       ;main zone, mixed use
+J128             100.09      0.000000    RES         ;main zone
+J129             78.94       0.048236    INST        ;main zone; Peck Problem Solving & Research Building
+J130             89.95       0.000000    RES         ;main zone
+J131             83.71       0.067901    COM         ;main zone
+J132             62.60       0.000797    RES         ;main zone
+J133             85.38       0.000000    RES         ;main zone
+J134             108.49      0.024354    COM         ;main zone
+J135             78.69       0.001762    RES         ;main zone
+J136             101.65      0.071920    COM         ;main zone
+J137             36.53       0                       ;low zone, mixed use
+J138             77.88       0.005333    INST        ;main zone; URBN Center Annex
+J139             72.33       0.006494    COM         ;main zone
+J140             92.58       0                       ;main zone, mixed use; Science Center
+J141             83.88       0.108448    COM         ;main zone
+J142             68.53       0.009447    INST        ;main zone; Rush Building
+J143             69.90       0                       ;main zone, mixed use
+J144             57.31       0.020234    INST        ;low zone; Caneris Hall
+J145             72.16       0.036815    INST        ;main zone; URBN Center
+J146             104.18      0.000000    RES         ;main zone
+J147             68.69       0.016052    COM         ;main zone
+J148             68.39       0.105285    INST        ;main zone; Drexel University Rec Center
+J149             99.54       0.076788    COM         ;main zone
+J150             62.28       0.060115    INST        ;main zone; 32nd Street Armory
+J151             55.03       0                       ;low zone, mixed use; Records Dept Archive Center
+J152             84.53       0.042745    COM         ;main zone
+J153             80.55       0.127971    COM         ;main zone
+J154             46.32       0                       ;low zone, mixed use
+J155             67.46       0.018086    COM         ;main zone
+J156             60.75       0                       ;main zone, mixed use; Monell Chemical Senses Center; Science Center
+J157             105.19      0.000000    RES         ;main zone
+J158             55.60       0                       ;low zone, mixed use; University Crossings
+J159             57.55       0.000000    RES         ;low zone
+J160             37.59       0.000000    RES         ;low zone
+J161             102.29      0                       ;main zone, mixed use; Episcopal Church
+J162             51.97       0                       ;low zone, mixed use; Nesbitt Hall
+J163             86.88       0.062435    COM         ;main zone
+J164             53.85       0.009768    INST        ;low zone; Pearlstein Business Learning Center
+J165             51.26       0.068998    INST        ;low zone; LeBow Hall
+J166             49.07       0.004730    INST        ;low zone; Peck Alumni Center
+J167             72.61       0.046751    COM         ;main zone
+J168             38.20       0.032247    INST        ;low zone; LeBow Engineering Center
+J169             62.94       0                       ;main zone, mixed use
+J170             103.99      0.000000    RES         ;main zone
+J171             54.71       0                       ;low zone, mixed use; Thomas R. Kline School of Law
+J172             36.77       0.000408    COM         ;low zone
+J173             97.03       0                       ;main zone, mixed use; Saint Agatha - Saint James Church
+J174             48.67       0                       ;low zone, mixed use; Papadakis Integrated Sciences Building; Korman Center
+J175             37.30       0.000000    RES         ;low zone
+J176             90.01       0                       ;main zone, mixed use; Greenfield Center; University Lutheran Church
+J177             83.74       0.013930    COM         ;main zone
+J178             75.32       0.086793    COM         ;main zone
+J179             45.58       0                       ;low zone, mixed use
+J180             37.68       0.000000    RES         ;low zone
+J181             63.60       0.000000    RES         ;main zone
+J182             34.21       0                       ;low zone, mixed use; Alumni Engineering Labs
+J183             101.39      0.000000    RES         ;main zone
+J184             51.50       0                       ;low zone, mixed use; New College House
+J185             20.77       0.060735    COM         ;low zone
+J186             88.77       0                       ;main zone, mixed use
+J187             38.69       0.185629    COM         ;low zone
+J188             47.01       0.000176    COM         ;low zone
+J189             80.26       0                       ;main zone, mixed use; Tabernacle United Church; Pottruck Center
+J190             42.47       0.112318    INST        ;low zone; Main Building; Residence Hall
+J191             45.64       0                       ;low zone, mixed use; Mandell Theater
+J192             42.18       0.000000    RES         ;low zone
+J193             70.15       0                       ;main zone, mixed use
+J194             35.22       0.032357    INST        ;low zone; Rendell Hall; Curtis Hall
+J195             59.14       0                       ;low zone, mixed use; Franklin Building; Silverman Hall
+J196             30.83       0.039558    COM         ;low zone
+J197             46.42       0.003320    RES         ;low zone
+J198             38.78       0.000000    RES         ;low zone
+J199             87.27       0.100482    INST        ;main zone; Jon M. Huntsman Hall
+J200             41.21       0.000000    RES         ;low zone
+J201             74.51       0                       ;main zone, mixed use; Grad School of Education
+J202             45.27       0.002221    RES         ;low zone
+J203             68.73       0.018950    INST        ;main zone; Perelman Center for Political Science and Economics; Charles Addams Fine Arts Hall
+J204             35.90       0.100351    INST        ;low zone; Evo Cira Center South
+J205             37.44       0                       ;low zone, mixed use; Singh Center for Nanotechnology
+J206             58.03       0                       ;low zone, mixed use; Van Pelt-Dietrich Library Center
+J207             24.76       0.067100    COM         ;low zone
+J208             46.47       0.001797    RES         ;low zone
+J209             36.43       0.028055    INST        ;low zone; Hill College House
+J210             80.48       0.051959    INST        ;main zone; Solomon Labs Psychology; Stiteler Hall; Annenberg Center
+J211             21.43       0.000000    RES         ;low zone
+J212             48.34       0.000000    RES         ;low zone
+J213             31.86       0.000000    RES         ;low zone
+J214             14.72       0.000000    RES         ;low zone
+PLANT_SUCT       -7.94       0                       ;high-service pump suction header
+PLANT_DISCH      -7.94       0                       ;pump discharge header
+PLANT_METER      -5.94       0                       ;plant outlet, after the venturi meter
+SP_RISER         108.49      0                       ;standpipe riser, below the altitude valve
+BS_INLET         100.88      0                       ;booster station inlet, upstream of the sustaining valve
+BS_SUCT          100.88      0                       ;booster suction header
+BS_DISCH         100.88      0                       ;booster discharge header (chlorine booster dose here)
+PRV1_IN          57.55       0                       ;PRV vault inlet
+PRV2_IN          46.90       0                       ;PRV vault inlet
+PRV3_IN          51.97       0                       ;PRV vault inlet
+IC_VAULT         101.91      0                       ;interconnect vault
+CHILLER_BFP      55.03       0                       ;backflow preventer outlet
+CHILLER          57.03       0                       ;campus chiller plant (cooling-tower makeup), its meter
+IC_FEED          101.91      0                       ;city side of the interconnect
+
+[RESERVOIRS]
+;ID              Head        Pattern
+RIVER_PLANT      32.00                   ;treatment plant clearwell on the Schuylkill
+CITY_MAIN        330.00      CITY_HGL    ;neighbouring city zone (head follows CITY_HGL)
+
+[TANKS]
+;ID              Elevation   InitLevel   MinLevel    MaxLevel    Diameter    MinVol      VolCurve    Overflow
+STANDPIPE        108.49      124.5       106.5       136.5       44          0           *           Yes   ;Powelton standpipe (overflows if it fills)
+MANTUA_TANK      290.00      22          5           35          64          0           TANK_BOWL   No    ;Mantua elevated bowl tank
+
+[PIPES]
+;ID              Node1            Node2            Length      Diameter    Roughness   MinorLoss   Status
+P1               J12              J3               204.6       8           100         0           Open        ;N 36Th St
+P2               J14              J4               209.8       16          105         0           Open        ;N 34Th St
+P3               J12              J15              410.7       8           100         0           Open        ;Wallace St
+P4               J15              J5               203.9       8           100         0           Open        ;N 37Th St
+P5               J18              J8               208.9       8           100         0           Open        ;N 35Th St
+P6               J24              J12              205.4       8           100         0           Open        ;N 36Th St
+P7               J29              J14              221.6       16          105         0           Open        ;N 34Th St
+P8               J28              J15              205.8       8           100         0           Open        ;N 37Th St
+P9               J33              J18              222.2       8           100         0           Open        ;N 35Th St
+P10              J39              J24              225.1       8           100         0           Open        ;N 36Th St
+P11              J40              J29              201.7       16          105         0           Open        ;N 34Th St (Mantua trunk main 2 of 4)
+P12              J39              J41              411.6       12          100         0           Open        ;Haverford Ave
+P13              J41              J46              409.3       12          100         0           Open        ;Haverford Ave
+P14              J45              J33              203.7       8           100         0           Open        ;N 35Th St
+P15              J49              J39              203.2       8           100         0           Open        ;N 36Th St
+P16              J46              J47              317.7       12          100         0           Open        ;Haverford Ave
+P17              J47              J50              317.7       12          100         0           Open        ;Haverford Ave
+P18              J48              J51              411.3       12          100         0           Closed      ;Spring Garden St (zone boundary valve, kept shut)
+P19              J53              J45              209.5       8           100         0           Open        ;N 35Th St
+P20              J53              J59              411.3       12          100         0           Open        ;Spring Garden St
+P21              J59              J62              410.5       12          100         0           Open        ;Spring Garden St
+P22              J61              J63              409.6       6           80          0           Closed      ;Hamilton St (zone boundary valve, kept shut)
+P23              J63              J51              274.9       16          105         0           Open        ;N 34Th St
+P24              J62              J64              410.6       12          100         0           Open        ;Spring Garden St
+P25              J64              J54              210.8       8           100         0           Open        ;N 38Th St
+P26              J63              J67              417.1       8           100         0           Open        ;Hamilton St
+P27              J67              J53              278.4       8           100         0           Open        ;N 35Th St
+P28              J67              J71              405.7       8           100         0           Open        ;Hamilton St
+P29              J71              J59              277.9       8           100         0           Open        ;N 36Th St
+P30              J71              J73              410.6       8           100         0           Open        ;Hamilton St
+P31              J74              J63              270.2       16          105         0           Closed      ;N 34Th St (zone boundary valve, kept shut)
+P32              J73              J75              410.7       8           100         0           Open        ;Hamilton St
+P33              J74              J76              439.0       6           80          0           Closed      ;Baring St (zone boundary valve, kept shut)
+P34              J76              J67              270.7       8           100         0           Open        ;N 35Th St
+P35              J76              J79              381.4       8           100         0           Open        ;Baring St
+P36              J79              J71              268.1       8           100         0           Open        ;N 36Th St
+P37              J79              J81              412.1       6           80          0           Closed      ;Baring St (zone boundary valve, kept shut)
+P38              J81              J73              268.8       8           80          0           Closed      ;N 37Th St (zone boundary valve, kept shut)
+P39              J81              J84              410.6       6           80          0           Closed      ;Baring St (zone boundary valve, kept shut)
+P40              J84              J75              268.2       8           100         0           Open        ;N 38Th St
+P41              J82              J86              454.4       6           80          0           Closed      ;Pearl St (zone boundary valve, kept shut)
+P42              J86              J76              223.8       8           100         0           Open        ;N 35Th St
+P43              J88              J78              399.8       16          105         0           Open        ;Lancaster Ave
+P44              J86              J91              365.4       8           100         0           Open        ;Pearl St
+P45              J91              J79              224.0       8           100         0           Open        ;N 36Th St
+P46              J91              J93              411.1       6           80          0           Closed      ;Pearl St (zone boundary valve, kept shut)
+P47              J93              J81              223.0       8           80          0           Open        ;N 37Th St
+P48              J94              J97              474.6       12          100         0           Closed      ;Powelton Ave (zone boundary valve, kept shut)
+P49              J97              J86              235.0       8           100         0           Open        ;N 35Th St
+P50              J97              J100             349.3       12          100         0           Closed      ;Powelton Ave (zone boundary valve, kept shut)
+P51              J100             J91              233.2       8           80          0           Closed      ;N 36Th St (zone boundary valve, kept shut)
+P52              J100             J102             409.6       12          100         0           Open        ;Powelton Ave
+P53              J102             J93              232.7       8           80          0           Open        ;N 37Th St
+P54              J102             J103             142.7       12          100         0           Open        ;Powelton Ave
+P55              J103             J105             366.5       12          100         0           Open        ;Powelton Ave
+P56              J105             J101             119.5       16          105         0           Open        ;N 38Th St
+P57              J107             J102             136.1       8           80          0           Open        ;N 37Th St
+P58              J107             J103             198.8       16          105         0           Open        ;Lancaster Ave
+P59              J109             J107             168.7       16          105         0           Open        ;Lancaster Ave
+P60              J117             J109             343.5       16          105         0           Open        ;Lancaster Ave
+P61              J118             J109             255.1       6           80          0           Open        ;N 37Th St
+P62              J123             J117             426.3       16          105         0           Open        ;Lancaster Ave
+P63              J127             J117             281.0       20          130         0           Open        ;N 36Th St
+P64              J127             J118             461.7       6           80          0           Open        ;Warren St
+P65              J131             J123             215.3       16          105         0           Open        ;Lancaster Ave
+P66              J147             J138             378.4       6           80          0           Open        ;Warren St
+P67              J138             J127             378.4       6           80          0           Open        ;Warren St
+P68              J147             J145             341.7       6           80          0           Open        ;Filbert St
+P69              J145             J143             341.7       6           80          0           Open        ;Filbert St
+P70              J149             J136             279.2       16          105         0           Open        ;N 38Th St
+P71              J149             J146             458.9       16          105         0           Open        ;Market St
+P72              J152             J149             535.4       16          105         0           Open        ;Market St
+P73              J155             J143             275.2       8           80          0           Open        ;N 36Th St
+P74              J159             J156             381.8       16          105         0           Closed      ;Market St (zone boundary valve, kept shut)
+P75              J156             J155             381.8       16          105         0           Open        ;Market St
+P76              J149             J161             283.7       16          105         0           Open        ;S 38Th St
+P77              J161             J157             463.9       6           80          0           Open        ;Ludlow St
+P78              J163             J161             527.7       6           80          0           Open        ;Ludlow St
+P79              J155             J167             285.2       8           80          0           Open        ;S 36Th St
+P80              J167             J163             563.9       6           80          0           Open        ;Ludlow St
+P81              J171             J169             381.0       6           80          0           Closed      ;Ludlow St (zone boundary valve, kept shut)
+P82              J169             J167             381.0       6           80          0           Open        ;Ludlow St
+P83              J161             J173             273.6       16          105         0           Open        ;S 38Th St
+P84              J173             J170             462.5       16          105         0           Open        ;Chestnut St
+P85              J176             J173             530.1       16          105         0           Open        ;Chestnut St
+P86              J167             J178             274.1       8           80          0           Open        ;S 36Th St
+P87              J184             J181             381.8       16          105         0           Closed      ;Chestnut St (zone boundary valve, kept shut)
+P88              J181             J178             381.8       16          105         0           Open        ;Chestnut St
+P89              J173             J186             281.6       16          105         0           Open        ;S 38Th St
+P90              J176             J189             279.4       6           80          0           Open        ;S 37Th St
+P91              J189             J186             530.8       6           80          0           Open        ;Sansom St
+P92              J178             J193             280.8       8           80          0           Open        ;S 36Th St
+P93              J186             J199             280.0       16          105         0           Open        ;S 38Th St
+P94              J189             J201             281.2       6           80          0           Open        ;S 37Th St
+P95              J201             J199             535.7       16          105         0           Open        ;Walnut St
+P96              J195             J193             342.1       6           80          0           Closed      ;Sansom St (zone boundary valve, kept shut)
+P97              J10              J6               106.2       12          100         0           Open        ;Mantua Ave
+P98              J7               J1               209.6       8           80          0           Open        ;N 32Nd St
+P99              J20              J7               222.4       8           80          0           Open        ;N 32Nd St
+P100             J31              J20              199.7       16          130         0           Open        ;N 32Nd St
+P101             J11              J2               212.3       16          105         0           Open        ;N 33Rd St
+P102             J26              J11              219.7       16          105         0           Closed      ;N 33Rd St (zone boundary valve, kept shut)
+P103             J6               J7               252.3       6           80          0           Open        ;Mount Vernon St
+P104             J7               J11              408.6       6           80          0           Closed      ;Mount Vernon St (zone boundary valve, kept shut)
+P105             J101             J95              126.0       16          105         0           Open        ;N 38Th St
+P106             J95              J84              216.9       8           80          0           Closed      ;N 38Th St (zone boundary valve, kept shut)
+P107             J148             J147             76.9        6           80          0           Open        ;Filbert St
+P108             J148             J135             262.1       16          105         0           Open        ;N 34Th St
+P109             J34              J21              200.7       6           80          0           Open        ;N Natrona St
+P110             J35              J22              199.9       6           80          0           Open        ;N Douglas St
+P111             J56              J43              276.7       6           80          0           Open        ;N Napa St
+P112             J42              J43              173.0       12          100         0           Open        ;Spring Garden St
+P113             J43              J44              130.3       12          100         0           Open        ;Spring Garden St
+P114             J44              J48              411.4       12          100         0           Open        ;Spring Garden St
+P115             J37              J40              409.0       16          130         0           Open        ;Brandywine St (Mantua trunk main 1 of 4)
+P116             J30              J31              296.1       16          130         0           Open        ;Brandywine St
+P117             J31              J34              146.1       6           80          0           Open        ;Brandywine St
+P118             J34              J35              124.3       6           80          0           Open        ;Brandywine St
+P119             J35              J37              141.0       6           80          0           Closed      ;Brandywine St (zone boundary valve, kept shut)
+P120             J16              J20              298.1       12          100         0           Open        ;Haverford Ave
+P121             J20              J21              146.1       16          130         0           Open        ;Haverford Ave
+P122             J21              J22              123.7       16          130         0           Open        ;Haverford Ave
+P123             J22              J26              142.4       16          130         0           Open        ;Haverford Ave
+P124             J26              J29              407.7       12          100         0           Closed      ;Haverford Ave (zone boundary valve, kept shut)
+P125             J26              BS_INLET         81.7        16          130         0           Open        ;N 33Rd St (to the booster station)
+P125B            BS_DISCH         J37              81.7        16          130         0.5         CV          ;N 33Rd St (booster discharge, check valve)
+P126             J48              J37              213.1       16          105         0           Closed      ;N 33Rd St (zone boundary valve, kept shut)
+P127             J61              J48              276.1       16          105         0           Open        ;N 33Rd St
+P128             J72              J61              270.6       16          105         0           Open        ;N 33Rd St
+P129             J55              J56              173.5       6           80          0           Open        ;Hamilton St
+P130             J56              J58              131.4       6           80          0           Open        ;Hamilton St
+P131             J58              J61              411.0       6           80          0           Open        ;Hamilton St
+P132             J16              J10              125.3       12          100         0           Open        ;N 31St St
+P133             J30              J16              204.6       12          100         0           Open        ;N 31St St
+P134             J42              J30              209.0       20          130         0           Open        ;N 31St St
+P135             J55              J42              279.1       20          130         0           Open        ;N 31St St
+P136             J68              J55              267.1       20          130         0           Open        ;N 31St St
+P137             J83              J68              465.8       20          130         0           Open        ;N 31St St
+P138             J68              J70              308.8       6           80          0           Open        ;Baring St
+P139             J70              J72              410.4       6           80          0           Open        ;Baring St
+P140             J72              J74              409.6       6           80          0           Open        ;Baring St
+P141             J44              J31              213.7       8           80          0           Open        ;N 32Nd St
+P142             J58              J44              279.1       8           80          0           Open        ;N 32Nd St
+P143             J70              J58              266.3       8           80          0           Open        ;N 32Nd St
+P144             J77              J70              243.4       8           80          0           Open        ;N 32Nd St
+P145             J96              J98              290.4       6           80          0           Open        ;Winter St
+P146             J98              J89              224.7       6           80          0           Open        ;N Natrona St
+P147             J104             J106             297.0       6           80          0           Open        ;Summer St
+P148             J106             J98              182.2       6           80          0           Open        ;N Natrona St
+P149             J111             J106             187.0       6           80          0           Open        ;N Natrona St
+P150             J87              J77              214.4       8           80          0           Open        ;N 32Nd St
+P151             J80              J82              411.7       6           80          0           Open        ;Pearl St
+P152             J80              J72              228.6       16          105         0           Open        ;N 33Rd St
+P153             J112             J92              569.3       16          105         0           Open        ;N 33Rd St
+P154             J92              J80              225.1       16          105         0           Open        ;N 33Rd St
+P155             J77              J80              415.0       6           80          0           Open        ;Pearl St
+P156             J82              J74              221.5       16          105         0           Open        ;N 34Th St
+P157             J94              J82              233.1       16          105         0           Open        ;N 34Th St
+P158             J114             J94              524.0       20          130         0           Open        ;N 34Th St
+P159             J83              J85              136.3       20          130         0           Open        ;Powelton Ave
+P160             J85              J87              92.3        20          130         0           Open        ;Powelton Ave
+P161             J87              J89              199.1       20          130         0           Open        ;Powelton Ave
+P162             J89              J92              215.0       20          130         0           Open        ;Powelton Ave
+P163             J96              J85              224.9       8           80          0           Open        ;N 32Nd St
+P164             J104             J96              179.3       8           80          0           Open        ;N 32Nd St
+P165             J110             J104             219.2       8           80          0           Open        ;N 32Nd St
+P166             J121             J110             236.1       8           80          0           Open        ;N 32Nd St
+P167             J132             J121             280.6       8           80          0           Open        ;N 32Nd St
+P168             J110             J111             234.2       6           80          0           Open        ;Race St
+P169             J111             J112             225.3       6           80          0           Open        ;Race St
+P170             J129             J124             561.3       6           80          0           Open        ;Arch St
+P171             J132             J129             339.8       6           80          0           Open        ;Arch St
+P172             J119             J114             144.3       16          105         0           Open        ;N 34Th St
+P173             J124             J119             196.5       16          105         0           Open        ;N 34Th St
+P174             J135             J124             202.7       16          105         0           Open        ;N 34Th St
+P175             J120             J119             505.3       6           80          0           Open        ;Cherry St
+P176             J121             J120             405.2       6           80          0           Open        ;Cherry St
+P177             J120             J112             191.4       16          105         0           Open        ;N 33Rd St
+P178             J129             J120             249.4       16          105         0           Open        ;N 33Rd St
+P179             J142             J129             251.8       16          105         0           Open        ;N 33Rd St
+P180             J144             J132             265.3       8           80          0           Closed      ;N 32Nd St (zone boundary valve, kept shut)
+P181             J144             J142             346.8       6           80          0           Closed      ;Cuthbert St (zone boundary valve, kept shut)
+P182             J174             J171             574.4       8           120         0           Open        ;Ludlow St
+P183             J188             J184             584.9       16          105         0           Open        ;Chestnut St
+P184             J192             J191             331.1       16          105         0           Open        ;Chestnut St
+P185             J191             J188             331.1       16          105         0           Open        ;Chestnut St
+P186             J174             J188             273.5       16          105         0           Open        ;S 33Rd St
+P187             J197             J195             419.4       8           120         0           Open        ;Sansom St
+P188             J190             J192             48.8        8           120         0           Open        ;S 32Nd St
+P189             J198             J196             432.8       16          105         0           Open        ;Chestnut St
+P190             J175             J172             598.7       16          105         0           Open        ;Market St
+P191             J172             J160             292.9       16          105         0           Open        ;N 30Th St
+P192             J197             J202             110.1       16          105         0           Open        ;S 34Th St
+P193             J202             J208             167.8       16          105         0           Open        ;S 34Th St
+P194             J159             J171             280.6       16          105         0           Open        ;S 34Th St
+P195             J171             J184             277.7       16          105         0           Open        ;S 34Th St
+P196             J184             J197             281.3       16          105         0           Open        ;S 34Th St
+P197             J148             PRV1_IN          273.7       16          105         0           Open        ;N 34Th St
+P198             J198             J212             565.1       12          120         0           Open        ;S 30Th St
+P199             J200             J198             512.9       16          105         0           Open        ;Chestnut St
+P200             J135             J131             191.8       16          105         0           Open        ;Lancaster Ave
+P201             J115             J117             359.3       20          130         0           Open        ;Race St
+P202             J117             J100             483.2       8           80          0           Open        ;N 36Th St
+P203             J160             J154             480.7       16          105         0           Open        ;John F Kennedy Blvd
+P204             J154             J151             480.7       16          105         0           Open        ;John F Kennedy Blvd
+P205             J151             J166             480.7       16          105         0           Open        ;John F Kennedy Blvd
+P206             J160             J137             568.7       16          105         0           Open        ;N 30Th St
+P207             J193             J189             561.2       6           80          0           Open        ;Sansom St
+P208             J203             J201             561.2       16          105         0           Open        ;Walnut St
+P209             J101             J99              529.1       6           80          0           Open        ;Pearl St
+P210             J103             J95              361.0       16          105         0           Open        ;Lancaster Ave
+P211             J105             J108             462.8       12          100         0           Open        ;Powelton Ave
+P212             J114             J115             443.4       20          130         0           Open        ;Race St
+P213             J193             J203             280.7       8           80          0           Open        ;S 36Th St
+P214             J208             J206             381.7       16          105         0           Open        ;Walnut St
+P215             J206             J203             381.7       16          105         0           Closed      ;Walnut St (zone boundary valve, kept shut)
+P216             J162             J159             561.3       16          105         0           Open        ;Market St
+P217             J168             J166             484.7       16          105         0           Open        ;Market St
+P218             J172             J168             575.2       16          105         0           Open        ;Market St
+P219             J164             J162             347.1       16          105         0           Open        ;Market St
+P220             J162             J174             283.7       16          105         0           Open        ;S 33Rd St
+P221             J188             J209             560.5       16          105         0           Open        ;S 33Rd St
+P222             J142             J139             168.9       6           80          0           Open        ;Lancaster Ave
+P223             J202             J195             514.9       8           120         0           Open        ;Moravian St
+P224             J168             J182             289.4       12          130         0           Open        ;S 31St St
+P225             J182             J179             458.0       8           120         0           Open        ;Ludlow St
+P226             J196             J207             307.9       8           120         0           Open        ;31St Lower Level St
+P227             J207             J211             307.9       8           120         0           Open        ;31St Lower Level St
+P228             J182             J185             330.6       12          130         0           Open        ;Ludlow St
+P229             J185             J187             330.6       12          130         0           Open        ;Ludlow St
+P230             J131             J122             257.2       6           80          0           Open        ;N Shedwick St
+P231             J27              J38              393.9       12          100         0           Open        ;Spring Garden St
+P232             J42              PRV2_IN          393.9       12          100         0           Open        ;Spring Garden St
+P233             J25              J27              130.6       12          100         0           Open        ;Spring Garden St
+P234             J92              J94              407.8       20          130         0           Open        ;Powelton Ave
+P235             J112             J114             460.7       6           80          0           Open        ;Race St
+P236             J196             J194             301.3       16          105         0           Open        ;Chestnut St
+P237             J194             J192             301.3       16          105         0           Open        ;Chestnut St
+P238             J186             J183             462.9       6           80          0           Open        ;Sansom St
+P239             J75              J78              530.5       8           100         0           Open        ;Hamilton St
+P240             J84              J88              233.9       8           100         0           Open        ;Baring St
+P241             J88              J90              308.7       8           100         0           Open        ;Baring St
+P242             J32              J19              205.2       8           100         0           Open        ;N 38Th St
+P243             J46              J32              224.7       8           100         0           Open        ;N 38Th St
+P244             J75              J64              278.3       8           100         0           Open        ;N 38Th St
+P245             J54              J46              204.2       8           100         0           Open        ;N 38Th St
+P246             J54              J57              317.0       8           100         0           Open        ;Brandywine St
+P247             J57              J60              317.0       8           100         0           Open        ;Brandywine St
+P248             J64              J65              317.0       12          100         0           Open        ;Spring Garden St
+P249             J65              J69              317.0       12          100         0           Open        ;Spring Garden St
+P250             J19              J9               205.1       8           100         0           Open        ;N 38Th St
+P251             J8               J12              411.4       8           100         0           Open        ;Wallace St
+P252             J18              J24              411.8       8           100         0           Open        ;Mount Vernon St
+P253             J14              J18              410.1       8           100         0           Open        ;Mount Vernon St
+P254             J11              J14              411.8       8           100         0           Open        ;Mount Vernon St
+P255             J29              J33              410.1       16          130         0           Open        ;Haverford Ave (Mantua trunk main 3 of 4)
+P256             J40              J45              413.6       8           100         0           Open        ;Brandywine St
+P257             J45              J49              410.4       8           100         0           Open        ;Brandywine St
+P258             J33              J39              411.4       16          130         0           Open        ;Haverford Ave (Mantua trunk main 4 of 4)
+P259             J59              J49              211.4       8           100         0           Open        ;N 36Th St
+P260             J51              J40              213.9       16          105         0           Open        ;N 34Th St
+P261             J51              J53              412.0       12          100         0           Open        ;Spring Garden St
+P262             J49              J52              410.0       8           100         0           Open        ;Brandywine St
+P263             J52              J54              411.3       8           100         0           Open        ;Brandywine St
+P264             J24              J28              410.2       8           100         0           Open        ;Mount Vernon St
+P265             J41              J28              225.8       8           100         0           Open        ;N 37Th St
+P266             J62              J52              210.2       8           100         0           Open        ;N 37Th St
+P267             J52              J41              204.1       8           100         0           Open        ;N 37Th St
+P268             J73              J62              278.2       8           100         0           Open        ;N 37Th St
+P269             J32              J36              356.3       8           100         0           Open        ;Mount Vernon St
+P270             J28              J32              410.6       8           100         0           Open        ;Mount Vernon St
+P271             J19              J23              356.1       8           100         0           Open        ;Wallace St
+P272             J15              J19              409.9       8           100         0           Closed      ;Wallace St (zone boundary valve, kept shut)
+P273             J115             J97              471.9       8           80          0           Closed      ;N 35Th St (zone boundary valve, kept shut)
+P274             J123             J115             294.9       8           80          0           Open        ;N 35Th St
+P275             J165             J158             256.1       12          120         0           Open        ;Lancaster Ave
+P276             J166             J165             117.5       16          105         0           Open        ;Market St
+P277             J165             J164             223.7       16          105         0           Open        ;Market St
+P278             J164             J158             123.1       12          120         0           Open        ;N 32Nd St
+P279             J158             J144             354.0       12          120         0           Open        ;N 32Nd St
+P280             J95              J88              319.5       16          105         0           Closed      ;Lancaster Ave (zone boundary valve, kept shut)
+P281             J192             J205             362.3       8           120         0           Open        ;S 32Nd St
+P282             J205             J213             362.3       8           120         0           Open        ;S 32Nd St
+P283             J172             J198             558.7       12          120         0           Open        ;S 30Th St
+P284             J118             J116             302.9       6           80          0           Open        ;Warren St
+P285             J116             J113             302.9       6           80          0           Open        ;Warren St
+P286             J66              J56              238.5       6           80          0           Open        ;Carriage Ln
+P287             J201             J210             274.3       6           80          0           Open        ;S 37Th St
+P288             J150             PRV3_IN          305.2       16          105         0           Open        ;N 33Rd St
+P289             J150             J142             186.1       16          105         0           Open        ;N 33Rd St
+P290             J180             J187             115.4       8           120         0           Open        ;30Th Lower Level St
+P291             J187             J204             455.5       12          130         0           Open        ;30Th Lower Level St
+P292             J204             J214             455.5       12          130         0           Open        ;30Th Lower Level St
+P293             J13              J17              352.0       16          105         0           Open        ;Spring Garden St
+P294             J17              J25              251.0       16          105         0           Open        ;Spring Garden St
+P295             J136             J134             367.8       20          130         0           Open        ;Filbert St
+P296             J136             J128             171.8       16          105         0           Open        ;N 38Th St
+P297             J125             J128             380.4       6           80          0           Open        ;Medical Dr
+P298             J105             J113             233.4       16          105         0           Open        ;N 38Th St
+P299             J126             J128             20.3        16          105         0           Open        ;N 38Th St
+P300             J113             J126             390.3       16          105         0           Open        ;N 38Th St
+P301             J126             J130             318.6       6           80          0           Open        ;Cuthbert St
+P302             J130             J133             318.6       6           80          0           Open        ;Cuthbert St
+P303             J143             J127             325.3       20          130         0           Open        ;N 36Th St
+P304             J143             J141             426.0       20          130         0           Open        ;Filbert St
+P305             J141             J140             321.7       20          130         0           Open        ;Filbert St
+P306             J140             J136             321.7       20          130         0           Open        ;Filbert St
+P307             J118             J133             340.3       6           80          0           Open        ;N 37Th St
+P308             J133             J141             179.8       6           80          0           Open        ;N 37Th St
+P309             J153             J152             136.1       16          105         0           Open        ;Market St
+P310             J155             J153             422.9       16          105         0           Open        ;Market St
+P311             J141             J153             274.2       6           80          0           Open        ;N 37Th St
+P312             J177             J176             243.4       16          105         0           Open        ;Chestnut St
+P313             J178             J177             318.1       16          105         0           Open        ;Chestnut St
+TM1              PLANT_METER      J30              1799.3      24          130         0           CV          ;transmission main up the hill (check valve)
+PLANT_INTAKE     RIVER_PLANT      PLANT_SUCT       80          30          130         1.5         Open        ;clearwell to the pump suction header
+SP_FILL          SP_RISER         STANDPIPE        60          16          120         1           Open        ;standpipe riser
+MANTUA_FILL      J39              MANTUA_TANK      150         12          120         1           Open        ;bowl tank riser
+IC_PIPE          IC_VAULT         J37              130         12          120         0           Open        ;interconnect to Mantua
+IC_CITY          CITY_MAIN        IC_FEED          200         12          120         0           Open        ;city main to the interconnect vault
+CHILLER_SVC      CHILLER_BFP      CHILLER          80          6           110         2           CV          ;chiller plant service line (check valve)
+
+[PUMPS]
+;ID              Node1            Node2            Parameters
+HSP1             PLANT_SUCT       PLANT_DISCH      HEAD HSP_CURVE   ;high-service pump 1 (lead, on standpipe level)
+HSP2             PLANT_SUCT       PLANT_DISCH      HEAD HSP_CURVE   ;high-service pump 2 (daytime, clock-time controls)
+HSP3             PLANT_SUCT       PLANT_DISCH      POWER 162   ;high-service pump 3 (old standby, rated by power only)
+BP1              BS_SUCT          BS_DISCH         HEAD BP_CURVE  PATTERN VFD   ;booster 1, variable speed
+BP2              BS_SUCT          BS_DISCH         HEAD BP_CURVE  SPEED 1.0     ;booster 2, lag pump on rules
+
+[VALVES]
+;ID              Node1            Node2            Diameter    Type  Setting     MinorLoss
+PRV1             PRV1_IN          J159             16          PRV   44.4        0     ;feeds the low zone by the river
+PRV2             PRV2_IN          J38              12          PRV   47.2        0     ;feeds the low zone by the river
+PRV3             PRV3_IN          J162             16          PRV   45.0        0     ;feeds the low zone by the river
+BS_PSV           BS_INLET         BS_SUCT          16          PSV   38.6        0     ;keeps Powelton above this pressure when the boosters pull hard
+SP_ALT           J134             SP_RISER         16          TCV   3           0     ;altitude/throttle valve on the standpipe
+IC_FCV           IC_FEED          IC_VAULT         12          FCV   1.5         0     ;emergency interconnect, limited to 1.5 cfs
+PLANT_VENTURI    PLANT_DISCH      PLANT_METER      24          GPV   METER_LOSS  0     ;venturi meter (headloss curve)
+CHILLER_PBV      J151             CHILLER_BFP      6           PBV   8           0     ;backflow preventer: 8 psi loss
+
+[TAGS]
+;Pipe material and install year; ISOV: isolation valves at that end (N-1 at each intersection)
+LINK P1               CI-1935~ISOV:J12
+LINK P2               CI-1928~ISOV:J14
+LINK P3               CI-1935~ISOV:J12|J15
+LINK P4               CI-1935~ISOV:J15
+LINK P5               CI-1935~ISOV:J18
+LINK P6               CI-1935~ISOV:J12|J24
+LINK P7               CI-1928~ISOV:J14|J29
+LINK P8               CI-1935~ISOV:J15|J28
+LINK P9               CI-1935~ISOV:J18|J33
+LINK P10              CI-1935~ISOV:J24|J39
+LINK P11              CI-1928~ISOV:J29|J40
+LINK P12              CI-1928~ISOV:J39|J41
+LINK P13              CI-1928~ISOV:J41|J46
+LINK P14              CI-1935~ISOV:J45
+LINK P15              CI-1935~ISOV:J49
+LINK P16              CI-1928~ISOV:J46
+LINK P17              CI-1928
+LINK P18              CI-1928~ISOV:J48|J51
+LINK P19              CI-1935~ISOV:J45|J53
+LINK P20              CI-1928~ISOV:J53|J59
+LINK P21              CI-1928~ISOV:J59|J62
+LINK P22              CI-1895~ISOV:J61|J63
+LINK P23              CI-1928~ISOV:J51|J63
+LINK P24              CI-1928~ISOV:J62|J64
+LINK P25              CI-1935~ISOV:J54|J64
+LINK P26              CI-1935~ISOV:J67
+LINK P27              CI-1935~ISOV:J67
+LINK P28              CI-1935~ISOV:J67|J71
+LINK P29              CI-1935~ISOV:J59|J71
+LINK P30              CI-1935~ISOV:J71|J73
+LINK P31              CI-1928~ISOV:J63|J74
+LINK P32              CI-1935~ISOV:J73|J75
+LINK P33              CI-1895~ISOV:J74|J76
+LINK P34              CI-1935~ISOV:J76
+LINK P35              CI-1935~ISOV:J76|J79
+LINK P36              CI-1935~ISOV:J79
+LINK P37              CI-1895~ISOV:J79|J81
+LINK P38              CI-1895~ISOV:J73|J81
+LINK P39              CI-1895~ISOV:J84
+LINK P40              CI-1935~ISOV:J75|J84
+LINK P41              CI-1895~ISOV:J82|J86
+LINK P42              CI-1935~ISOV:J86
+LINK P43              CI-1928~ISOV:J88
+LINK P44              CI-1935~ISOV:J86|J91
+LINK P45              CI-1935~ISOV:J91
+LINK P46              CI-1895~ISOV:J91
+LINK P47              CI-1895~ISOV:J81|J93
+LINK P48              CI-1928~ISOV:J94|J97
+LINK P49              CI-1935~ISOV:J97
+LINK P50              CI-1928~ISOV:J100|J97
+LINK P51              CI-1895~ISOV:J100
+LINK P52              CI-1928~ISOV:J100|J102
+LINK P53              CI-1895~ISOV:J102|J93
+LINK P54              CI-1928~ISOV:J102|J103
+LINK P55              CI-1928~ISOV:J105
+LINK P56              CI-1928~ISOV:J101|J105
+LINK P57              CI-1895
+LINK P58              CI-1928~ISOV:J103|J107
+LINK P59              CI-1928~ISOV:J107|J109
+LINK P60              CI-1928~ISOV:J109|J117
+LINK P61              CI-1895~ISOV:J118
+LINK P62              CI-1928~ISOV:J117|J123
+LINK P63              DI-1985~ISOV:J117|J127
+LINK P64              CI-1895~ISOV:J118|J127
+LINK P65              CI-1928~ISOV:J123|J131
+LINK P66              CI-1895~ISOV:J147
+LINK P67              CI-1895
+LINK P68              CI-1895~ISOV:J147
+LINK P69              CI-1895~ISOV:J143
+LINK P70              CI-1928~ISOV:J136|J149
+LINK P71              CI-1928~ISOV:J149
+LINK P72              CI-1928~ISOV:J149
+LINK P73              CI-1895~ISOV:J143|J155
+LINK P74              CI-1928~ISOV:J159
+LINK P75              CI-1928~ISOV:J155
+LINK P76              CI-1928~ISOV:J161
+LINK P77              CI-1895~ISOV:J161
+LINK P78              CI-1895
+LINK P79              CI-1895~ISOV:J167
+LINK P80              CI-1895~ISOV:J167
+LINK P81              CI-1895~ISOV:J171
+LINK P82              CI-1895
+LINK P83              CI-1928~ISOV:J161|J173
+LINK P84              CI-1928~ISOV:J173
+LINK P85              CI-1928~ISOV:J173|J176
+LINK P86              CI-1895~ISOV:J167|J178
+LINK P87              CI-1928~ISOV:J184
+LINK P88              CI-1928~ISOV:J178
+LINK P89              CI-1928~ISOV:J186
+LINK P90              CI-1895~ISOV:J189
+LINK P91              CI-1895~ISOV:J186|J189
+LINK P92              CI-1895~ISOV:J193
+LINK P93              CI-1928~ISOV:J186
+LINK P94              CI-1895~ISOV:J189|J201
+LINK P95              CI-1928~ISOV:J201
+LINK P96              CI-1895~ISOV:J193|J195
+LINK P97              CI-1928
+LINK P98              CI-1895~ISOV:J7
+LINK P99              CI-1895~ISOV:J20|J7
+LINK P100             DI-1985~ISOV:J31
+LINK P101             CI-1928~ISOV:J11
+LINK P102             CI-1928~ISOV:J11|J26
+LINK P103             CI-1895~ISOV:J7
+LINK P104             CI-1895~ISOV:J11
+LINK P105             CI-1928~ISOV:J101|J95
+LINK P106             CI-1895~ISOV:J84
+LINK P107             CI-1895
+LINK P108             CI-1928~ISOV:J135
+LINK P109             CI-1895~ISOV:J34
+LINK P110             CI-1895~ISOV:J35
+LINK P111             CI-1895~ISOV:J56
+LINK P112             CI-1928~ISOV:J42|J43
+LINK P113             CI-1928~ISOV:J43|J44
+LINK P114             CI-1928~ISOV:J44
+LINK P115             DI-1985~ISOV:J37|J40
+LINK P116             DI-1985~ISOV:J31
+LINK P117             CI-1895~ISOV:J34
+LINK P118             CI-1895~ISOV:J35
+LINK P119             CI-1895
+LINK P120             CI-1928~ISOV:J16|J20
+LINK P121             DI-1985~ISOV:J20|J21
+LINK P122             DI-1985~ISOV:J21|J22
+LINK P123             DI-1985~ISOV:J22|J26
+LINK P124             CI-1928~ISOV:J29
+LINK P125             CI-1928
+LINK P125B            CI-1928
+LINK P126             CI-1928~ISOV:J37|J48
+LINK P127             CI-1928~ISOV:J48|J61
+LINK P128             CI-1928~ISOV:J61|J72
+LINK P129             CI-1895~ISOV:J56
+LINK P130             CI-1895~ISOV:J56|J58
+LINK P131             CI-1895
+LINK P132             CI-1928~ISOV:J16
+LINK P133             CI-1928~ISOV:J30
+LINK P134             DI-1985~ISOV:J30|J42
+LINK P135             DI-1985~ISOV:J55
+LINK P136             DI-1985~ISOV:J55|J68
+LINK P137             DI-1985~ISOV:J68
+LINK P138             CI-1895~ISOV:J70
+LINK P139             CI-1895~ISOV:J72
+LINK P140             CI-1895
+LINK P141             CI-1895~ISOV:J31|J44
+LINK P142             CI-1895~ISOV:J58
+LINK P143             CI-1895~ISOV:J58|J70
+LINK P144             CI-1895~ISOV:J70|J77
+LINK P145             CI-1895~ISOV:J98
+LINK P146             CI-1895~ISOV:J98
+LINK P147             CI-1895~ISOV:J106
+LINK P148             CI-1895~ISOV:J106
+LINK P149             CI-1895~ISOV:J111
+LINK P150             CI-1895~ISOV:J77
+LINK P151             CI-1895~ISOV:J80
+LINK P152             CI-1928~ISOV:J72|J80
+LINK P153             CI-1928~ISOV:J112|J92
+LINK P154             CI-1928~ISOV:J80|J92
+LINK P155             CI-1895
+LINK P156             CI-1928~ISOV:J74|J82
+LINK P157             CI-1928~ISOV:J82|J94
+LINK P158             DI-1985~ISOV:J114|J94
+LINK P159             DI-1985~ISOV:J85
+LINK P160             DI-1985~ISOV:J85|J87
+LINK P161             DI-1985~ISOV:J87|J89
+LINK P162             DI-1985~ISOV:J89|J92
+LINK P163             CI-1895~ISOV:J96
+LINK P164             CI-1895~ISOV:J104|J96
+LINK P165             CI-1895~ISOV:J104|J110
+LINK P166             CI-1895~ISOV:J110|J121
+LINK P167             CI-1895~ISOV:J121|J132
+LINK P168             CI-1895~ISOV:J111
+LINK P169             CI-1895~ISOV:J112
+LINK P170             CI-1895~ISOV:J129
+LINK P171             CI-1895
+LINK P172             CI-1928~ISOV:J114|J119
+LINK P173             CI-1928~ISOV:J119|J124
+LINK P174             CI-1928~ISOV:J124|J135
+LINK P175             CI-1895~ISOV:J120
+LINK P176             CI-1895
+LINK P177             CI-1928~ISOV:J112|J120
+LINK P178             CI-1928~ISOV:J120|J129
+LINK P179             CI-1928~ISOV:J129|J142
+LINK P180             CI-1895~ISOV:J132|J144
+LINK P181             CI-1895~ISOV:J142
+LINK P182             DI-1975
+LINK P183             CI-1928~ISOV:J184|J188
+LINK P184             CI-1928~ISOV:J192
+LINK P185             CI-1928~ISOV:J188
+LINK P186             CI-1928~ISOV:J174|J188
+LINK P187             DI-1975~ISOV:J195
+LINK P188             DI-1975~ISOV:J192
+LINK P189             CI-1928~ISOV:J196|J198
+LINK P190             CI-1928~ISOV:J172
+LINK P191             CI-1928~ISOV:J160|J172
+LINK P192             CI-1928~ISOV:J197|J202
+LINK P193             CI-1928~ISOV:J202
+LINK P194             CI-1928~ISOV:J159|J171
+LINK P195             CI-1928~ISOV:J171|J184
+LINK P196             CI-1928~ISOV:J197
+LINK P197             CI-1928
+LINK P198             DI-1975~ISOV:J198
+LINK P199             CI-1928~ISOV:J198
+LINK P200             CI-1928~ISOV:J131
+LINK P201             DI-1985~ISOV:J115
+LINK P202             CI-1895~ISOV:J117
+LINK P203             CI-1928~ISOV:J160
+LINK P204             CI-1928
+LINK P205             CI-1928~ISOV:J166
+LINK P206             CI-1928
+LINK P207             CI-1895
+LINK P208             CI-1928~ISOV:J201|J203
+LINK P209             CI-1895
+LINK P210             CI-1928~ISOV:J103|J95
+LINK P211             CI-1928
+LINK P212             DI-1985~ISOV:J114
+LINK P213             CI-1895~ISOV:J193
+LINK P214             CI-1928
+LINK P215             CI-1928~ISOV:J203
+LINK P216             CI-1928~ISOV:J162
+LINK P217             CI-1928~ISOV:J166|J168
+LINK P218             CI-1928~ISOV:J168|J172
+LINK P219             CI-1928~ISOV:J162|J164
+LINK P220             CI-1928~ISOV:J174
+LINK P221             CI-1928
+LINK P222             CI-1895
+LINK P223             DI-1975
+LINK P224             DI-1985~ISOV:J182
+LINK P225             DI-1975~ISOV:J182
+LINK P226             DI-1975
+LINK P227             DI-1975
+LINK P228             DI-1985
+LINK P229             DI-1985~ISOV:J187
+LINK P230             CI-1895
+LINK P231             CI-1928
+LINK P232             CI-1928
+LINK P233             CI-1928
+LINK P234             DI-1985
+LINK P235             CI-1895
+LINK P236             CI-1928~ISOV:J196
+LINK P237             CI-1928~ISOV:J192
+LINK P238             CI-1895
+LINK P239             CI-1935~ISOV:J75
+LINK P240             CI-1935~ISOV:J88
+LINK P241             CI-1935
+LINK P242             CI-1935~ISOV:J19|J32
+LINK P243             CI-1935~ISOV:J32|J46
+LINK P244             CI-1935
+LINK P245             CI-1935~ISOV:J54
+LINK P246             CI-1935~ISOV:J54
+LINK P247             CI-1935
+LINK P248             CI-1928~ISOV:J64
+LINK P249             CI-1928
+LINK P250             CI-1935~ISOV:J19
+LINK P251             CI-1935
+LINK P252             CI-1935~ISOV:J18|J24
+LINK P253             CI-1935~ISOV:J14
+LINK P254             CI-1935
+LINK P255             DI-1985~ISOV:J33
+LINK P256             CI-1935~ISOV:J45
+LINK P257             CI-1935~ISOV:J49
+LINK P258             DI-1985~ISOV:J33|J39
+LINK P259             CI-1935~ISOV:J49
+LINK P260             CI-1928~ISOV:J40|J51
+LINK P261             CI-1928~ISOV:J53
+LINK P262             CI-1935~ISOV:J52
+LINK P263             CI-1935~ISOV:J52
+LINK P264             CI-1935~ISOV:J28
+LINK P265             CI-1935~ISOV:J28|J41
+LINK P266             CI-1935~ISOV:J52|J62
+LINK P267             CI-1935
+LINK P268             CI-1935
+LINK P269             CI-1935~ISOV:J32
+LINK P270             CI-1935
+LINK P271             CI-1935~ISOV:J19
+LINK P272             CI-1935
+LINK P273             CI-1895~ISOV:J115
+LINK P274             CI-1895~ISOV:J115
+LINK P275             DI-1975~ISOV:J158
+LINK P276             CI-1928~ISOV:J165
+LINK P277             CI-1928~ISOV:J164|J165
+LINK P278             DI-1975~ISOV:J158
+LINK P279             DI-1975~ISOV:J144
+LINK P280             CI-1928~ISOV:J88|J95
+LINK P281             DI-1975
+LINK P282             DI-1975
+LINK P283             DI-1975
+LINK P284             CI-1895~ISOV:J118
+LINK P285             CI-1895
+LINK P286             CI-1895
+LINK P287             CI-1895
+LINK P288             CI-1928
+LINK P289             CI-1928~ISOV:J142
+LINK P290             DI-1975~ISOV:J187
+LINK P291             DI-1985
+LINK P292             DI-1985
+LINK P293             CI-1928
+LINK P294             CI-1928
+LINK P295             DI-1985~ISOV:J136
+LINK P296             CI-1928~ISOV:J128|J136
+LINK P297             CI-1895
+LINK P298             CI-1928~ISOV:J105|J113
+LINK P299             CI-1928~ISOV:J126|J128
+LINK P300             CI-1928~ISOV:J113|J126
+LINK P301             CI-1895
+LINK P302             CI-1895~ISOV:J133
+LINK P303             DI-1985~ISOV:J127|J143
+LINK P304             DI-1985~ISOV:J141
+LINK P305             DI-1985~ISOV:J141
+LINK P306             DI-1985
+LINK P307             CI-1895~ISOV:J133
+LINK P308             CI-1895~ISOV:J141
+LINK P309             CI-1928~ISOV:J153
+LINK P310             CI-1928~ISOV:J153|J155
+LINK P311             CI-1895
+LINK P312             CI-1928~ISOV:J176
+LINK P313             CI-1928~ISOV:J178
+LINK TM1              DI-1990
+
+[DEMANDS]
+;Junction        Demand      Pattern     Category
+J18              0.003301    COM         ;Shops and offices
+J18              0.009000    RES         ;Homes
+J19              0.001451    INST        ;Schools, churches, public
+J19              0.008537    RES         ;Homes
+J29              0.010403    COM         ;Shops and offices
+J29              0.004849    INST        ;Schools, churches, public
+J29              0.003048    RES         ;Homes
+J30              0.003343    INST        ;Schools, churches, public
+J30              0.002429    RES         ;Homes
+J31              0.006467    COM         ;Shops and offices
+J31              0.005342    RES         ;Homes
+J33              0.002305    INST        ;Schools, churches, public
+J33              0.011046    RES         ;Homes
+J35              0.005416    COM         ;Shops and offices
+J35              0.002553    RES         ;Homes
+J39              0.009834    COM         ;Shops and offices
+J39              0.003225    INST        ;Schools, churches, public
+J39              0.003708    RES         ;Homes
+J46              0.002006    INST        ;Schools, churches, public
+J46              0.006066    RES         ;Homes
+J47              0.000540    INST        ;Schools, churches, public
+J47              0.002630    RES         ;Homes
+J48              0.005767    COM         ;Shops and offices
+J48              0.014800    RES         ;Homes
+J51              0.006152    COM         ;Shops and offices
+J51              0.012852    RES         ;Homes
+J52              0.003399    COM         ;Shops and offices
+J52              0.006945    RES         ;Homes
+J53              0.004567    COM         ;Shops and offices
+J53              0.002092    INST        ;Schools, churches, public
+J53              0.010969    RES         ;Homes
+J54              0.014464    COM         ;Shops and offices
+J54              0.007993    RES         ;Homes
+J56              0.002300    COM         ;Shops and offices
+J56              0.006188    RES         ;Homes
+J59              0.007005    COM         ;Shops and offices
+J59              0.008080    RES         ;Homes
+J63              0.002951    COM         ;Shops and offices
+J63              0.012816    RES         ;Homes
+J64              0.003226    INST        ;Schools, churches, public
+J64              0.011217    RES         ;Homes
+J65              0.012333    COM         ;Shops and offices
+J65              0.005024    RES         ;Homes
+J75              0.004323    INST        ;Schools, churches, public
+J75              0.012894    RES         ;Homes
+J80              0.001598    COM         ;Shops and offices
+J80              0.006381    RES         ;Homes
+J83              0.004030    COM         ;Shops and offices
+J83              0.003382    RES         ;Homes
+J86              0.009933    INST        ;Schools, churches, public
+J86              0.007923    RES         ;Homes
+J91              0.006321    COM         ;Shops and offices
+J91              0.013636    INST        ;Schools, churches, public
+J91              0.003045    RES         ;Homes
+J94              0.049113    INST        ;Schools, churches, public
+J94              0.013333    RES         ;Homes
+J98              0.005656    INST        ;Schools, churches, public
+J98              0.003100    RES         ;Homes
+J99              0.008750    COM         ;Shops and offices
+J99              0.001651    RES         ;Homes
+J100             0.028932    COM         ;Shops and offices
+J100             0.005121    RES         ;Homes
+J104             0.016031    COM         ;Shops and offices
+J104             0.002745    RES         ;Homes
+J111             0.034433    INST        ;Schools, churches, public
+J111             0.000232    RES         ;Homes
+J114             0.032198    INST        ;Schools, churches, public
+J114             0.009677    RES         ;Homes
+J119             0.022719    INST        ;Schools, churches, public
+J119             0.006107    RES         ;Homes
+J121             0.011565    INST        ;Schools, churches, public
+J121             0.000232    RES         ;Homes
+J127             0.039344    COM         ;Shops and offices
+J127             0.001131    RES         ;Homes
+J137             0.005726    COM         ;Shops and offices
+J137             0.001264    RES         ;Homes
+J140             0.063409    INST        ;Schools, churches, public
+J140             0.000232    RES         ;Homes
+J143             0.192118    COM         ;Shops and offices
+J143             0.000232    RES         ;Homes
+J151             0.212083    COM         ;Shops and offices
+J151             0.028878    INST        ;Schools, churches, public
+J151             0.000464    RES         ;Homes
+J154             0.053838    COM         ;Shops and offices
+J154             0.000649    RES         ;Homes
+J156             0.009101    COM         ;Shops and offices
+J156             0.038351    INST        ;Schools, churches, public
+J158             0.002959    COM         ;Shops and offices
+J158             0.138205    INST        ;Schools, churches, public
+J161             0.005200    COM         ;Shops and offices
+J161             0.012174    INST        ;Schools, churches, public
+J162             0.000050    COM         ;Shops and offices
+J162             0.025995    INST        ;Schools, churches, public
+J169             0.084135    COM         ;Shops and offices
+J169             0.000299    RES         ;Homes
+J171             0.028692    COM         ;Shops and offices
+J171             0.093659    INST        ;Schools, churches, public
+J173             0.055362    COM         ;Shops and offices
+J173             0.014744    INST        ;Schools, churches, public
+J174             0.024202    COM         ;Shops and offices
+J174             0.054532    INST        ;Schools, churches, public
+J174             0.000232    RES         ;Homes
+J176             0.024126    COM         ;Shops and offices
+J176             0.004201    INST        ;Schools, churches, public
+J179             0.027798    COM         ;Shops and offices
+J179             0.000232    RES         ;Homes
+J182             0.013502    COM         ;Shops and offices
+J182             0.009321    INST        ;Schools, churches, public
+J182             0.000256    RES         ;Homes
+J184             0.000057    COM         ;Shops and offices
+J184             0.040849    INST        ;Schools, churches, public
+J186             0.107834    COM         ;Shops and offices
+J186             0.003617    RES         ;Homes
+J189             0.061665    INST        ;Schools, churches, public
+J189             0.000232    RES         ;Homes
+J191             0.000276    COM         ;Shops and offices
+J191             0.118045    INST        ;Schools, churches, public
+J193             0.086983    COM         ;Shops and offices
+J193             0.000232    RES         ;Homes
+J195             0.064771    INST        ;Schools, churches, public
+J195             0.005194    RES         ;Homes
+J201             0.073979    COM         ;Shops and offices
+J201             0.009220    INST        ;Schools, churches, public
+J205             0.119283    COM         ;Shops and offices
+J205             0.025867    INST        ;Schools, churches, public
+J206             0.036054    COM         ;Shops and offices
+J206             0.074010    INST        ;Schools, churches, public
+CHILLER          0.120000    IND         ;Chiller plant
+
+[STATUS]
+HSP3             Closed
+IC_FCV           Closed
+BP2              Closed
+
+[PATTERNS]
+;Homes, hour 0 = midnight
+RES              0.558  0.487  0.456  0.456  0.527  0.791  1.268  1.572  1.471  1.217  1.065  1.014
+RES              0.994  0.933  0.913  0.964  1.096  1.369  1.572  1.501  1.268  1.035  0.811  0.659
+;Shops, offices and restaurants
+COM              0.297  0.247  0.247  0.247  0.297  0.445  0.792  1.188  1.534  1.682  1.732  1.781
+COM              1.781  1.732  1.682  1.584  1.435  1.287  1.089  0.891  0.693  0.544  0.445  0.346
+;Schools, churches and public buildings
+INST             0.213  0.213  0.213  0.213  0.267  0.427  0.960  1.920  2.240  2.133  2.027  2.080
+INST             2.133  2.027  1.920  1.280  0.853  0.640  0.533  0.480  0.427  0.320  0.267  0.213
+;Chiller plant: cooling-tower makeup follows the afternoon heat
+IND              0.419  0.372  0.372  0.372  0.419  0.512  0.698  0.884  1.070  1.256  1.442  1.581
+IND              1.721  1.814  1.860  1.814  1.674  1.442  1.163  0.884  0.698  0.558  0.512  0.465
+;Electricity price multiplier: on-peak 8 am to 8 pm
+PRICE            0.600  0.600  0.600  0.600  0.600  0.600  0.600  0.600  1.400  1.400  1.400  1.400
+PRICE            1.400  1.400  1.400  1.400  1.400  1.400  1.400  1.400  0.600  0.600  0.600  0.600
+;Booster 1 drive speed (variable-frequency drive)
+VFD              0.92  0.92  0.92  0.92  0.92  0.92  0.97  1.00  1.00  1.00  1.00  0.97
+VFD              0.97  0.97  0.97  0.97  1.00  1.00  1.00  1.00  0.97  0.95  0.93  0.92
+;Neighbouring city zone grade varies a little over the day
+CITY_HGL         1.030  1.030  1.030  1.030  1.030  1.020  1.010  1.000  1.000  1.010  1.020  1.020
+CITY_HGL         1.020  1.020  1.020  1.020  1.010  1.000  1.000  1.010  1.020  1.030  1.030  1.030
+
+[CURVES]
+;ID              X-Value     Y-Value
+;PUMP: high-service pump (cfs, ft)
+HSP_CURVE        0.0000      303.2      
+HSP_CURVE        6.3018      228.0      
+HSP_CURVE        10.0829     125.4      
+;PUMP: booster pump (cfs, ft)
+BP_CURVE         0.0000      201.5      
+BP_CURVE         0.8134      155.0      
+BP_CURVE         1.3828      77.5       
+;EFFICIENCY: high-service pump wire-to-water efficiency (cfs, %)
+HSP_EFF          1.8906      50         
+HSP_EFF          4.4113      74         
+HSP_EFF          6.3018      82         
+HSP_EFF          8.1924      76         
+HSP_EFF          10.0829     60         
+;VOLUME: bowl tank (level ft, volume ft3)
+TANK_BOWL        0           0          
+TANK_BOWL        5           8499       
+TANK_BOWL        10          18922      
+TANK_BOWL        15          31466      
+TANK_BOWL        20          46327      
+TANK_BOWL        25          62412      
+TANK_BOWL        30          78497      
+TANK_BOWL        35          94582      
+;HEADLOSS: venturi meter (cfs, ft)
+METER_LOSS       0.0000      0.00       
+METER_LOSS       3.1509      0.20       
+METER_LOSS       6.3018      0.80       
+METER_LOSS       9.4528      1.80       
+METER_LOSS       12.6037     3.20       
+METER_LOSS       15.7546     5.00       
+
+[CONTROLS]
+;Lead high-service pump follows the standpipe
+LINK HSP1 OPEN IF NODE STANDPIPE BELOW 116.5
+LINK HSP1 CLOSED IF NODE STANDPIPE ABOVE 133.5
+;Booster 1 follows the Mantua tank
+LINK BP1 OPEN IF NODE MANTUA_TANK BELOW 18
+LINK BP1 CLOSED IF NODE MANTUA_TANK ABOVE 32
+;Second pump runs through the day, on clock time
+LINK HSP2 OPEN AT CLOCKTIME 6 AM
+LINK HSP2 CLOSED AT CLOCKTIME 9 PM
+
+[RULES]
+RULE LAG_BOOSTER
+IF TANK MANTUA_TANK LEVEL BELOW 14
+THEN PUMP BP2 STATUS IS OPEN
+PRIORITY 3
+
+RULE LAG_BOOSTER_OFF
+IF TANK MANTUA_TANK LEVEL ABOVE 30
+THEN PUMP BP2 STATUS IS CLOSED
+PRIORITY 2
+
+RULE STANDBY_PUMP
+IF TANK STANDPIPE LEVEL BELOW 110.5
+AND PUMP HSP1 STATUS IS OPEN
+THEN PUMP HSP3 STATUS IS OPEN
+ELSE PUMP HSP3 STATUS IS CLOSED
+PRIORITY 1
+
+RULE INTERCONNECT
+IF TANK MANTUA_TANK LEVEL BELOW 8
+THEN VALVE IC_FCV SETTING IS 1.5
+ELSE VALVE IC_FCV STATUS IS CLOSED
+PRIORITY 4
+
+[ENERGY]
+Global Efficiency  75
+Global Price       0.12
+Global Pattern     PRICE
+Demand Charge      14
+Pump HSP1          Efficiency HSP_EFF
+Pump HSP2          Efficiency HSP_EFF
+Pump BP1           Price 0.14
+
+[EMITTERS]
+;Junction        Coefficient   (a known leak waiting for a repair crew)
+J17              0.006
+
+[LEAKAGE]
+;Pipe            Area (mm2/100 ft)  Expansion   (background leakage on 1890s cast iron)
+P22              1.5           0.01
+P33              1.5           0.01
+P37              1.5           0.01
+P38              1.5           0.01
+P39              1.5           0.01
+P41              1.5           0.01
+P46              1.5           0.01
+P47              1.5           0.01
+P51              1.5           0.01
+P53              1.5           0.01
+P57              1.5           0.01
+P61              1.5           0.01
+P64              1.5           0.01
+P66              1.5           0.01
+P67              1.5           0.01
+P68              1.5           0.01
+P69              1.5           0.01
+P73              1.5           0.01
+P77              1.5           0.01
+P78              1.5           0.01
+P79              1.5           0.01
+P80              1.5           0.01
+P81              1.5           0.01
+P82              1.5           0.01
+P86              1.5           0.01
+P90              1.5           0.01
+P91              1.5           0.01
+P92              1.5           0.01
+P94              1.5           0.01
+P96              1.5           0.01
+P98              1.5           0.01
+P99              1.5           0.01
+P103             1.5           0.01
+P104             1.5           0.01
+P106             1.5           0.01
+P107             1.5           0.01
+P109             1.5           0.01
+P110             1.5           0.01
+P111             1.5           0.01
+P117             1.5           0.01
+P118             1.5           0.01
+P119             1.5           0.01
+P129             1.5           0.01
+P130             1.5           0.01
+P131             1.5           0.01
+P138             1.5           0.01
+P139             1.5           0.01
+P140             1.5           0.01
+P141             1.5           0.01
+P142             1.5           0.01
+P143             1.5           0.01
+P144             1.5           0.01
+P145             1.5           0.01
+P146             1.5           0.01
+P147             1.5           0.01
+P148             1.5           0.01
+P149             1.5           0.01
+P150             1.5           0.01
+P151             1.5           0.01
+P155             1.5           0.01
+P163             1.5           0.01
+P164             1.5           0.01
+P165             1.5           0.01
+P166             1.5           0.01
+P167             1.5           0.01
+P168             1.5           0.01
+P169             1.5           0.01
+P170             1.5           0.01
+P171             1.5           0.01
+P175             1.5           0.01
+P176             1.5           0.01
+P180             1.5           0.01
+P181             1.5           0.01
+P202             1.5           0.01
+P207             1.5           0.01
+P209             1.5           0.01
+P213             1.5           0.01
+P222             1.5           0.01
+P230             1.5           0.01
+P235             1.5           0.01
+P238             1.5           0.01
+P273             1.5           0.01
+P274             1.5           0.01
+P284             1.5           0.01
+P285             1.5           0.01
+P286             1.5           0.01
+P287             1.5           0.01
+P297             1.5           0.01
+P301             1.5           0.01
+P302             1.5           0.01
+P307             1.5           0.01
+P308             1.5           0.01
+P311             1.5           0.01
+
+[QUALITY]
+;Node            InitQual
+RIVER_PLANT      1.4
+STANDPIPE        0.9
+MANTUA_TANK         0.7
+J1               0.6
+J2               0.6
+J3               0.6
+J4               0.6
+J5               0.6
+J6               0.6
+J7               0.6
+J8               0.6
+J9               0.6
+J10              0.6
+J11              0.6
+J12              0.6
+J13              0.6
+J14              0.6
+J15              0.6
+J16              0.6
+J17              0.6
+J18              0.6
+J19              0.6
+J20              0.6
+J21              0.6
+J22              0.6
+J23              0.6
+J24              0.6
+J25              0.6
+J26              0.6
+J27              0.6
+J28              0.6
+J29              0.6
+J30              0.6
+J31              0.6
+J32              0.6
+J33              0.6
+J34              0.6
+J35              0.6
+J36              0.6
+J37              0.6
+J38              0.6
+J39              0.6
+J40              0.6
+J41              0.6
+J42              0.6
+J43              0.6
+J44              0.6
+J45              0.6
+J46              0.6
+J47              0.6
+J48              0.6
+J49              0.6
+J50              0.6
+J51              0.6
+J52              0.6
+J53              0.6
+J54              0.6
+J55              0.6
+J56              0.6
+J57              0.6
+J58              0.6
+J59              0.6
+J60              0.6
+J61              0.6
+J62              0.6
+J63              0.6
+J64              0.6
+J65              0.6
+J66              0.6
+J67              0.6
+J68              0.6
+J69              0.6
+J70              0.6
+J71              0.6
+J72              0.6
+J73              0.6
+J74              0.6
+J75              0.6
+J76              0.6
+J77              0.6
+J78              0.6
+J79              0.6
+J80              0.6
+J81              0.6
+J82              0.6
+J83              0.6
+J84              0.6
+J85              0.6
+J86              0.6
+J87              0.6
+J88              0.6
+J89              0.6
+J90              0.6
+J91              0.6
+J92              0.6
+J93              0.6
+J94              0.6
+J95              0.6
+J96              0.6
+J97              0.6
+J98              0.6
+J99              0.6
+J100             0.6
+J101             0.6
+J102             0.6
+J103             0.6
+J104             0.6
+J105             0.6
+J106             0.6
+J107             0.6
+J108             0.6
+J109             0.6
+J110             0.6
+J111             0.6
+J112             0.6
+J113             0.6
+J114             0.6
+J115             0.6
+J116             0.6
+J117             0.6
+J118             0.6
+J119             0.6
+J120             0.6
+J121             0.6
+J122             0.6
+J123             0.6
+J124             0.6
+J125             0.6
+J126             0.6
+J127             0.6
+J128             0.6
+J129             0.6
+J130             0.6
+J131             0.6
+J132             0.6
+J133             0.6
+J134             0.6
+J135             0.6
+J136             0.6
+J137             0.6
+J138             0.6
+J139             0.6
+J140             0.6
+J141             0.6
+J142             0.6
+J143             0.6
+J144             0.6
+J145             0.6
+J146             0.6
+J147             0.6
+J148             0.6
+J149             0.6
+J150             0.6
+J151             0.6
+J152             0.6
+J153             0.6
+J154             0.6
+J155             0.6
+J156             0.6
+J157             0.6
+J158             0.6
+J159             0.6
+J160             0.6
+J161             0.6
+J162             0.6
+J163             0.6
+J164             0.6
+J165             0.6
+J166             0.6
+J167             0.6
+J168             0.6
+J169             0.6
+J170             0.6
+J171             0.6
+J172             0.6
+J173             0.6
+J174             0.6
+J175             0.6
+J176             0.6
+J177             0.6
+J178             0.6
+J179             0.6
+J180             0.6
+J181             0.6
+J182             0.6
+J183             0.6
+J184             0.6
+J185             0.6
+J186             0.6
+J187             0.6
+J188             0.6
+J189             0.6
+J190             0.6
+J191             0.6
+J192             0.6
+J193             0.6
+J194             0.6
+J195             0.6
+J196             0.6
+J197             0.6
+J198             0.6
+J199             0.6
+J200             0.6
+J201             0.6
+J202             0.6
+J203             0.6
+J204             0.6
+J205             0.6
+J206             0.6
+J207             0.6
+J208             0.6
+J209             0.6
+J210             0.6
+J211             0.6
+J212             0.6
+J213             0.6
+J214             0.6
+PLANT_SUCT       0.6
+PLANT_DISCH      0.6
+PLANT_METER      0.6
+SP_RISER         0.6
+BS_INLET         0.6
+BS_SUCT          0.6
+BS_DISCH         0.6
+PRV1_IN          0.6
+PRV2_IN          0.6
+PRV3_IN          0.6
+IC_VAULT         0.6
+CHILLER_BFP      0.6
+CHILLER          0.6
+IC_FEED          0.6
+
+[SOURCES]
+;Node            Type        Quality     Pattern
+BS_DISCH         SETPOINT    1.1         ;booster chlorination at the Mantua booster
+
+[REACTIONS]
+Order Bulk       1
+Order Tank       1
+Order Wall       1
+Global Bulk      -0.45
+Global Wall      -0.15
+Limiting Potential 0
+Roughness Correlation 0
+;Old unlined cast iron eats chlorine faster at the wall
+Wall P22              -0.6
+Wall P33              -0.6
+Wall P37              -0.6
+Wall P38              -0.6
+Wall P39              -0.6
+Wall P41              -0.6
+Wall P46              -0.6
+Wall P47              -0.6
+Wall P51              -0.6
+Wall P53              -0.6
+Wall P57              -0.6
+Wall P61              -0.6
+Wall P64              -0.6
+Wall P66              -0.6
+Wall P67              -0.6
+Wall P68              -0.6
+Wall P69              -0.6
+Wall P73              -0.6
+Wall P77              -0.6
+Wall P78              -0.6
+Wall P79              -0.6
+Wall P80              -0.6
+Wall P81              -0.6
+Wall P82              -0.6
+Wall P86              -0.6
+Wall P90              -0.6
+Wall P91              -0.6
+Wall P92              -0.6
+Wall P94              -0.6
+Wall P96              -0.6
+Wall P98              -0.6
+Wall P99              -0.6
+Wall P103             -0.6
+Wall P104             -0.6
+Wall P106             -0.6
+Wall P107             -0.6
+Wall P109             -0.6
+Wall P110             -0.6
+Wall P111             -0.6
+Wall P117             -0.6
+Wall P118             -0.6
+Wall P119             -0.6
+Wall P129             -0.6
+Wall P130             -0.6
+Wall P131             -0.6
+Wall P138             -0.6
+Wall P139             -0.6
+Wall P140             -0.6
+Wall P141             -0.6
+Wall P142             -0.6
+Wall P143             -0.6
+Wall P144             -0.6
+Wall P145             -0.6
+Wall P146             -0.6
+Wall P147             -0.6
+Wall P148             -0.6
+Wall P149             -0.6
+Wall P150             -0.6
+Wall P151             -0.6
+Wall P155             -0.6
+Wall P163             -0.6
+Wall P164             -0.6
+Wall P165             -0.6
+Wall P166             -0.6
+Wall P167             -0.6
+Wall P168             -0.6
+Wall P169             -0.6
+Wall P170             -0.6
+Wall P171             -0.6
+Wall P175             -0.6
+Wall P176             -0.6
+Wall P180             -0.6
+Wall P181             -0.6
+Wall P202             -0.6
+Wall P207             -0.6
+Wall P209             -0.6
+Wall P213             -0.6
+Wall P222             -0.6
+Wall P230             -0.6
+Wall P235             -0.6
+Wall P238             -0.6
+Wall P273             -0.6
+Wall P274             -0.6
+Wall P284             -0.6
+Wall P285             -0.6
+Wall P286             -0.6
+Wall P287             -0.6
+Wall P297             -0.6
+Wall P301             -0.6
+Wall P302             -0.6
+Wall P307             -0.6
+Wall P308             -0.6
+Wall P311             -0.6
+Tank STANDPIPE   -0.35
+
+[MIXING]
+STANDPIPE        2COMP       0.15
+MANTUA_TANK         MIXED
+
+[TIMES]
+Duration           72:00
+Hydraulic Timestep 1:00
+Quality Timestep   0:05
+Rule Timestep      0:06
+Pattern Timestep   1:00
+Pattern Start      0:00
+Report Timestep    1:00
+Report Start       0:00
+Start ClockTime    12 am
+Statistic          None
+
+[REPORT]
+Status           Yes
+Summary          No
+Energy           Yes
+
+[OPTIONS]
+Units            CFS
+Headloss         H-W
+Specific Gravity 1.0
+Viscosity        1.0
+Trials           60
+Accuracy         0.001
+CheckFreq        2
+MaxCheck         10
+DampLimit        0.01
+Unbalanced       Continue 10
+Pattern          RES
+Demand Multiplier 1.0
+Demand Model     DDA
+Minimum Pressure 0
+Required Pressure 20
+Pressure Exponent 0.5
+Emitter Exponent 0.5
+Quality          Chlorine mg/L
+Diffusivity      1.0
+Tolerance        0.01
+
+[COORDINATES]
+;Node             X-Coord (longitude)  Y-Coord (latitude)
+J1               -75.1889283         39.9655530
+J2               -75.1903757         39.9654001
+J3               -75.1948352         39.9654685
+J4               -75.1918286         39.9652317
+J5               -75.1962823         39.9653093
+J6               -75.1879350         39.9650835
+J7               -75.1888255         39.9649831
+J8               -75.1932760         39.9650733
+J9               -75.1977299         39.9651500
+J10              -75.1877368         39.9648349
+J11              -75.1902683         39.9648232
+J12              -75.1947289         39.9649128
+J13              -75.1822352         39.9644895
+J14              -75.1917222         39.9646617
+J15              -75.1961797         39.9647552
+J16              -75.1876582         39.9644962
+J17              -75.1834740         39.9643496
+J18              -75.1931710         39.9645055
+J19              -75.1976266         39.9645926
+J20              -75.1887106         39.9643790
+J21              -75.1892267         39.9643227
+J22              -75.1896637         39.9642758
+J23              -75.1988840         39.9644538
+J24              -75.1946241         39.9643546
+J25              -75.1843146         39.9641140
+J26              -75.1901675         39.9642250
+J27              -75.1847334         39.9639585
+J28              -75.1960729         39.9641963
+J29              -75.1916060         39.9640601
+J30              -75.1875541         39.9639404
+J31              -75.1886017         39.9638373
+J32              -75.1975227         39.9640350
+J33              -75.1930544         39.9639021
+J34              -75.1891171         39.9637781
+J35              -75.1895566         39.9637332
+J36              -75.1987808         39.9638951
+J37              -75.1900529         39.9636710
+J38              -75.1860353         39.9635651
+J39              -75.1945076         39.9637432
+J40              -75.1914975         39.9635127
+J41              -75.1959609         39.9635825
+J42              -75.1874181         39.9633764
+J43              -75.1880279         39.9633034
+J44              -75.1884887         39.9632571
+J45              -75.1929574         39.9633479
+J46              -75.1974066         39.9634246
+J47              -75.1985283         39.9633003
+J48              -75.1899406         39.9630925
+J49              -75.1944072         39.9631907
+J50              -75.1996500         39.9631759
+J51              -75.1913927         39.9629311
+J52              -75.1958545         39.9630281
+J53              -75.1928484         39.9627790
+J54              -75.1973072         39.9628692
+J55              -75.1872772         39.9626179
+J56              -75.1878901         39.9625514
+J57              -75.1984265         39.9627452
+J58              -75.1883536         39.9624980
+J59              -75.1943000         39.9626161
+J60              -75.1995458         39.9626212
+J61              -75.1898057         39.9623416
+J62              -75.1957498         39.9624569
+J63              -75.1912526         39.9621842
+J64              -75.1971996         39.9622965
+J65              -75.1983192         39.9621740
+J66              -75.1878904         39.9619340
+J67              -75.1927250         39.9620207
+J68              -75.1871344         39.9618930
+J69              -75.1994388         39.9620514
+J70              -75.1882252         39.9617738
+J71              -75.1941573         39.9618612
+J72              -75.1896728         39.9616057
+J73              -75.1956070         39.9617010
+J74              -75.1911199         39.9614495
+J75              -75.1970572         39.9615405
+J76              -75.1926703         39.9612803
+J77              -75.1881044         39.9611122
+J78              -75.1989313         39.9613373
+J79              -75.1940174         39.9611333
+J80              -75.1895639         39.9609839
+J81              -75.1954722         39.9609705
+J82              -75.1910139         39.9608469
+J83              -75.1871741         39.9606275
+J84              -75.1969225         39.9608117
+J85              -75.1876519         39.9605579
+J86              -75.1926180         39.9606675
+J87              -75.1879795         39.9605316
+J88              -75.1977489         39.9607234
+J89              -75.1886825         39.9604532
+J90              -75.1988458         39.9606469
+J91              -75.1939078         39.9605241
+J92              -75.1894425         39.9603732
+J93              -75.1953597         39.9603648
+J94              -75.1908827         39.9602150
+J95              -75.1968138         39.9602223
+J96              -75.1875474         39.9599458
+J97              -75.1925573         39.9600242
+J98              -75.1885745         39.9598421
+J99              -75.1987680         39.9600558
+J100             -75.1937910         39.9598903
+J101             -75.1969294         39.9598886
+J102             -75.1952379         39.9597330
+J103             -75.1957410         39.9596741
+J104             -75.1874494         39.9594595
+J105             -75.1970419         39.9595741
+J106             -75.1884985         39.9593454
+J107             -75.1951553         39.9593664
+J108             -75.1986833         39.9594386
+J109             -75.1946586         39.9591049
+J110             -75.1875743         39.9588656
+J111             -75.1884090         39.9588368
+J112             -75.1892124         39.9588204
+J113             -75.1972511         39.9589539
+J114             -75.1908548         39.9587768
+J115             -75.1924354         39.9587322
+J116             -75.1961952         39.9587769
+J117             -75.1936438         39.9585766
+J118             -75.1951722         39.9585269
+J119             -75.1909392         39.9583860
+J120             -75.1891403         39.9582979
+J121             -75.1876981         39.9582244
+J122             -75.1915999         39.9582803
+J123             -75.1923818         39.9579237
+J124             -75.1910437         39.9578528
+J125             -75.1989603         39.9580217
+J126             -75.1976009         39.9579168
+J127             -75.1938086         39.9578159
+J128             -75.1976191         39.9578628
+J129             -75.1890654         39.9576157
+J130             -75.1964828         39.9577608
+J131             -75.1917531         39.9575843
+J132             -75.1878690         39.9574655
+J133             -75.1953647         39.9576047
+J134             -75.1990550         39.9575633
+J135             -75.1911730         39.9573053
+J136             -75.1977592         39.9574055
+J137             -75.1825970         39.9570672
+J138             -75.1926916         39.9572328
+J139             -75.1897601         39.9571315
+J140             -75.1966267         39.9572635
+J141             -75.1954943         39.9571214
+J142             -75.1892171         39.9569343
+J143             -75.1939943         39.9569343
+J144             -75.1880136         39.9567459
+J145             -75.1927903         39.9567884
+J146             -75.1996249         39.9568698
+J147             -75.1915875         39.9566359
+J148             -75.1913186         39.9565947
+J149             -75.1980102         39.9566638
+J150             -75.1893210         39.9564299
+J151             -75.1863151         39.9562267
+J152             -75.1961231         39.9564383
+J153             -75.1956441         39.9563776
+J154             -75.1846235         39.9560105
+J155             -75.1941555         39.9561891
+J156             -75.1928103         39.9560245
+J157             -75.1997882         39.9560972
+J158             -75.1882030         39.9557850
+J159             -75.1914669         39.9558522
+J160             -75.1831165         39.9556053
+J161             -75.1981547         39.9558932
+J162             -75.1894913         39.9556023
+J163             -75.1962961         39.9556636
+J164             -75.1882688         39.9554510
+J165             -75.1874807         39.9553548
+J166             -75.1870665         39.9553049
+J167             -75.1943106         39.9554154
+J168             -75.1853605         39.9550890
+J169             -75.1929686         39.9552509
+J170             -75.1999430         39.9553508
+J171             -75.1916254         39.9550916
+J172             -75.1833368         39.9548281
+J173             -75.1983136         39.9551521
+J174             -75.1896054         39.9548285
+J175             -75.1812213         39.9546034
+J176             -75.1964478         39.9549163
+J177             -75.1955904         39.9548109
+J178             -75.1944699         39.9546730
+J179             -75.1871488         39.9544989
+J180             -75.1831472         39.9543346
+J181             -75.1931256         39.9545062
+J182             -75.1855344         39.9543058
+J183             -75.2001015         39.9545912
+J184             -75.1917814         39.9543388
+J185             -75.1843712         39.9541571
+J186             -75.1984716         39.9543886
+J187             -75.1832056         39.9540209
+J188             -75.1897218         39.9540831
+J189             -75.1966020         39.9541586
+J190             -75.1873613         39.9539283
+J191             -75.1885557         39.9539397
+J192             -75.1873896         39.9537962
+J193             -75.1946260         39.9539116
+J194             -75.1863297         39.9536593
+J195             -75.1934213         39.9537622
+J196             -75.1852698         39.9535223
+J197             -75.1919449         39.9535770
+J198             -75.1837434         39.9533445
+J199             -75.1986510         39.9536337
+J200             -75.1819363         39.9531239
+J201             -75.1967652         39.9533968
+J202             -75.1920126         39.9532794
+J203             -75.1947891         39.9531513
+J204             -75.1834357         39.9527831
+J205             -75.1876821         39.9528571
+J206             -75.1934449         39.9529850
+J207             -75.1854404         39.9526874
+J208             -75.1920998         39.9528236
+J209             -75.1900371         39.9525637
+J210             -75.1969210         39.9526570
+J211             -75.1856110         39.9518525
+J212             -75.1840638         39.9518129
+J213             -75.1879172         39.9518791
+J214             -75.1840226         39.9516415
+PLANT_SUCT       -75.1827221         39.9648128
+PLANT_DISCH      -75.1829727         39.9646584
+PLANT_METER      -75.1831607         39.9645426
+SP_RISER         -75.1988349         39.9577232
+BS_INLET         -75.1901217         39.9640034
+BS_SUCT          -75.1901102         39.9639480
+BS_DISCH         -75.1900987         39.9638926
+PRV1_IN          -75.1914447         39.9559635
+PRV2_IN          -75.1862427         39.9635368
+PRV3_IN          -75.1894658         39.9557264
+IC_VAULT         -75.1896208         39.9637712
+CHILLER_BFP      -75.1865006         39.9560386
+CHILLER          -75.1867218         39.9558513
+IC_FEED          -75.1891175         39.9638699
+RIVER_PLANT      -75.1822208         39.9651216
+STANDPIPE        -75.1985434         39.9578815
+MANTUA_TANK      -75.1939939         39.9641162
+CITY_MAIN        -75.1883267         39.9640170
+
+[VERTICES]
+;Link             X-Coord          Y-Coord
+P2               -75.1917905         39.9650149
+P19              -75.1929480         39.9633097
+P20              -75.1941985         39.9626319
+P26              -75.1913438         39.9621711
+P26              -75.1920184         39.9620966
+P26              -75.1926175         39.9620343
+P27              -75.1927875         39.9624402
+P28              -75.1935548         39.9619303
+P33              -75.1915453         39.9614058
+P33              -75.1923241         39.9613204
+P33              -75.1924567         39.9613095
+P34              -75.1927370         39.9619617
+P36              -75.1940504         39.9612707
+P36              -75.1940559         39.9613008
+P36              -75.1941264         39.9616839
+P40              -75.1969538         39.9609672
+P41              -75.1915055         39.9607890
+P41              -75.1916771         39.9607691
+P41              -75.1923797         39.9606923
+P41              -75.1925602         39.9606754
+P42              -75.1926403         39.9608645
+P44              -75.1928851         39.9606350
+P44              -75.1935600         39.9605640
+P44              -75.1937016         39.9605504
+P45              -75.1939956         39.9610024
+P46              -75.1942039         39.9604890
+P46              -75.1945332         39.9604555
+P46              -75.1946723         39.9604413
+P46              -75.1952004         39.9603836
+P47              -75.1954290         39.9607488
+P47              -75.1954542         39.9609124
+P49              -75.1925731         39.9601679
+P49              -75.1926122         39.9606346
+P56              -75.1969932         39.9596544
+P57              -75.1951749         39.9595181
+P57              -75.1952054         39.9596633
+P62              -75.1925454         39.9580050
+P63              -75.1937971         39.9578905
+P63              -75.1937389         39.9581668
+P63              -75.1936948         39.9583726
+P66              -75.1918444         39.9567882
+P66              -75.1919988         39.9568706
+P67              -75.1932549         39.9575273
+P67              -75.1936639         39.9577410
+P68              -75.1919700         39.9566856
+P69              -75.1928575         39.9567968
+P69              -75.1931956         39.9568392
+P69              -75.1935734         39.9568834
+P69              -75.1938960         39.9569264
+P69              -75.1938968         39.9569264
+P73              -75.1940874         39.9564792
+P73              -75.1940721         39.9565657
+P74              -75.1917361         39.9558930
+P76              -75.1981038         39.9562150
+P76              -75.1981144         39.9561211
+P80              -75.1947714         39.9554746
+P80              -75.1953828         39.9555495
+P81              -75.1919070         39.9551187
+P82              -75.1937605         39.9553495
+P82              -75.1940928         39.9553924
+P82              -75.1942218         39.9554079
+P86              -75.1943525         39.9552475
+P86              -75.1943845         39.9550685
+P87              -75.1920648         39.9543760
+P87              -75.1928254         39.9544690
+P93              -75.1986142         39.9537177
+P96              -75.1941329         39.9538508
+P105             -75.1968380         39.9601216
+P137             -75.1870350         39.9612941
+P151             -75.1896313         39.9610022
+P155             -75.1894755         39.9609578
+P181             -75.1891473         39.9568939
+P191             -75.1832677         39.9549019
+P201             -75.1930419         39.9587153
+P201             -75.1934950         39.9587029
+P202             -75.1935983         39.9588418
+P202             -75.1936592         39.9591811
+P203             -75.1832045         39.9557716
+P203             -75.1833509         39.9558721
+P204             -75.1847597         39.9560253
+P205             -75.1865764         39.9562605
+P205             -75.1867154         39.9562433
+P205             -75.1868490         39.9561571
+P205             -75.1869249         39.9560311
+P205             -75.1870601         39.9553492
+P206             -75.1830942         39.9557041
+P206             -75.1830724         39.9558030
+P206             -75.1830508         39.9559020
+P206             -75.1830294         39.9560009
+P206             -75.1830080         39.9560999
+P206             -75.1829865         39.9561989
+P206             -75.1829647         39.9562978
+P206             -75.1829425         39.9563966
+P206             -75.1829197         39.9564953
+P206             -75.1828964         39.9565939
+P206             -75.1828722         39.9566923
+P206             -75.1828470         39.9567905
+P206             -75.1828165         39.9568898
+P206             -75.1827657         39.9569829
+P207             -75.1961370         39.9541011
+P209             -75.1979406         39.9601218
+P211             -75.1985136         39.9594545
+P212             -75.1914867         39.9587596
+P214             -75.1924018         39.9528559
+P222             -75.1892983         39.9569800
+P223             -75.1934550         39.9534775
+P229             -75.1837453         39.9540770
+P229             -75.1833987         39.9540402
+P231             -75.1852128         39.9637670
+P231             -75.1856515         39.9636360
+P233             -75.1844511         39.9640540
+P233             -75.1845874         39.9640023
+P235             -75.1898915         39.9588020
+P243             -75.1974737         39.9637572
+P252             -75.1932645         39.9644905
+P252             -75.1945598         39.9643475
+P253             -75.1921890         39.9646086
+P253             -75.1923987         39.9645852
+P254             -75.1903327         39.9648149
+P254             -75.1905676         39.9647893
+P254             -75.1907848         39.9647635
+P255             -75.1916912         39.9640540
+P256             -75.1915905         39.9635004
+P256             -75.1922710         39.9634251
+P256             -75.1925817         39.9633893
+P257             -75.1930259         39.9633379
+P257             -75.1935292         39.9632874
+P257             -75.1937664         39.9632628
+P257             -75.1943243         39.9631980
+P261             -75.1914792         39.9629298
+P261             -75.1925198         39.9628180
+P264             -75.1959900         39.9642035
+P270             -75.1974638         39.9640436
+P272             -75.1962552         39.9647416
+P277             -75.1879621         39.9554128
+P280             -75.1969584         39.9603080
+P281             -75.1874989         39.9537382
+P281             -75.1876106         39.9531538
+P282             -75.1879156         39.9518870
+P283             -75.1834404         39.9547391
+P283             -75.1836053         39.9540591
+P284             -75.1955515         39.9586689
+P286             -75.1879840         39.9624883
+P287             -75.1967641         39.9533157
+P287             -75.1968319         39.9529869
+P287             -75.1968568         39.9529520
+P292             -75.1835020         39.9524267
+P292             -75.1837814         39.9518753
+P293             -75.1827110         39.9644620
+P293             -75.1828235         39.9644555
+P293             -75.1831254         39.9644136
+P293             -75.1833082         39.9643873
+P294             -75.1837467         39.9642876
+P296             -75.1977356         39.9574811
+P296             -75.1977389         39.9575193
+P303             -75.1939151         39.9573116
+P304             -75.1952295         39.9570882
+P311             -75.1956005         39.9565958
+
+[LABELS]
+;X-Coord (longitude)  Y-Coord (latitude)  Label & Anchor Node
+-75.1867753         39.9551976  "Campus by the river (low zone)"
+-75.1925374         39.9589976  "Powelton Village (main zone)"
+-75.1951498         39.9631086  "Mantua (high zone)"
+-75.1822467         39.9644356  "River plant"  RIVER_PLANT
+
+[BACKDROP]
+Units            Degrees
+
+[END]
