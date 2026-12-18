@@ -3,8 +3,9 @@
  * growth") and the Compare panel (what changed in the inputs and the results,
  * and the list of scenarios).
  */
-import { useMemo, useState } from 'react'
-import { ArrowLeftRight, Download, Link2, Lock, LockOpen, MoreHorizontal, Pencil, Play, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
+import { ArrowLeftRight, ChevronDown, ChevronRight, Download, Eye, Link2, Lock, LockOpen, MoreHorizontal, Pencil, Play, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react'
+import type { ExampleStory, StoryShow } from './stories'
 import { Button } from '../components/ui'
 import { cn } from '../lib/cn'
 import { clock, type EpanetOut } from './out'
@@ -93,8 +94,23 @@ export function ComparePanel(props: {
   onMakeBase: (id: string) => void
   onSaveInp: (id: string) => void
   onLink: (id: string) => void
+  /** Hide the panel (the header's scenario button brings it back). */
+  onClose: () => void
+  /** The pin that docks the right panel, as the inspector has it. */
+  pin?: ReactNode
+  /** A showcase example's story: the About card, a plain line per scenario and Show me. */
+  story?: ExampleStory | null
+  onShow?: (id: string, show: StoryShow) => void
 }) {
-  const { set } = props
+  const { set, story } = props
+  // With a story, the change lists, notes and how-to text fold away under Details for those who want them.
+  const [details, setDetails] = useState(false)
+  const [aboutOpen, setAboutOpenState] = useState(() => localStorage.getItem('epanet-about-folded') !== '1')
+  const setAboutOpen = (v: boolean) => {
+    setAboutOpenState(v)
+    localStorage.setItem('epanet-about-folded', v ? '0' : '1')
+  }
+  const showDetails = !story || details
   const textOf = (s: TreeScenario) => (s.id === set.active ? props.text : s.text)
   const active = set.items.find((s) => s.id === set.active)! as TreeScenario
   const other = set.items.find((s) => s.id === set.compare) ?? null
@@ -136,31 +152,64 @@ export function ComparePanel(props: {
       <div>
         <div className="flex items-center justify-between gap-2">
           <h2 className="m-0 text-[15px] font-semibold">{other ? 'Compare scenarios' : 'Scenarios'}</h2>
-          {set.items.length > 1 && (
-            <Button variant="outline" size="sm" onClick={props.onRunAll} disabled={props.runningAll}>
-              <Play className="h-3.5 w-3.5" /> {props.runningAll ? 'Running…' : 'Run all'}
-            </Button>
-          )}
+          <span className="flex items-center gap-1">
+            {set.items.length > 1 && (
+              <Button variant="outline" size="sm" onClick={props.onRunAll} disabled={props.runningAll}>
+                <Play className="h-3.5 w-3.5" /> {props.runningAll ? 'Running…' : 'Run all'}
+              </Button>
+            )}
+            {props.pin}
+            <button type="button" onClick={props.onClose} aria-label="Hide scenarios" title="Hide the panel (the scenario button at the top brings it back)" className="rounded p-1 text-muted hover:bg-fg/5 hover:text-fg">
+              <X className="h-4 w-4" />
+            </button>
+          </span>
         </div>
         <p className="m-0 mt-1 text-[12.5px] text-muted">
           {other ? (
             <>
               {active.name} against {other.name}. The map shows the change, {active.name} minus {other.name}.
             </>
+          ) : story ? (
+            'Click a scenario to load it, or Show me to jump to the moment that matters. Tick two or more to compare.'
           ) : (
             'A child keeps every change its parent has, plus its own. Tick two or more to compare. Kept in this browser.'
           )}
         </p>
       </div>
 
+      {story && (
+        <section className="rounded-lg border border-border bg-fg/[0.025] p-3" data-testid="about-model">
+          <button type="button" className="flex w-full items-center gap-1.5 text-left" onClick={() => setAboutOpen(!aboutOpen)} aria-expanded={aboutOpen}>
+            {aboutOpen ? <ChevronDown className="h-3.5 w-3.5 text-muted" /> : <ChevronRight className="h-3.5 w-3.5 text-muted" />}
+            <span className="text-[11.5px] font-semibold uppercase tracking-wide text-muted">About this model</span>
+            {!aboutOpen && <span className="ml-1 truncate text-[12.5px] text-fg-soft">{story.title}</span>}
+          </button>
+          {aboutOpen && (
+            <div className="mt-1.5 flex flex-col gap-1.5 text-[12.5px] leading-snug">
+              <div className="font-medium text-fg">{story.title}</div>
+              <p className="m-0 text-fg-soft">{story.about}</p>
+              <p className="m-0 text-fg-soft">
+                <span className="font-medium text-fg">Real: </span>
+                {story.real}
+              </p>
+              <p className="m-0 text-fg-soft">
+                <span className="font-medium text-fg">Guessed: </span>
+                {story.guessed}
+              </p>
+            </div>
+          )}
+        </section>
+      )}
+
       <section>
         <ul className="m-0 flex list-none flex-col p-0" aria-label="Scenario tree">
           {tree.map(({ s, depth, what, stale }) => (
             <li
               key={s.id}
-              className={cn('group flex items-center gap-2 rounded-md py-1.5 pr-2 text-[12.5px]', s.id === set.active ? 'bg-accent/10' : 'hover:bg-fg/[0.04]')}
+              className={cn('group flex flex-col rounded-md py-1.5 pr-2 text-[12.5px]', s.id === set.active ? 'bg-accent/10' : 'hover:bg-fg/[0.04]')}
               style={{ paddingLeft: 8 + depth * 16 }}
             >
+              <div className="flex items-center gap-2">
               <input type="checkbox" checked={props.checked.includes(s.id)} onChange={() => toggle(s.id)} aria-label={`Compare ${s.name}`} className="h-3.5 w-3.5 shrink-0 accent-[var(--color-accent)]" />
               {depth > 0 && <span className="-ml-1 text-muted">└</span>}
               {naming?.id === s.id ? (
@@ -178,7 +227,7 @@ export function ComparePanel(props: {
                 <button type="button" className={cn('min-w-0 flex-1 truncate text-left', s.id === set.active ? 'font-medium text-accent' : 'text-fg')} onClick={() => props.onActive(s.id)} title={s.notes || s.name}>
                   {s.name}
                   {s.locked && <Lock className="ml-1 inline h-3 w-3 text-muted" aria-label="locked" />}
-                  <span className="ml-1.5 text-[11px] font-normal text-muted">{what}</span>
+                  {!story?.lines[s.name] && <span className="ml-1.5 text-[11px] font-normal text-muted">{what}</span>}
                 </button>
               )}
               <span className="flex shrink-0 gap-0.5 opacity-0 group-hover:opacity-100">
@@ -203,6 +252,23 @@ export function ComparePanel(props: {
               ) : (
                 <span className="shrink-0">{status(s, false)}</span>
               )}
+              </div>
+              {story?.lines[s.name] && (
+                <div className="ml-[22px] mt-0.5 flex items-start gap-2">
+                  <p className="m-0 flex-1 text-[12px] leading-snug text-fg-soft">{story.lines[s.name].look}</p>
+                  {props.onShow && (
+                    <button
+                      type="button"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-[11.5px] font-medium text-accent hover:bg-accent/10"
+                      onClick={() => props.onShow!(s.id, story.lines[s.name].show)}
+                      aria-label={`Show me ${s.name}`}
+                      title={story.lines[s.name].show.vsBase && s.id !== set.items[0].id ? `Load it and colour the map by the change from ${set.items[0].name}` : 'Load it and go to the moment that matters'}
+                    >
+                      <Eye className="h-3.5 w-3.5" /> Show me
+                    </button>
+                  )}
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -223,15 +289,23 @@ export function ComparePanel(props: {
             <Button variant="outline" size="sm" onClick={() => setNaming({ id: null, name: '' })}>
               <Plus className="h-4 w-4" /> {set.items.length > 1 ? `Child of ${active.name}` : 'New scenario'}
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => setMore((x) => !x)} aria-label="More for this scenario" aria-expanded={more}>
+            <Button variant="ghost" size="sm" onClick={() => {
+                setMore((x) => !x)
+                setDetails(true)
+              }} aria-label="More for this scenario" aria-expanded={more}>
               <MoreHorizontal className="h-4 w-4" />
             </Button>
           </div>
         )}
-        <p className="m-0 mt-2 text-[11.5px] text-muted">A new scenario starts as a copy of {active.name} and is its child. When a parent changes, its children show “out of date”; click it to bring them up to date.</p>
+        {story && (
+          <button type="button" className="mt-3 flex items-center gap-1 text-[12px] text-fg-soft hover:text-fg" onClick={() => setDetails(!details)} aria-expanded={details} title={`What ${active.name} changes, its notes, and how scenarios work`}>
+            {details ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />} Details: changes and notes
+          </button>
+        )}
+        {showDetails && <p className="m-0 mt-2 text-[11.5px] text-muted">A new scenario starts as a copy of {active.name} and is its child. When a parent changes, its children show “out of date”; click it to bring them up to date.</p>}
       </section>
 
-      <section>
+      {showDetails && <section>
         <h3 className={h3}>{active.name} changes</h3>
         {!activeChanges ? (
           <p className="m-0 text-[12.5px] text-fg-soft">The base: other scenarios are measured from it.</p>
@@ -292,7 +366,7 @@ export function ComparePanel(props: {
           )}
         </div>
         {more && <p className="m-0 mt-2 text-[11.5px] text-muted">Locked scenarios can’t be edited. Make base puts this one at the top; the old base becomes its child.</p>}
-      </section>
+      </section>}
 
       {other && changes && (
         <section>

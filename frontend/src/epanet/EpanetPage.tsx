@@ -47,6 +47,7 @@ import { layersForLink, MAX_LINK, mergeLayers, readShare, readShareExtras, share
 import { SharePanel, type ShareOptions } from './sharePanel'
 import { differenceRange, differences, inputChanges, newScenarioId, type ScenarioSet } from './scenarios'
 import { ComparePanel, CompareManyCard, ScenarioPicker, type ScenarioResult } from './scenarioPanel'
+import { storyFor, type StoryShow } from './stories'
 import { ReportView } from './reportView'
 import { loadKv, loadScenarios, saveKv, saveScenarios } from './store'
 import { applyPatch, compareRows, descendants, makeBase, patchOf, scenarioNumbers, updateFromParent, type TreeScenario } from './scenarioTree'
@@ -523,6 +524,25 @@ export default function EpanetPage() {
     setOut(null)
     void save({ name: l.name, inpText: it.text, crs: placement.kind === 'epsg' ? placement.code : placement.kind, outBuf: null, example: next.example })
     void runModel(it.text)
+  }
+  /** A showcase's "Show me": load the scenario, then the colouring, time and place its story points at. */
+  const showMe = (id: string, show: StoryShow) => {
+    if (!scen) return
+    const base = scen.items[0].id
+    switchScenario(id)
+    setScen((x) => (x ? { ...x, compare: show.vsBase && id !== base ? base : null } : x))
+    if (show.n) setNodeVar(show.n)
+    if (show.l) setLinkVar(show.l)
+    setView('map')
+    setPlaying(false)
+    // Zoom to the place it happens, close enough to see the street, far enough to see the neighbours.
+    const xy = show.at ? loaded?.model.coords.get(show.at) : undefined
+    const at: { c?: [number, number]; z?: number } = xy && toLngLat ? { c: toLngLat(xy), z: 15.5 } : {}
+    // A new scenario runs first: the time and place wait for its results (see pendingView).
+    if (id === scen.active) {
+      setPeriod(show.p)
+      if (at.c && mapObj) mapObj.easeTo({ center: at.c, zoom: at.z, duration: 600 })
+    } else pendingView.current = { p: show.p, ...at }
   }
   const newScenario = (name: string) => {
     const l = loadedRef.current
@@ -1667,7 +1687,7 @@ export default function EpanetPage() {
     !(ops && out) &&
     !(crit && out) &&
     !(fireOpen && out) &&
-    !(scen && (scenOpen || scen.compare)) &&
+    !(scen && scenOpen) &&
     !panelPinned
   // The panel comes and goes with the selection once there are results; before that it is always there.
   const panelFloats = !panelPinned && view === 'map' && Boolean(out) && run.status === 'done'
@@ -1754,7 +1774,16 @@ export default function EpanetPage() {
                   <GitBranch className="h-4 w-4" />
                   {!(scen && scen.items.length > 1) && <span>{scen?.items.find((i) => i.id === scen.active)?.name ?? 'Base'}</span>}
                 </button>
-                {scen && scen.items.length > 1 && <ScenarioPicker set={scen} onActive={switchScenario} onCompare={(c) => setScen({ ...scen, compare: c })} />}
+                {scen && scen.items.length > 1 && (
+                  <ScenarioPicker
+                    set={scen}
+                    onActive={switchScenario}
+                    onCompare={(c) => {
+                      setScen({ ...scen, compare: c })
+                      if (c) setScenOpen(true)
+                    }}
+                  />
+                )}
                 {out && (
                   <span className="whitespace-nowrap px-1 text-[12px] tabular-nums text-fg-muted" title="The time on the slider">
                     · {dayClock(out.time(p))}
@@ -2487,7 +2516,7 @@ export default function EpanetPage() {
                 onPick={(id) => goTo({ kind: 'node', id })}
                 onClose={() => setFireOpen(false)}
               />
-            ) : scen && (scenOpen || scen.compare) ? (
+            ) : scen && scenOpen ? (
               <ComparePanel
                 set={scen}
                 model={loaded.model}
@@ -2523,6 +2552,10 @@ export default function EpanetPage() {
                   const l = loadedRef.current
                   setScen(makeBase({ ...scen, items: scen.items.map((i) => (i.id === scen.active && l ? { ...i, text: l.text } : i)) }, id))
                 }}
+                onClose={() => setScenOpen(false)}
+                pin={out && run.status === 'done' ? pinButton : null}
+                story={storyFor(loaded.name, scen.items[0]?.name)}
+                onShow={showMe}
                 onSaveInp={(id) => download(`${loaded.name.replace(/\.inp$/i, '')}-${(scen.items.find((i) => i.id === id)?.name ?? id).replace(/[^\w-]+/g, '_')}.inp`, scenText(id), 'text/plain')}
                 onLink={(id) => void shareScenario(id)}
               />
