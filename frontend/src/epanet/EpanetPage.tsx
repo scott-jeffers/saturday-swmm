@@ -82,7 +82,7 @@ import phillyShowcase from './examples/Philly.showcase.json'
 
 /** `showcase`: a ready-made tour (scenarios, saved graphs and profiles, the opening view) that comes with the example the first time it opens. */
 const EXAMPLE_TEXT: Record<string, { name: string; text: string; showcase?: ShareExtras }> = {
-  philly: { name: 'Philly.inp', text: philly, showcase: phillyShowcase as ShareExtras },
+  philly: { name: 'Philly.inp', text: philly, showcase: phillyShowcase as unknown as ShareExtras },
   exton: { name: 'Exton.inp', text: exton },
   net1: { name: 'Net1.inp', text: net1 },
   net2: { name: 'Net2.inp', text: net2 },
