@@ -81,11 +81,14 @@ import philly from './examples/Philly.inp?raw'
 import phillyShowcase from './examples/Philly.showcase.json'
 import drexel from './examples/Drexel.inp?raw'
 import drexelShowcase from './examples/Drexel.showcase.json'
+import downingtown from './examples/Downingtown.inp?raw'
+import downingtownShowcase from './examples/Downingtown.showcase.json'
 
 /** `showcase`: a ready-made tour (scenarios, saved graphs and profiles, the opening view) that comes with the example the first time it opens. */
 const EXAMPLE_TEXT: Record<string, { name: string; text: string; showcase?: ShareExtras }> = {
   philly: { name: 'Philly.inp', text: philly, showcase: phillyShowcase as unknown as ShareExtras },
   drexel: { name: 'Drexel.inp', text: drexel, showcase: drexelShowcase as unknown as ShareExtras },
+  downingtown: { name: 'Downingtown.inp', text: downingtown, showcase: downingtownShowcase as unknown as ShareExtras },
   exton: { name: 'Exton.inp', text: exton },
   net1: { name: 'Net1.inp', text: net1 },
   net2: { name: 'Net2.inp', text: net2 },

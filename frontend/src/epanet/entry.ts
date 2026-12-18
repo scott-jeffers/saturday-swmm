@@ -37,6 +37,11 @@ export async function epanetFilesIn(files: File[]): Promise<File[] | null> {
 export type EpanetExampleCard = { key: string; thumb: string; title: string; place: string; size: string; about: string; tags: string[]; real: boolean }
 export const EPANET_EXAMPLES: EpanetExampleCard[] = [
   {
+    key: 'downingtown', thumb: 'epanet-downingtown', title: 'Downingtown water system', place: 'Downingtown, Chester County, Pennsylvania', size: 'Under 1 MB', real: true,
+    about: 'As close to the real Downingtown Municipal Water Authority system as public data allows: its PA DEP service area, all 228 of its fire hydrants on the county map as junctions, parcels and addresses for demand scaled to the 1.6 MGD it reports, lidar ground, the plant on Water Plant Way and the Norwood Road and Boot Road tanks. Pipe sizes and pumps are a best guess. Opens with 7 scenarios: fire flow, a plant outage, tank painting, a main break and more.',
+    tags: ['717 junctions', '228 real hydrants', '7 scenarios'],
+  },
+  {
     key: 'philly', thumb: 'epanet-philly', title: 'Philadelphia showcase', place: 'Manayunk and Roxborough, Philadelphia, Pennsylvania', size: 'Under 1 MB', real: true,
     about: 'Every tool in one model. Real city streets, lidar ground and 10,000 buildings from the Schuylkill up to Ridge Avenue, on an invented three-zone water system: river plant, variable-speed booster, standpipe, bowl tank, PRVs, an emergency interconnect, isolation valves, leaks and chlorine. Opens with 7 scenarios, graphs and profiles ready to explore.',
     tags: ['606 junctions', '3 pressure zones', '7 scenarios'],
