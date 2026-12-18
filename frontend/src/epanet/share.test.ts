@@ -22,8 +22,9 @@ const FROZEN = [
   },
   { hash: '#/epanet?ex=philly', example: 'philly' },
   { hash: '#/epanet?ex=drexel', example: 'drexel' },
+  { hash: '#/epanet?ex=downingtown', example: 'downingtown' },
 ]
-const FILE: Record<string, string> = { exton: 'Exton', philly: 'Philly', drexel: 'Drexel' }
+const FILE: Record<string, string> = { exton: 'Exton', philly: 'Philly', drexel: 'Drexel', downingtown: 'Downingtown' }
 
 describe('EPANET share links', () => {
   it('frozen links still open', async () => {
