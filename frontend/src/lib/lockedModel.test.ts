@@ -47,6 +47,13 @@ describe('locked model links', () => {
     expect(() => readPackage(new TextEncoder().encode('nope....').buffer as ArrayBuffer)).toThrow(LockedModelError)
   })
 
+  it('carries background layers in the header', () => {
+    const layers = [{ name: 'BMPs', file: 'gis/bmps.geojson', visible: true, style: { color: '#2a9d8f' } }, { name: 'Hillshade', web: { kind: 'xyz', url: 'https://x.test/{z}/{y}/{x}' }, visible: false }]
+    const p = readPackage(pack({ 'm.inp': '[TITLE]\n', 'gis/bmps.geojson': '{"type":"FeatureCollection","features":[]}' }, { layers }).buffer as ArrayBuffer)
+    expect(p.header.layers).toEqual(layers)
+    expect(JSON.parse(new TextDecoder().decode(p.files.get('gis/bmps.geojson'))).type).toBe('FeatureCollection')
+  })
+
   it('opens with the right username and password only', async () => {
     const salt = crypto.getRandomValues(new Uint8Array(16))
     const hex = [...salt].map((b) => b.toString(16).padStart(2, '0')).join('')

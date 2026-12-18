@@ -11,7 +11,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useViewerOpen } from '../hooks/useViewerOpen'
 import { setCompareTarget } from '../lib/compare'
 import { LockedModelError, lockedSite, unlockModel, type LockedHeader } from '../lib/lockedModel'
-import { getProject, makeCurrent, setResultTwoD, updateResult } from '../viewer/store'
+import { addGisVectorLayer, addGisWebLayer, getProject, makeCurrent, patchGisLayer, setResultTwoD, updateResult } from '../viewer/store'
 import { Button, useToast } from './ui'
 
 const field = 'field mt-1 w-full'
@@ -84,12 +84,28 @@ export function LockedModelOpener({ onOpen }: { onOpen: (path: string | null) =>
         shown ??= set.id
       }
       if (shown) await makeCurrent(shown)
+      // Background layers, bottom first. One that won't read is skipped; the model still opens.
+      let skipped = 0
+      if (h.layers?.length) setBusy('Adding map layers')
+      for (const g of h.layers ?? []) {
+        try {
+          if (g.web) await addGisWebLayer(g.name, g.web, { visible: g.visible ?? true, opacity: g.opacity })
+          else if (g.file && pkg.files.has(g.file)) {
+            const fc = JSON.parse(new TextDecoder().decode(pkg.files.get(g.file)!))
+            const layer = await addGisVectorLayer(g.name, fc, { visible: g.visible ?? true, style: g.style })
+            if (g.opacity != null) await patchGisLayer(layer.id, { opacity: g.opacity })
+          } else skipped++
+        } catch {
+          skipped++
+        }
+      }
       setCompareTarget(null, 'This browser')
       await qc.invalidateQueries()
       cache.current = {}
       setParam(null)
       setPassword('')
       toast({ title: h.title, description: h.subtitle ?? 'Private model, opened in this browser only.' })
+      if (skipped) toast({ title: `${skipped} map ${skipped === 1 ? 'layer' : 'layers'} couldn’t be read`, description: 'The model opened without them.', tone: 'danger' })
       navigate('/map', { replace: true })
     } catch (e) {
       setErr(e instanceof LockedModelError ? e.message : `Couldn’t open the model: ${(e as Error).message}`)

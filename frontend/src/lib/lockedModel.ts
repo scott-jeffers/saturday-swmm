@@ -8,9 +8,26 @@
  * The key comes from PBKDF2-SHA256 over "<username>\n<password>" and the salt, so the
  * page never holds anything readable until the right pair is typed, and nothing about the
  * model is in this repository or the link.
+ *
+ * The header may also list background GIS layers (`layers`): each is a GeoJSON file in the
+ * package (lon/lat, EPSG:4326) or a web service, added to the map's Layers panel in order,
+ * shown or hidden as the header says.
  */
 
+import type { GisLayerStyle, GisWebSource } from '../api/client'
+
 export type LockedRun = { rpt: string; out?: string; ss2d?: string; label: string }
+/** A background layer: a GeoJSON file in the package, or a web service. */
+export type LockedLayer = {
+  name: string
+  /** A GeoJSON file in the package (lon/lat). */
+  file?: string
+  web?: GisWebSource
+  /** Shown when the model opens (default true). */
+  visible?: boolean
+  opacity?: number
+  style?: GisLayerStyle
+}
 export type LockedHeader = {
   title: string
   subtitle?: string
@@ -20,6 +37,8 @@ export type LockedHeader = {
   ss2d?: string
   files: { name: string; size: number }[]
   runs: LockedRun[]
+  /** Background GIS layers, bottom first. */
+  layers?: LockedLayer[]
 }
 export type LockedPackage = { header: LockedHeader; files: Map<string, Uint8Array<ArrayBuffer>> }
 
