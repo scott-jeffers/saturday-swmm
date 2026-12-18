@@ -1,5 +1,5 @@
 /**
- * Statistics for the current run, as EPA SWMM 5's Statistics report and PCSWMM's frequency
+ * Statistics for the current run, as EPA SWMM 5's Statistics report and common frequency
  * tools do it: split any element's series into events, rank them with exceedance frequency and
  * return period, and show the duration curve. Plus a scatter of any two series with a fit.
  */

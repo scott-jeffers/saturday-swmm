@@ -2,7 +2,7 @@
 all [OPTIONS], and a pre-run model check.
 
 Section editing replaces a section's data rows and keeps its header
-comments, so files written by EPA SWMM or PCSWMM stay readable in those tools.
+comments, so files written by EPA SWMM or other SWMM tools stay readable in those tools.
 """
 
 from __future__ import annotations
@@ -378,7 +378,7 @@ def check_model() -> dict[str, Any]:
         if engine == "openswmm":
             add(
                 "error",
-                f"{len(surface)} subcatchment(s) drain to '*', PCSWMM's 2D surface. OpenSWMM 6 does not accept '*' "
+                f"{len(surface)} subcatchment(s) drain to '*', the 2D surface. OpenSWMM 6 does not accept '*' "
                 "outlets, even with a 2D mesh. Run with EPA SWMM 5.2 (Settings > Engine > Automatic), or point "
                 "these subcatchments at a node.",
                 "subcatchment",
@@ -387,7 +387,7 @@ def check_model() -> dict[str, Any]:
         elif engine == "pyswmm":
             add(
                 "warning",
-                f"{len(surface)} subcatchment(s) drain to '*', PCSWMM's 2D surface. EPA SWMM 5.2 sends that runoff "
+                f"{len(surface)} subcatchment(s) drain to '*', the 2D surface. EPA SWMM 5.2 sends that runoff "
                 "to a surface outfall, so it leaves the model instead of reaching the pipes.",
                 "subcatchment",
                 surface[0],

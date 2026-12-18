@@ -1,7 +1,7 @@
 /**
  * Read-only columns the Elements table adds to the model's inputs: values worked
  * out from them (rim elevation, conduit slope and cover) and the last run's
- * results from the report (maximum depth, peak flow, flooding…), as PCSWMM and
+ * results from the report (maximum depth, peak flow, flooding…), as desktop modelling tools and
  * the EPA SWMM report tables show them.
  */
 import type { Feature } from 'geojson'

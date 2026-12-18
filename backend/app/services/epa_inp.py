@@ -7,11 +7,11 @@ Handles these families of non-EPA content:
   ``[LID_LAYER_TREATMENT]`` and ``[LID_RICHARDS]`` are stripped, and ``NODE``
   designs are dropped from ``[LID_CONTROLS]``. The storage nodes stay as plain
   storage, which is what OpenSWMM's own SWMM 5 export does.
-* PCSWMM 2D conventions: a subcatchment outlet of ``*`` means "runoff goes
+* 1D-2D conventions: a subcatchment outlet of ``*`` means "runoff goes
   onto the 2D surface". EPA SWMM rejects it (ERROR 209), so those outlets are
   re-pointed at a single isolated dummy outfall (``SURFACE_OUTFALL_ID``).
 * Graphics-only sections (``[POLYGONS]``, ``[VERTICES]``, ``[TAGS]`` …) are
-  dropped — they can be hundreds of thousands of lines in PCSWMM exports and
+  dropped — they can be hundreds of thousands of lines in exports from some SWMM tools and
   the engine never reads them.
 
 """
@@ -53,7 +53,7 @@ _GRAPHICS_SECTIONS = frozenset(
     {"POLYGONS", "VERTICES", "SYMBOLS", "LABELS", "BACKDROP", "MAP", "TAGS"}
 )
 
-# PCSWMM tag on nodes connected to its 2D mesh.
+# Tag some 1D-2D tools put on nodes connected to its 2D mesh.
 CONNECT_2D_TAG = "connect2d"
 
 SURFACE_OUTFALL_ID = "EPA_SURFACE_OUTFALL"
@@ -107,7 +107,7 @@ def _is_data(line: str) -> bool:
 
 
 def read_connect2d_nodes(text: str) -> set[str]:
-    """Node IDs tagged ``Connect2D`` in a PCSWMM ``[TAGS]`` section."""
+    """Node IDs tagged ``Connect2D`` in a ``[TAGS]`` section."""
     out: set[str] = set()
     in_tags = False
     for line in text.splitlines():

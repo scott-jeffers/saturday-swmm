@@ -376,7 +376,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const phone = useIsPhone()
   const [bottomHeight, setBottomHeight] = useState(BOTTOM_DEFAULT_H)
   const [bottomCollapsed, setBottomCollapsed] = useState(false)
-  // Workspace views as document tabs along the top, like PCSWMM / ICM:
+  // Workspace views as document tabs along the top, like desktop modelling tools:
   // the map stays mounted underneath, so switching back is instant.
   // Profile and Graphs are full-page tabs in the top bar: /map?panel=profile.
   const [searchParams] = useSearchParams()

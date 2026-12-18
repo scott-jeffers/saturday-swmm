@@ -2,7 +2,7 @@
 
 Runs the project's INP with the EPA SWMM 5.2 engine bundled in PySWMM's
 ``swmm-toolkit``. Content EPA SWMM cannot parse (OpenSWMM ``[2D_*]`` sections,
-``[END]``, PCSWMM ``*`` outlets) is removed into a temporary copy written next
+``[END]``, ``*`` 2D surface outlets) is removed into a temporary copy written next
 to the original, so relative file paths (rain files, time series) resolve the
 same way. Results go to the project's normal ``.rpt`` / ``.out`` — the binary
 output is SWMM 5 format, which the OutputReader used for results reads as-is.
