@@ -7,6 +7,7 @@ import { IS_VIEWER } from './lib/mode'
 import { NewModelDialog } from './components/NewModelDialog'
 import { MapPage } from './pages/MapPage'
 import { ShareLinkOpener } from './components/ShareLinkOpener'
+import { LockedModelOpener } from './components/LockedModelOpener'
 import { EPANET_PATH } from './epanet/entry'
 
 // Secondary pages load on first visit so the app starts faster
@@ -134,6 +135,7 @@ function AppInner() {
       <NewModelDialog open={newModelOpen} onOpenChange={setNewModelOpen} onCreated={(p) => setActiveProject(p)} />
       <GitHubDialog onOpen={(path) => setActiveProject(path)} />
       {IS_VIEWER && <ShareLinkOpener onOpen={(path) => setActiveProject(path)} />}
+      {IS_VIEWER && <LockedModelOpener onOpen={(path) => setActiveProject(path)} />}
       <div className="relative h-full min-h-0">
         {/* Keep map mounted so camera / GL context survive tab switches */}
         {projectPath && (

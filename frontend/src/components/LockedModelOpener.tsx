@@ -1,0 +1,147 @@
+/**
+ * Opens a private model from a `#/?locked=…` link (see lib/lockedModel.ts): a sign-in
+ * screen covers the app, the typed username and password unlock the model in this
+ * browser, and it opens on the map like any other. Nothing is listed or indexed, and the
+ * username and password are never stored or sent anywhere.
+ */
+import { useQueryClient } from '@tanstack/react-query'
+import { Loader2, Lock } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { useViewerOpen } from '../hooks/useViewerOpen'
+import { setCompareTarget } from '../lib/compare'
+import { LockedModelError, lockedSite, unlockModel, type LockedHeader } from '../lib/lockedModel'
+import { getProject, makeCurrent, setResultTwoD, updateResult } from '../viewer/store'
+import { Button, useToast } from './ui'
+
+const field = 'field mt-1 w-full'
+const label = 'block text-[12px] font-medium text-fg-soft'
+
+/** The `locked=` value in an address's hash route, if any. */
+export function lockedParamOf(hash: string): string | null {
+  const q = hash.indexOf('?')
+  return q < 0 ? null : new URLSearchParams(hash.slice(q + 1)).get('locked')
+}
+
+const atStart = typeof window === 'undefined' ? null : lockedParamOf(window.location.hash)
+
+export function LockedModelOpener({ onOpen }: { onOpen: (path: string | null) => void }) {
+  const qc = useQueryClient()
+  const { toast } = useToast()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const openFiles = useViewerOpen(onOpen)
+  const fromRoute = new URLSearchParams(location.search).get('locked')
+  const [param, setParam] = useState<string | null>(atStart)
+  const [user, setUser] = useState('')
+  const [password, setPassword] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const cache = useRef<{ site?: string; lock?: { salt: string; iterations: number }; blob?: ArrayBuffer }>({})
+
+  useEffect(() => {
+    if (fromRoute) setParam(fromRoute)
+  }, [fromRoute])
+
+  const site = lockedSite(param)
+  useEffect(() => {
+    if (param && !site) {
+      toast({ title: 'Couldn’t read that private link', description: 'It may have been cut short when it was copied. Ask for the link again.', tone: 'danger' })
+      setParam(null)
+      navigate(getProject() ? '/map' : '/', { replace: true })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [param, site])
+  if (!param || !site) return null
+
+  const close = () => {
+    setParam(null)
+    setPassword('')
+    navigate(getProject() ? '/map' : '/', { replace: true })
+  }
+
+  const open = async () => {
+    if (!user || !password || busy) return
+    setErr(null)
+    if (cache.current.site !== site) cache.current = { site }
+    try {
+      setBusy('Downloading the encrypted model')
+      const pkg = await unlockModel(site, user.trim(), password, cache.current, (mb) => setBusy(`Downloading the encrypted model (${mb.toFixed(0)} MB)`))
+      setBusy('Opening the model')
+      const h: LockedHeader = pkg.header
+      const file = (name: string) => new File([pkg.files.get(name)!], name)
+      const first = [h.inp, ...h.runs.flatMap((r) => [r.rpt, r.out].filter((x): x is string => !!x)), ...(h.ss2d ? [h.ss2d] : [])]
+      const ok = await openFiles(first.map(file), h.crs, () => {})
+      const p = getProject()
+      if (!ok || !p) throw new LockedModelError('The model opened with errors. Ask for a new link.')
+      // Each run by its storm, with its own 2D results, the first one shown.
+      let shown: string | undefined
+      for (const r of h.runs) {
+        const set = p.results.find((x) => x.rptName === r.rpt)
+        if (!set) continue
+        await updateResult(set.id, { label: r.label, scenarioId: 'base', scenarioName: 'Base' })
+        if (r.ss2d && pkg.files.has(r.ss2d)) await setResultTwoD(set.id, file(r.ss2d))
+        shown ??= set.id
+      }
+      if (shown) await makeCurrent(shown)
+      setCompareTarget(null, 'This browser')
+      await qc.invalidateQueries()
+      cache.current = {}
+      setParam(null)
+      setPassword('')
+      toast({ title: h.title, description: h.subtitle ?? 'Private model, opened in this browser only.' })
+      navigate('/map', { replace: true })
+    } catch (e) {
+      setErr(e instanceof LockedModelError ? e.message : `Couldn’t open the model: ${(e as Error).message}`)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-[45] flex items-center justify-center bg-surface p-4" role="dialog" aria-modal="true" aria-labelledby="locked-title">
+      <form
+        className="w-full max-w-[360px]"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void open()
+        }}
+      >
+        <div className="mb-3 flex items-center gap-2">
+          <Lock className="h-4 w-4 text-accent" aria-hidden />
+          <h1 id="locked-title" className="m-0 text-[17px] font-semibold text-fg">Private model</h1>
+        </div>
+        <p className="m-0 mb-4 text-[13px] leading-snug text-muted">
+          Sign in to open it. The model is encrypted and opens in this browser only with the right username and password.
+        </p>
+        <label className={label}>
+          Username
+          <input className={field} autoComplete="username" spellCheck={false} value={user} onChange={(e) => setUser(e.target.value)} disabled={!!busy} autoFocus />
+        </label>
+        <label className={`${label} mt-3`}>
+          Password
+          <input className={field} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} disabled={!!busy} />
+        </label>
+        {err && (
+          <p className="m-0 mt-3 text-[12px] text-danger" role="alert">
+            {err}
+          </p>
+        )}
+        {busy && (
+          <p className="m-0 mt-3 flex items-center gap-2 text-[12px] text-muted" role="status" aria-live="polite">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+            {busy}
+          </p>
+        )}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="ghost" onClick={close} disabled={!!busy}>
+            Cancel
+          </Button>
+          <Button variant="primary" type="submit" disabled={!user || !password || !!busy}>
+            Open model
+          </Button>
+        </div>
+      </form>
+    </div>
+  )
+}
