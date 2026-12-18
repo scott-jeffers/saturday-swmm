@@ -84,9 +84,14 @@ import drexel from './examples/Drexel.inp?raw'
 import drexelShowcase from './examples/Drexel.showcase.json'
 import downingtown from './examples/Downingtown.inp?raw'
 import downingtownShowcase from './examples/Downingtown.showcase.json'
+import gwinnettShowcase from './examples/Gwinnett.showcase.json'
 
-/** `showcase`: a ready-made tour (scenarios, saved graphs and profiles, the opening view) that comes with the example the first time it opens. */
-const EXAMPLE_TEXT: Record<string, { name: string; text: string; showcase?: ShareExtras }> = {
+/**
+ * `showcase`: a ready-made tour (scenarios, saved graphs and profiles, the opening view) that comes with the example the first time it opens.
+ * `load`: a big example's text, fetched only when it is opened (in place of `text`).
+ */
+const EXAMPLE_TEXT: Record<string, { name: string; text?: string; load?: () => Promise<string>; showcase?: ShareExtras }> = {
+  gwinnett: { name: 'Gwinnett.inp', load: () => import('./examples/Gwinnett.inp?raw').then((m) => m.default), showcase: gwinnettShowcase as unknown as ShareExtras },
   philly: { name: 'Philly.inp', text: philly, showcase: phillyShowcase as unknown as ShareExtras },
   drexel: { name: 'Drexel.inp', text: drexel, showcase: drexelShowcase as unknown as ShareExtras },
   downingtown: { name: 'Downingtown.inp', text: downingtown, showcase: downingtownShowcase as unknown as ShareExtras },
@@ -96,6 +101,7 @@ const EXAMPLE_TEXT: Record<string, { name: string; text: string; showcase?: Shar
   net3: { name: 'Net3.inp', text: net3 },
 }
 const EXAMPLES = EPANET_EXAMPLES.map((e) => ({ ...e, ...EXAMPLE_TEXT[e.key] }))
+const exampleText = async (e: { text?: string; load?: () => Promise<string> }): Promise<string> => e.text ?? (await e.load!())
 
 /** `base`: the bounds when opened (a local plan stays centred there while editing); `example`: the example's key until it's edited. */
 type Loaded = { name: string; text: string; model: EpModel; base: [number, number, number, number] | null; example: string | null }
@@ -372,9 +378,10 @@ export default function EpanetPage() {
     const ex = picked ? EXAMPLES.find((e) => e.key === picked) : undefined
     if (ex) {
       void (async () => {
+        const text = await exampleText(ex)
         const x = await showcaseFor(ex, {})
-        if (x) await restoreShared(ex.name, ex.text, x)
-        await openModel(ex.name, ex.text, null, null, ex.key)
+        if (x) await restoreShared(ex.name, text, x)
+        await openModel(ex.name, text, null, null, ex.key)
         if (x) applyShared(x)
       })()
       return
@@ -388,11 +395,11 @@ export default function EpanetPage() {
           const e = EXAMPLES.find((x) => x.key === sh.example)
           const lx = await readShareExtras(search)
           const x = (e && (await showcaseFor(e, lx))) || lx
-          const text = e ? e.text : sh.inp
+          const text = e ? await exampleText(e) : sh.inp
           if (!text) return setNotice('This share link names an example this version doesn’t have.')
           const name = e ? e.name : nameFrom(text)
           await restoreShared(name, text, x)
-          if (e) await openModel(e.name, e.text, null, sh.crs, e.key)
+          if (e) await openModel(e.name, text, null, sh.crs, e.key)
           else await openModel(name, text, null, sh.crs)
           applyShared(x)
         })
@@ -1854,7 +1861,7 @@ export default function EpanetPage() {
       )}
 
       {!loaded ? (
-        <StartPanel over={over} onChoose={() => void chooseFiles()} onExample={(e) => void openModel(e.name, e.text, null, null, e.key)} onBuild={setBuilding} />
+        <StartPanel over={over} onChoose={() => void chooseFiles()} onExample={(e) => void exampleText(e).then((t) => openModel(e.name, t, null, null, e.key))} onBuild={setBuilding} />
       ) : (
         <main className="relative flex min-h-0 flex-1" style={{ '--inspector-inset': `${panelInset}px` } as React.CSSProperties}>
           {view === 'map' && layersOpen && (

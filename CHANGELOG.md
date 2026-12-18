@@ -5,6 +5,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**EPANET viewer: Gwinnett County example**
+- A county-sized example on the start page's EPANET tab, built from Gwinnett County's own public GIS: about 2,000 miles of real mains (every main 12 inches and up plus the 8 and 10 inch mains that close loops, with the county's size, material and install year; pipe IDs are county facility numbers), the Lanier (150 MGD) and Shoal Creek (75 MGD) plants on Lake Lanier, nine tanks at seven real sites with their listed capacities, and 80 MGD of demand spread over 291,341 county meter locations (size and premise type only). USGS 3DEP ground.
+- Assumed and labelled so: three pressure zone grades and their edges, a PRV wherever a main drops into a lower zone, tank heights, the pump-back stations at the Grayson, Rockbridge Road and Norcross ground tanks, pump curves and controls. Runs 3 days clean with chlorine.
+- Opens with its own tour: 7 scenarios (a 100 MGD summer day, a fire at Collins Hill High School, Shoal Creek down for 12 hours, the Lanier Mountain tanks out, a break on the 78 inch Lanier main, the Grayson pump station off), 5 graphs, 2 profiles and the county's PRV and facility points as layers. Share link `#/epanet?ex=gwinnett`.
+- At about 3 MB it loads only when its card is opened. Built by `scripts/build_gwinnett_epanet_example.py` and `scripts/build_gwinnett_showcase.ts`.
+
 **EPANET viewer: hideable Scenarios panel, and the showcases explain themselves**
 - The Scenarios panel has a close button and the same pin as the inspector. Closed, the map gets its full width back; the scenario button at the top brings it back. Comparing no longer forces it open.
 - The Downingtown, Philadelphia and Drexel showcases open with an "About this model" card: what the place is, what in the model is real public data and what is guessed. It folds away and stays folded.

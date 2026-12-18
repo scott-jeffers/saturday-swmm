@@ -37,6 +37,11 @@ export async function epanetFilesIn(files: File[]): Promise<File[] | null> {
 export type EpanetExampleCard = { key: string; thumb: string; title: string; place: string; size: string; about: string; tags: string[]; real: boolean }
 export const EPANET_EXAMPLES: EpanetExampleCard[] = [
   {
+    key: 'gwinnett', thumb: 'epanet-gwinnett', title: 'Gwinnett County water system', place: 'Gwinnett County, Georgia', size: 'About 3 MB', real: true,
+    about: 'A whole county from its own public GIS: 2,000 miles of real mains with the county’s sizes, materials and years, the Lanier and Shoal Creek plants on Lake Lanier, nine tanks at seven real sites, and 80 MGD of demand from 291,000 meter locations. Zone grades, PRVs, pumps and controls are a best guess. Opens with 7 scenarios: a summer day, a school fire, a plant outage, a 78 inch main break and more.',
+    tags: ['9,900 junctions', '2 plants, 9 tanks', '7 scenarios'],
+  },
+  {
     key: 'downingtown', thumb: 'epanet-downingtown', title: 'Downingtown water system', place: 'Downingtown, Chester County, Pennsylvania', size: 'Under 1 MB', real: true,
     about: 'As close to the real Downingtown Municipal Water Authority system as public data allows: its PA DEP service area, all 228 of its fire hydrants on the county map as junctions, parcels and addresses for demand scaled to the 1.6 MGD it reports, lidar ground, the plant on Water Plant Way and the Norwood Road and Boot Road tanks. Pipe sizes and pumps are a best guess. Opens with 7 scenarios: fire flow, a plant outage, tank painting, a main break and more.',
     tags: ['717 junctions', '228 real hydrants', '7 scenarios'],
