@@ -5,7 +5,7 @@
 
 import { openNewModel } from '../lib/newModel'
 import { useQueryClient } from '@tanstack/react-query'
-import { Plus, FileText, FolderOpen, LibraryBig, Upload, X, GitPullRequest } from 'lucide-react'
+import { Plus, FileText, FolderOpen, LibraryBig, Lock, Upload, X, GitPullRequest } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
 import { cn } from '../lib/cn'
 import { getPref, setPref } from '../lib/prefs'
@@ -300,7 +300,15 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
         {project && (
           <section className="mt-8 rounded-xl border border-border bg-elevated/60 p-4" aria-label="Open files">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="m-0 text-sm font-semibold text-fg">{project.inpName}</h2>
+              {project.locked ? (
+                <h2 className="m-0 flex min-w-0 items-center gap-2 text-sm font-semibold text-fg">
+                  <Lock className="h-4 w-4 shrink-0 text-accent" aria-hidden />
+                  <span className="truncate">{project.locked.title}</span>
+                  <span className="shrink-0 rounded bg-accent/15 px-1.5 text-[10px] font-medium text-accent-soft">Private · encrypted</span>
+                </h2>
+              ) : (
+                <h2 className="m-0 text-sm font-semibold text-fg">{project.inpName}</h2>
+              )}
               <div className="flex gap-2">
                 <Button
                   size="sm"
@@ -327,6 +335,16 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
                 </Button>
               </div>
             </div>
+            {project.locked && (
+              <div className="mb-3 rounded-lg border border-accent/30 bg-accent/[0.06] px-3 py-2 text-[12px] leading-relaxed text-fg-soft">
+                <p className="m-0">
+                  This model came from a private link. It was sent to this browser encrypted (AES-256) and unlocked here with the username and password you typed. Saturday-SWMM never receives the model, the results or the password, and nothing is uploaded.
+                </p>
+                <p className="m-0 mt-1 text-muted">
+                  It stays saved in this browser only, so you can come back to it. Close removes it from this browser; open the link again to get it back.
+                </p>
+              </div>
+            )}
             {project.results.length === 0 ? (
               <p className="m-0 text-xs text-muted">No results yet. Drop the .rpt and .out from a run to add them.</p>
             ) : (

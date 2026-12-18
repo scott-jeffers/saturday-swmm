@@ -11,7 +11,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useViewerOpen } from '../hooks/useViewerOpen'
 import { setCompareTarget } from '../lib/compare'
 import { LockedModelError, lockedSite, unlockModel, type LockedHeader } from '../lib/lockedModel'
-import { addGisVectorLayer, addGisWebLayer, getProject, makeCurrent, patchGisLayer, setResultTwoD, updateResult } from '../viewer/store'
+import { addGisVectorLayer, addGisWebLayer, getProject, makeCurrent, patchGisLayer, setProjectLocked, setResultTwoD, updateResult } from '../viewer/store'
 import { Button, useToast } from './ui'
 
 const field = 'field mt-1 w-full'
@@ -84,6 +84,7 @@ export function LockedModelOpener({ onOpen }: { onOpen: (path: string | null) =>
         shown ??= set.id
       }
       if (shown) await makeCurrent(shown)
+      await setProjectLocked({ title: h.title, subtitle: h.subtitle, site })
       // Background layers, bottom first. One that won't read is skipped; the model still opens.
       let skipped = 0
       if (h.layers?.length) setBusy('Adding map layers')
