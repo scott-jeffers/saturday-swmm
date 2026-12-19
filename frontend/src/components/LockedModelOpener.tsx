@@ -9,6 +9,7 @@ import { Loader2, Lock } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useViewerOpen } from '../hooks/useViewerOpen'
+import { setPref } from '../lib/prefs'
 import { setCompareTarget } from '../lib/compare'
 import { LockedModelError, lockedSite, unlockModel, type LockedHeader } from '../lib/lockedModel'
 import { addGisVectorLayer, addGisWebLayer, getProject, makeCurrent, patchGisLayer, setProjectFiles, setProjectLocked, setResultTwoD, setStormLocally, updateResult } from '../viewer/store'
@@ -117,6 +118,8 @@ export function LockedModelOpener({ onOpen }: { onOpen: (path: string | null) =>
           skipped++
         }
       }
+      // The basemap the package asks for, taken by the map when it opens this model.
+      if (h.basemap) setPref('map-open-basemap', h.basemap)
       setCompareTarget(null, 'This browser')
       await qc.invalidateQueries()
       cache.current = {}

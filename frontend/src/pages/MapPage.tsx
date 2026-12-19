@@ -791,6 +791,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const crsOk = Boolean(project.data && !crsUnconfirmed && project.data.crs)
   const show3DBuildings = usePref(`map-buildings:${viewKey}`, crsOk ? '1' : '0') === '1'
   const show3DBridges = usePref(`map-bridges:${viewKey}`, '0') === '1'
+  const openBasemap = usePref('map-open-basemap', '')
   useEffect(() => {
     if (!viewKey) return
     if (getPref('map-fresh-model') === '1') {
@@ -799,11 +800,17 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       setPref(`basemap:${viewKey}`, 'projected')
       setPref(`map-buildings:${viewKey}`, '0')
     }
+    // A locked model's package can name the basemap it opens on (Topo for a presentation).
+    const asked = openBasemap as BasemapMode
+    if (asked && crsOk && BASEMAPS.has(asked)) {
+      setPref('map-open-basemap', '')
+      setPref(`basemap:${viewKey}`, asked)
+    }
     // A model with no chosen coordinate system would land somewhere random on a world basemap.
     if (crsUnconfirmed) return setBasemapState('projected')
     const saved = getPref(`basemap:${viewKey}`) as BasemapMode
     setBasemapState(saved || (crsOk ? 'osm' : 'projected'))
-  }, [viewKey, crsUnconfirmed, crsOk])
+  }, [viewKey, crsUnconfirmed, crsOk, openBasemap])
 
   useEffect(() => {
     setCrsPromptDismissed(false)
