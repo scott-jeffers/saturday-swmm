@@ -42,6 +42,8 @@ export type LockedHeader = {
   runs: LockedRun[]
   /** Background GIS layers, bottom first. */
   layers?: LockedLayer[]
+  /** The basemap the model opens on (e.g. 'topo'); the viewer's usual choice when absent. */
+  basemap?: string
 }
 export type LockedPackage = { header: LockedHeader; files: Map<string, Uint8Array<ArrayBuffer>> }
 
