@@ -339,6 +339,17 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [showOutfalls, setShowOutfalls] = useState(true)
   const [showStorage, setShowStorage] = useState(true)
   const [show2dMesh, setShow2dMesh] = useState(true)
+  // A locked (shared) model opens on its flood results: the mesh outline starts off.
+  const lockedOpen = useRef(false)
+  useEffect(() => {
+    if (!IS_VIEWER || lockedOpen.current) return
+    void import('../viewer/store').then(({ getProject }) => {
+      if (getProject()?.locked && !lockedOpen.current) {
+        lockedOpen.current = true
+        setShow2dMesh(false)
+      }
+    })
+  })
   const [show2dDepth, setShow2dDepth] = useState(true)
   // What the 2D colours show: flood depth, or groundwater when the run has an aquifer under the mesh.
   const [twodVariablePick, setTwodVariablePick] = useState<SurfaceVariable>('depth')
