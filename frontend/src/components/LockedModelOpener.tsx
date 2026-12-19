@@ -107,10 +107,10 @@ export function LockedModelOpener({ onOpen }: { onOpen: (path: string | null) =>
       if (h.layers?.length) setBusy('Adding map layers')
       for (const g of h.layers ?? []) {
         try {
-          if (g.web) await addGisWebLayer(g.name, g.web, { visible: g.visible ?? true, opacity: g.opacity })
+          if (g.web) await addGisWebLayer(g.name, g.web, { visible: g.visible ?? true, opacity: g.opacity, group: g.group })
           else if (g.file && pkg.files.has(g.file)) {
             const fc = JSON.parse(new TextDecoder().decode(pkg.files.get(g.file)!))
-            const layer = await addGisVectorLayer(g.name, fc, { visible: g.visible ?? true, style: g.style })
+            const layer = await addGisVectorLayer(g.name, fc, { visible: g.visible ?? true, style: g.style, group: g.group })
             if (g.opacity != null) await patchGisLayer(layer.id, { opacity: g.opacity })
           } else skipped++
         } catch {

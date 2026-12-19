@@ -28,6 +28,8 @@ export type LockedLayer = {
   visible?: boolean
   opacity?: number
   style?: GisLayerStyle
+  /** The Layers panel group it sits in (one checkbox turns the group on or off). */
+  group?: string
 }
 export type LockedHeader = {
   title: string

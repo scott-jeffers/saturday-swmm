@@ -927,6 +927,8 @@ export interface GisLayer {
   preview_url?: string | null
   style?: GisLayerStyle | null
   web?: GisWebSource | null
+  /** Shown under this group in the Layers panel, which can turn the whole group on or off. */
+  group?: string | null
   fields?: string[]
   /** Browser viewer: the layer's features (no server to fetch them from). */
   data?: FeatureCollection

@@ -337,7 +337,7 @@ const nextZ = () => Math.max(-1, ...(project?.gisLayers ?? []).map((l) => l.z_or
 const gisId = (prefix: string, name: string) =>
   `${prefix}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'layer'}-${Math.random().toString(36).slice(2, 7)}`
 
-export async function addGisVectorLayer(name: string, fc: FeatureCollection, opts: { visible?: boolean; style?: GisLayerStyle; warning?: string } = {}) {
+export async function addGisVectorLayer(name: string, fc: FeatureCollection, opts: { visible?: boolean; style?: GisLayerStyle; warning?: string; group?: string } = {}) {
   if (!project) throw new ViewerFileError('Open a model first')
   const features = fc.features.filter((f) => f.geometry)
   if (!features.length) throw new ViewerFileError(`${name}: no features with a location`)
@@ -357,6 +357,7 @@ export async function addGisVectorLayer(name: string, fc: FeatureCollection, opt
     fields: fieldNames(data),
     style: opts.style ?? null,
     warning: opts.warning ?? null,
+    ...(opts.group ? { group: opts.group } : {}),
     data,
   }
   project.gisLayers = [...(project.gisLayers ?? []), layer]
@@ -365,7 +366,7 @@ export async function addGisVectorLayer(name: string, fc: FeatureCollection, opt
   return layer
 }
 
-export async function addGisWebLayer(name: string, web: GisWebSource, opts: { visible?: boolean; opacity?: number } = {}) {
+export async function addGisWebLayer(name: string, web: GisWebSource, opts: { visible?: boolean; opacity?: number; group?: string } = {}) {
   if (!project) throw new ViewerFileError('Open a model first')
   if (!/^https?:\/\//i.test(web.url.trim())) throw new ViewerFileError('The address must start with http:// or https://')
   const layer: GisLayer = {
@@ -377,6 +378,7 @@ export async function addGisWebLayer(name: string, web: GisWebSource, opts: { vi
     opacity: opts.opacity ?? 0.8,
     z_order: nextZ(),
     web: { ...web, url: web.url.trim() },
+    ...(opts.group ? { group: opts.group } : {}),
   }
   project.gisLayers = [...(project.gisLayers ?? []), layer]
   await save()

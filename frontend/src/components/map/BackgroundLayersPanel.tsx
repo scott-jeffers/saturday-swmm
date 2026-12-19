@@ -196,6 +196,7 @@ export function BackgroundLayersPanel({
   }
 
   const list = [...(layers.data?.layers ?? [])].sort((a, b) => b.z_order - a.z_order) // top of the list = drawn on top
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set())
   const move = (layer: GisLayer, dir: 1 | -1) => {
     const i = list.findIndex((l) => l.id === layer.id)
     const other = list[i - dir]
@@ -204,81 +205,7 @@ export function BackgroundLayersPanel({
     patch.mutate({ id: other.id, z_order: layer.z_order })
   }
 
-  return (
-    <div className={cn(tree ? 'flex flex-col gap-0.5' : 'space-y-2', !bare && !tree && 'border-t border-border pt-3')}>
-      <div className={cn('relative flex items-center gap-2', tree ? 'order-last' : 'justify-between')}>
-        {!tree && (
-          <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-fg-soft">
-            <Globe className="h-3.5 w-3.5 text-muted" />
-            {bare ? 'Background layers' : 'GIS layers'}
-          </span>
-        )}
-        {tree ? (
-          <button
-            ref={addBtn}
-            type="button"
-            disabled={ingest.isPending || Boolean(busy)}
-            onClick={() => setAddOpen((o) => !o)}
-            aria-expanded={addOpen}
-            className="inline-flex h-7 items-center gap-1.5 rounded-md px-1 text-[12px] text-accent-soft hover:bg-fg/[0.05] disabled:opacity-50"
-          >
-            <Plus className="h-3.5 w-3.5" /> Add a layer…
-          </button>
-        ) : (
-          <Button ref={addBtn} size="sm" variant="outline" disabled={ingest.isPending || Boolean(busy)} onClick={() => setAddOpen((o) => !o)} aria-expanded={addOpen}>
-            <Plus className="h-3.5 w-3.5" /> Add
-          </Button>
-        )}
-        {addOpen ? (
-          <PopoverMenu anchor={addBtn} align={tree ? 'start' : 'end'} onClose={() => setAddOpen(false)}>
-            <MenuItem
-              icon={<Upload className="h-3.5 w-3.5" />}
-              label="File…"
-              hint={IS_VIEWER ? 'GeoJSON, zipped shapefile, KML/KMZ, GPX, CAD (DXF)' : 'Shapefile, GeoPackage, GeoJSON, KML, CAD (DXF), GPX, MapInfo…'}
-              onClick={() => (IS_VIEWER ? (setAddOpen(false), fileInput.current?.click()) : void pickDesktop('vector'))}
-            />
-            <MenuItem
-              icon={<Globe className="h-3.5 w-3.5" />}
-              label="Web layer…"
-              hint="Tiles, WMS or ArcGIS service"
-              onClick={() => {
-                setAddOpen(false)
-                setWebOpen(true)
-              }}
-            />
-            <MenuItem
-              icon={<Mountain className="h-3.5 w-3.5" />}
-              label="DEM…"
-              hint="GeoTIFF elevation"
-              onClick={() => (IS_VIEWER ? (setAddOpen(false), demUpload.pick()) : void pickDesktop('dem'))}
-            />
-            {extra ? <div onClick={() => setAddOpen(false)}>{extra}</div> : null}
-          </PopoverMenu>
-        ) : null}
-        {IS_VIEWER ? demUpload.element : null}
-        <input
-          ref={fileInput}
-          type="file"
-          multiple
-          accept=".geojson,.json,.zip,.kml,.kmz,.gpx,.dxf"
-          className="hidden"
-          onChange={(e) => {
-            const files = [...(e.target.files ?? [])]
-            e.target.value = ''
-            if (files.length) void readBrowserFiles(files)
-          }}
-        />
-      </div>
-      {ingest.isPending || busy ? <p className="text-[11px] text-muted">{busy ?? 'Importing and reprojecting…'}</p> : null}
-      {layers.isError ? <p className="text-[11px] text-danger">{(layers.error as Error).message}</p> : null}
-      {list.length === 0 && !layers.isLoading && !tree ? (
-        <p className="text-[11px] leading-relaxed text-muted">
-          Add parcels, buildings, inlets or aerial imagery behind the model, from a file or a web map service. Click a feature on the map to see its attributes.
-        </p>
-      ) : null}
-
-      <ul className={cn('m-0 list-none p-0', tree ? 'space-y-0.5' : 'space-y-1')}>
-        {list.map((layer, i) => {
+  const renderLayer = (layer: GisLayer, i: number) => {
           const src = layer.source_crs?.trim() || null
           const color = layerColor(layer)
           const open = editing === layer.id
@@ -408,7 +335,109 @@ export function BackgroundLayersPanel({
               ) : null}
             </li>
           )
-        })}
+  }
+
+  // Layers that name a group sit under one row that shows or hides them all, in the
+  // order the group first appears; ungrouped layers stay where they are.
+  const sections: { group: string | null; items: { layer: GisLayer; i: number }[] }[] = []
+  list.forEach((layer, i) => {
+    const g = layer.group?.trim() || null
+    const sec = g === null ? null : sections.find((x) => x.group === g)
+    if (sec) sec.items.push({ layer, i })
+    else sections.push({ group: g, items: [{ layer, i }] })
+  })
+
+  return (
+    <div className={cn(tree ? 'flex flex-col gap-0.5' : 'space-y-2', !bare && !tree && 'border-t border-border pt-3')}>
+      <div className={cn('relative flex items-center gap-2', tree ? 'order-last' : 'justify-between')}>
+        {!tree && (
+          <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-fg-soft">
+            <Globe className="h-3.5 w-3.5 text-muted" />
+            {bare ? 'Background layers' : 'GIS layers'}
+          </span>
+        )}
+        {tree ? (
+          <button
+            ref={addBtn}
+            type="button"
+            disabled={ingest.isPending || Boolean(busy)}
+            onClick={() => setAddOpen((o) => !o)}
+            aria-expanded={addOpen}
+            className="inline-flex h-7 items-center gap-1.5 rounded-md px-1 text-[12px] text-accent-soft hover:bg-fg/[0.05] disabled:opacity-50"
+          >
+            <Plus className="h-3.5 w-3.5" /> Add a layer…
+          </button>
+        ) : (
+          <Button ref={addBtn} size="sm" variant="outline" disabled={ingest.isPending || Boolean(busy)} onClick={() => setAddOpen((o) => !o)} aria-expanded={addOpen}>
+            <Plus className="h-3.5 w-3.5" /> Add
+          </Button>
+        )}
+        {addOpen ? (
+          <PopoverMenu anchor={addBtn} align={tree ? 'start' : 'end'} onClose={() => setAddOpen(false)}>
+            <MenuItem
+              icon={<Upload className="h-3.5 w-3.5" />}
+              label="File…"
+              hint={IS_VIEWER ? 'GeoJSON, zipped shapefile, KML/KMZ, GPX, CAD (DXF)' : 'Shapefile, GeoPackage, GeoJSON, KML, CAD (DXF), GPX, MapInfo…'}
+              onClick={() => (IS_VIEWER ? (setAddOpen(false), fileInput.current?.click()) : void pickDesktop('vector'))}
+            />
+            <MenuItem
+              icon={<Globe className="h-3.5 w-3.5" />}
+              label="Web layer…"
+              hint="Tiles, WMS or ArcGIS service"
+              onClick={() => {
+                setAddOpen(false)
+                setWebOpen(true)
+              }}
+            />
+            <MenuItem
+              icon={<Mountain className="h-3.5 w-3.5" />}
+              label="DEM…"
+              hint="GeoTIFF elevation"
+              onClick={() => (IS_VIEWER ? (setAddOpen(false), demUpload.pick()) : void pickDesktop('dem'))}
+            />
+            {extra ? <div onClick={() => setAddOpen(false)}>{extra}</div> : null}
+          </PopoverMenu>
+        ) : null}
+        {IS_VIEWER ? demUpload.element : null}
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          accept=".geojson,.json,.zip,.kml,.kmz,.gpx,.dxf"
+          className="hidden"
+          onChange={(e) => {
+            const files = [...(e.target.files ?? [])]
+            e.target.value = ''
+            if (files.length) void readBrowserFiles(files)
+          }}
+        />
+      </div>
+      {ingest.isPending || busy ? <p className="text-[11px] text-muted">{busy ?? 'Importing and reprojecting…'}</p> : null}
+      {layers.isError ? <p className="text-[11px] text-danger">{(layers.error as Error).message}</p> : null}
+      {list.length === 0 && !layers.isLoading && !tree ? (
+        <p className="text-[11px] leading-relaxed text-muted">
+          Add parcels, buildings, inlets or aerial imagery behind the model, from a file or a web map service. Click a feature on the map to see its attributes.
+        </p>
+      ) : null}
+
+      <ul className={cn('m-0 list-none p-0', tree ? 'space-y-0.5' : 'space-y-1')}>
+        {sections.map((sec) =>
+          sec.group === null ? (
+            sec.items.map(({ layer, i }) => renderLayer(layer, i))
+          ) : (
+            <LayerGroupRow
+              key={`group:${sec.group}`}
+              name={sec.group}
+              tree={Boolean(tree)}
+              layers={sec.items.map((x) => x.layer)}
+              open={openGroups.has(sec.group)}
+              onOpen={(o) => setOpenGroups((prev) => { const n = new Set(prev); if (o) n.add(sec.group!); else n.delete(sec.group!); return n })}
+              onShow={(on) => { for (const { layer } of sec.items) if (layer.visible !== on) patch.mutate({ id: layer.id, visible: on }) }}
+            >
+              {sec.items.map(({ layer, i }) => renderLayer(layer, i))}
+            </LayerGroupRow>
+          ),
+        )}
       </ul>
       {menu && <MapContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       {toModel ? <AddLayerToModelDialog layer={toModel} open onOpenChange={(v) => !v && setToModel(null)} /> : null}
@@ -445,6 +474,38 @@ export function BackgroundLayersPanel({
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+/** A named group of background layers: one checkbox for all of them (half-ticked when some
+ *  are shown) and a chevron that opens the group to show each layer. */
+function LayerGroupRow({ name, tree, layers, open, onOpen, onShow, children }: { name: string; tree: boolean; layers: GisLayer[]; open: boolean; onOpen: (open: boolean) => void; onShow: (on: boolean) => void; children: React.ReactNode }) {
+  const shown = layers.filter((l) => l.visible).length
+  const all = shown === layers.length
+  const box = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (box.current) box.current.indeterminate = shown > 0 && !all
+  }, [shown, all])
+  return (
+    <li className="rounded-md" data-layer-group={name}>
+      <div className={cn('flex items-center gap-2 rounded-md pr-1 hover:bg-fg/[0.05]', tree ? 'h-7' : 'py-1')}>
+        <input
+          ref={box}
+          type="checkbox"
+          checked={all}
+          onChange={() => onShow(!all)}
+          aria-label={`Show all of ${name}`}
+          aria-checked={shown > 0 && !all ? 'mixed' : all}
+          className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+        />
+        <button type="button" className="flex min-w-0 flex-1 items-center gap-1.5 text-left" aria-expanded={open} onClick={() => onOpen(!open)}>
+          <span className={cn('min-w-0 flex-1 truncate text-[12.5px] font-medium', shown ? 'text-fg' : 'text-muted')}>{name}</span>
+          <span className="shrink-0 text-[11px] tabular-nums text-muted">{shown ? `${shown} of ${layers.length}` : layers.length}</span>
+          <ChevronDown className={cn('h-3.5 w-3.5 shrink-0 text-muted transition-transform', !open && '-rotate-90')} aria-hidden />
+        </button>
+      </div>
+      {open && <ul className={cn('m-0 list-none border-l border-border p-0 pl-2', tree ? 'ml-1.5 space-y-0.5' : 'ml-2 space-y-1')}>{children}</ul>}
+    </li>
   )
 }
 
