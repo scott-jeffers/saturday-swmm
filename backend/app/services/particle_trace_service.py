@@ -33,6 +33,7 @@ from app.services.particle_tracer import (
     Release,
     TraceResult,
     TraceSettings,
+    CellSplit,
     TracerMesh,
     run_trace,
 )
@@ -94,20 +95,18 @@ class ParticleTraceService:
         if self._mesh and self._mesh.path == h5_path and abs(self._mesh.mtime - mtime) < 1e-9:
             return self._mesh.mesh
         nodes = np.asarray(handle["Mesh2_face_nodes"][:])
-        if nodes.ndim != 2 or nodes.shape[1] != 3:
-            raise HTTPException(
-                status_code=400,
-                detail="Spill tracking works on triangle meshes; this mesh has other cells.",
-            )
+        nv = np.asarray(handle["Mesh2_face_nv"][:]) if "Mesh2_face_nv" in handle else None
         xy = np.stack(
             [np.asarray(handle["Mesh2_node_x"][:]), np.asarray(handle["Mesh2_node_y"][:])], axis=1
         )
         try:
-            mesh = TracerMesh(xy, nodes)
+            split = CellSplit(nodes, nv, xy)
+            mesh = TracerMesh(xy, split.tri)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=f"Can't track particles on this mesh: {exc}")
+        mesh.split = split
         if "Mesh2_face_mannings_n" in handle:
-            mesh.manning_n = np.asarray(handle["Mesh2_face_mannings_n"][:], dtype=np.float64)
+            mesh.manning_n = split.per_cell(np.asarray(handle["Mesh2_face_mannings_n"][:], dtype=np.float64))
         self._mesh = _MeshCache(h5_path, mtime, mesh)
         return mesh
 
@@ -190,12 +189,15 @@ class ParticleTraceService:
             active = np.zeros(cflux.shape[1], dtype=bool)
             for k0 in range(0, cflux.shape[0], 32):
                 active |= np.any(np.asarray(cflux[k0 : k0 + 32]) != 0, axis=0)
-            cells = np.flatnonzero(active)
+            # Results are per cell; the tracer's triangles are the cells with quads halved.
+            cell_of = mesh.split.cell_of if getattr(mesh, "split", None) is not None else np.arange(mesh.triangle_count)
+            cells = np.flatnonzero(active[cell_of])
             cell_nodes: dict[int, list[int]] = {}
             for c in cells.tolist():
                 cand: list[int] = []
-                if c in cell_node and cell_node[c] in nindex:
-                    cand.append(nindex[cell_node[c]])
+                cc = int(cell_of[c])
+                if cc in cell_node and cell_node[cc] in nindex:
+                    cand.append(nindex[cell_node[cc]])
                 for v in mesh.tri[c].tolist():
                     nid = vertex_node.get(int(v))
                     if nid in nindex and nindex[nid] not in cand:
@@ -323,19 +325,20 @@ class ParticleTraceService:
             depth = handle["Mesh2_face_depth"]
             flux = handle["Mesh2_edge_flux"]
             coupling = handle["Mesh2_face_coupling_flux"] if "Mesh2_face_coupling_flux" in handle else None
-            if flux.shape[-1] != 3:
-                raise HTTPException(status_code=400, detail="Spill tracking works on triangle meshes.")
+            split: CellSplit = mesh.split
+            if flux.shape[-1] < 3 or (split.quads and flux.shape[-1] < 4):
+                raise HTTPException(status_code=400, detail="This run's edge flows don't match its cells.")
 
             pipes, pipes_reason = self._pipes(handle, mesh, m_per, inp_path, out_path, len(raw_t))
 
             def frame(k: int):
-                c = np.asarray(coupling[k], dtype=np.float64) if coupling is not None else None
+                c = split.per_cell(np.asarray(coupling[k], dtype=np.float64)) if coupling is not None else None
                 more = pipes.extra(k) if pipes is not None and pipes.extra is not None else None
                 if c is not None and more is not None:
                     c = c + more
                 return (
-                    np.asarray(depth[k], dtype=np.float64),
-                    np.asarray(flux[k], dtype=np.float64),
+                    split.per_cell(np.asarray(depth[k], dtype=np.float64)),
+                    split.flux(np.asarray(flux[k], dtype=np.float64)),
                     c,
                 )
             release_node: Optional[int] = None
