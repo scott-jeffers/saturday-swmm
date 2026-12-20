@@ -104,6 +104,10 @@ def pack_ss2d(c: Any, crs: Optional[str]) -> tuple[bytes, dict[str, Any], np.nda
         "peak_depth_max": float(np.nan_to_num(env).max()),
         "source": Path(tinfo["mesh_file"]).name if tinfo.get("mesh_file") else None,
     }
+    quads = int((mesh.get("counts") or {}).get("quads") or 0)
+    if quads:
+        # River channel cells: each drawn as two triangles after the triangle cells.
+        header["quad_count"] = quads
     if extra:
         header["extra"] = [{"id": v["id"], "label": v.get("label") or v["id"], "unit": v.get("unit") or ""} for v in extra]
     hb = json.dumps(header, separators=(",", ":")).encode()

@@ -2996,6 +2996,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
           ) : selectedTriangleIndex != null ? (
             <TriangleInspector
               triangleIndex={selectedTriangleIndex}
+              cellIndex={faceInfoQ.data?.cell_index}
+              cellKind={faceInfoQ.data?.cell_kind}
               manningsN={faceInfoQ.data?.mannings_n}
               zMin={faceInfoQ.data?.z_min}
               zMax={faceInfoQ.data?.z_max}

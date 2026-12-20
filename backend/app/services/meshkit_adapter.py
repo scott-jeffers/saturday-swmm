@@ -98,6 +98,11 @@ class MeshJob:
     max_cells: int = 20_000_000
     smoothing_passes: int = 2
     coarsen_passes: int = 2
+    #: Four-sided areas filled with quadrilaterals (river channels): rows of
+    #: ``{"ring", "corners", "h_along", "h_across", "along_angle"}``. Rings may share whole
+    #: edges with one another but must not overlap, and no break line or fixed point may
+    #: enter them. Any entry switches MeshKit to mixed cells.
+    quad_regions: Sequence[dict[str, Any]] = ()
 
 
 @dataclass
@@ -108,6 +113,8 @@ class MeshOutput:
     report: dict[str, Any]
     warnings: list[str] = field(default_factory=list)
     meshkit_version: str = ""
+    #: int64 (Q, 4), counter-clockwise; empty unless the job had ``quad_regions``.
+    quads: Any = None
 
 
 def _meshkit():
@@ -165,7 +172,7 @@ def to_request(job: MeshJob) -> dict[str, Any]:
     max_size = float(job.max_size)
     min_size = float(min(job.min_size, max_size))
     options: dict[str, Any] = {
-        "cells": "triangles",
+        "cells": "mixed" if job.quad_regions else "triangles",
         "maximum_size": max_size,
         "minimum_target": min_size,
         # Never refuse a mesh for a sharp ditch the smallest cell can't resolve: report it instead.
@@ -204,6 +211,19 @@ def to_request(job: MeshJob) -> dict[str, Any]:
                 if len(_open_ring(ring)) >= 3
             ],
         }
+    if job.quad_regions:
+        request["quad_regions"] = [
+            {
+                "ring": np.asarray(_open_ring(q["ring"]), dtype="float64").reshape(-1, 2),
+                "cells": "required_quads",
+                "corners": [int(c) for c in q["corners"]],
+                "h_along": float(q["h_along"]),
+                "h_across": float(q["h_across"]),
+                "along_angle_degrees": float(q.get("along_angle", 0.0)),
+                "tag": str(q.get("tag", "channel")),
+            }
+            for q in job.quad_regions
+        ]
     request["_fixed_start"] = fixed_start  # stripped in run()
     return request
 
@@ -246,9 +266,10 @@ def run(job: MeshJob) -> MeshOutput:
     verts = np.array(result.vertices, dtype="float64", copy=True).reshape(-1, 3)
     cells = np.array(result.cells, dtype="int64", copy=True).reshape(-1, 4)
     types = np.array(result.cell_types, dtype="uint8", copy=True).reshape(-1)
-    if (types != 3).any():  # pragma: no cover - we only ask for triangles
-        raise MeshKitError("MeshKit returned quadrilaterals; Saturday-SWMM meshes are triangles only.")
-    tris = cells[:, :3]
+    if (types == 4).any() and not job.quad_regions:  # pragma: no cover - only channels ask for quads
+        raise MeshKitError("MeshKit returned quadrilaterals for a triangle mesh.")
+    tris = cells[types == 3, :3]
+    quads = cells[types == 4, :4]
 
     mapping = np.array(result.input_mapping, dtype="int64", copy=True).reshape(-1)
     fixed = [int(mapping[fixed_start + i]) for i in range(len(job.fixed_points))] if mapping.size else []
@@ -278,9 +299,21 @@ def run(job: MeshJob) -> MeshOutput:
         )
         if k in rep
     }
+    if job.quad_regions:
+        summary["quads"] = int(len(quads))
+        planning = rep.get("planning") or []
+        summary["channel_repairs"] = int(sum(1 for p in planning if int(p.get("repair_rounds", 0) or 0) > 0))
+        failed = [p for p in planning if str(p.get("disposition", "")).lower().startswith("required")]
+        if failed:
+            raise MeshKitError(
+                "MeshKit couldn't fill a river channel with quads: " + str(failed[0].get("reason", "")),
+                code="channel",
+                status=status,
+            )
     return MeshOutput(
         vertices=verts,
         triangles=tris,
+        quads=quads,
         fixed_vertex=fixed,
         report=summary,
         warnings=warnings,

@@ -180,6 +180,7 @@ class TwoDOutputService:
         self._cache_path = None
         self._cache_mtime = 0.0
         self._cache_handle = None
+        self._cell_of_cache = None
 
     def _require_h5py(self):
         try:
@@ -315,8 +316,43 @@ class TwoDOutputService:
     def _period_count(self, handle) -> int:
         return int(handle["Mesh2_face_depth"].shape[0])
 
+    def _cell_of(self, handle) -> Any:
+        """Cell of each drawn triangle on a mesh with quads, else None.
+
+        The map draws a quad as two triangles after every triangle cell (see
+        ``twod_mesh_service.display_split``); per-cell results are repeated onto both halves
+        here, so every reader of these routes keeps working on triangles.
+        """
+        cached = getattr(self, "_cell_of_cache", None)
+        if cached is not None and cached[0] is handle:
+            return cached[1]
+        out = None
+        if "Mesh2_face_nv" in handle:
+            import numpy as np
+
+            nv = np.asarray(handle["Mesh2_face_nv"][:]).reshape(-1)
+            if (nv == 4).any():
+                out = np.concatenate([np.nonzero(nv != 4)[0], np.repeat(np.nonzero(nv == 4)[0], 2)])
+        self._cell_of_cache = (handle, out)
+        return out
+
+    def _drawn(self, handle, arr: Any) -> Any:
+        """Per-cell values onto the drawn triangles (unchanged for an all-triangle mesh)."""
+        cell_of = self._cell_of(handle)
+        return arr if cell_of is None or arr.size == 0 else arr[cell_of]
+
+    def cell_of_face(self, h5_path: Optional[Path], face_index: int) -> int:
+        """The cell a drawn triangle belongs to."""
+        cell_of = self._cell_of(self._open(h5_path))
+        if cell_of is None:
+            return face_index
+        if face_index < 0 or face_index >= len(cell_of):
+            raise HTTPException(status_code=404, detail=f"Face index {face_index} out of range (0..{len(cell_of) - 1})")
+        return int(cell_of[face_index])
+
     def _triangle_count(self, handle) -> int:
-        return int(handle["Mesh2_face_depth"].shape[1])
+        cell_of = self._cell_of(handle)
+        return int(handle["Mesh2_face_depth"].shape[1]) if cell_of is None else int(len(cell_of))
 
     def _time_labels(self, handle, n: int) -> tuple[list[str], list[float]]:
         times_sec: list[float] = []
@@ -557,6 +593,7 @@ class TwoDOutputService:
             else:
                 # Chunked max — never materialize the full cube for large files.
                 arr = self._max_over_time_chunked(ds)
+        arr = self._drawn(handle, np.asarray(arr))
 
         if arr.size == 0:
             body = b""
@@ -632,6 +669,7 @@ class TwoDOutputService:
         else:
             row = ds[period, :]
         arr, vmin, vmax = self._row_to_f32(row)
+        arr = self._drawn(handle, arr)
         time_label: Optional[str] = None
         times, _ = self._time_labels(handle, n_periods)
         if period < len(times):
@@ -673,6 +711,12 @@ class TwoDOutputService:
         if not wq:
             n_periods = int(ds.shape[0])
             n_faces = int(ds.shape[1])
+        cell_of = self._cell_of(handle)
+        if cell_of is not None:
+            # The map's triangle -> its cell (a quad is drawn as two triangles).
+            if face_index < 0 or face_index >= len(cell_of):
+                raise HTTPException(status_code=404, detail=f"Face index {face_index} out of range (0..{len(cell_of) - 1})")
+            face_index = int(cell_of[face_index])
         if face_index < 0 or face_index >= n_faces:
             raise HTTPException(
                 status_code=404,

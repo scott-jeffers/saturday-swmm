@@ -8,6 +8,8 @@ import { MercatorCoordinate } from 'maplibre-gl'
 export type CompactMeshWireframeInput = {
   vertices: number[][]
   triangles: number[][]
+  /** Cell of each triangle when quads are drawn as two: their shared diagonal isn't drawn. */
+  cellOf?: ArrayLike<number> | null
 }
 
 /** Pack undirected edge (lo, hi) into a numeric set key. */
@@ -68,11 +70,16 @@ export function buildMeshEdges(mesh: CompactMeshWireframeInput): { pos: Float32A
     n += 4
   }
 
-  for (const trip of triangles) {
+  const cellOf = mesh.cellOf
+  for (let t = 0; t < triangles.length; t++) {
+    const trip = triangles[t]
     if (!trip || trip.length < 3) continue
-    appendEdge(trip[0], trip[1])
+    // Quad (a, b, c, d) is drawn as (a, b, c) + (a, c, d); a-c is the diagonal, not a cell side.
+    const first = cellOf != null && t + 1 < triangles.length && cellOf[t] === cellOf[t + 1]
+    const second = cellOf != null && t > 0 && cellOf[t] === cellOf[t - 1]
+    if (!second) appendEdge(trip[0], trip[1])
     appendEdge(trip[1], trip[2])
-    appendEdge(trip[2], trip[0])
+    if (!first) appendEdge(trip[2], trip[0])
   }
 
   return { pos: pos.slice(0, n), lngLat: lngLat.slice(0, n) }

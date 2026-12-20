@@ -789,6 +789,8 @@ class TwoDInfo(BaseModel):
     has_mesh: bool = False
     vertex_count: int = 0
     triangle_count: int = 0
+    #: River channel cells ([2D_QUADS]), numbered after the triangles.
+    quad_count: int = 0
     output_file: Optional[str] = None
     report_2d: bool = True
     dry_depth: Optional[float] = None
@@ -813,7 +815,7 @@ class TwoDBoundaryFeatureProps(BaseModel):
 
 class TwoDBoundaryItem(BaseModel):
     triangle_index: int
-    edge: int = Field(..., ge=0, le=2)
+    edge: int = Field(..., ge=0, le=3)
     bc_type: str = "WALL"
     param1: Optional[float] = None
     param2: Optional[str] = None
@@ -847,6 +849,8 @@ class TwoDMeshResponse(BaseModel):
     options: dict[str, Any] = Field(default_factory=dict)
     vertices: Optional[list[list[float]]] = None
     triangles: Optional[list[list[int]]] = None
+    #: Cell of each drawn triangle when quads are drawn as two triangles (else None).
+    cell_of: Optional[list[int]] = None
     mesh_file: Optional[str] = None
 
 
@@ -924,6 +928,9 @@ class TwoDFaceInfo(BaseModel):
     """Static properties for one 2D mesh triangle (inspector)."""
 
     triangle_index: int
+    #: The cell the drawn triangle belongs to (a quad is drawn as two triangles).
+    cell_index: Optional[int] = None
+    cell_kind: str = "triangle"
     mannings_n: float = 0.0
     z_min: float = 0.0
     z_max: float = 0.0
@@ -940,6 +947,22 @@ class MeshBBox(BaseModel):
     miny: float
     maxx: float
     maxy: float
+
+
+class RiverChannel(BaseModel):
+    """A river channel meshed with bank-following quads. Give both banks, or a centerline and
+    a width. XY in the project CRS, drawn upstream to downstream."""
+
+    name: str = ""
+    left: list[list[float]] = Field(default_factory=list, description="Left bank looking downstream")
+    right: list[list[float]] = Field(default_factory=list, description="Right bank looking downstream")
+    centerline: list[list[float]] = Field(default_factory=list)
+    width: Optional[float] = Field(default=None, gt=0, description="With a centerline: bank to bank, model length units")
+    mannings_n: float = Field(0.035, ge=0.001, le=1.0)
+    depth: float = Field(0.0, ge=0, description="Bed cut below the DEM at the deepest point, model length units")
+    shape: str = Field("parabolic", description="parabolic, trapezoid or flat")
+    across: int = Field(0, ge=0, le=50, description="Cells across the channel; 0 picks from the smallest cell")
+    start_full: bool = Field(True, description="Start the channel full to the DEM's water surface")
 
 
 class MeshGenerateRequest(BaseModel):
@@ -983,6 +1006,24 @@ class MeshGenerateRequest(BaseModel):
         description="If set, skip DEM and use this elevation for all vertices",
     )
     replace: bool = True
+    channels: list[RiverChannel] = Field(
+        default_factory=list, description="River channels: bank-following quads, their own n and a cut-in bed"
+    )
+
+
+class MeshWriteRequest(BaseModel):
+    """A mesh made elsewhere (Saturday-SWMM Online meshes in the browser), to write into the model.
+
+    Cells are zero-based vertex indices. The channels get their n, cut-in bed and starting
+    water here, as on the desktop."""
+
+    vertices: list[list[float]] = Field(..., description="[x, y, z] in the project CRS and model length units")
+    triangles: list[list[int]] = Field(default_factory=list)
+    quads: list[list[int]] = Field(default_factory=list)
+    mannings_n: float = Field(0.03, gt=0)
+    channels: list[RiverChannel] = Field(default_factory=list)
+    #: [vertex, node] pairs: junctions placed on the mesh.
+    node_vertices: list[tuple[int, str]] = Field(default_factory=list)
 
 
 class MeshPreviewResponse(BaseModel):

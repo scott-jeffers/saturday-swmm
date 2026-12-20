@@ -589,6 +589,8 @@ export interface TwoDInfo {
   has_mesh: boolean
   vertex_count: number
   triangle_count: number
+  /** River channel cells ([2D_QUADS]), numbered after the triangles. */
+  quad_count?: number
   output_file?: string | null
   report_2d?: boolean
   dry_depth?: number | null
@@ -637,7 +639,9 @@ export interface TwoDMeshResponse {
   vertices?: number[][] | null
   /** Compact triangle index triples [i,j,k] aligned with vertices. */
   triangles?: number[][] | null
-  counts: { vertices: number; triangles: number }
+  /** Cell of each triangle when quad cells (river channels) are drawn as two triangles. */
+  cell_of?: number[] | null
+  counts: { vertices: number; triangles: number; cells?: number; quads?: number }
   options?: Record<string, unknown>
   mesh_file?: string | null
 }
@@ -655,6 +659,9 @@ export interface TwoDSnapshotResponse {
 
 export interface TwoDFaceInfo {
   triangle_index: number
+  /** The cell the drawn triangle belongs to (a quad cell is drawn as two triangles). */
+  cell_index?: number | null
+  cell_kind?: 'triangle' | 'quad'
   mannings_n: number
   z_min: number
   z_max: number
@@ -807,13 +814,31 @@ export interface MeshGenerateRequest {
   mannings_n?: number
   constant_z?: number | null
   replace?: boolean
+  /** River channels: bank-following quads, their own n and a cut-in bed. */
+  channels?: RiverChannel[]
+}
+
+/** A river channel on the 2D mesh. Banks (project CRS) run upstream to downstream. */
+export interface RiverChannel {
+  name?: string
+  left: number[][]
+  right: number[][]
+  /** Manning's n of the channel's cells. */
+  mannings_n: number
+  /** Bed cut below the DEM at the deepest point (model length units); 0 = none. */
+  depth: number
+  shape: 'parabolic' | 'trapezoid' | 'flat'
+  /** Cells across the channel; 0 picks from the smallest cell size. */
+  across?: number
+  /** Start the channel full to the DEM's water surface. */
+  start_full?: boolean
 }
 
 export interface MeshPreviewResponse {
   crs: string
   bounds?: MeshBBox | null
   geojson: import('geojson').FeatureCollection
-  counts: { vertices: number; triangles: number; nodes_on_mesh?: number; breaklines?: number }
+  counts: { vertices: number; triangles: number; nodes_on_mesh?: number; breaklines?: number; quads?: number; channels?: number; channel_cells?: number }
   sizes?: { smallest?: number; p5?: number; median?: number; p95?: number; largest?: number }
   warnings: string[]
   cell_size: number

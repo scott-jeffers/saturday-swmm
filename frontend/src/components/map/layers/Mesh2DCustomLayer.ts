@@ -175,6 +175,8 @@ export type Mesh2DGeometry = {
   vertices: number[][]
   /** Triangle index triples [i, j, k]. */
   triangles: number[][]
+  /** Cell of each triangle when quads (river channels) are drawn as two triangles. */
+  cellOf?: ArrayLike<number> | null
 }
 
 /** Default mesh-only fill (no depth): slate, semi-transparent. */
