@@ -82,6 +82,7 @@ export const EXAMPLES = {
 export const SAVED_SPILLS: Record<string, string> = {
   'norfolk-coastal.rpt': 'norfolk-coastal/norfolk-coastal',
   'valley-creek-spill.rpt': 'valley-creek-spill/valley-creek-spill',
+  'brandywine-ida.rpt': 'brandywine-ida/brandywine-ida',
 }
 
 /** Each example's coordinate system: Bellinge is ETRS89 / UTM 32N, the Pennsylvania ones Pennsylvania South (ft). */

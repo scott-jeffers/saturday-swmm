@@ -24,8 +24,8 @@ import { onLaunchFiles, takeLaunchFiles, updateIfIdle } from '../lib/pwa'
 const EXAMPLE_CARDS: { key: ExampleKey; thumb: string; title: string; place: string; size: string; about: string; tags: string[] }[] = [
   {
     key: 'bwi', thumb: 'brandywine-ida', title: 'Brandywine Creek in Hurricane Ida', place: 'Downingtown, Pennsylvania, United States', size: 'About 3 MB',
-    about: 'Ida’s record flood down nearly two miles of the East Branch Brandywine Creek on 1 September 2021, 21,000 cfs at the USGS gauge below Downingtown. The creek is a river channel: quadrilateral cells that follow its banks, with their own Manning’s n and a bed cut 4 ft below the lidar water surface, inside a 15,000-cell USGS lidar surface. Press play to watch it leave its banks.',
-    tags: ['River channel of quads', '2D surface mesh', 'Gauged inflow', 'Lidar terrain', 'OpenSWMM 6'],
+    about: 'Ida’s record flood down nearly two miles of the East Branch Brandywine Creek on 1 September 2021, 21,000 cfs at the USGS gauge below Downingtown. The creek is a river channel: quadrilateral cells that follow its banks, with their own Manning’s n and a bed cut 4 ft below the lidar water surface, inside a 15,000-cell USGS lidar surface. Press play to watch it leave its banks, or open Spill to follow a made-up spill down the channel.',
+    tags: ['River channel of quads', '2D surface mesh', 'Gauged inflow', 'Spill tracking', 'Lidar terrain', 'OpenSWMM 6'],
   },
   {
     key: 'ahv', thumb: 'asheville-helene', title: 'Hurricane Helene in Asheville', place: 'Asheville, North Carolina, United States', size: 'About 40 MB',

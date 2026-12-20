@@ -328,3 +328,22 @@ def test_channel_out_of_a_slanted_edge_far_from_the_origin():
     mesh = MeshGenerateService().build(polygon=area, max_size=70.0, min_size=25.0, constant_z=0.0, channels=[ch])
     assert len(mesh.quads) > 100
     assert any("cut back" in w for w in mesh.warnings)
+
+
+def test_spill_tracker_splits_quads_and_keeps_their_flow():
+    from app.services.particle_tracer import CellSplit, TracerMesh
+
+    xy = np.array([[0, 0], [10, 0], [10, 4], [0, 4], [5, -6]], dtype=float)
+    nodes = np.array([[1, 0, 4, -1], [0, 1, 2, 3]])  # a triangle, then a quad
+    split = CellSplit(nodes, np.array([3, 4]), xy)
+    assert split.triangle_count == 3
+    assert split.cell_of.tolist() == [0, 1, 1]
+    assert split.tri.tolist() == [[1, 0, 4], [0, 1, 2], [0, 2, 3]]  # as the map draws them
+    TracerMesh(xy, split.tri)
+    f = np.array([[0.0, 0.0, 0.0, 0.0], [1.0, -0.5, 2.0, -3.5]])  # quad: net outflow -1
+    tf = split.flux(f)
+    # Each half takes half the quad's storage change, and the diagonal cancels between them.
+    assert tf[1].sum() == pytest.approx(-0.5) and tf[2].sum() == pytest.approx(-0.5)
+    assert tf[1, 1] == pytest.approx(-tf[2, 2])
+    # The quad's own sides keep their flow: b-c (0), c-d (1), d-a (2), a-b (3).
+    assert [tf[1, 0], tf[2, 0], tf[2, 1], tf[1, 2]] == [1.0, -0.5, 2.0, -3.5]

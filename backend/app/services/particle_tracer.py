@@ -21,8 +21,10 @@ Ported to NumPy from Caleb Buahin's Particle Tracking for SWMMVis
 Differences from the original: every particle steps together as NumPy arrays
 (one Courant sub-step per pass, each particle with its own step length), the
 random numbers come from one seeded NumPy generator, the hydraulics are
-re-blended at least every ``max_step`` seconds, only triangle meshes are
-handled, and the dispersion choices are none, constant and Elder.
+re-blended at least every ``max_step`` seconds, and the dispersion choices are
+none, constant and Elder. Quadrilateral cells (river channels) are tracked as two
+triangles each (:class:`CellSplit`): the quad's four edge fluxes stay exact and
+the flow across the diagonal is whatever keeps each half's share of the storage.
 
 Everything here is SI: metres, seconds, m³/s, in the results file's frame.
 """
@@ -67,6 +69,7 @@ class TracerMesh:
     det: np.ndarray = field(init=False)  # (nt,) signed 2·area
     grad: np.ndarray = field(init=False)  # (nt, 3, 2) gradients of the barycentric weights, 1/m
     manning_n: Optional[np.ndarray] = None  # (nt,) for Elder dispersion
+    split: Optional["CellSplit"] = None  # how a mixed mesh's cells became these triangles
 
     def __post_init__(self) -> None:
         xy = np.asarray(self.xy, dtype=np.float64)
@@ -181,6 +184,74 @@ class TracerMesh:
         for k in range(values.shape[1]):
             s = np.bincount(self._v_idx, weights=(values[:, k] * weight)[self._t_idx], minlength=len(self.xy))
             out[:, k] = np.divide(s, wv, out=np.zeros_like(s), where=wv > 0)
+        return out
+
+
+class CellSplit:
+    """A mixed mesh's cells as triangles: every triangle cell, then each quad (a, b, c, d) as
+    (a, b, c) and (a, c, d), the order the map draws them in (twod_mesh_service.display_split).
+
+    OpenSWMM numbers a cell's edges k = (v[k+1], v[k+2]); for a triangle that is the side
+    opposite corner k, as :class:`TracerMesh` wants. Per-cell values go to both halves;
+    a quad's edge fluxes go to the half that owns each side, and the diagonal carries
+    the flux that gives each half its share (by area) of the quad's net outflow."""
+
+    def __init__(self, nodes: np.ndarray, nv: Optional[np.ndarray], xy: np.ndarray) -> None:
+        nodes = np.asarray(nodes, dtype=np.int64)
+        if nodes.ndim != 2 or nodes.shape[1] not in (3, 4):
+            raise ValueError("particle tracking needs triangle or quadrilateral cells")
+        if nv is None:
+            nv = np.full(len(nodes), nodes.shape[1], dtype=np.int64)
+        nv = np.asarray(nv, dtype=np.int64)
+        if np.any((nv != 3) & (nv != 4)):
+            raise ValueError("particle tracking needs triangle or quadrilateral cells")
+        self.cell_count = len(nodes)
+        self.tri_cells = np.flatnonzero(nv == 3)
+        self.quad_cells = np.flatnonzero(nv == 4)
+        q = nodes[self.quad_cells] if len(self.quad_cells) else np.zeros((0, 4), dtype=np.int64)
+        self.tri = nodes[self.tri_cells, :3]
+        nq = len(q)
+        # Halves interleaved: quad j -> rows nt + 2j and nt + 2j + 1.
+        nt = len(self.tri_cells)
+        if nq:
+            halves = np.empty((2 * nq, 3), dtype=np.int64)
+            halves[0::2] = q[:, [0, 1, 2]]
+            halves[1::2] = q[:, [0, 2, 3]]
+            self.tri = np.concatenate([nodes[self.tri_cells, :3], halves])
+        self.cell_of = np.concatenate([self.tri_cells, np.repeat(self.quad_cells, 2)])
+        self.quads = len(self.quad_cells) > 0
+        self._nt = nt
+        if nq:
+            P = np.asarray(xy, dtype=np.float64)[q]
+
+            def area(a, b, c):
+                return 0.5 * np.abs((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]))
+
+            a1 = area(P[:, 0], P[:, 1], P[:, 2])
+            a2 = area(P[:, 0], P[:, 2], P[:, 3])
+            self._share = a1 / np.maximum(a1 + a2, 1e-30)
+
+    @property
+    def triangle_count(self) -> int:
+        return int(len(self.tri))
+
+    def per_cell(self, values: np.ndarray) -> np.ndarray:
+        """A per-cell value (depth, rate per area) on every triangle."""
+        return np.asarray(values)[self.cell_of]
+
+    def flux(self, f: np.ndarray) -> np.ndarray:
+        """Outward edge fluxes (cells, 3 or 4) as the triangles' (triangles, 3)."""
+        f = np.asarray(f, dtype=np.float64)
+        out = np.empty((self.triangle_count, 3))
+        out[: self._nt] = f[self.tri_cells, :3]
+        if self.quads:
+            fq = f[self.quad_cells, :4]
+            fq = np.where(np.isfinite(fq), fq, 0.0)
+            d = self._share * fq.sum(axis=1) - (fq[:, 0] + fq[:, 3])
+            # (a, b, c): edge 0 = b-c (quad edge 0), 1 = c-a (diagonal), 2 = a-b (quad edge 3).
+            out[self._nt :: 2] = np.stack([fq[:, 0], d, fq[:, 3]], axis=1)
+            # (a, c, d): edge 0 = c-d (quad edge 1), 1 = d-a (quad edge 2), 2 = a-c (diagonal).
+            out[self._nt + 1 :: 2] = np.stack([fq[:, 1], fq[:, 2], -d], axis=1)
         return out
 
 
