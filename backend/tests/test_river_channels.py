@@ -277,3 +277,37 @@ def test_openswmm_runs_the_mixed_mesh(river_project):
     assert float(depth[nt:].max()) > 0.5
     series = twod_output_service.face_series(h5, nt + 1)
     assert len(series.values) >= 1
+
+
+def test_terrain_tolerance_doesnt_refine_the_channel():
+    """With terrain sizing on, the hydro-flattened water's step up to the banks would fail the
+    channel's quads on the tolerance (MeshKit then halves their spacing); the channel is
+    levelled in the DEM MeshKit checks against, so it keeps its spacing."""
+    (L, R), centre = _meander()
+    raster = _raster(centre)
+    ch = rc.Channel(left=L, right=R, depth=2.0)
+    mesh = MeshGenerateService().build(
+        polygon=AREA, max_size=25.0, min_size=5.0, raster=raster, terrain_tolerance=0.1, channels=[ch]
+    )
+    assert mesh.report.get("channel_repairs") == 0
+    plain = MeshGenerateService().build(
+        polygon=AREA, max_size=25.0, min_size=5.0, raster=raster, terrain_tolerance=0.0, channels=[ch]
+    )
+    assert len(mesh.quads) == len(plain.quads)
+    plan = rc.quad_regions(ch, min_size=5.0, max_size=25.0)
+    # The real DEM is untouched: floodplain vertices still sit on it.
+    from app.services.mesh_generate_service import level_channels
+
+    flat = level_channels(raster, [rc.Channel(left=plan["left"], right=plan["right"])])
+    assert not np.array_equal(flat.heights, raster.heights)
+    assert raster.heights.min() == pytest.approx(10.0)
+
+
+def test_channel_running_out_of_the_area_keeps_its_spacing_with_terrain_sizing():
+    (L, R), centre = _meander()
+    raster = _raster(centre)
+    ch = rc.Channel(left=L, right=R, depth=2.0)
+    on = MeshGenerateService().build(polygon=CROSSED, max_size=25.0, min_size=5.0, raster=raster, terrain_tolerance=0.1, channels=[ch])
+    off = MeshGenerateService().build(polygon=CROSSED, max_size=25.0, min_size=5.0, raster=raster, terrain_tolerance=0.0, channels=[ch])
+    assert on.report.get("channel_repairs") == 0
+    assert len(on.quads) == len(off.quads)

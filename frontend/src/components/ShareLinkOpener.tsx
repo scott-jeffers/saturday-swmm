@@ -115,7 +115,14 @@ export function ShareLinkOpener({ onOpen }: { onOpen: (path: string | null) => v
   }
 
   useEffect(() => {
-    if (!pending || pending === handled) return
+    // Mounted again (the app shell re-mounts while a project restores) with the link already
+    // opened: nothing to read, so don't leave the cover up.
+    if (pending && pending === handled) {
+      setPending(null)
+      setReading(false)
+      return
+    }
+    if (!pending) return
     handled = pending
     setPending(null)
     setReading(true)

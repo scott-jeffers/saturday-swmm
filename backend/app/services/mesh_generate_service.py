@@ -702,6 +702,69 @@ def prepare_channels(
     return kept, regions, out_lines, out_pins, in_channel, warnings
 
 
+def level_channels(r: mk.Raster, channels: Sequence[rc.Channel]) -> mk.Raster:
+    """The DEM MeshKit checks the mesh against, with each channel replaced by the surface its
+    stations span: inside each piece between two stations, the plane through the DEM at the
+    piece's four bank points (two triangles), carried a little past both ends. (The browser's
+    MeshKit inserts the channel as a fixed patch, which it refuses outright on a miss, so the
+    browser levels a little past the banks too; MeshKit's quad regions here only repair, and
+    the wider band would cost the floodplain cells along the banks their fit.)
+
+    A channel's quads are cut in and given their own bed after meshing, so judging them
+    against the lidar is pointless and costly: the banks sit on the step from the flattened
+    water up to the bank, so the quads beside them miss the terrain tolerance and MeshKit
+    halves their spacing (several times over) to repair them. Vertex heights still come
+    from the real DEM.
+    """
+    h = r.heights.copy()
+    (x0, y0), (dx, dy) = r.origin, r.spacing
+    rows, cols = h.shape
+
+    def plane(tri: list[tuple[float, float]], zs: list[float]) -> None:
+        (ax, ay), (bx, by), (cx, cy) = tri
+        det = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+        if abs(det) < 1e-12 or not all(np.isfinite(zs)):
+            return
+        c0 = max(0, int(math.floor((min(ax, bx, cx) - x0) / dx)))
+        c1 = min(cols - 1, int(math.ceil((max(ax, bx, cx) - x0) / dx)))
+        r0 = max(0, int(math.floor((min(ay, by, cy) - y0) / dy)))
+        r1 = min(rows - 1, int(math.ceil((max(ay, by, cy) - y0) / dy)))
+        if c1 < c0 or r1 < r0:
+            return
+        jj, ii = np.mgrid[r0 : r1 + 1, c0 : c1 + 1]
+        X, Y = x0 + ii * dx, y0 + jj * dy
+        l1 = ((by - cy) * (X - cx) + (cx - bx) * (Y - cy)) / det
+        l2 = ((cy - ay) * (X - cx) + (ax - cx) * (Y - cy)) / det
+        l3 = 1.0 - l1 - l2
+        inside = (l1 >= -1e-9) & (l2 >= -1e-9) & (l3 >= -1e-9)
+        sub = h[r0 : r1 + 1, c0 : c1 + 1]
+        sub[inside] = (l1 * zs[0] + l2 * zs[1] + l3 * zs[2])[inside]
+
+    # Past each end too (a DEM cell and a half, at the end's heights): where a channel runs
+    # out through the edge of the area, MeshKit looks at the DEM just beyond its last piece.
+    e = 1.5 * max(dx, dy)
+
+    def beyond(a: tuple[float, float], b: tuple[float, float]) -> tuple[float, float]:
+        d = math.hypot(a[0] - b[0], a[1] - b[1]) or 1.0
+        return (a[0] + (a[0] - b[0]) / d * e, a[1] + (a[1] - b[1]) / d * e)
+
+    for ch in channels:
+        n = min(len(ch.left), len(ch.right))
+        if n < 2:
+            continue
+        L0, R0 = list(ch.left[:n]), list(ch.right[:n])
+        zl = list(sample_raster(r, np.array([p[0] for p in L0]), np.array([p[1] for p in L0])))
+        zr = list(sample_raster(r, np.array([p[0] for p in R0]), np.array([p[1] for p in R0])))
+        L = [beyond(L0[0], L0[1]), *L0, beyond(L0[-1], L0[-2])]
+        R = [beyond(R0[0], R0[1]), *R0, beyond(R0[-1], R0[-2])]
+        zl = [zl[0], *zl, zl[-1]]
+        zr = [zr[0], *zr, zr[-1]]
+        for j in range(len(L) - 1):
+            plane([L[j], L[j + 1], R[j + 1]], [zl[j], zl[j + 1], zr[j + 1]])
+            plane([L[j], R[j + 1], R[j]], [zl[j], zr[j + 1], zr[j]])
+    return mk.Raster(heights=h, origin=r.origin, spacing=r.spacing, identity=r.identity + ":channels")
+
+
 # ---------------------------------------------------------------- service
 class MeshGenerateService:
     #: [2D_VERTEX_NODE_MAP] discharge coefficient for nodes placed on the mesh.
@@ -781,7 +844,7 @@ class MeshGenerateService:
             size_regions=[(ring, min_size) for ring in breakline_corridors(lines, outer, 2.0 * min_size)],
             max_size=float(max_size),
             min_size=min_size,
-            raster=raster,
+            raster=level_channels(raster, chans) if raster is not None and chans else raster,
             terrain_tolerance=float(tol) if raster is not None else 0.0,
             gradation=gradation,
             flat_elevation=float(constant_z or 0.0),

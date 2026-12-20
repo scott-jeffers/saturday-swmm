@@ -127,6 +127,63 @@ export function sampleGrid(g: Grid, x: number, y: number): number {
   return (at(r, c) * (1 - tx) + at(r, c + 1) * tx) * (1 - ty) + (at(r + 1, c) * (1 - tx) + at(r + 1, c + 1) * tx) * ty
 }
 
+/**
+ * The DEM MeshKit checks the mesh against, with each channel (and a DEM cell and a half past
+ * its banks) replaced by the surface its stations span (planes through the DEM at each
+ * piece's four bank points, two triangles),
+ * as the desktop's level_channels: the channel's bed is cut in after meshing anyway, and its
+ * banks sit on the step from the flattened water to the bank, which would fail its quads on
+ * the terrain tolerance. Vertex heights still come from the real DEM.
+ */
+export function levelChannels(g: Grid, channels: { left: XY[]; right: XY[] }[], side = 0.75): Grid {
+  const h = new Float64Array(g.heights)
+  const plane = (t: [XY, XY, XY], z: [number, number, number]) => {
+    const [[ax, ay], [bx, by], [cx, cy]] = t
+    const det = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+    if (Math.abs(det) < 1e-12 || !z.every(Number.isFinite)) return
+    const c0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) - g.x) / g.dx)), c1 = Math.min(g.columns - 1, Math.ceil((Math.max(ax, bx, cx) - g.x) / g.dx))
+    const r0 = Math.max(0, Math.floor((Math.min(ay, by, cy) - g.y) / g.dy)), r1 = Math.min(g.rows - 1, Math.ceil((Math.max(ay, by, cy) - g.y) / g.dy))
+    for (let r = r0; r <= r1; r++)
+      for (let c = c0; c <= c1; c++) {
+        const X = g.x + c * g.dx, Y = g.y + r * g.dy
+        const l1 = ((by - cy) * (X - cx) + (cx - bx) * (Y - cy)) / det
+        const l2 = ((cy - ay) * (X - cx) + (ax - cx) * (Y - cy)) / det
+        const l3 = 1 - l1 - l2
+        if (l1 >= -1e-9 && l2 >= -1e-9 && l3 >= -1e-9) h[r * g.columns + c] = l1 * z[0] + l2 * z[1] + l3 * z[2]
+      }
+  }
+  // `side` DEM cells past each bank (a sample just inside a bank reads nodes outside it) and a
+  // cell and a half past each end (where a channel runs out through the area's edge).
+  const m = side * Math.max(g.dx, g.dy), e = 1.5 * Math.max(g.dx, g.dy)
+  const beyond = (a: XY, b: XY): XY => {
+    const d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1
+    return [a[0] + ((a[0] - b[0]) / d) * e, a[1] + ((a[1] - b[1]) / d) * e]
+  }
+  for (const { left: L0, right: R0 } of channels) {
+    const n = Math.min(L0.length, R0.length)
+    if (n < 2) continue
+    const L: XY[] = [], R: XY[] = []
+    for (let j = 0; j < n; j++) {
+      const [lx, ly] = L0[j]!, [rx, ry] = R0[j]!
+      const d = Math.hypot(lx - rx, ly - ry) || 1
+      const ux = (lx - rx) / d, uy = (ly - ry) / d
+      L.push([lx + ux * m, ly + uy * m])
+      R.push([rx - ux * m, ry - uy * m])
+    }
+    L.unshift(beyond(L[0]!, L[1]!))
+    L.push(beyond(L[L.length - 1]!, L[L.length - 2]!))
+    R.unshift(beyond(R[0]!, R[1]!))
+    R.push(beyond(R[R.length - 1]!, R[R.length - 2]!))
+    const zl0 = L0.slice(0, n).map(([x, y]) => sampleGrid(g, x, y)), zr0 = R0.slice(0, n).map(([x, y]) => sampleGrid(g, x, y))
+    const zl = [zl0[0]!, ...zl0, zl0[n - 1]!], zr = [zr0[0]!, ...zr0, zr0[n - 1]!]
+    for (let j = 0; j < L.length - 1; j++) {
+      plane([L[j]!, L[j + 1]!, R[j + 1]!], [zl[j]!, zl[j + 1]!, zr[j + 1]!])
+      plane([L[j]!, R[j + 1]!, R[j]!], [zl[j]!, zr[j + 1]!, zr[j]!])
+    }
+  }
+  return { ...g, heights: h }
+}
+
 // ------------------------------------------------------------------ geometry prep
 function units() {
   const p = getProject()!
@@ -357,7 +414,7 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
       ...(grid && tol > 0 ? { terrainTolerance: tol } : {}),
     },
     limits: { maxCells: MAX_CELLS, maxVertices: MAX_CELLS },
-    ...(grid ? { raster: grid } : {}),
+    ...(grid ? { raster: fitted.length ? levelChannels(grid, fitted) : grid } : {}),
     ...(patches.length ? { fixedPatches: patches } : {}),
   }
   if ((lines.length || pins.length || patches.length) && minSize < maxSize)
@@ -365,6 +422,14 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
   let res: MeshResult
   try {
     res = mk.runJob(request)
+    // MeshKit refuses a channel's quads (a fixed patch) that miss the terrain tolerance: level
+    // a wider band past the banks, then, failing that, size without the terrain.
+    const terrainMiss = (r: MeshResult) => !r.ok && r.code === 'fixed_patch' && /terrain/i.test(r.message)
+    if (terrainMiss(res) && grid && fitted.length) res = mk.runJob({ ...request, raster: levelChannels(grid, fitted, 2) })
+    if (terrainMiss(res)) {
+      res = mk.runJob({ ...request, options: { ...request.options, terrainTolerance: 0 } })
+      if (res.ok) warnings.push("Cells weren't sized to the terrain: the river channels' banks are too sharp a step in the DEM for it. Lower the smallest cell size or raise the terrain tolerance to size them.")
+    }
   } catch (e) {
     throw new MeshError(400, `Meshing failed: ${(e as Error).message}`)
   }
