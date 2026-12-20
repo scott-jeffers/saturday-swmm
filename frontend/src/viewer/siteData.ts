@@ -18,7 +18,7 @@ import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from
 import type { GisLayer, SiteImpervious, SiteLandCover, SiteSoils } from '../api/client'
 import { proj4For } from '../lib/gisSources'
 import { callBackend, pushFiles } from './py/backend'
-import { ensureMesh, meshBytes, meshPlace, meshTextAt, parseMesh, writeMannings, type MeshText } from './meshFile'
+import { displayTriangles, ensureMesh, meshBytes, meshPlace, meshTextAt, parseMesh, writeMannings, type MeshText } from './meshFile'
 import { addGisDemLayer, addGisVectorLayer, getProject, removeGisLayer } from './store'
 import { siteStore } from './siteStore'
 import { say, type SiteTask } from './siteProgress'
@@ -688,17 +688,24 @@ function meshCells(text: string): Cells {
   if (hit && hit.key === text) return hit.cells
   const mesh = parseMesh(text)
   if (!mesh) throw new SiteError(400, 'This model has no 2D mesh. Make one in the desktop app (Settings → 2D surface).')
-  const { vertices: v, triangles: t } = mesh
+  const { vertices: v, triangles: t, quads: q } = mesh
   const T = t.length / 3
-  const cx = new Float64Array(T), cy = new Float64Array(T), area = new Float64Array(T)
+  const Q = q.length / 4
+  const cx = new Float64Array(T + Q), cy = new Float64Array(T + Q), area = new Float64Array(T + Q)
   const V = v.length / 2
-  for (let i = 0; i < T; i++) {
-    const a = t[3 * i]!, b = t[3 * i + 1]!, c = t[3 * i + 2]!
-    if (a >= V || b >= V || c >= V) throw new SiteError(422, `Cell ${i} of the 2D mesh names a vertex that isn’t there.`)
-    const x0 = v[2 * a]!, y0 = v[2 * a + 1]!, x1 = v[2 * b]!, y1 = v[2 * b + 1]!, x2 = v[2 * c]!, y2 = v[2 * c + 1]!
-    cx[i] = (x0 + x1 + x2) / 3
-    cy[i] = (y0 + y1 + y2) / 3
-    area[i] = Math.abs((x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)) / 2
+  for (let i = 0; i < T + Q; i++) {
+    const vs = i < T ? [t[3 * i]!, t[3 * i + 1]!, t[3 * i + 2]!] : [q[4 * (i - T)]!, q[4 * (i - T) + 1]!, q[4 * (i - T) + 2]!, q[4 * (i - T) + 3]!]
+    if (vs.some((k) => k >= V)) throw new SiteError(422, `Cell ${i} of the 2D mesh names a vertex that isn’t there.`)
+    let sx = 0, sy = 0, a2 = 0
+    for (let k = 0; k < vs.length; k++) {
+      const p = vs[k]!, r = vs[(k + 1) % vs.length]!
+      sx += v[2 * p]!
+      sy += v[2 * p + 1]!
+      a2 += v[2 * p]! * v[2 * r + 1]! - v[2 * r]! * v[2 * p + 1]!
+    }
+    cx[i] = sx / vs.length
+    cy[i] = sy / vs.length
+    area[i] = Math.abs(a2) / 2
   }
   const cells = { mesh, cx, cy, area }
   cellCache.set('mesh', { key: text, cells })
@@ -806,7 +813,11 @@ export async function landCoverCells(): Promise<{ vertices: Float64Array; triang
   if (!meshPlace() || !siteStore.read(LAND_COVER_FILE)) return null
   const c = await context()
   const { cells } = await openMesh()
-  return { vertices: cells.mesh.vertices, triangles: cells.mesh.triangles, cls: await cellClasses(c, cells), n: cells.mesh.n }
+  const cls = await cellClasses(c, cells)
+  // Quads (river channels) are drawn as two triangles, each with its cell's class and n.
+  const { triangles, cellOf } = displayTriangles(cells.mesh)
+  if (!cellOf) return { vertices: cells.mesh.vertices, triangles, cls, n: cells.mesh.n }
+  return { vertices: cells.mesh.vertices, triangles, cls: Int32Array.from(cellOf, (k) => cls[k]!), n: Float64Array.from(cellOf, (k) => cells.mesh.n[k]!) }
 }
 
 /** Write every cell's n where the mesh lives (the .inp or the mesh file), and into the editor. */

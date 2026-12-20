@@ -161,7 +161,9 @@ import {
   getMeshSettings,
   patchMeshSettings,
   subscribeMeshSettings,
+  finishChannelLine,
 } from '../lib/meshSettingsStore'
+import { channelOutlines } from '../lib/riverChannels'
 import {
   applyGeometryEdit,
   removeNetworkObject,
@@ -205,6 +207,7 @@ function drawHint(
   pendingFrom: string | null,
   draftLen: number,
   linkKind: LinkDrawKind = 'conduit',
+  channelBank: 'first' | 'second' | null = null,
 ) {
   switch (mode) {
     case 'add-junction':
@@ -221,6 +224,14 @@ function drawHint(
       return draftLen
         ? `${draftLen} vertices · double-click / Enter to finish · Esc cancel`
         : 'Click to add polygon vertices'
+    case 'draw-channel':
+      return channelBank === 'second'
+        ? `Now the other bank, in the same direction · ${draftLen} points · double-click / Enter to finish`
+        : draftLen
+          ? `${draftLen} points · double-click / Enter to finish · Esc cancel`
+          : channelBank === 'first'
+            ? 'River channel: draw one bank, upstream to downstream (then the other)'
+            : 'River channel: draw its centerline, upstream to downstream'
     case 'draw-mesh-aoi':
       return draftLen
         ? `${draftLen} vertices · double-click / Enter to finish · Esc cancel`
@@ -372,6 +383,22 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     getLiveRendering,
   )
   const meshAoiDraft = mesh.aoiDraft as Position[]
+  // River channels drawn for the 2D mesh, outlined on the map until a preview shows their quads.
+  const channelOutlineGeoJson = useMemo<FeatureCollection | null>(() => {
+    const rings = channelOutlines(mesh.channels)
+    if (!rings.length && !mesh.pendingBank) return null
+    return {
+      type: 'FeatureCollection',
+      features: [
+        ...rings.map((r) => ({ type: 'Feature' as const, properties: { name: r.name }, geometry: { type: 'Polygon' as const, coordinates: [[...r.ring, r.ring[0]!]] } })),
+        ...(mesh.pendingBank ? [{ type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: mesh.pendingBank } }] : []),
+      ],
+    }
+  }, [mesh.channels, mesh.pendingBank])
+  const finishChannel = (line: number[][]) => {
+    const r = finishChannelLine(line)
+    if (r === 'added') setDrawMode('select')
+  }
   const meshPreview = mesh.preview
   // Map first: on smaller screens the layers panel starts hidden.
   const inspectorPinned = usePref('inspector-pinned') === '1'
@@ -509,6 +536,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     setPendingLinkFromId(null)
     setPolygonDraft([])
     if (m === 'draw-mesh-aoi') clearMeshAoi()
+    if (m === 'draw-channel') patchMeshSettings({ channelDraft: [], pendingBank: null })
     if (m !== 'select') setPickMode(null)
   }
   // Edit tools by key: V select, J junction, O outfall, S storage, L link,
@@ -579,6 +607,11 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
       // "profile:<node>" and "trace:<node>" come from the inspector's buttons.
       const [verb, target] = id.split(/:(.*)/s)
       if (target && (verb === 'profile' || verb === 'trace')) return mapActionsRef.current[verb]?.(target)
+      // "draw:<tool>" opens an edit tool (Settings → 2D meshing's "Draw on the map").
+      if (target && verb === 'draw') {
+        setMapModeRef.current('edit')
+        return changeDrawModeRef.current(target as DrawMode)
+      }
       mapToolsRef.current.find((t) => t.id === id && !t.disabled)?.onSelect()
     }
     window.addEventListener('saturday-swmm-map-tool', on)
@@ -1792,8 +1825,12 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
         setDrawMode('select')
         setPendingLinkFromId(null)
         setPolygonDraft([])
-        patchMeshSettings({ aoiDraft: [] })
+        patchMeshSettings({ aoiDraft: [], channelDraft: [], pendingBank: null })
         setPickMode(null)
+      }
+      if (ev.key === 'Enter' && drawMode === 'draw-channel' && mesh.channelDraft.length >= 2 && network.data) {
+        ev.preventDefault()
+        finishChannel(mesh.channelDraft.map(([lng, lat]) => wgs84ToProject(lng!, lat!, network.data!.crs)))
       }
       if (
         ev.key === 'Enter' &&
@@ -1865,7 +1902,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [visible, selection, multiSel, drawMode, meshAoiDraft, network.data])
+  }, [visible, selection, multiSel, drawMode, meshAoiDraft, mesh.channelDraft, network.data])
 
   // The model's extent in lon/lat, padded, for loading web features around it.
   const modelExtentWgs = useMemo((): [number, number, number, number] | null => {
@@ -2996,6 +3033,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
           ) : selectedTriangleIndex != null ? (
             <TriangleInspector
               triangleIndex={selectedTriangleIndex}
+              cellIndex={faceInfoQ.data?.cell_index}
+              cellKind={faceInfoQ.data?.cell_kind}
               manningsN={faceInfoQ.data?.mannings_n}
               zMin={faceInfoQ.data?.z_min}
               zMax={faceInfoQ.data?.z_max}
@@ -3523,13 +3562,18 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 twodBinarySnapshot={displayTwodBinary}
                 meshPreviewGeoJson={
                   meshPreview?.geojson ??
+                  channelOutlineGeoJson ??
                   (delin
                     ? { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[...delin.polygon, delin.polygon[0]!]] } }] }
                     : null)
                 }
-                meshAoiDraft={meshAoiDraft}
-                onMeshAoiDraftChange={(pts) => patchMeshSettings({ aoiDraft: pts })}
+                meshAoiDraft={drawMode === 'draw-channel' ? (mesh.channelDraft as Position[]) : meshAoiDraft}
+                onMeshAoiDraftChange={(pts) => patchMeshSettings(drawMode === 'draw-channel' ? { channelDraft: pts } : { aoiDraft: pts })}
                 onMeshAoiComplete={(ring) => {
+                  if (drawMode === 'draw-channel') {
+                    finishChannel(ring)
+                    return
+                  }
                   patchMeshSettings({
                     aoiPolygon: ring,
                     aoiDraft: [],
@@ -3631,7 +3675,13 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
             )}
             {mapMode === 'edit' && drawMode !== 'select' && (
               <div className="map-overlay pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 px-2.5 py-1 text-xs text-fg-soft">
-                {drawHint(drawMode, pendingLinkFromId, drawMode === 'draw-mesh-aoi' ? meshAoiDraft.length : polygonDraft.length, linkDrawKind)}
+                {drawHint(
+                  drawMode,
+                  pendingLinkFromId,
+                  drawMode === 'draw-mesh-aoi' ? meshAoiDraft.length : drawMode === 'draw-channel' ? mesh.channelDraft.length : polygonDraft.length,
+                  linkDrawKind,
+                  mesh.channelDrawKind === 'banks' ? (mesh.pendingBank ? 'second' : 'first') : null,
+                )}
               </div>
             )}
             {windows.map((w, i) => (

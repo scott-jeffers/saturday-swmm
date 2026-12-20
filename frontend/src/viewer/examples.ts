@@ -58,6 +58,8 @@ export const EXAMPLES = {
   phr: ['philly-rivers/philly-rivers.inp', 'philly-rivers/philly-rivers.rpt', 'philly-rivers/philly-rivers.out', 'philly-rivers/philly-rivers.ss2d.gz'],
   // One run: Hurricane Helene's flood through Asheville, rain on the 2D surface and SWMM hillsides around it.
   ahv: ['asheville-helene/asheville-helene.inp', 'asheville-helene/asheville-helene.rpt', 'asheville-helene/asheville-helene.out', 'asheville-helene/asheville-helene.ss2d.gz'],
+  // One run, 2D only: Ida's flood down the East Branch Brandywine, the creek meshed as a river channel of quads.
+  bwi: ['brandywine-ida/brandywine-ida.inp', 'brandywine-ida/brandywine-ida.rpt', 'brandywine-ida/brandywine-ida.out', 'brandywine-ida/brandywine-ida.ss2d.gz'],
   // The whole city: every sewer, pump and LID, coupled to a 2D surface of the city and both rivers.
   phc: ['philly-citywide/philly-citywide.inp', 'philly-citywide/philly-citywide.rpt', 'philly-citywide/philly-citywide.out', 'philly-citywide/philly-citywide.ss2d.gz'],
   // The whole of Tampa Bay on the tides of April 2021, the Piney Point release carried on the mesh.
@@ -103,6 +105,7 @@ export const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   vc: 'EPSG:2272',
   vcs: 'EPSG:2272',
   ahv: 'EPSG:2264',
+  bwi: 'EPSG:2272',
   tpa: 'EPSG:2237',
 }
 
@@ -201,6 +204,8 @@ export const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>>
 export const EXAMPLE_VIEW: Partial<Record<keyof typeof EXAMPLES, ShareMapState>> = {
   // It opens at the end of the release (9 April, 00:00): press play to watch it leave the bay.
   tpa: { sv: 'wq', p: { bm: 'satellite' }, f: { md: true }, t: 87 },
+  // On the aerial photo at Ida's peak (23:45 at the gauge): scrub back to watch the creek leave its banks.
+  bwi: { p: { bm: 'satellite' }, t: 47 },
   // Over Exton on the aerial photo, at the crash (11:45): press play to follow the spill down the valley.
   vcs: { c: [-75.6355, 40.0213, 13.7, 0, 0], p: { bm: 'satellite' }, f: { md: true }, h: ['junction', 'outfall', 'subcatchment', 'orifice', 'weir'], t: 8 },
 }

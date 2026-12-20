@@ -269,7 +269,22 @@ def _build_from_request(body: MeshGenerateRequest):
         pin_nodes=body.pin_nodes,
         breakline_layer_ids=body.breakline_layer_ids,
         crs=project_service.get_crs(),
+        channels=_channels(body.channels),
     )
+
+
+def _channels(rows):
+    from fastapi import HTTPException
+
+    from app.services import river_channels as rc
+
+    out = []
+    for i, row in enumerate(rows or []):
+        try:
+            out.append(rc.from_dict(row.model_dump()))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"{row.name or f'Channel {i + 1}'}: {exc}") from exc
+    return out
 
 
 @router.post("/mesh/preview", response_model=MeshPreviewResponse)
@@ -290,6 +305,8 @@ def mesh_generate(body: MeshGenerateRequest) -> MeshGenerateResponse:
         triangles=mesh.triangles,
         vertex_node_map=[(vid, node, mesh_generate_service.coupling_cd) for node, vid in mesh.node_vertices.items()],
         replace=body.replace,
+        quads=mesh.quads,
+        initial_hgl=mesh.initial_hgl,
     )
     info = TwoDInfo(**twod_mesh_service.info(inp))
     mesh_payload = TwoDMeshResponse(

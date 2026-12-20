@@ -28,7 +28,7 @@ describe('2D package', () => {
   const pkg = new TwoDPackage(build())
   it('reads the mesh', () => {
     const m = pkg.mesh()
-    expect(m.counts).toEqual({ vertices: 4, triangles: 2 })
+    expect(m.counts).toEqual({ vertices: 4, triangles: 2, quads: 0 })
     expect(m.triangles[1]).toEqual([0, 2, 3])
     expect(m.bounds).toEqual({ minx: 0, miny: 0, maxx: 10, maxy: 10 })
   })

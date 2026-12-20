@@ -104,7 +104,9 @@ export function ShareLinkOpener({ onOpen }: { onOpen: (path: string | null) => v
         toast({ title: 'Opened without the sender’s extras', description: (e as Error).message, tone: 'danger' })
       }
       await qc.invalidateQueries()
-      setPendingMapShare({ c: s.c, p: s.p, s: s.s, h: s.h, f: s.f, sv: s.sv, t: s.t })
+      // A link with no view of its own opens the way the example does (EXAMPLE_VIEW).
+      const view = { c: s.c, p: s.p, s: s.s, h: s.h, f: s.f, sv: s.sv, t: s.t }
+      if (Object.values(view).some((v) => v !== undefined)) setPendingMapShare(view)
       navigate('/map', { replace: true })
     } catch (e) {
       toast({ title: 'Couldn’t open the shared model', description: (e as Error).message, tone: 'danger' })
@@ -115,7 +117,14 @@ export function ShareLinkOpener({ onOpen }: { onOpen: (path: string | null) => v
   }
 
   useEffect(() => {
-    if (!pending || pending === handled) return
+    // Mounted again (the app shell re-mounts while a project restores) with the link already
+    // opened: nothing to read, so don't leave the cover up.
+    if (pending && pending === handled) {
+      setPending(null)
+      setReading(false)
+      return
+    }
+    if (!pending) return
     handled = pending
     setPending(null)
     setReading(true)

@@ -1,0 +1,330 @@
+"""River channels on the 2D mesh: bank-following quads, channel n, cut-in bed, quad-aware readers."""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from app.services import river_channels as rc
+from app.services.mesh_generate_service import MeshGenerateService
+
+AREA = [(-20.0, -20.0), (620.0, -20.0), (620.0, 320.0), (-20.0, 320.0)]
+#: The river runs in one side and out the other.
+CROSSED = [(30.0, -20.0), (570.0, -20.0), (570.0, 320.0), (30.0, 320.0)]
+
+
+def _meander(width=40.0, amp=60.0):
+    t = np.linspace(0.0, 1.0, 200)
+    c = list(zip(t * 600.0, amp * np.sin(t * 2 * np.pi * 1.5) + 150.0))
+    return rc.banks_from_centerline(c, width), c
+
+
+def _ground(x, y, centre):
+    """Hydro-flattened lidar: a flat 10.0 water surface in the channel, banks rising away from it."""
+    cx = np.asarray([p[0] for p in centre])
+    cy = np.asarray([p[1] for p in centre])
+    d = np.sqrt((x[..., None] - cx) ** 2 + (y[..., None] - cy) ** 2).min(axis=-1)
+    return np.where(d <= 20.0, 10.0, 10.0 + 0.05 * (d - 20.0))
+
+
+def _raster(centre):
+    from app.services import meshkit_adapter as mk
+
+    xs = np.arange(-30.0, 631.0, 2.0)
+    ys = np.arange(-30.0, 331.0, 2.0)
+    X, Y = np.meshgrid(xs, ys)
+    return mk.Raster(heights=_ground(X, Y, centre), origin=(xs[0], ys[0]), spacing=(2.0, 2.0), identity="test")
+
+
+def test_banks_from_centerline_are_width_apart():
+    (L, R), _ = _meander()
+    assert rc.mean_width(L, R) == pytest.approx(40.0, rel=0.02)
+    # Banks drawn the wrong way round are turned to run the same way.
+    a, b = rc.oriented(L, list(reversed(R)))
+    assert math.dist(a[0], b[0]) < 45
+
+
+def test_profile_shapes():
+    assert rc.profile(0.5, "parabolic") == pytest.approx(1.0)
+    assert rc.profile(0.0, "parabolic") == 0.0
+    assert rc.profile(0.1, "trapezoid") == pytest.approx(0.4)
+    assert rc.profile(0.5, "trapezoid") == 1.0
+    assert rc.profile(0.01, "flat") == 1.0 and rc.profile(1.0, "flat") == 0.0
+
+
+def test_meander_is_split_into_square_pieces_without_repairs():
+    (L, R), _ = _meander()
+    plan = rc.quad_regions(rc.Channel(left=L, right=R), min_size=5.0, max_size=25.0)
+    assert plan["across"] == 8
+    assert len(plan["regions"]) > 5
+    mesh = MeshGenerateService().build(
+        polygon=AREA, max_size=25.0, min_size=5.0, constant_z=0.0, channels=[rc.Channel(left=L, right=R)]
+    )
+    assert mesh.quads, "the channel is quads"
+    assert mesh.report.get("channel_repairs") == 0  # MeshKit didn't have to halve the spacing
+    # Every quad is in the channel, every channel cell is a quad, and none is a sliver.
+    ring = rc.ring(L, R)
+    v = np.asarray(mesh.vertices)
+    for q in mesh.quads[:: max(1, len(mesh.quads) // 200)]:
+        c = v[list(q[:4]), :2].mean(axis=0)
+        assert rc.point_in_ring(c[0], c[1], ring)
+    across_counts = len(mesh.quads) / (len(plan["left"]) - 1)
+    assert 7 <= across_counts <= 12
+
+
+def test_channel_cells_get_their_n_cut_bed_and_starting_water():
+    (L, R), centre = _meander()
+    ch = rc.Channel(left=L, right=R, mannings_n=0.04, depth=3.0, shape="parabolic")
+    mesh = MeshGenerateService().build(
+        polygon=AREA, max_size=25.0, min_size=5.0, raster=_raster(centre), terrain_tolerance=0.0, channels=[ch]
+    )
+    assert mesh.channel_count == 1
+    assert all(q[4] == 0.04 for q in mesh.quads)
+    assert {t[3] for t in mesh.triangles} == {0.03}
+    v = np.asarray(mesh.vertices)
+    zq = v[np.asarray([q[:4] for q in mesh.quads]).ravel(), 2]
+    assert zq.min() == pytest.approx(7.0, abs=0.2)  # 3 below the water surface in the middle
+    assert mesh.deepest_cut == pytest.approx(3.0, abs=0.2)
+    # Floodplain vertices stay on the DEM (only the channel's own vertices are lowered).
+    in_channel = {i for q in mesh.quads for i in q[:4]}
+    zt = v[[i for t in mesh.triangles for i in t[:3] if i not in in_channel], 2]
+    assert zt.min() >= 10.0 - 1e-6
+    # Channel cells start full to the lidar water surface.
+    nt = len(mesh.triangles)
+    assert len(mesh.initial_hgl) == len(mesh.quads)
+    assert all(c >= nt for c in mesh.initial_hgl)
+    assert set(round(h, 3) for h in mesh.initial_hgl.values()) == {10.0}
+
+
+def test_channel_past_the_edge_is_cut_back_and_lines_kept_out():
+    (L, R), _ = _meander()
+    area = [(100.0, -20.0), (400.0, -20.0), (400.0, 320.0), (100.0, 320.0)]
+    creek = [(p[0], p[1]) for p in rc.resample([((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(L, R)], 60)]
+    j9 = min(creek, key=lambda p: abs(p[0] - 250.0))
+    mesh = MeshGenerateService().build(
+        polygon=area,
+        max_size=25.0,
+        min_size=5.0,
+        constant_z=0.0,
+        breaklines=[creek],
+        fixed_points={"J9": j9},
+        channels=[rc.Channel(left=L, right=R, name="Main")],
+    )
+    assert any("cut back" in w for w in mesh.warnings)
+    assert any("junctions sit in a river channel" in w for w in mesh.warnings)
+    assert "J9" in mesh.node_vertices  # coupled to the nearest channel vertex
+    x = np.asarray(mesh.vertices)[:, 0]
+    assert x.min() >= 100.0 - 1e-6 and x.max() <= 400.0 + 1e-6
+
+
+def test_crossing_banks_are_refused():
+    from fastapi import HTTPException
+
+    L = [(0.0, 0.0), (100.0, 0.0)]
+    R = [(0.0, 10.0), (50.0, -20.0), (100.0, 10.0)]
+    with pytest.raises(HTTPException):
+        MeshGenerateService().build(polygon=AREA, max_size=25.0, min_size=5.0, constant_z=0.0, channels=[rc.Channel(left=L, right=R)])
+
+
+def test_from_dict_reads_centerline_and_width():
+    ch = rc.from_dict({"centerline": [[0, 0], [100, 0]], "width": 20, "shape": "trapezoid", "depth": 1})
+    assert rc.mean_width(ch.left, ch.right) == pytest.approx(20.0)
+    with pytest.raises(ValueError):
+        rc.from_dict({"centerline": [[0, 0], [100, 0]], "width": 20, "shape": "zigzag"})
+
+
+BASE_INP = """\
+[TITLE]
+River
+
+[OPTIONS]
+FLOW_UNITS           CMS
+FLOW_ROUTING         DYNWAVE
+START_DATE           01/01/2020
+START_TIME           00:00:00
+END_DATE             01/01/2020
+END_TIME             00:20:00
+REPORT_STEP          00:05:00
+ROUTING_STEP         0:00:05
+
+[JUNCTIONS]
+J1   9   2   0   0   0
+
+[OUTFALLS]
+O1   8   FREE
+
+[CONDUITS]
+P1   J1   O1   30   0.013   0   0
+
+[XSECTIONS]
+P1   CIRCULAR   0.5   0   0   0   1
+
+[COORDINATES]
+J1   250.0   10.0
+O1   280.0   10.0
+
+[END]
+"""
+
+
+@pytest.fixture()
+def river_project(tmp_path: Path):
+    from app.services.project_service import project_service
+
+    (tmp_path / "r.inp").write_text(BASE_INP, encoding="utf-8")
+    project_service.open_project(str(tmp_path))
+    project_service.set_crs("EPSG:32618")
+    return tmp_path
+
+
+def test_written_mesh_reads_back_with_quads(river_project):
+    from app.services.inp_model_service import inp_model_service
+    from app.services.twod_mesh_service import display_split, twod_mesh_service
+
+    (L, R), centre = _meander()
+    mesh = MeshGenerateService().build(
+        polygon=CROSSED, max_size=40.0, min_size=8.0, raster=_raster(centre), terrain_tolerance=0.0,
+        channels=[rc.Channel(left=L, right=R, depth=2.0)],
+    )
+    inp = river_project / "r.inp"
+    w = inp_model_service.write_2d_mesh(
+        inp, vertices=mesh.vertices, triangles=mesh.triangles, quads=mesh.quads, initial_hgl=mesh.initial_hgl
+    )
+    assert w["quad_count"] == len(mesh.quads)
+    text = inp.read_text(encoding="utf-8")
+    assert text.index("[2D_TRIANGLES]") < text.index("[2D_QUADS]") < text.index("[2D_INITIAL_HGL]")
+
+    m = twod_mesh_service.load(inp)
+    assert len(m.quads) == len(mesh.quads) and m.cell_count == len(mesh.triangles) + len(mesh.quads)
+    payload = twod_mesh_service.mesh_payload(inp, crs="EPSG:32618")
+    assert payload["counts"]["triangles"] == len(mesh.triangles) + 2 * len(mesh.quads)
+    assert payload["cell_of"][-1] == m.cell_count - 1
+    tris, cell_of = display_split([(0, 1, 2)], [(1, 3, 4, 2)])
+    assert tris == [(0, 1, 2), (1, 3, 4), (1, 4, 2)] and cell_of == [0, 1, 1]
+
+    # A drawn triangle of a quad reports its whole cell.
+    nt = len(mesh.triangles)
+    info = twod_mesh_service.face_info(inp, nt + 1)
+    assert info["cell_index"] == nt and info["cell_kind"] == "quad" and len(info["vertices"]) == 4
+
+    # Open edges include the quads' ends, numbered as OpenSWMM numbers a cell's sides.
+    edges = twod_mesh_service.open_boundary_edges(m)
+    quad_edges = [e for e in edges if e[0] >= nt]
+    assert len(quad_edges) >= 2 * 5, "the channel's ends reach the area's edge"
+    for cell, k, a, b in quad_edges:
+        vs = m.cell(cell)[0]
+        assert (a, b) == (vs[(k + 1) % 4], vs[(k + 2) % 4])
+
+    # Manning's n can be rewritten per cell, quads included.
+    vals = [0.05] * m.cell_count
+    twod_mesh_service.write_mannings(inp, vals)
+    m2 = twod_mesh_service.load(inp)
+    assert all(q[4] == 0.05 for q in m2.quads)
+
+
+def test_mesh_write_endpoint_applies_channels(river_project):
+    from app.api.model import write_2d_mesh
+    from app.models.schemas import MeshWriteRequest
+
+    verts = [[0, 0, 10], [10, 0, 10], [10, 10, 10], [0, 10, 10], [5, 5, 10], [20, 0, 10], [20, 10, 10]]
+    body = MeshWriteRequest(
+        vertices=verts,
+        triangles=[[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]],
+        quads=[[1, 5, 6, 2]],
+        channels=[{"left": [[9, 0], [21, 0]], "right": [[9, 10], [21, 10]], "depth": 1.0, "mannings_n": 0.04}],
+    )
+    out = write_2d_mesh(body)
+    assert out["info"]["quad_count"] == 1
+    assert out["channel_cells"] == 1
+    text = (river_project / "r.inp").read_text(encoding="utf-8")
+    assert "[2D_QUADS]" in text and "0.0400" in text
+
+
+def test_openswmm_runs_the_mixed_mesh(river_project):
+    """OpenSWMM reads the written [2D_QUADS] + [2D_INITIAL_HGL] and reports results the map can draw."""
+    pytest.importorskip("openswmm.engine")
+    pytest.importorskip("h5py")
+    from app.services.inp_model_service import inp_model_service
+    from app.services.twod_mesh_service import twod_mesh_service
+    from app.services.twod_output_service import twod_output_service
+
+    (L, R), centre = _meander()
+    mesh = MeshGenerateService().build(
+        polygon=CROSSED, max_size=40.0, min_size=8.0, raster=_raster(centre), terrain_tolerance=0.0,
+        channels=[rc.Channel(left=L, right=R, depth=2.0)],
+    )
+    inp = river_project / "r.inp"
+    inp_model_service.write_2d_mesh(
+        inp, vertices=mesh.vertices, triangles=mesh.triangles, quads=mesh.quads, initial_hgl=mesh.initial_hgl
+    )
+    from openswmm.engine import Solver
+
+    Solver(str(inp), str(inp.with_suffix(".rpt")), str(inp.with_suffix(".out"))).run()
+    rpt = inp.with_suffix(".rpt").read_text(encoding="utf-8", errors="replace")
+    assert "quads" in rpt and "ERROR" not in rpt
+    h5 = twod_mesh_service.resolve_h5_path(inp)
+    twod_output_service.invalidate()
+    snap = twod_output_service.snapshot_binary(h5, 0)
+    n_drawn = len(mesh.triangles) + 2 * len(mesh.quads)
+    assert snap.triangle_count == n_drawn
+    depth = np.frombuffer(snap.body, dtype=np.float32)
+    nt = len(mesh.triangles)
+    # Both halves of a quad show its one value; the channel starts with water in it.
+    assert depth[nt] == depth[nt + 1]
+    assert float(depth[nt:].max()) > 0.5
+    series = twod_output_service.face_series(h5, nt + 1)
+    assert len(series.values) >= 1
+
+
+def test_terrain_tolerance_doesnt_refine_the_channel():
+    """With terrain sizing on, the hydro-flattened water's step up to the banks would fail the
+    channel's quads on the tolerance (MeshKit then halves their spacing); the channel is
+    levelled in the DEM MeshKit checks against, so it keeps its spacing."""
+    (L, R), centre = _meander()
+    raster = _raster(centre)
+    ch = rc.Channel(left=L, right=R, depth=2.0)
+    mesh = MeshGenerateService().build(
+        polygon=AREA, max_size=25.0, min_size=5.0, raster=raster, terrain_tolerance=0.1, channels=[ch]
+    )
+    assert mesh.report.get("channel_repairs") == 0
+    plain = MeshGenerateService().build(
+        polygon=AREA, max_size=25.0, min_size=5.0, raster=raster, terrain_tolerance=0.0, channels=[ch]
+    )
+    assert len(mesh.quads) == len(plain.quads)
+    plan = rc.quad_regions(ch, min_size=5.0, max_size=25.0)
+    # The real DEM is untouched: floodplain vertices still sit on it.
+    from app.services.mesh_generate_service import level_channels
+
+    flat = level_channels(raster, [rc.Channel(left=plan["left"], right=plan["right"])])
+    assert not np.array_equal(flat.heights, raster.heights)
+    assert raster.heights.min() == pytest.approx(10.0)
+
+
+def test_channel_running_out_of_the_area_keeps_its_spacing_with_terrain_sizing():
+    (L, R), centre = _meander()
+    raster = _raster(centre)
+    ch = rc.Channel(left=L, right=R, depth=2.0)
+    on = MeshGenerateService().build(polygon=CROSSED, max_size=25.0, min_size=5.0, raster=raster, terrain_tolerance=0.1, channels=[ch])
+    off = MeshGenerateService().build(polygon=CROSSED, max_size=25.0, min_size=5.0, raster=raster, terrain_tolerance=0.0, channels=[ch])
+    assert on.report.get("channel_repairs") == 0
+    assert len(on.quads) == len(off.quads)
+
+
+def test_channel_out_of_a_slanted_edge_far_from_the_origin():
+    """State-plane coordinates and an area whose edges are slanted where the channel leaves it
+    (MeshKit used to read the channel's end on such an edge as crossing it)."""
+    a = math.radians(33.0)
+    ox, oy = 2545123.4, 246789.1
+
+    def rot(x: float, y: float) -> tuple[float, float]:
+        return (ox + x * math.cos(a) - y * math.sin(a), oy + x * math.sin(a) + y * math.cos(a))
+
+    area = [rot(0, -300), rot(2000, -300), rot(2000, 300), rot(0, 300)]
+    center = [rot(x, 40 * math.sin(x / 300)) for x in range(-200, 2201, 50)]
+    ch = rc.from_dict({"centerline": center, "width": 45, "across": 6})
+    mesh = MeshGenerateService().build(polygon=area, max_size=70.0, min_size=25.0, constant_z=0.0, channels=[ch])
+    assert len(mesh.quads) > 100
+    assert any("cut back" in w for w in mesh.warnings)

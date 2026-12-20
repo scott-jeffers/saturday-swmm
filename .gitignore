@@ -162,6 +162,9 @@ dist-viewer/
 !frontend/public/examples/graettinger-2d/
 !frontend/public/examples/graettinger-2d/*.out
 !frontend/public/examples/graettinger-2d/*.rpt
+!frontend/public/examples/brandywine-ida/
+!frontend/public/examples/brandywine-ida/*.out
+!frontend/public/examples/brandywine-ida/*.rpt
 # Overview pictures for the viewer start page (scripts/make_example_thumbs.py)
 !frontend/public/examples/thumbs/
 # 2D mesh ground heights for the cross-section (scripts/build_viewer_mesh_z.py)

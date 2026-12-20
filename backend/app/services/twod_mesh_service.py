@@ -42,10 +42,37 @@ class TwoDMesh:
     # (Saturday-SWMM's boundary editor before the fix). boundary_conditions holds them
     # renumbered; the file on disk still has the old numbers until renumbered.
     legacy_edge_numbering: bool = False
+    #: [2D_QUADS] cells (river channels): v1, v2, v3, v4, mannings_n. OpenSWMM numbers
+    #: cells triangles first, then quads, so quad j is cell len(triangles) + j.
+    quads: list[tuple[int, int, int, int, float]] = field(default_factory=list)
+    _display: Optional[tuple[list[tuple[int, int, int]], Optional[list[int]]]] = field(default=None, repr=False)
 
     @property
     def has_mesh(self) -> bool:
-        return len(self.vertices) > 0 and len(self.triangles) > 0
+        return len(self.vertices) > 0 and (len(self.triangles) > 0 or len(self.quads) > 0)
+
+    @property
+    def cell_count(self) -> int:
+        return len(self.triangles) + len(self.quads)
+
+    def cell(self, index: int) -> tuple[tuple[int, ...], float]:
+        """(vertex indices, Manning's n) of unified cell ``index``."""
+        nt = len(self.triangles)
+        if index < nt:
+            t = self.triangles[index]
+            return (t[0], t[1], t[2]), t[3]
+        q = self.quads[index - nt]
+        return (q[0], q[1], q[2], q[3]), q[4]
+
+    def display(self) -> tuple[list[tuple[int, int, int]], Optional[list[int]]]:
+        """The mesh as the map draws it: triangles, each quad split in two (a,b,c)+(a,c,d).
+
+        Returns (display triangles, cell of each display triangle). The second is None for an
+        all-triangle mesh, where display triangle i is cell i. See :func:`display_split`.
+        """
+        if self._display is None:
+            self._display = display_split([t[:3] for t in self.triangles], [q[:4] for q in self.quads])
+        return self._display
 
     def bounds(self) -> Optional[tuple[float, float, float, float]]:
         if not self.vertices:
@@ -69,6 +96,39 @@ DEFAULT_BC_TYPE = "WALL"
 
 # The edge number of a data row in [2D_BOUNDARY_CONDITIONS]: the second token.
 _BC_EDGE_RE = re.compile(r"^(\s*\S+\s+)([0-2])(?=\s|$)")
+
+
+def display_split(
+    triangles: Any, quads: Any
+) -> tuple[list[tuple[int, int, int]], Optional[list[int]]]:
+    """Triangles to draw a mixed mesh with, and the cell each one belongs to.
+
+    The map, the result readers and the browser package (.ss2d) all work on triangles. A
+    quad cell is drawn as two triangles, (a, b, c) and (a, c, d), after every triangle cell,
+    and per-cell results are repeated onto both halves (``cell_of``). With no quads the
+    triangles are the cells and ``cell_of`` is None. ``twod_output_service`` splits the
+    HDF5's cells the same way.
+    """
+    tris = [(int(t[0]), int(t[1]), int(t[2])) for t in triangles]
+    if not len(quads):
+        return tris, None
+    nt = len(tris)
+    cell_of = list(range(nt))
+    for j, q in enumerate(quads):
+        a, b, c, d = int(q[0]), int(q[1]), int(q[2]), int(q[3])
+        tris.append((a, b, c))
+        tris.append((a, c, d))
+        cell_of += [nt + j, nt + j]
+    return tris, cell_of
+
+
+def cell_edge_vertices(vs: tuple[int, ...]) -> tuple[tuple[int, int], ...]:
+    """A cell's sides in OpenSWMM's local edge order: edge k = (v[k+1], v[k+2]) (mod n).
+
+    For a triangle that is the side opposite vertex k (:func:`triangle_edge_vertices`).
+    """
+    n = len(vs)
+    return tuple((vs[(k + 1) % n], vs[(k + 2) % n]) for k in range(n))
 
 
 def triangle_edge_vertices(v1: int, v2: int, v3: int) -> tuple[tuple[int, int], ...]:
@@ -208,6 +268,22 @@ class TwoDMeshService:
             tris.append((v1, v2, v3, n if n is not None else 0.0))
         return tris
 
+    def parse_2d_quads(self, model: ParsedModel) -> list[tuple[int, int, int, int, float]]:
+        quads: list[tuple[int, int, int, int, float]] = []
+        for _, raw in model.sections.get("2D_QUADS", []):
+            if _is_comment(raw):
+                continue
+            toks = _tokenize(raw)
+            if len(toks) < 4:
+                continue
+            try:
+                v = [int(toks[k]) for k in range(4)]
+            except ValueError:
+                continue
+            n = _f(toks[4], 0.0) if len(toks) >= 5 else 0.0
+            quads.append((v[0], v[1], v[2], v[3], n if n is not None else 0.0))
+        return quads
+
     def parse_2d_vertex_node_map(
         self, model: ParsedModel
     ) -> dict[int, dict[str, Any]]:
@@ -250,7 +326,7 @@ class TwoDMeshService:
                 edge = int(toks[1])
             except ValueError:
                 continue
-            if edge < 0 or edge > 2:
+            if edge < 0 or edge > 3:
                 continue
             bc_type = toks[2].upper()
             entry: dict[str, Any] = {"bc_type": bc_type}
@@ -276,12 +352,13 @@ class TwoDMeshService:
         Edges use OpenSWMM's numbering; see ``triangle_edge_vertices``.
         """
         n_verts = len(mesh.vertices)
-        # undirected key -> list of (tri, edge, va, vb)
+        # undirected key -> list of (cell, edge, va, vb)
         occ: dict[tuple[int, int], list[tuple[int, int, int, int]]] = {}
-        for ti, (v1, v2, v3, _) in enumerate(mesh.triangles):
-            if min(v1, v2, v3) < 0 or max(v1, v2, v3) >= n_verts:
+        for ti in range(mesh.cell_count):
+            vs, _n = mesh.cell(ti)
+            if min(vs) < 0 or max(vs) >= n_verts:
                 continue
-            for edge, (a, b) in enumerate(triangle_edge_vertices(v1, v2, v3)):
+            for edge, (a, b) in enumerate(cell_edge_vertices(vs)):
                 key = (a, b) if a < b else (b, a)
                 occ.setdefault(key, []).append((ti, edge, a, b))
         open_edges: list[tuple[int, int, int, int]] = []
@@ -294,20 +371,22 @@ class TwoDMeshService:
         options = self.parse_2d_options(model)
         vertices = self.parse_2d_vertices(model)
         triangles = self.parse_2d_triangles(model)
+        quads = self.parse_2d_quads(model)
         vertex_node_map = self.parse_2d_vertex_node_map(model)
         boundary_conditions = self.parse_2d_boundary_conditions(model)
         mesh_file: Optional[str] = None
 
         mesh_path = self.resolve_mesh_file(model)
-        if (not vertices or not triangles) and mesh_path is not None:
+        if (not vertices or not (triangles or quads)) and mesh_path is not None:
             if mesh_path.is_file():
                 side = inp_model_service.parse_file_uncached(
                     mesh_path, sections_only=True
                 )
                 if not vertices:
                     vertices = self.parse_2d_vertices(side)
-                if not triangles:
+                if not triangles and not quads:
                     triangles = self.parse_2d_triangles(side)
+                    quads = self.parse_2d_quads(side)
                 if not vertex_node_map:
                     vertex_node_map = self.parse_2d_vertex_node_map(side)
                 if not boundary_conditions:
@@ -326,8 +405,9 @@ class TwoDMeshService:
             vertex_node_map=vertex_node_map,
             boundary_conditions=boundary_conditions,
             mesh_file=mesh_file,
+            quads=quads,
         )
-        if boundary_conditions and mesh.has_mesh:
+        if boundary_conditions and mesh.has_mesh and not quads:
             open_set = {(ti, k) for ti, k, _a, _b in self.open_boundary_edges(mesh)}
             if uses_legacy_edge_numbering(open_set, boundary_conditions):
                 mesh.legacy_edge_numbering = True
@@ -387,20 +467,21 @@ class TwoDMeshService:
         """
         model = inp_model_service.load(inp_path)
         target: ParsedModel = model
-        if not self.parse_2d_triangles(model):
+        if not self.parse_2d_triangles(model) and not self.parse_2d_quads(model):
             mesh_path = self.resolve_mesh_file(model)
             if mesh_path is None or not mesh_path.is_file():
                 raise HTTPException(status_code=404, detail="This model has no 2D mesh.")
             target = inp_model_service.parse_file_uncached(mesh_path, sections_only=True)
-        rows = [(idx, raw) for idx, raw in target.sections.get("2D_TRIANGLES", []) if not _is_comment(raw) and len(_tokenize(raw)) >= 3]
+        rows = [(idx, raw, 3) for idx, raw in target.sections.get("2D_TRIANGLES", []) if not _is_comment(raw) and len(_tokenize(raw)) >= 3]
+        rows += [(idx, raw, 4) for idx, raw in target.sections.get("2D_QUADS", []) if not _is_comment(raw) and len(_tokenize(raw)) >= 4]
         if len(rows) != len(values):
             raise HTTPException(status_code=409, detail=f"The mesh has {len(rows)} cells but {len(values)} values were given.")
         lines = list(target.lines)
-        for (idx, raw), n in zip(rows, values):
+        for (idx, raw, nv), n in zip(rows, values):
             toks = _tokenize(raw)
-            rest = toks[4:]
+            rest = toks[nv + 1 :]
             nl = "\n" if raw.endswith("\n") else ""
-            lines[idx] = f"{toks[0]} {toks[1]} {toks[2]} {float(n):.4f}" + ("".join(f" {t}" for t in rest)) + nl
+            lines[idx] = " ".join(toks[:nv]) + f" {float(n):.4f}" + ("".join(f" {t}" for t in rest)) + nl
         atomic_write_text(Path(target.path), "".join(lines))
         inp_model_service.invalidate()
         self.invalidate()
@@ -429,6 +510,7 @@ class TwoDMeshService:
             "has_mesh": mesh.has_mesh,
             "vertex_count": len(mesh.vertices),
             "triangle_count": len(mesh.triangles),
+            "quad_count": len(mesh.quads),
             "output_file": mesh.options.output_file,
             "report_2d": mesh.options.report_2d,
             "dry_depth": mesh.options.dry_depth,
@@ -440,38 +522,39 @@ class TwoDMeshService:
         }
 
     def face_info(self, inp_path: Path, face_index: int) -> dict[str, Any]:
-        """Return static mesh properties for one triangle."""
+        """Static mesh properties for one cell, by its drawn triangle (``face_index``).
+
+        On a mesh with quads the map's triangle ``face_index`` is half of a quad; the answer
+        is about the whole cell (``cell_index``, four ``vertices``).
+        """
         mesh = self.load(inp_path)
         if not mesh.has_mesh:
             raise HTTPException(status_code=404, detail="Project has no 2D mesh")
-        n = len(mesh.triangles)
+        tris, cell_of = mesh.display()
+        n = len(tris)
         if face_index < 0 or face_index >= n:
             raise HTTPException(
                 status_code=404,
                 detail=f"Face index {face_index} out of range (0..{n - 1})",
             )
-        v1, v2, v3, mannings_n = mesh.triangles[face_index]
-        p1, p2, p3 = mesh.vertices[v1], mesh.vertices[v2], mesh.vertices[v3]
-        zs = [p1[2], p2[2], p3[2]]
+        cell = cell_of[face_index] if cell_of is not None else face_index
+        vs, mannings_n = mesh.cell(cell)
+        ps = [mesh.vertices[v] for v in vs]
+        zs = [p[2] for p in ps]
         # Shoelace area in projected CRS units²
-        area = abs(
-            (p1[0] * (p2[1] - p3[1]) + p2[0] * (p3[1] - p1[1]) + p3[0] * (p1[1] - p2[1]))
-            / 2.0
-        )
+        area = abs(sum(ps[i][0] * ps[(i + 1) % len(ps)][1] - ps[(i + 1) % len(ps)][0] * ps[i][1] for i in range(len(ps))) / 2.0)
         out: dict[str, Any] = {
             "triangle_index": face_index,
+            "cell_index": cell,
+            "cell_kind": "quad" if len(vs) == 4 else "triangle",
             "mannings_n": float(mannings_n),
             "z_min": float(min(zs)),
             "z_max": float(max(zs)),
-            "z_mean": float(sum(zs) / 3.0),
+            "z_mean": float(sum(zs) / len(zs)),
             "area": float(area),
-            "vertices": [
-                [float(p1[0]), float(p1[1]), float(p1[2])],
-                [float(p2[0]), float(p2[1]), float(p2[2])],
-                [float(p3[0]), float(p3[1]), float(p3[2])],
-            ],
+            "vertices": [[float(p[0]), float(p[1]), float(p[2])] for p in ps],
         }
-        for vid in (v1, v2, v3):
+        for vid in vs:
             if vid in mesh.vertex_node_map:
                 entry = mesh.vertex_node_map[vid]
                 out["coupled_node"] = entry.get("coupled_node")
@@ -544,9 +627,12 @@ class TwoDMeshService:
         features: list[dict[str, Any]] = []
         n_verts = len(mesh.vertices)
 
-        for ti, (v1, v2, v3, mannings_n) in enumerate(mesh.triangles):
+        tris, cell_of = mesh.display()
+        for ti, (v1, v2, v3) in enumerate(tris):
             if v1 < 0 or v2 < 0 or v3 < 0 or v1 >= n_verts or v2 >= n_verts or v3 >= n_verts:
                 continue
+            cell = cell_of[ti] if cell_of is not None else ti
+            mannings_n = mesh.cell(cell)[1]
             p1, p2, p3 = mesh.vertices[v1], mesh.vertices[v2], mesh.vertices[v3]
             ring = [
                 [p1[0], p1[1]],
@@ -563,6 +649,9 @@ class TwoDMeshService:
                 "z_min": min(zs),
                 "z_max": max(zs),
             }
+            if cell_of is not None:
+                props["cell_index"] = cell
+                props["quad"] = cell >= len(mesh.triangles)
             for vid in (v1, v2, v3):
                 if vid in vert_coupled:
                     props["coupled_node"] = vert_coupled[vid]["coupled_node"]
@@ -591,10 +680,11 @@ class TwoDMeshService:
         if b:
             bounds = {"minx": b[0], "miny": b[1], "maxx": b[2], "maxy": b[3]}
 
-        n_tris = len(mesh.triangles)
+        tris, cell_of = mesh.display()
+        n_tris = len(tris)
         # Compact XY verts + triangle indices for large meshes (client builds GeoJSON).
         vertices_xy = [[v[0], v[1]] for v in mesh.vertices]
-        triangles_idx = [[t[0], t[1], t[2]] for t in mesh.triangles]
+        triangles_idx = [[t[0], t[1], t[2]] for t in tris]
 
         if n_tris > _GEOJSON_TRIANGLE_LIMIT:
             geojson: dict[str, Any] = {"type": "FeatureCollection", "features": []}
@@ -610,7 +700,11 @@ class TwoDMeshService:
             "counts": {
                 "vertices": len(mesh.vertices),
                 "triangles": n_tris,
+                "cells": mesh.cell_count,
+                "quads": len(mesh.quads),
             },
+            # Cell of each drawn triangle, only when quads are split for drawing.
+            "cell_of": cell_of,
             "options": {
                 "output_file": mesh.options.output_file,
                 "report_2d": mesh.options.report_2d,

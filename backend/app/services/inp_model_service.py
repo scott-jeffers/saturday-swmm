@@ -3066,9 +3066,13 @@ class InpModelService:
         dry_depth: Optional[float] = None,
         report_2d: bool = True,
         replace: bool = True,
+        quads: Optional[list[tuple[int, int, int, int, float]]] = None,
+        initial_hgl: Optional[dict[int, float]] = None,
     ) -> dict[str, Any]:
         """Write/replace [2D_OPTIONS], [2D_VERTICES], [2D_TRIANGLES] and, when given,
-        [2D_VERTEX_NODE_MAP] rows (vertex, node, discharge coefficient)."""
+        [2D_QUADS] (river channel cells, numbered after every triangle), [2D_INITIAL_HGL]
+        (cell, starting water surface) and [2D_VERTEX_NODE_MAP] rows (vertex, node,
+        discharge coefficient)."""
         from app.services.twod_mesh_service import twod_mesh_service
 
         model = self.load(inp_path)
@@ -3113,6 +3117,9 @@ class InpModelService:
         tri_body = [";;  V1   V2   V3   MANNINGS_N\n"]
         for v1, v2, v3, n in triangles:
             tri_body.append(f"{v1:6d} {v2:6d} {v3:6d}   {n:.4f}\n")
+        quad_body = [";;  V1   V2   V3   V4   MANNINGS_N\n"]
+        for v1, v2, v3, v4, n in quads or []:
+            quad_body.append(f"{v1:6d} {v2:6d} {v3:6d} {v4:6d}   {n:.4f}\n")
 
         lines = list(model.lines)
         # Remove coupling/boundary sections so they don't reference stale indices
@@ -3122,12 +3129,20 @@ class InpModelService:
             "2D_OPTIONS",
             "2D_VERTICES",
             "2D_TRIANGLES",
+            "2D_QUADS",
+            "2D_INITIAL_HGL",
         ):
             lines = self._remove_section(lines, sec)
 
         lines = self._insert_section(lines, "2D_OPTIONS", options_body)
         lines = self._insert_section(lines, "2D_VERTICES", vert_body)
         lines = self._insert_section(lines, "2D_TRIANGLES", tri_body)
+        if quads:
+            lines = self._insert_section(lines, "2D_QUADS", quad_body)
+        if initial_hgl:
+            # Must follow the cells (OpenSWMM reads it against the cells already loaded).
+            hgl_body = [";;  CELL   HGL\n"] + [f"{c:8d}  {h:.4f}\n" for c, h in sorted(initial_hgl.items())]
+            lines = self._insert_section(lines, "2D_INITIAL_HGL", hgl_body)
         if vertex_node_map:
             map_body = [";;  VERTEX   SWMM_NODE_NAME   CD\n"]
             for vid, node, cd in sorted(vertex_node_map):
@@ -3138,6 +3153,7 @@ class InpModelService:
         return {
             "vertex_count": len(vertices),
             "triangle_count": len(triangles),
+            "quad_count": len(quads or []),
             "coupled_nodes": len(vertex_node_map or []),
             "output_file": out_name,
         }

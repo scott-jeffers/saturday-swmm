@@ -81,7 +81,8 @@ class TwoDSectionService:
         key = (str(mesh.path), float(mesh.mtime))
         if self._grid is None or self._grid_key != key:
             v = np.asarray(mesh.vertices, dtype="float64")
-            t = np.asarray([tr[:3] for tr in mesh.triangles], dtype="int64")
+            # The drawn triangles (a quad is two), so face numbers match the map's.
+            t = np.asarray(mesh.display()[0], dtype="int64").reshape(-1, 3)
             self._grid = _TriangleGrid(v[:, 0], v[:, 1], t)
             self._grid_key = key
         return self._grid
@@ -130,7 +131,10 @@ class TwoDSectionService:
             ground.append(round(float(w1 * v[a, 2] + w2 * v[b, 2] + w3 * v[c, 2]), 4))
         # Each cell's own bed: the mean of its corners (what the depth sits on).
         used = sorted({f for f in faces if f >= 0})
-        face_bed = {f: float(v[t[f], 2].mean()) for f in used}
+        cell_of = mesh.display()[1]
+        face_bed = {
+            f: float(v[list(mesh.cell(cell_of[f])[0]) if cell_of is not None else t[f], 2].mean()) for f in used
+        }
 
         # Units: 2D results are SI; the mesh is in the model's length unit.
         us = (inp_model_service.get_flow_units(inp_path) or "CFS").upper() in ("CFS", "GPM", "MGD")
@@ -182,9 +186,10 @@ class TwoDSectionService:
         tr = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
         ring = np.asarray([tr.transform(float(c[0]), float(c[1])) for c in ring_wgs], dtype="float64")
         v = np.asarray(mesh.vertices, dtype="float64")
-        t = np.asarray([tri[:3] for tri in mesh.triangles], dtype="int64")
-        cx = v[t, 0].mean(axis=1)
-        cy = v[t, 1].mean(axis=1)
+        t = np.asarray([tri[:3] for tri in mesh.triangles], dtype="int64").reshape(-1, 3)
+        cells = [list(mesh.cell(i)[0]) for i in range(mesh.cell_count)] if mesh.quads else [list(r) for r in t]
+        cx = np.asarray([v[c, 0].mean() for c in cells]) if mesh.quads else v[t, 0].mean(axis=1)
+        cy = np.asarray([v[c, 1].mean() for c in cells]) if mesh.quads else v[t, 1].mean(axis=1)
         inside = _points_in_polygon(cx, cy, ring)
         idx = np.nonzero(inside)[0]
         us = (inp_model_service.get_flow_units(inp_path) or "CFS").upper() in ("CFS", "GPM", "MGD")
@@ -197,7 +202,10 @@ class TwoDSectionService:
         if "Mesh2_face_area" in handle:
             area_m2 = np.asarray(handle["Mesh2_face_area"][:], dtype="float64")[idx]
         else:
-            area_m2 = np.abs((v[t[idx, 1], 0] - v[t[idx, 0], 0]) * (v[t[idx, 2], 1] - v[t[idx, 0], 1]) - (v[t[idx, 2], 0] - v[t[idx, 0], 0]) * (v[t[idx, 1], 1] - v[t[idx, 0], 1])) / 2 * mpu * mpu
+            area_m2 = np.asarray(
+                [abs(sum(v[c[k], 0] * v[c[(k + 1) % len(c)], 1] - v[c[(k + 1) % len(c)], 0] * v[c[k], 1] for k in range(len(c)))) / 2 for c in (cells[i] for i in idx)],
+                dtype="float64",
+            ) * mpu * mpu
         volume: list[float] = []
         wet_area: list[float] = []
         deepest: list[float] = []

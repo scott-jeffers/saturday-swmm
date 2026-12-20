@@ -770,7 +770,8 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         case '/api/2d/info': {
           const held = current()?.twod?.pkg ? current()!.twod! : p.twod
           if (held?.pkg) return ok(held.pkg.info(held.name))
-          return ok({ has_mesh: false, vertex_count: 0, triangle_count: 0, output_file: null, report_2d: false, dry_depth: null, twod_path: null, has_results: false, mesh_file: null, boundary_edge_count: 0 })
+          // The model's own mesh (made here or on the desktop), before any 2D results.
+          return ok((await import('./meshOnline')).modelInfo())
         }
         case '/api/gis/layers':
           return ok({ layers: p.gisLayers ?? [], project_crs: p.crs ?? DEFAULT_CRS })
@@ -822,7 +823,10 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
             buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
           return { status: 200, json: null, binary: { body: buf, headers: {} } }
         }
-        if (!t) return err(404, 'No 2D mesh or results in this browser.')
+        if (!t) {
+          const own = await (await import('./meshOnline')).handleModelMesh(method, path, body)
+          return own ?? err(404, 'No 2D mesh or results in this browser.')
+        }
         if (path === '/api/2d/mesh') return ok(t.mesh())
         if (path === '/api/2d/boundaries') return ok({ crs: t.header.crs, geojson: { type: 'FeatureCollection', features: [] }, count: 0, bc_types: [] })
         if (path === '/api/2d/periods') return ok(t.periods())
@@ -976,6 +980,12 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
       await cancelOnNeer()
       return ok({ status: 'cancelled', engine: null, progress: 0, message: 'Stopping' })
     }
+    // The 2D mesh made in the page with MeshKit (WebAssembly) and written by the editor, and
+    // the boundaries of a mesh with no results yet (viewer/meshOnline.ts).
+    if (p && method !== 'GET' && (path === '/api/2d/mesh/preview' || path === '/api/2d/mesh/generate' || (path === '/api/2d/boundaries' && !(current()?.twod?.pkg ?? p.twod?.pkg)))) {
+      const own = await (await import('./meshOnline')).handleModelMesh(method, path, body)
+      if (own) return own
+    }
     // A cross-section across the 2D mesh (the desktop's /api/2d/section).
     if (p && path === '/api/2d/section' && method === 'POST') {
       const held = current()?.twod?.pkg ? current()!.twod! : p.twod
@@ -1029,6 +1039,26 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
       const png = gisPreviewPng(seg[2]!)
       if (!png) return err(404, 'Preview not found')
       return { status: 200, json: null, binary: { body: png.slice().buffer as ArrayBuffer, headers: { 'Content-Type': 'image/png' } } }
+    }
+    // Ground heights from a DEM layer (the desktop's POST /api/gis/dem/sample).
+    if (p && method === 'POST' && path === '/api/gis/dem/sample') {
+      const b = body as { layer_id?: string | null; points?: number[][] } | null
+      const pts = (b?.points ?? []).filter((q) => q.length >= 2 && q.every(Number.isFinite))
+      const mb = await import('./meshBrowser')
+      const id = b?.layer_id || p.gisLayers?.find((l) => l.type === 'dem')?.id || ''
+      if (!pts.length) return ok({ z: [], cell: null })
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+      for (const [x, y] of pts) {
+        x0 = Math.min(x0, x!); x1 = Math.max(x1, x!); y0 = Math.min(y0, y!); y1 = Math.max(y1, y!)
+      }
+      try {
+        const { grid } = await mb.readDemGrid(id, [x0, y0, x1, y1], 0, true)
+        const inside = (x: number, y: number) => x >= grid.x - grid.dx && x <= grid.x + grid.columns * grid.dx && y >= grid.y - grid.dy && y <= grid.y + grid.rows * grid.dy
+        return ok({ z: pts.map(([x, y]) => (inside(x!, y!) ? mb.sampleGrid(grid, x!, y!) : null)).map((v) => (v === null || Number.isNaN(v) ? null : v)), cell: (grid.dx + grid.dy) / 2 })
+      } catch (e) {
+        if (e instanceof mb.MeshError) return err(e.status, e.message)
+        throw e
+      }
     }
     // Site data (US): downloaded by the page from USGS, MRLC and USDA (viewer/siteData.ts).
     if (p && seg[0] === 'site-data') {

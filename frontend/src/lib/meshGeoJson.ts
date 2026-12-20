@@ -7,6 +7,8 @@ export type CoordTransform = (x: number, y: number) => [number, number]
 export type CompactMeshWgs = {
   vertices: number[][]
   triangles: number[][]
+  /** Cell of each triangle when quads (river channels) are drawn as two triangles. */
+  cellOf?: ArrayLike<number> | null
 }
 
 /** Reproject compact mesh arrays to WGS84 without building GeoJSON features. */
@@ -26,7 +28,7 @@ export function meshResponseToCompactWgs(
     const [lng, lat] = projectToWgs84(v[0], v[1], crs)
     projected[i] = [lng, lat]
   }
-  return { vertices: projected, triangles: mesh.triangles }
+  return { vertices: projected, triangles: mesh.triangles, cellOf: mesh.cell_of ?? null }
 }
 
 /** Build triangle Polygon features from compact indexed mesh arrays. */
@@ -52,9 +54,27 @@ export function meshResponseToGeoJson(
     }
 
     const features: Feature[] = []
+    const cellOf = mesh.cell_of
     for (let ti = 0; ti < tris.length; ti++) {
       const trip = tris[ti]
       if (!trip || trip.length < 3) continue
+      // A quad drawn as (a, b, c) + (a, c, d): one four-sided feature, numbered by its first half.
+      if (cellOf && ti + 1 < tris.length && cellOf[ti] === cellOf[ti + 1]) {
+        const [a, b, c] = trip
+        const d = tris[ti + 1]?.[2] ?? -1
+        const ps = [a, b, c, d].map((v) => (v >= 0 && v < n ? projected[v] : null))
+        if (ps.every((p) => p && Number.isFinite(p[0]))) {
+          const ring = (ps as [number, number][]).map((p) => [p[0], p[1]])
+          features.push({
+            type: 'Feature',
+            id: ti,
+            geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]!]] },
+            properties: { object_type: 'triangle', triangle_index: ti, id: String(ti), cell_index: cellOf[ti], quad: true },
+          })
+        }
+        ti++
+        continue
+      }
       const [i, j, k] = trip
       if (
         i < 0 ||

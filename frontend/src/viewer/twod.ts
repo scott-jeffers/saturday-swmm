@@ -57,6 +57,8 @@ export type TwoDHeader = {
   peak_depth_max: number
   source?: string
   extra?: TwoDExtraVariable[]
+  /** River channel (quad) cells, drawn as two triangles each after the triangle cells. */
+  quad_count?: number
 }
 
 export class TwoDPackageError extends Error {}
@@ -228,7 +230,8 @@ export class TwoDPackage {
       geojson: { type: 'FeatureCollection', features: [] },
       vertices,
       triangles,
-      counts: { vertices: h.vertex_count, triangles: h.triangle_count },
+      counts: { vertices: h.vertex_count, triangles: h.triangle_count, quads: h.quad_count ?? 0 },
+      cell_of: this.cellOf(),
       options: {},
       mesh_file: h.source ?? null,
     }
@@ -297,10 +300,31 @@ export class TwoDPackage {
     }
   }
 
+  /** Cell of each drawn triangle when the mesh has quads (two triangles each, after the triangle cells). */
+  cellOf(): number[] | null {
+    const q = this.header.quad_count ?? 0
+    if (!q) return null
+    const nt = this.header.triangle_count - 2 * q
+    const out: number[] = new Array(this.header.triangle_count)
+    for (let i = 0; i < nt; i++) out[i] = i
+    for (let j = 0; j < q; j++) out[nt + 2 * j] = out[nt + 2 * j + 1] = nt + j
+    return out
+  }
+
   faceInfo(t: number) {
     const tri = [this.triangles[3 * t]!, this.triangles[3 * t + 1]!, this.triangles[3 * t + 2]!]
+    const q = this.header.quad_count ?? 0
+    const nt = this.header.triangle_count - 2 * q
+    if (q && t >= nt) {
+      // Half of a quad: the whole cell, (a, b, c) + (a, c, d).
+      const first = t - ((t - nt) % 2)
+      tri.length = 0
+      tri.push(this.triangles[3 * first]!, this.triangles[3 * first + 1]!, this.triangles[3 * first + 2]!, this.triangles[3 * (first + 1) + 2]!)
+    }
     return {
       triangle_index: t,
+      cell_index: q && t >= nt ? nt + Math.floor((t - nt) / 2) : t,
+      cell_kind: q && t >= nt ? 'quad' : 'triangle',
       mannings_n: NaN,
       z_min: NaN,
       z_max: NaN,

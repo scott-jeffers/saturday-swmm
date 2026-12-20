@@ -1435,7 +1435,7 @@ function applyOneThematic(map: MapLibreMap, t: ThematicStyle, style: MapStyle) {
   }
 }
 
-function draftCollection(ring: Position[]): FeatureCollection {
+function draftCollection(ring: Position[], open = false): FeatureCollection {
   const features: Feature[] = ring.map((c) => ({
     type: 'Feature',
     properties: {},
@@ -1448,7 +1448,7 @@ function draftCollection(ring: Position[]): FeatureCollection {
       geometry: { type: 'LineString', coordinates: ring },
     })
   }
-  if (ring.length >= 3) {
+  if (ring.length >= 3 && !open) {
     const closed = [...ring, ring[0]]
     features.push({
       type: 'Feature',
@@ -2184,7 +2184,7 @@ export function NetworkMap({
         return
       }
 
-      if (mode === 'draw-mesh-aoi') {
+      if (mode === 'draw-mesh-aoi' || mode === 'draw-channel') {
         const coord: Position = [e.lngLat.lng, e.lngLat.lat]
         const next = [...(h.meshAoiDraft ?? []), coord]
         h.onMeshAoiDraftChange?.(next)
@@ -2437,10 +2437,11 @@ export function NetworkMap({
         }
         return
       }
-      if (h.drawMode === 'draw-mesh-aoi') {
+      if (h.drawMode === 'draw-mesh-aoi' || h.drawMode === 'draw-channel') {
         e.preventDefault()
         const draft = h.meshAoiDraft ?? []
-        if (draft.length < 3) return
+        // A double-click adds its point twice (two clicks): a channel line needs two others.
+        if (draft.length < (h.drawMode === 'draw-channel' ? 2 : 3)) return
         const ring = draft.map(([lng, lat]) =>
           wgs84ToProject(lng, lat, h.networkCrs),
         )
@@ -3781,12 +3782,13 @@ export function NetworkMap({
     }
 
     if (map.getSource('mesh-aoi')) {
-      ;(map.getSource('mesh-aoi') as GeoJSONSource).setData(draftCollection(meshAoiDraft))
+      ;(map.getSource('mesh-aoi') as GeoJSONSource).setData(draftCollection(meshAoiDraft, drawMode === 'draw-channel'))
     }
     pinDemLayersBelowOverlays(map)
   }, [
     meshPreviewGeoJson,
     meshAoiDraft,
+    drawMode,
     network.crs,
     basemap,
     depthMax,

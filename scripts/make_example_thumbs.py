@@ -228,6 +228,7 @@ draw_flood(EX / "graettinger-2d/graettinger-2d.ss2d.gz", EX / "graettinger-2d/gr
 draw_flood(EX / "philly-rivers/philly-rivers.ss2d.gz", EX / "philly-rivers/philly-rivers.inp", "philly-rivers", bands=RIVER_BANDS)
 draw_flood(EX / "philly-citywide/philly-citywide.ss2d.gz", EX / "philly-citywide/philly-citywide.inp", "philly-citywide", bands=RIVER_BANDS)
 draw_flood(EX / "asheville-helene/asheville-helene.ss2d.gz", EX / "asheville-helene/asheville-helene.inp", "asheville-helene", bands=RIVER_BANDS)
+draw_flood(EX / "brandywine-ida/brandywine-ida.ss2d.gz", EX / "brandywine-ida/brandywine-ida.inp", "brandywine-ida", bands=RIVER_BANDS)
 draw_flood(EX / "exton-groundwater/exton-groundwater.ss2d.gz", EX / "exton-groundwater/exton-groundwater.inp", "exton-groundwater", extra="gw_depth", bands=GW_DEPTH_BANDS)
 draw_flood(EX / "tampa-bay-piney-point/tampa-bay-piney-point.ss2d.gz", EX / "tampa-bay-piney-point/tampa-bay-piney-point.inp", "tampa-bay-piney-point", extra="wq", bands=WQ_BANDS, peak="max")
 draw_roof_block(EX / "blue-green-roof/blue-green-roof.ss2d.gz", EX / "blue-green-roof/blue-green-roof.inp", "blue-green-roof")

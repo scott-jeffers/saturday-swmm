@@ -325,3 +325,13 @@ J1               0.0      0.0
             if in_verts and s and not s.startswith(";"):
                 n_v += 1
         assert n_v == mesh.vertex_count
+
+
+def test_dem_sample_endpoint(project):
+    from app.api.gis import DemSampleRequest, sample_dem
+
+    out = sample_dem(DemSampleRequest(points=[[20.0, 100.0], [100.0, 100.0], [1e7, 1e7]]))
+    assert out["z"][0] == pytest.approx(10.0 - 0.2, abs=0.05)
+    assert out["z"][1] == pytest.approx(10.0 - 1.0, abs=0.05)
+    assert out["z"][2] is None
+    assert out["cell"] > 0

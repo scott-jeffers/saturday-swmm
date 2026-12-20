@@ -6,6 +6,8 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from app.models.schemas import (
+    MeshWriteRequest,
+    TwoDBoundariesWriteRequest,
     SaveRaingageRequest,
     ApplyRaingageRequest,
     ApplyRaingageResponse,
@@ -336,6 +338,88 @@ def put_2d_options(body: TwoDOptionsUpdate) -> TwoDOptionsSettings:
         abs_tolerance=body.abs_tolerance,
     )
     return TwoDOptionsSettings(**result)
+
+
+@router.post("/2d-mesh")
+def write_2d_mesh(body: MeshWriteRequest) -> dict:
+    """Write a mesh made elsewhere into the model (Saturday-SWMM Online meshes in the browser
+    with MeshKit's WebAssembly build). River channels get their n, cut-in bed and starting
+    water here, exactly as the desktop's generator gives them."""
+    from app.services import river_channels as rc
+    from app.services.mesh_generate_service import DEFAULT_COUPLING_CD
+    from app.services.twod_mesh_service import twod_mesh_service
+
+    inp = project_service.require_inp()
+    nv = len(body.vertices)
+    if nv < 3 or not (body.triangles or body.quads):
+        raise HTTPException(status_code=400, detail="The mesh is empty.")
+    for cells, k in ((body.triangles, 3), (body.quads, 4)):
+        for c in cells:
+            if len(c) != k or min(c) < 0 or max(c) >= nv:
+                raise HTTPException(status_code=400, detail=f"A {'quad' if k == 4 else 'triangle'} names a vertex the mesh doesn't have.")
+    try:
+        channels = [rc.from_dict(c.model_dump()) for c in body.channels]
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    n = float(body.mannings_n)
+    applied = rc.apply(
+        [(float(v[0]), float(v[1]), float(v[2]) if len(v) > 2 else 0.0) for v in body.vertices],
+        [(a, b, c, n) for a, b, c in body.triangles],
+        [(a, b, c, d, n) for a, b, c, d in body.quads],
+        channels,
+    )
+    edit_history.set_label("Generate a 2D mesh")
+    written = inp_model_service.write_2d_mesh(
+        inp,
+        vertices=applied.vertices,
+        triangles=applied.triangles,
+        quads=applied.quads,
+        initial_hgl=applied.initial_hgl,
+        vertex_node_map=[(int(v), str(node), DEFAULT_COUPLING_CD) for v, node in body.node_vertices],
+    )
+    return {
+        "info": twod_mesh_service.info(inp),
+        "written": written,
+        "channel_cells": applied.channel_cells,
+        "lowered_vertices": applied.lowered_vertices,
+        "deepest_cut": applied.deepest_cut,
+    }
+
+
+@router.get("/2d-mesh")
+def read_2d_mesh(crs: Optional[str] = Query(default=None)) -> dict:
+    """The model's 2D mesh as the map draws it (the browser's copy of GET /api/2d/mesh)."""
+    from app.services.twod_mesh_service import twod_mesh_service
+
+    inp = project_service.require_inp()
+    return twod_mesh_service.mesh_payload(inp, crs=crs or project_service.get_crs())
+
+
+@router.get("/2d-info")
+def read_2d_info() -> dict:
+    """The browser's copy of GET /api/2d/info, for a mesh with no results yet."""
+    from app.services.twod_mesh_service import twod_mesh_service
+
+    return twod_mesh_service.info(project_service.require_inp())
+
+
+@router.get("/2d-boundaries")
+def read_2d_boundaries(crs: Optional[str] = Query(default=None)) -> dict:
+    """The browser's copy of GET /api/2d/boundaries."""
+    from app.services.twod_mesh_service import twod_mesh_service
+
+    return twod_mesh_service.boundaries_payload(project_service.require_inp(), crs=crs or project_service.get_crs())
+
+
+@router.put("/2d-boundaries")
+def write_2d_boundaries(body: TwoDBoundariesWriteRequest) -> dict:
+    """The browser's copy of PUT /api/2d/boundaries."""
+    inp = project_service.require_inp()
+    code = project_service.get_crs()
+    payload = inp_model_service.write_2d_boundary_conditions(
+        inp, [item.model_dump() for item in body.items], write_defaults=body.write_defaults
+    )
+    return {"crs": code, "geojson": payload["geojson"], "count": payload["count"], "bc_types": payload.get("bc_types", [])}
 
 
 @router.post("/raingages/file", response_model=FileRaingageResponse)

@@ -15,13 +15,14 @@ points and terrain grid (see ``scripts/``).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Optional, Sequence
 
 from fastapi import HTTPException
 
 from app.services import meshkit_adapter as mk
+from app.services import river_channels as rc
 
 
 class _LazyNumpy:
@@ -74,6 +75,13 @@ class GeneratedMesh:
     terrain_tolerance: float = 0.0
     report: dict[str, Any] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    #: River channel cells: v1, v2, v3, v4, mannings_n. Cells are numbered triangles first.
+    quads: list[tuple[int, int, int, int, float]] = field(default_factory=list)
+    #: Unified cell index -> starting water surface (channels started full).
+    initial_hgl: dict[int, float] = field(default_factory=dict)
+    channel_count: int = 0
+    channel_cells: int = 0
+    deepest_cut: float = 0.0
 
     @property
     def vertex_count(self) -> int:
@@ -109,10 +117,11 @@ class GeneratedMesh:
 
     def to_geojson(self) -> dict[str, Any]:
         features: list[dict[str, Any]] = []
-        for ti, (v1, v2, v3, n) in enumerate(self.triangles):
-            p1, p2, p3 = self.vertices[v1], self.vertices[v2], self.vertices[v3]
-            ring = [[p1[0], p1[1]], [p2[0], p2[1]], [p3[0], p3[1]], [p1[0], p1[1]]]
-            zs = [p1[2], p2[2], p3[2]]
+        cells = [(t[:3], t[3]) for t in self.triangles] + [(q[:4], q[4]) for q in self.quads]
+        for ti, (vs, n) in enumerate(cells):
+            ps = [self.vertices[v] for v in vs]
+            ring = [[p[0], p[1]] for p in ps] + [[ps[0][0], ps[0][1]]]
+            zs = [p[2] for p in ps]
             features.append(
                 {
                     "type": "Feature",
@@ -126,6 +135,7 @@ class GeneratedMesh:
                         "z_min": min(zs),
                         "z_max": max(zs),
                         "preview": True,
+                        "quad": len(vs) == 4,
                     },
                 }
             )
@@ -341,8 +351,10 @@ def breakline_corridors(
     lines: Sequence[Sequence[tuple[float, float]]],
     polygon: Sequence[tuple[float, float]],
     half_width: float,
+    keep_out: Sequence[Sequence[tuple[float, float]]] = (),
 ) -> list[list[tuple[float, float]]]:
-    """Outlines of the strips ``half_width`` either side of the break lines, inside the area."""
+    """Outlines of the strips ``half_width`` either side of the break lines, inside the area
+    and outside the ``keep_out`` rings (river channels, whose quads keep their own spacing)."""
     if not lines or half_width <= 0:
         return []
     from shapely.geometry import LineString
@@ -353,6 +365,11 @@ def breakline_corridors(
     from shapely.ops import substring
 
     domain = _domain(polygon)
+    if keep_out:
+        from shapely.geometry import Polygon
+        from shapely.ops import unary_union
+
+        domain = domain.difference(unary_union([Polygon(r).buffer(0) for r in keep_out if len(r) >= 3]))
     step = 3.0 * half_width
     rings: list[list[tuple[float, float]]] = []
     for c in lines:
@@ -389,7 +406,8 @@ def read_dem_raster(
     with rasterio.open(path) as src:
         dx, dy = abs(src.transform.a), abs(src.transform.e)
         x0, y0, x1, y1 = bounds
-        pad = 2 * max(dx, dy)
+        # Two cells of the grid as read (after any averaging down) past the area on every side.
+        pad = 2 * max(dx, dy, 0.25 * min_spacing)
         win = from_bounds(x0 - pad, y0 - pad, x1 + pad, y1 + pad, src.transform)
         win = win.round_offsets().round_lengths()
         width, height = max(2, int(win.width)), max(2, int(win.height))
@@ -569,6 +587,278 @@ def layer_lines(layer_ids: Sequence[str]) -> list[list[tuple[float, float]]]:
     return out
 
 
+def prepare_channels(
+    channels: Sequence[rc.Channel],
+    outer: Sequence[tuple[float, float]],
+    holes: Sequence[Sequence[tuple[float, float]]],
+    lines: list[list[tuple[float, float]]],
+    pins: dict[str, tuple[float, float]],
+    min_size: float,
+    max_size: float,
+    to_edge: bool = True,
+) -> tuple[
+    list[rc.Channel],
+    list[dict[str, Any]],
+    list[list[tuple[float, float]]],
+    dict[str, tuple[float, float]],
+    dict[str, tuple[float, float]],
+    list[str],
+]:
+    """Fit river channels into the area and keep everything else out of them.
+
+    Returns (channels as meshed, MeshKit quad regions, break lines, fixed points, junctions
+    inside a channel, warnings). Each channel is cut back to the area (half a smallest cell
+    inside its edge); break lines lose the parts inside a channel (a creek link drawn down
+    the river would otherwise cross its quads); junctions inside a channel are coupled to the
+    nearest channel vertex after meshing instead of being fixed points.
+    """
+    if not channels:
+        return [], [], lines, pins, {}, []
+    import shapely
+    from shapely.geometry import LineString, Point, Polygon
+
+    warnings: list[str] = []
+    domain = _domain(outer, holes)
+    shapely.prepare(domain)
+
+    def inside(x: float, y: float) -> bool:
+        return bool(domain.covers(Point(x, y)))
+
+    def out_to_edge(bank: list[tuple[float, float]], k: int, step: int) -> list[tuple[float, float]]:
+        """The bank's points from station k outwards (step -1 or 1) up to where it crosses the
+        area's edge, that crossing last; empty when the bank ends before reaching the edge."""
+        pts: list[tuple[float, float]] = []
+        j = k
+        while 0 <= j + step < len(bank):
+            hit = LineString([bank[j], bank[j + step]]).intersection(domain.boundary)
+            hits = [g for g in getattr(hit, "geoms", [hit]) if g.geom_type == "Point"]
+            if hits:
+                p = min(hits, key=lambda g: g.distance(Point(bank[j])))
+                if math.dist((p.x, p.y), bank[j]) > 1e-9:
+                    pts.append((float(p.x), float(p.y)))
+                return pts
+            pts.append(bank[j + step])
+            j += step
+        return []
+
+    kept: list[rc.Channel] = []
+    regions: list[dict[str, Any]] = []
+    polys: list[Any] = []
+    for i, ch in enumerate(channels):
+        label = ch.name or f"Channel {i + 1}"
+        try:
+            plan = rc.quad_regions(ch, min_size=min_size, max_size=max_size)
+            full_l, full_r = plan["left"], plan["right"]
+            clipped = rc.clip_to(ch, inside, along=plan["h_along"])
+            if clipped is None:
+                warnings.append(f"{label} is outside the 2D area and was left out.")
+                continue
+            if len(clipped.left) < len(full_l) and to_edge:
+                warnings.append(f"{label} runs past the edge of the 2D area; it was cut back to the area.")
+                # Run the cut ends out to the area's edge, so no sliver of small triangles
+                # sits between the channel and the boundary (where its inflow or outflow goes).
+                a = full_l.index(clipped.left[0])
+                b = full_l.index(clipped.left[-1])
+                cl, cr = list(clipped.left), list(clipped.right)
+                if a > 0:
+                    el, er = out_to_edge(full_l, a, -1), out_to_edge(full_r, a, -1)
+                    if el and er:
+                        cl, cr = el[::-1] + cl, er[::-1] + cr
+                if b < len(full_l) - 1:
+                    el, er = out_to_edge(full_l, b, 1), out_to_edge(full_r, b, 1)
+                    if el and er:
+                        cl, cr = cl + el, cr + er
+                clipped = rc.Channel(**{**clipped.__dict__, "left": cl, "right": cr})
+            plan = rc.quad_regions(clipped, min_size=min_size, max_size=max_size)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"{label}: {exc}") from exc
+        poly = Polygon(rc.ring(plan["left"], plan["right"]))
+        if not poly.is_valid:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{label}'s banks cross each other (a bend tighter than the channel is wide?). "
+                "Draw the banks further apart there or narrow the channel.",
+            )
+        for other_label, other in polys:
+            if poly.intersects(other) and poly.intersection(other).area > 1e-6 * poly.area:
+                raise HTTPException(status_code=400, detail=f"{label} overlaps {other_label}. Channels can't overlap.")
+        polys.append((label, poly))
+        kept.append(rc.Channel(**{**clipped.__dict__, "left": plan["left"], "right": plan["right"]}))
+        for r in plan["regions"]:
+            regions.append({**r, "h_along": plan["h_along"], "h_across": plan["h_across"], "tag": label})
+    if not kept:
+        return [], [], lines, pins, {}, warnings
+
+    union = shapely.unary_union([p for _, p in polys])
+    keep_out = union.buffer(CLEARANCE * min_size, quad_segs=2)
+    out_lines: list[list[tuple[float, float]]] = []
+    for coords in lines:
+        g = LineString(coords).difference(keep_out)
+        for piece in getattr(g, "geoms", [g]):
+            if piece.geom_type == "LineString" and piece.length >= min_size:
+                out_lines.append([(float(x), float(y)) for x, y, *_ in piece.coords])
+    out_pins: dict[str, tuple[float, float]] = {}
+    in_channel: dict[str, tuple[float, float]] = {}
+    for name, xy in pins.items():
+        if keep_out.covers(Point(xy)):
+            in_channel[name] = xy
+        else:
+            out_pins[name] = xy
+    if in_channel:
+        warnings.append(
+            f"{len(in_channel)} junctions sit in a river channel; each is coupled to the channel vertex nearest it."
+        )
+    return kept, regions, out_lines, out_pins, in_channel, warnings
+
+
+def with_channel_ends(
+    outer: Sequence[tuple[float, float]],
+    channels: Sequence[rc.Channel],
+    min_size: float,
+    extra: Sequence[Sequence[float]] = (),
+) -> list[tuple[float, float]]:
+    """The area's edge with the ends of channels that run out to it as vertices of its own.
+
+    A channel cut back to the edge ends on it only to rounding; MeshKit reads a hair's breadth
+    either way as the edge crossing the channel's quads, so the edge goes through them exactly.
+    ``extra`` are more points to put in it where they lie on it (the quad regions' corners)."""
+    ring = [tuple(p) for p in outer]
+    ends = [p for c in channels for p in (c.left[0], c.left[-1], c.right[0], c.right[-1])] + [tuple(p[:2]) for p in extra]
+    tol = 1e-3 * min_size
+    adds: dict[int, list[tuple[float, tuple[float, float]]]] = {}
+    for x, y in ends:
+        for k, (ax, ay) in enumerate(ring):
+            bx, by = ring[(k + 1) % len(ring)]
+            l2 = (bx - ax) ** 2 + (by - ay) ** 2
+            if not l2:
+                continue
+            t = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / l2
+            d = abs((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / math.sqrt(l2)
+            if 0 < t < 1 and d < tol and math.dist((x, y), (ax, ay)) > tol and math.dist((x, y), (bx, by)) > tol:
+                if all(math.dist((x, y), q) > 1e-9 for _, q in adds.get(k, [])):
+                    adds.setdefault(k, []).append((t, (float(x), float(y))))
+                break
+    if not adds:
+        return list(ring)
+    out: list[tuple[float, float]] = []
+    for k, p in enumerate(ring):
+        out.append(p)
+        out.extend(q for _, q in sorted(adds.get(k, [])))
+    return out
+
+
+def split_channel_ends(
+    outer: Sequence[tuple[float, float]], regions: list[dict[str, Any]]
+) -> tuple[list[tuple[float, float]], list[dict[str, Any]]]:
+    """Cut each channel end that lies along the area's edge into its cells' widths, in both.
+
+    MeshKit splits a quad region's side into cells itself; along a slanted edge of the area
+    those points miss the edge by a rounding error and it reads the edge as crossing the
+    channel. With the points given (the same numbers in the edge and in the region) it doesn't."""
+    ring = [tuple(p) for p in outer]
+    where = {p: i for i, p in enumerate(ring)}
+    n = len(ring)
+    adds: dict[int, list[tuple[float, float]]] = {}
+    out_regions = []
+    for r in regions:
+        pts = [tuple(p) for p in r["ring"]]
+        corners = list(r["corners"])
+        h = float(r["h_across"])
+        m = len(pts)
+        new_pts: list[tuple[float, float]] = []
+        shift = [0] * m
+        extra = 0
+        for i in range(m):
+            new_pts.append(pts[i])
+            shift[i] = extra
+            a, b = pts[i], pts[(i + 1) % m]
+            ia, ib = where.get(a), where.get(b)
+            if ia is None or ib is None or ((ia + 1) % n != ib and (ib + 1) % n != ia):
+                continue
+            # No piece longer than the cell width, or MeshKit splits it again off the edge.
+            k = max(1, math.ceil(math.dist(a, b) / h - 1e-9))
+            while math.dist(a, b) / k > h:
+                k += 1
+            mid = [(a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k) for j in range(1, k)]
+            new_pts.extend(mid)
+            extra += len(mid)
+            if (ia + 1) % n == ib:
+                adds[ia] = mid
+            else:
+                adds[ib] = mid[::-1]
+        out_regions.append({**r, "ring": new_pts, "corners": [c + shift[c] for c in corners]})
+    if not adds:
+        return list(ring), regions
+    edge: list[tuple[float, float]] = []
+    for i, p in enumerate(ring):
+        edge.append(p)
+        edge.extend(adds.get(i, []))
+    return edge, out_regions
+
+
+def level_channels(r: mk.Raster, channels: Sequence[rc.Channel]) -> mk.Raster:
+    """The DEM MeshKit checks the mesh against, with each channel replaced by the surface its
+    stations span: inside each piece between two stations, the plane through the DEM at the
+    piece's four bank points (two triangles), carried a little past both ends. (The browser's
+    MeshKit inserts the channel as a fixed patch, which it refuses outright on a miss, so the
+    browser levels a little past the banks too; MeshKit's quad regions here only repair, and
+    the wider band would cost the floodplain cells along the banks their fit.)
+
+    A channel's quads are cut in and given their own bed after meshing, so judging them
+    against the lidar is pointless and costly: the banks sit on the step from the flattened
+    water up to the bank, so the quads beside them miss the terrain tolerance and MeshKit
+    halves their spacing (several times over) to repair them. Vertex heights still come
+    from the real DEM.
+    """
+    h = r.heights.copy()
+    (x0, y0), (dx, dy) = r.origin, r.spacing
+    rows, cols = h.shape
+
+    def plane(tri: list[tuple[float, float]], zs: list[float]) -> None:
+        (ax, ay), (bx, by), (cx, cy) = tri
+        det = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+        if abs(det) < 1e-12 or not all(np.isfinite(zs)):
+            return
+        c0 = max(0, int(math.floor((min(ax, bx, cx) - x0) / dx)))
+        c1 = min(cols - 1, int(math.ceil((max(ax, bx, cx) - x0) / dx)))
+        r0 = max(0, int(math.floor((min(ay, by, cy) - y0) / dy)))
+        r1 = min(rows - 1, int(math.ceil((max(ay, by, cy) - y0) / dy)))
+        if c1 < c0 or r1 < r0:
+            return
+        jj, ii = np.mgrid[r0 : r1 + 1, c0 : c1 + 1]
+        X, Y = x0 + ii * dx, y0 + jj * dy
+        l1 = ((by - cy) * (X - cx) + (cx - bx) * (Y - cy)) / det
+        l2 = ((cy - ay) * (X - cx) + (ax - cx) * (Y - cy)) / det
+        l3 = 1.0 - l1 - l2
+        inside = (l1 >= -1e-9) & (l2 >= -1e-9) & (l3 >= -1e-9)
+        sub = h[r0 : r1 + 1, c0 : c1 + 1]
+        sub[inside] = (l1 * zs[0] + l2 * zs[1] + l3 * zs[2])[inside]
+
+    # Past each end too (a DEM cell and a half, at the end's heights): where a channel runs
+    # out through the edge of the area, MeshKit looks at the DEM just beyond its last piece.
+    e = 1.5 * max(dx, dy)
+
+    def beyond(a: tuple[float, float], b: tuple[float, float]) -> tuple[float, float]:
+        d = math.hypot(a[0] - b[0], a[1] - b[1]) or 1.0
+        return (a[0] + (a[0] - b[0]) / d * e, a[1] + (a[1] - b[1]) / d * e)
+
+    for ch in channels:
+        n = min(len(ch.left), len(ch.right))
+        if n < 2:
+            continue
+        L0, R0 = list(ch.left[:n]), list(ch.right[:n])
+        zl = list(sample_raster(r, np.array([p[0] for p in L0]), np.array([p[1] for p in L0])))
+        zr = list(sample_raster(r, np.array([p[0] for p in R0]), np.array([p[1] for p in R0])))
+        L = [beyond(L0[0], L0[1]), *L0, beyond(L0[-1], L0[-2])]
+        R = [beyond(R0[0], R0[1]), *R0, beyond(R0[-1], R0[-2])]
+        zl = [zl[0], *zl, zl[-1]]
+        zr = [zr[0], *zr, zr[-1]]
+        for j in range(len(L) - 1):
+            plane([L[j], L[j + 1], R[j + 1]], [zl[j], zl[j + 1], zr[j + 1]])
+            plane([L[j], R[j + 1], R[j]], [zl[j], zr[j + 1], zr[j]])
+    return mk.Raster(heights=h, origin=r.origin, spacing=r.spacing, identity=r.identity + ":channels")
+
+
 # ---------------------------------------------------------------- service
 class MeshGenerateService:
     #: [2D_VERTEX_NODE_MAP] discharge coefficient for nodes placed on the mesh.
@@ -594,6 +884,7 @@ class MeshGenerateService:
         vertical_unit: str = "m",
         crs: str = "",
         max_cells: int = MAX_CELLS,
+        channels: Sequence[rc.Channel] = (),
     ) -> GeneratedMesh:
         """Mesh ``polygon`` with MeshKit.
 
@@ -603,6 +894,8 @@ class MeshGenerateService:
         meshes a flat surface. ``holes`` are rings left out of the mesh (buildings, islands).
         ``fixed_points`` (name → XY) become vertices, reported in
         ``node_vertices``. ``terrain_tolerance`` is in Z units (default 0.1 m).
+        ``channels`` are river channels meshed with bank-following quads, given their own
+        Manning's n and a bed cut below the DEM (see :mod:`app.services.river_channels`).
         """
         if max_size <= 0:
             raise HTTPException(status_code=400, detail="The largest cell size must be positive")
@@ -614,6 +907,14 @@ class MeshGenerateService:
         outer, holes, lines, pins, warnings = prepare_sources(
             polygon, breaklines, dict(fixed_points or {}), min_size, holes=holes
         )
+        source = (outer, lines, pins)
+        chans, regions, lines, pins, inside_pins, ch_warn = prepare_channels(
+            channels, outer, holes, lines, pins, min_size, max_size
+        )
+        warnings.extend(ch_warn)
+        outer = with_channel_ends(outer, chans, min_size, extra=[p for r in regions for p in r["ring"]])
+        outer, regions = split_channel_ends(outer, regions)
+        ends_on_edge = len(outer) > len(source[0])
 
         if raster is None and constant_z is None:
             if dem_path is None:
@@ -638,10 +939,13 @@ class MeshGenerateService:
             holes=holes,
             breaklines=lines,
             fixed_points=list(pins.values()),
-            size_regions=[(ring, min_size) for ring in breakline_corridors(lines, outer, 2.0 * min_size)],
+            size_regions=[
+                (ring, min_size)
+                for ring in breakline_corridors(lines, outer, 2.0 * min_size, keep_out=[rc.ring(c.left, c.right) for c in chans])
+            ],
             max_size=float(max_size),
             min_size=min_size,
-            raster=raster,
+            raster=level_channels(raster, chans) if raster is not None and chans else raster,
             terrain_tolerance=float(tol) if raster is not None else 0.0,
             gradation=gradation,
             flat_elevation=float(constant_z or 0.0),
@@ -649,9 +953,34 @@ class MeshGenerateService:
             vertical_metres_per_unit=v_m,
             crs=crs,
             max_cells=int(max_cells),
+            quad_regions=regions,
         )
         try:
-            out = mk.run(job)
+            try:
+                out = mk.run(job)
+            except mk.MeshKitError:
+                if not ends_on_edge:
+                    raise
+                # MeshKit can read a channel's end on a slanted edge of the area as crossing it;
+                # then stop the channels half a smallest cell inside the edge instead.
+                outer, lines, pins = source
+                chans, regions, lines, pins, inside_pins, _ = prepare_channels(
+                    channels, outer, holes, lines, pins, min_size, max_size, to_edge=False
+                )
+                job = replace(
+                    job,
+                    outer=outer,
+                    breaklines=lines,
+                    fixed_points=list(pins.values()),
+                    size_regions=[
+                        (ring, min_size)
+                        for ring in breakline_corridors(lines, outer, 2.0 * min_size, keep_out=[rc.ring(c.left, c.right) for c in chans])
+                    ],
+                    raster=level_channels(raster, chans) if raster is not None and chans else raster,
+                    quad_regions=regions,
+                )
+                out = mk.run(job)
+                warnings.append("The river channels stop just inside the 2D area's edge: MeshKit couldn't end them on it there.")
         except mk.MeshKitError as exc:
             raise HTTPException(status_code=400, detail=f"Meshing failed: {exc}") from exc
 
@@ -665,7 +994,15 @@ class MeshGenerateService:
 
         vertices = [(float(x), float(y), float(z)) for x, y, z in zip(xs, ys, zs)]
         triangles = [(int(a), int(b), int(c), mannings) for a, b, c in out.triangles]
+        quads = [(int(a), int(b), int(c), int(d), mannings) for a, b, c, d in (out.quads if out.quads is not None else [])]
         node_vertices = {name: vid for name, vid in zip(pins.keys(), out.fixed_vertex)}
+        applied = rc.apply(vertices, triangles, quads, chans)
+        vertices, triangles, quads = applied.vertices, applied.triangles, applied.quads
+        if inside_pins:
+            # Junctions in a channel couple to the channel vertex nearest them.
+            vx, vy = out.vertices[:, 0], out.vertices[:, 1]
+            for name, (x, y) in inside_pins.items():
+                node_vertices[name] = int(np.argmin((vx - x) ** 2 + (vy - y) ** 2))
         report = dict(out.report)
         report["meshkit_version"] = out.meshkit_version
         return GeneratedMesh(
@@ -680,6 +1017,11 @@ class MeshGenerateService:
             terrain_tolerance=float(tol) if raster is not None else 0.0,
             report=report,
             warnings=warnings,
+            quads=quads,
+            initial_hgl=applied.initial_hgl,
+            channel_count=len(chans),
+            channel_cells=applied.channel_cells,
+            deepest_cut=applied.deepest_cut,
         )
 
     def build_for_project(
@@ -697,6 +1039,7 @@ class MeshGenerateService:
         pin_nodes: bool = True,
         breakline_layer_ids: Sequence[str] = (),
         crs: str = "",
+        channels: Sequence[rc.Channel] = (),
     ) -> GeneratedMesh:
         """Mesh an area of the open project, with its channels, junctions and chosen line layers."""
         from app.services.inp_model_service import inp_model_service, length_unit_from_proj4
@@ -718,6 +1061,7 @@ class MeshGenerateService:
             horizontal_unit=h_unit,
             vertical_unit=inp_model_service.detect_length_unit(inp),
             crs=crs,
+            channels=channels,
         )
 
     def preview_payload(self, mesh: GeneratedMesh, *, crs: str = "EPSG:25832") -> dict[str, Any]:
@@ -730,6 +1074,9 @@ class MeshGenerateService:
                 "triangles": mesh.triangle_count,
                 "nodes_on_mesh": len(mesh.node_vertices),
                 "breaklines": mesh.breakline_count,
+                "quads": len(mesh.quads),
+                "channels": mesh.channel_count,
+                "channel_cells": mesh.channel_cells,
             },
             "sizes": mesh.size_stats(),
             "warnings": mesh.warnings,

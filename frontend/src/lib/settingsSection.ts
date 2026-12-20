@@ -14,9 +14,9 @@ export const SETTINGS_SECTIONS: { id: string; label: string; group: string; icon
   { id: 's-report', label: 'Reporting and files', group: 'In the model', icon: FileText, blurb: 'What the text report lists, and hotstart or interface files.' },
   { id: 's-climate', label: 'Climate', group: 'In the model', icon: Thermometer, blurb: 'Temperature, evaporation, wind and snowmelt.' },
   { id: 's-engine', label: 'Engine', group: 'Engine and 2D', icon: Cpu, desktop: true, blurb: 'Which engine runs the model.' },
-  { id: 's-2d', label: '2D solver', group: 'Engine and 2D', icon: Grid3x3, desktop: true, blurb: 'Written to [2D_OPTIONS]. Does not rebuild the mesh.' },
-  { id: 's-bc', label: '2D boundaries', group: 'Engine and 2D', icon: Grid3x3, desktop: true, blurb: 'Where water can leave the 2D surface.' },
-  { id: 's-mesh', label: '2D meshing', group: 'Engine and 2D', icon: Grid3x3, desktop: true, blurb: 'How the surface mesh is built, with HydroCouple MeshKit. Draw the mesh area on the Map.' },
+  { id: 's-2d', label: '2D solver', group: 'Engine and 2D', icon: Grid3x3, blurb: 'Written to [2D_OPTIONS]. Does not rebuild the mesh.' },
+  { id: 's-bc', label: '2D boundaries', group: 'Engine and 2D', icon: Grid3x3, blurb: 'Where water can leave the 2D surface.' },
+  { id: 's-mesh', label: '2D meshing', group: 'Engine and 2D', icon: Grid3x3, blurb: 'How the surface mesh is built, with HydroCouple MeshKit. Draw the mesh area on the Map.' },
   { id: 's-app', label: 'Preferences', group: 'App', icon: Palette, blurb: 'Theme, language, subcatchment flow length and what the map shows while a run goes.' },
 ]
 

@@ -16,6 +16,7 @@ import { setFlowLengthPref, useFlowLengthPref } from '../lib/flowLength'
 import { LANGUAGES } from '../lib/i18n'
 import { Button, Panel, Switch, useToast } from '../components/ui'
 import { ManualLink } from '../components/ManualLink'
+import { RiverChannelsPanel } from '../components/RiverChannelsPanel'
 import { MANUAL } from '../lib/manual'
 import {
   clearMeshAoi,
@@ -124,6 +125,8 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
     enabled: Boolean(twodInfo.data?.has_mesh),
     retry: false,
   })
+
+  const projectInfo = useQuery({ queryKey: ['project'], queryFn: api.currentProject, retry: false })
 
   const gisLayers = useQuery({
     queryKey: ['gis-layers', projectPath],
@@ -264,6 +267,7 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
       breakline_layer_ids: mesh.breaklineLayerIds.filter((id) => breaklineLayers.some((l) => l.id === id)),
       dem_layer_id: mesh.demId || null,
       mannings_n: mesh.mannings,
+      channels: mesh.channels,
     }
   }
 
@@ -326,8 +330,9 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
 
         <ClimatologyPanel id="s-climate" className="scroll-mt-4" />
 
-        {/* 2D surface flow runs with OpenSWMM 6, which needs the desktop app. */}
-        <DesktopOnly block what="2D surface flow" className={IS_VIEWER ? 'hidden' : undefined}>
+        {/* 2D surface flow: set up in both apps (online, MeshKit meshes in the page); OpenSWMM 6 runs it
+            on the desktop or through the Runner / NEER. */}
+        <div>
         <div className={cn('flex flex-col gap-4', !['s-2d', 's-bc', 's-mesh'].includes(sec) && 'hidden')}>
         <Panel id="s-2d" className="scroll-mt-4">
           <p className="mb-3 text-[11px] text-muted">
@@ -615,9 +620,11 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
                   }
                 />
               </label>
+              <RiverChannelsPanel crs={projectInfo.data?.crs ?? ''} lengthUnit={twodOpts.data?.length_unit ?? (projectInfo.data && /ft/i.test(projectInfo.data.crs_proj4 ?? '') ? 'ft' : 'm')} mPerUnit={metresPerUnit(projectInfo.data?.crs_proj4)} />
               {mesh.preview && (
                 <p className="text-[11px] text-muted">
                   Preview: {mesh.preview.counts.triangles.toLocaleString()} triangles
+                  {mesh.preview.counts.quads ? ` and ${mesh.preview.counts.quads.toLocaleString()} channel quads` : ''}
                   {mesh.preview.sizes?.smallest != null && mesh.preview.sizes?.largest != null
                     ? `, ${mesh.preview.sizes.smallest.toFixed(1)} to ${mesh.preview.sizes.largest.toFixed(1)} across`
                     : ''}
@@ -667,7 +674,7 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
           )}
         </Panel>
         </div>
-        </DesktopOnly>
+        </div>
         <Panel id="s-app" className="scroll-mt-4">
           <label className="mb-4 flex items-center justify-between gap-4 text-[13px] font-medium text-fg">
             <span className="pr-2">
@@ -721,4 +728,11 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
       </div>
     </div>
   )
+}
+
+/** Metres per unit of a projected CRS, from its proj4 string. */
+function metresPerUnit(def?: string | null): number {
+  const toM = /\+to_meter=([\d.eE+-]+)/.exec(def ?? '')?.[1]
+  const u = /\+units=([\w-]+)/.exec(def ?? '')?.[1]
+  return toM ? Number(toM) : u === 'us-ft' ? 1200 / 3937 : u === 'ft' ? 0.3048 : 1
 }

@@ -2,6 +2,8 @@ import { Button, Panel } from '../ui'
 
 export function TriangleInspector({
   triangleIndex,
+  cellIndex,
+  cellKind,
   manningsN,
   zMin,
   zMax,
@@ -17,6 +19,9 @@ export function TriangleInspector({
   onClear,
 }: {
   triangleIndex: number
+  /** The mesh cell, when it isn't the drawn triangle (quads are drawn as two triangles). */
+  cellIndex?: number | null
+  cellKind?: 'triangle' | 'quad'
   manningsN?: number | null
   zMin?: number | null
   zMax?: number | null
@@ -36,14 +41,14 @@ export function TriangleInspector({
     v == null || !Number.isFinite(v) ? '—' : v.toFixed(digits)
 
   return (
-    <Panel title={`2D cell · ${triangleIndex}`}>
+    <Panel title={`2D cell · ${cellIndex ?? triangleIndex}`}>
       <div className="space-y-3 text-sm">
         {loading ? (
           <p className="text-xs text-muted">Loading cell properties…</p>
         ) : (
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs">
-            <dt className="text-muted">Triangle</dt>
-            <dd className="font-mono text-fg">{triangleIndex}</dd>
+            <dt className="text-muted">{cellKind === 'quad' ? 'Channel cell (quad)' : 'Triangle'}</dt>
+            <dd className="font-mono text-fg">{cellIndex ?? triangleIndex}</dd>
             <dt className="text-muted">{valueLabel}</dt>
             <dd className="font-mono text-fg">
               {fmt(currentDepth, 4)}

@@ -61,31 +61,40 @@ export function resolveRef(inpPath: string, ref: string): string | null {
 
 export type MeshText = {
   vertices: Float64Array // x, y per vertex
-  triangles: Uint32Array // v1, v2, v3 per cell (0-based)
-  n: Float64Array // Manning's n per cell
+  triangles: Uint32Array // v1, v2, v3 per triangle cell (0-based)
+  /** v1..v4 per quad cell ([2D_QUADS], river channels); cells are numbered triangles first. */
+  quads: Uint32Array
+  n: Float64Array // Manning's n per cell (triangles, then quads)
+  z: Float64Array // ground per vertex
 }
 
-/** Line indices of the rows that write_mannings rewrites (any row of 3+ tokens). */
-function triangleRows(lines: string[]): number[] {
-  const rows: number[] = []
-  let inSec = false
+/** Line indices of the cell rows write_mannings rewrites: [2D_TRIANGLES] (3+ tokens), then [2D_QUADS] (4+). */
+function cellRows(lines: string[]): { line: number; nv: number }[] {
+  const tri: { line: number; nv: number }[] = []
+  const quad: { line: number; nv: number }[] = []
+  let sec = ''
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i]!
     const t = raw.trimStart()
     if (t.startsWith('[')) {
-      inSec = t.toUpperCase().startsWith('[2D_TRIANGLES]')
+      sec = t.slice(0, t.indexOf(']') + 1).toUpperCase()
       continue
     }
-    if (inSec && !isComment(raw) && tokenize(raw).length >= 3) rows.push(i)
+    if (isComment(raw)) continue
+    if (sec === '[2D_TRIANGLES]' && tokenize(raw).length >= 3) tri.push({ line: i, nv: 3 })
+    else if (sec === '[2D_QUADS]' && tokenize(raw).length >= 4) quad.push({ line: i, nv: 4 })
   }
-  return rows
+  return [...tri, ...quad]
 }
 
-/** Read [2D_VERTICES] and [2D_TRIANGLES] (null when either is empty). */
+/** Read [2D_VERTICES], [2D_TRIANGLES] and [2D_QUADS] (null when there are no vertices or cells). */
 export function parseMesh(text: string): MeshText | null {
   const xs: number[] = []
+  const zs: number[] = []
   const tri: number[] = []
-  const ns: number[] = []
+  const quad: number[] = []
+  const nt: number[] = []
+  const nq: number[] = []
   let sec = ''
   for (const raw of text.split('\n')) {
     const t = raw.trimStart()
@@ -93,7 +102,7 @@ export function parseMesh(text: string): MeshText | null {
       sec = t.slice(0, t.indexOf(']') + 1).toUpperCase()
       continue
     }
-    if (sec !== '[2D_VERTICES]' && sec !== '[2D_TRIANGLES]') continue
+    if (sec !== '[2D_VERTICES]' && sec !== '[2D_TRIANGLES]' && sec !== '[2D_QUADS]') continue
     if (isComment(raw)) continue
     const k = tokenize(raw)
     if (sec === '[2D_VERTICES]') {
@@ -101,31 +110,66 @@ export function parseMesh(text: string): MeshText | null {
       const x = Number(k[0]), y = Number(k[1])
       if (!Number.isFinite(x) || !Number.isFinite(y)) continue
       xs.push(x, y)
+      const z = k.length >= 3 ? Number(k[2]) : 0
+      zs.push(Number.isFinite(z) ? z : 0)
     } else {
-      if (k.length < 3) continue
-      const a = Number(k[0]), b = Number(k[1]), c = Number(k[2])
-      if (![a, b, c].every((v) => Number.isInteger(v))) continue
-      tri.push(a, b, c)
-      const n = k.length >= 4 ? Number(k[3]) : 0
-      ns.push(Number.isFinite(n) ? n : 0)
+      const nv = sec === '[2D_QUADS]' ? 4 : 3
+      if (k.length < nv) continue
+      const vs = k.slice(0, nv).map(Number)
+      if (!vs.every((v) => Number.isInteger(v))) continue
+      const n = k.length > nv ? Number(k[nv]) : 0
+      if (nv === 3) {
+        tri.push(...vs)
+        nt.push(Number.isFinite(n) ? n : 0)
+      } else {
+        quad.push(...vs)
+        nq.push(Number.isFinite(n) ? n : 0)
+      }
     }
   }
-  if (!xs.length || !tri.length) return null
-  return { vertices: Float64Array.from(xs), triangles: Uint32Array.from(tri), n: Float64Array.from(ns) }
+  if (!xs.length || !(tri.length || quad.length)) return null
+  return {
+    vertices: Float64Array.from(xs),
+    triangles: Uint32Array.from(tri),
+    quads: Uint32Array.from(quad),
+    n: Float64Array.from([...nt, ...nq]),
+    z: Float64Array.from(zs),
+  }
 }
 
-/** Set every cell's Manning's n, changing only that token of each [2D_TRIANGLES] row
- *  (as the desktop's write_mannings does: "v1 v2 v3 n.nnnn rest…"). */
+/**
+ * The mesh as the map draws it: the triangle cells, then each quad as (a, b, c) + (a, c, d),
+ * and the cell of each drawn triangle (null when there are no quads). Matches the desktop's
+ * twod_mesh_service.display_split.
+ */
+export function displayTriangles(mesh: Pick<MeshText, 'triangles' | 'quads'>): { triangles: Uint32Array; cellOf: Uint32Array | null } {
+  const nq = mesh.quads.length / 4
+  if (!nq) return { triangles: mesh.triangles, cellOf: null }
+  const nt = mesh.triangles.length / 3
+  const out = new Uint32Array(3 * (nt + 2 * nq))
+  out.set(mesh.triangles)
+  const cellOf = new Uint32Array(nt + 2 * nq)
+  for (let i = 0; i < nt; i++) cellOf[i] = i
+  for (let j = 0; j < nq; j++) {
+    const a = mesh.quads[4 * j]!, b = mesh.quads[4 * j + 1]!, c = mesh.quads[4 * j + 2]!, d = mesh.quads[4 * j + 3]!
+    out.set([a, b, c, a, c, d], 3 * (nt + 2 * j))
+    cellOf[nt + 2 * j] = cellOf[nt + 2 * j + 1] = nt + j
+  }
+  return { triangles: out, cellOf }
+}
+
+/** Set every cell's Manning's n, changing only that token of each [2D_TRIANGLES] / [2D_QUADS] row
+ *  (as the desktop's write_mannings does: "v1 v2 v3 n.nnnn rest…"). Values are triangles first, then quads. */
 export function writeMannings(text: string, values: ArrayLike<number>): string {
   const lines = text.split('\n')
-  const rows = triangleRows(lines)
+  const rows = cellRows(lines)
   if (rows.length !== values.length) throw new Error(`The mesh has ${rows.length} cells but ${values.length} values were given.`)
-  rows.forEach((i, k) => {
+  rows.forEach(({ line: i, nv }, k) => {
     const raw = lines[i]!
     const cr = raw.endsWith('\r') ? '\r' : ''
     const toks = tokenize(raw)
-    const rest = toks.slice(4)
-    lines[i] = `${toks[0]} ${toks[1]} ${toks[2]} ${values[k]!.toFixed(4)}${rest.map((t) => ` ${t}`).join('')}${cr}`
+    const rest = toks.slice(nv + 1)
+    lines[i] = `${toks.slice(0, nv).join(' ')} ${values[k]!.toFixed(4)}${rest.map((t) => ` ${t}`).join('')}${cr}`
   })
   return lines.join('\n')
 }
@@ -133,7 +177,7 @@ export function writeMannings(text: string, values: ArrayLike<number>): string {
 /** Where the open model's mesh is: inline in the open .inp, or a file of the project folder. */
 export type MeshPlace = { kind: 'inline' } | { kind: 'file'; path: string; ref: string } | { kind: 'missing'; ref: string; path: string | null }
 
-const hasInlineTriangles = (text: string) => /^\s*\[2D_TRIANGLES\]/im.test(text) && triangleRows(text.split('\n')).length > 0
+const hasInlineTriangles = (text: string) => /^\s*\[2D_(TRIANGLES|QUADS)\]/im.test(text) && cellRows(text.split('\n')).length > 0
 
 export function meshPlace(p: ViewerProject | null = getProject()): MeshPlace | null {
   if (!p) return null
@@ -176,7 +220,7 @@ export async function ensureMesh(): Promise<Exclude<MeshPlace, { kind: 'missing'
     const r = await fetch(`${import.meta.env.BASE_URL}examples/${dir}/${name}.gz`).catch(() => null)
     if (r?.ok) {
       const bytes = await gunzipIfNeeded(await r.arrayBuffer())
-      if (/\[2D_TRIANGLES\]/i.test(dec.decode(bytes))) {
+      if (/\[2D_(TRIANGLES|QUADS)\]/i.test(dec.decode(bytes))) {
         await setProjectFile(place.path, bytes)
         await pushFiles([{ path: place.path, data: bytes }])
         return { kind: 'file', path: place.path, ref: place.ref }
