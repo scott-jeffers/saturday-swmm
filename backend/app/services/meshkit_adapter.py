@@ -17,7 +17,7 @@ Request reference: ``python/docs/guide/requests.rst`` in the MeshKit repository.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Optional, Sequence
 
 
@@ -237,9 +237,44 @@ def _raster_dict(r: Raster) -> dict[str, Any]:
     }
 
 
+def _origin(ring: Sequence[Sequence[float]]) -> tuple[float, float]:
+    """A round point near the area (whole thousands of units), or (0, 0) for small coordinates."""
+    xs = [float(p[0]) for p in ring]
+    ys = [float(p[1]) for p in ring]
+    if not xs or max(abs(min(xs)), abs(min(ys))) < 1e4:
+        return 0.0, 0.0
+    return math.floor(min(xs) / 1000.0) * 1000.0, math.floor(min(ys) / 1000.0) * 1000.0
+
+
+def _shifted(job: MeshJob, ox: float, oy: float) -> MeshJob:
+    def pts(line: Sequence[Sequence[float]]) -> list[tuple[float, float]]:
+        return [(float(p[0]) - ox, float(p[1]) - oy) for p in line]
+
+    raster = job.raster
+    if raster is not None:
+        raster = Raster(heights=raster.heights, origin=(float(raster.origin[0]) - ox, float(raster.origin[1]) - oy),
+                        spacing=raster.spacing, identity=f"{raster.identity}@{ox:g},{oy:g}" if raster.identity else "")
+    return replace(
+        job,
+        outer=pts(job.outer),
+        holes=[pts(h) for h in job.holes],
+        breaklines=[pts(b) for b in job.breaklines],
+        fixed_points=pts(job.fixed_points),
+        size_regions=[(pts(r), size) for r, size in job.size_regions],
+        quad_regions=[{**q, "ring": pts(q["ring"])} for q in job.quad_regions],
+        raster=raster,
+    )
+
+
 def run(job: MeshJob) -> MeshOutput:
     """Mesh ``job`` with MeshKit. Raises :class:`MeshKitError` when MeshKit refuses it."""
     mk = _meshkit()
+    # Mesh near (0, 0): state-plane coordinates (millions of feet) leave MeshKit's geometry tests
+    # too few digits where constraints meet along a slanted line (a channel's end on the area's
+    # edge reads as crossing it). Subtracting a round origin is exact; it's added back below.
+    ox, oy = _origin(job.outer)
+    if ox or oy:
+        job = _shifted(job, ox, oy)
     request = to_request(job)
     fixed_start = request.pop("_fixed_start")
     raster = _raster_dict(job.raster) if job.raster is not None else None
@@ -264,6 +299,8 @@ def run(job: MeshJob) -> MeshOutput:
         raise MeshKitError(msg, code=code, status=status)
 
     verts = np.array(result.vertices, dtype="float64", copy=True).reshape(-1, 3)
+    verts[:, 0] += ox
+    verts[:, 1] += oy
     cells = np.array(result.cells, dtype="int64", copy=True).reshape(-1, 4)
     types = np.array(result.cell_types, dtype="uint8", copy=True).reshape(-1)
     if (types == 4).any() and not job.quad_regions:  # pragma: no cover - only channels ask for quads

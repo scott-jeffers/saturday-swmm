@@ -176,6 +176,11 @@
    "hash": "#/map?share=1zXYw5CoAwEEWvEn6lECWuRW4TYVwwLoxjIeLdTcDK7i-Pd2OBvUGwGFjwaHCIZXaRY63abNxOVkmZV7Wa1hQac7gLY35Am5vmA_bo64IVhxPyfhKK2j7OvYcVPil0ga2eFw",
    "inp": "graettinger-2d.inp",
    "run": "2-year, 6-hour (2.34 in)"
+  },
+  {
+   "name": "bwi: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJid2kifX0",
+   "inp": "brandywine-ida.inp"
   }
  ]
 }

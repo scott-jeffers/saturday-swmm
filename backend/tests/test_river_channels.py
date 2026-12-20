@@ -311,3 +311,20 @@ def test_channel_running_out_of_the_area_keeps_its_spacing_with_terrain_sizing()
     off = MeshGenerateService().build(polygon=CROSSED, max_size=25.0, min_size=5.0, raster=raster, terrain_tolerance=0.0, channels=[ch])
     assert on.report.get("channel_repairs") == 0
     assert len(on.quads) == len(off.quads)
+
+
+def test_channel_out_of_a_slanted_edge_far_from_the_origin():
+    """State-plane coordinates and an area whose edges are slanted where the channel leaves it
+    (MeshKit used to read the channel's end on such an edge as crossing it)."""
+    a = math.radians(33.0)
+    ox, oy = 2545123.4, 246789.1
+
+    def rot(x: float, y: float) -> tuple[float, float]:
+        return (ox + x * math.cos(a) - y * math.sin(a), oy + x * math.sin(a) + y * math.cos(a))
+
+    area = [rot(0, -300), rot(2000, -300), rot(2000, 300), rot(0, 300)]
+    center = [rot(x, 40 * math.sin(x / 300)) for x in range(-200, 2201, 50)]
+    ch = rc.from_dict({"centerline": center, "width": 45, "across": 6})
+    mesh = MeshGenerateService().build(polygon=area, max_size=70.0, min_size=25.0, constant_z=0.0, channels=[ch])
+    assert len(mesh.quads) > 100
+    assert any("cut back" in w for w in mesh.warnings)
