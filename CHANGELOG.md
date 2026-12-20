@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**MeshKit 0.3.3**
+- 2D meshing now uses HydroCouple MeshKit 0.3.3 (was 0.3.2). Meshes are unchanged; the release adds groundwork for the engine's adaptive mesh refinement that Saturday-SWMM doesn't use yet.
+
 **EPANET viewer: Gwinnett County example**
 - A county-sized example on the start page's EPANET tab, built from Gwinnett County's own public GIS: about 2,000 miles of real mains (every main 12 inches and up plus the 8 and 10 inch mains that close loops, with the county's size, material and install year; pipe IDs are county facility numbers), the Lanier (150 MGD) and Shoal Creek (75 MGD) plants on Lake Lanier, nine tanks at seven real sites with their listed capacities, and 80 MGD of demand spread over 291,341 county meter locations (size and premise type only). USGS 3DEP ground.
 - Assumed and labelled so: three pressure zone grades and their edges, a PRV wherever a main drops into a lower zone, tank heights, the pump-back stations at the Grayson, Rockbridge Road and Norcross ground tanks, pump curves and controls. Runs 3 days clean with chlorine.
