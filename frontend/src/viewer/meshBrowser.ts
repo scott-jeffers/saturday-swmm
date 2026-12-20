@@ -296,7 +296,7 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
   const { hM, vM } = units()
 
   // River channels: fitted into the area, kept apart, each one a bank-pair patch of quads.
-  const fitted: { spec: RiverChannelSpec; left: XY[]; right: XY[]; across: number; ring: XY[]; label: string }[] = []
+  const fitted: { spec: RiverChannelSpec; left: XY[]; right: XY[]; across: number; hAlong: number; hAcross: number; ring: XY[]; label: string }[] = []
   ;(req.channels ?? []).forEach((ch, i) => {
     const label = ch.name || `Channel ${i + 1}`
     let f
@@ -314,7 +314,7 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
     if (!ringIsSimple(r))
       throw new MeshError(400, `${label}'s banks cross each other (a bend tighter than the channel is wide?). Draw the banks further apart there or narrow the channel.`)
     for (const o of fitted) if (ringsOverlap(r, o.ring)) throw new MeshError(400, `${label} overlaps ${o.label}. Channels can't overlap.`)
-    fitted.push({ spec: { ...ch, left: f.left, right: f.right, centerline: null, width: null }, left: f.left, right: f.right, across: f.across, ring: r, label })
+    fitted.push({ spec: { ...ch, left: f.left, right: f.right, centerline: [], width: null }, left: f.left, right: f.right, across: f.across, hAlong: f.hAlong, hAcross: f.hAcross, ring: r, label })
   })
   const reach = CLEARANCE * minSize
   const inChannel = (x: number, y: number) => fitted.some((f) => pointInRing(x, y, f.ring) || distToRing(x, y, f.ring) < reach)
@@ -386,7 +386,8 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
     for (const [x, y] of line) points.push(x, y)
     return line.map((_, i) => start + i)
   }
-  paths.push({ kind: 0, vertices: add(outer), marker: 1 })
+  const outerAt = paths.length
+  paths.push({ kind: 0, vertices: [], marker: 1 })
   for (const l of lines) paths.push({ kind: 2, vertices: add(l), marker: 3 })
   const fixedStart = points.length / 2
   add(pins.map((q) => q.xy))
@@ -396,7 +397,39 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
     if (!patch.ok) throw new MeshError(400, `${f.label}: MeshKit couldn't fill it with quads (${patch.message}).`)
     patches.push(patch)
   }
-  const nearSize = Math.max(minSize, Math.min(0.5 * maxSize, maxSize))
+  // A channel that runs out of the area ends on its edge: put those patch corners in the edge
+  // itself, or MeshKit reads the edge as crossing the channel by a rounding error.
+  const onEdge: [number, number, number][][] = outer.map(() => [])
+  for (const pt of patches)
+    for (let v = 0; v < pt.xy.length / 2; v++) {
+      const x = pt.xy[2 * v]!, y = pt.xy[2 * v + 1]!
+      outer.forEach(([ax, ay], k) => {
+        const [bx, by] = outer[(k + 1) % outer.length]!
+        const L2 = (bx - ax) ** 2 + (by - ay) ** 2
+        if (!L2) return
+        const t = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / L2
+        const d = Math.abs((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / Math.sqrt(L2)
+        if (t > 0 && t < 1 && d < 1e-3 * minSize) onEdge[k]!.push([t, x, y])
+      })
+    }
+  const edgeRing: XY[] = []
+  outer.forEach((q, k) => { edgeRing.push(q); for (const [, x, y] of onEdge[k]!.sort((a, b) => a[0] - b[0])) edgeRing.push([x, y]) })
+  paths[outerAt]!.vertices = add(edgeRing)
+  // MeshKit refuses a channel quad bigger than the size field asks for where it sits, so the
+  // size at a feature is never below the channels' quads (and line corridors stay out of them).
+  let quadSize = 0
+  for (const pt of patches)
+    for (let i = 0; i < pt.quads.length; i += 4) {
+      let a = 0, e = 0
+      for (let k = 0; k < 4; k++) {
+        const u = pt.quads[i + k]!, v = pt.quads[i + ((k + 1) % 4)]!
+        const [ux, uy, vx, vy] = [pt.xy[2 * u]!, pt.xy[2 * u + 1]!, pt.xy[2 * v]!, pt.xy[2 * v + 1]!]
+        a += ux * vy - vx * uy
+        e = Math.max(e, Math.hypot(vx - ux, vy - uy))
+      }
+      quadSize = Math.max(quadSize, 1.05 * Math.sqrt(Math.abs(a) / 2), 1.05 * e)
+    }
+  const nearSize = Math.min(maxSize, Math.max(minSize, 0.5 * maxSize, quadSize))
   const request: MeshRequest = {
     points: Float64Array.from(points),
     paths,
@@ -418,7 +451,14 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
     ...(patches.length ? { fixedPatches: patches } : {}),
   }
   if ((lines.length || pins.length || patches.length) && minSize < maxSize)
-    request.sizeField = { nearSize, gradation: 0.25, maxSize, regions: corridors(lines, 2 * minSize).map((r) => ({ ring: Float64Array.from(r.flat()), h: minSize })) }
+    request.sizeField = { nearSize, gradation: 0.25, maxSize, regions: corridors(lines, 2 * minSize)
+        // A corridor's small cells grade up at 0.25 a unit, so keep them that far from the quads.
+        .filter((r) => {
+          const reach = quadSize + (quadSize - minSize) / 0.25
+          return !fitted.some((f) => ringsOverlap(r, f.ring) || r.some(([x, y]) => distToRing(x, y, f.ring) < reach) || f.ring.some(([x, y]) => distToRing(x, y, r) < reach))
+        })
+        .map((r) => ({ ring: Float64Array.from(r.flat()), h: minSize })) }
+  ;(globalThis as { __meshRequests?: unknown[] }).__meshRequests?.push(request)
   let res: MeshResult
   try {
     res = mk.runJob(request)

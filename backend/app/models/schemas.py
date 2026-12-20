@@ -3,7 +3,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class RunStatus(str, Enum):
@@ -963,6 +963,11 @@ class RiverChannel(BaseModel):
     shape: str = Field("parabolic", description="parabolic, trapezoid or flat")
     across: int = Field(0, ge=0, le=50, description="Cells across the channel; 0 picks from the smallest cell")
     start_full: bool = Field(True, description="Start the channel full to the DEM's water surface")
+
+    @field_validator("left", "right", "centerline", mode="before")
+    @classmethod
+    def _no_line_is_empty(cls, v):
+        return [] if v is None else v
 
 
 class MeshGenerateRequest(BaseModel):

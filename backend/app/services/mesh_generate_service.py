@@ -351,8 +351,10 @@ def breakline_corridors(
     lines: Sequence[Sequence[tuple[float, float]]],
     polygon: Sequence[tuple[float, float]],
     half_width: float,
+    keep_out: Sequence[Sequence[tuple[float, float]]] = (),
 ) -> list[list[tuple[float, float]]]:
-    """Outlines of the strips ``half_width`` either side of the break lines, inside the area."""
+    """Outlines of the strips ``half_width`` either side of the break lines, inside the area
+    and outside the ``keep_out`` rings (river channels, whose quads keep their own spacing)."""
     if not lines or half_width <= 0:
         return []
     from shapely.geometry import LineString
@@ -363,6 +365,11 @@ def breakline_corridors(
     from shapely.ops import substring
 
     domain = _domain(polygon)
+    if keep_out:
+        from shapely.geometry import Polygon
+        from shapely.ops import unary_union
+
+        domain = domain.difference(unary_union([Polygon(r).buffer(0) for r in keep_out if len(r) >= 3]))
     step = 3.0 * half_width
     rings: list[list[tuple[float, float]]] = []
     for c in lines:
@@ -841,7 +848,10 @@ class MeshGenerateService:
             holes=holes,
             breaklines=lines,
             fixed_points=list(pins.values()),
-            size_regions=[(ring, min_size) for ring in breakline_corridors(lines, outer, 2.0 * min_size)],
+            size_regions=[
+                (ring, min_size)
+                for ring in breakline_corridors(lines, outer, 2.0 * min_size, keep_out=[rc.ring(c.left, c.right) for c in chans])
+            ],
             max_size=float(max_size),
             min_size=min_size,
             raster=level_channels(raster, chans) if raster is not None and chans else raster,
