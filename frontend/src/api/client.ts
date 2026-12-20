@@ -818,21 +818,8 @@ export interface MeshGenerateRequest {
   channels?: RiverChannel[]
 }
 
-/** A river channel on the 2D mesh. Banks (project CRS) run upstream to downstream. */
-export interface RiverChannel {
-  name?: string
-  left: number[][]
-  right: number[][]
-  /** Manning's n of the channel's cells. */
-  mannings_n: number
-  /** Bed cut below the DEM at the deepest point (model length units); 0 = none. */
-  depth: number
-  shape: 'parabolic' | 'trapezoid' | 'flat'
-  /** Cells across the channel; 0 picks from the smallest cell size. */
-  across?: number
-  /** Start the channel full to the DEM's water surface. */
-  start_full?: boolean
-}
+/** A river channel on the 2D mesh: two banks, or a centerline and a width (project CRS), upstream to downstream. */
+export type RiverChannel = import('../lib/riverChannels').RiverChannelSpec
 
 export interface MeshPreviewResponse {
   crs: string

@@ -44,6 +44,36 @@ def list_layers() -> GisLayerList:
     return GisLayerList(**gis_service.list_layers())
 
 
+class DemSampleRequest(BaseModel):
+    layer_id: Optional[str] = None
+    points: list[list[float]]
+
+
+@router.post("/dem/sample")
+def sample_dem(body: DemSampleRequest) -> dict[str, Any]:
+    """Ground heights at points (project CRS) from a DEM layer, nearest cell; null where it
+    has no data. Also the DEM's cell size. Used to read a river's width off a lidar DEM."""
+    import math
+
+    import numpy as np
+    import rasterio
+
+    if len(body.points) > 200_000:
+        raise HTTPException(status_code=400, detail="Too many points (at most 200,000).")
+    path = gis_service._resolve_dem_path(body.layer_id)
+    with rasterio.open(path) as src:
+        nd = src.nodata
+        z: list[Optional[float]] = []
+        coords = [(float(p[0]), float(p[1])) for p in body.points if len(p) >= 2]
+        for (v,) in src.sample(coords, indexes=[1], masked=True):
+            f = None if v is None or np.ma.is_masked(v) else float(v)
+            if f is not None and (not math.isfinite(f) or (nd is not None and f == nd) or f < -1e30):
+                f = None
+            z.append(f)
+        cell = (abs(src.transform.a) + abs(src.transform.e)) / 2
+    return {"z": z, "cell": cell}
+
+
 @router.get("/layers/{layer_id}", response_model=GisLayerInfo)
 def get_layer(layer_id: str) -> GisLayerInfo:
     return GisLayerInfo(**gis_service.get_layer(layer_id))
