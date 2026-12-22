@@ -5,7 +5,7 @@
 
 import { openNewModel } from '../lib/newModel'
 import { useQueryClient } from '@tanstack/react-query'
-import { Plus, FileText, FolderOpen, LibraryBig, Lock, Upload, X, GitPullRequest } from 'lucide-react'
+import { Plus, FileText, FolderOpen, LibraryBig, Lock, Sparkles, Upload, X, GitPullRequest } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
 import { cn } from '../lib/cn'
 import { getPref, setPref } from '../lib/prefs'
@@ -302,6 +302,21 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
               }}
             />
           </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-border bg-elevated/60 p-4">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-fg/[0.06] text-accent">
+            <Sparkles className="h-5 w-5" aria-hidden />
+          </span>
+          <span className="min-w-[14rem] flex-1">
+            <span className="block text-[14px] font-semibold text-fg">Have your AI build a model</span>
+            <span className="mt-0.5 block text-[12.5px] leading-relaxed text-fg-soft">
+              Say where and what to model, hand the request to Claude Code, Codex or your AI chat, and check each layer on the map before it’s built.
+            </span>
+          </span>
+          <span className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => navigate('/ai-request')}>Fill in a request</Button>
+            <Button variant="ghost" onClick={() => navigate('/ai-request?view=steps')}>See the steps</Button>
+          </span>
         </div>
         <p className="m-0 mt-3 text-[12.5px] text-fg-soft">
           Have an EPANET water distribution model? <Link to={EPANET_PATH} className="text-accent hover:underline">Open it in the EPANET viewer</Link> (beta).

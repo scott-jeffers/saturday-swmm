@@ -23,24 +23,24 @@ import { addGisDemLayer, addGisVectorLayer, getProject, removeGisLayer } from '.
 import { siteStore } from './siteStore'
 import { say, type SiteTask } from './siteProgress'
 
-const DEM_URL = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage'
-const NLCD_WCS = 'https://www.mrlc.gov/geoserver/ows'
-const NLCD_COVERAGE = 'mrlc_download__NLCD_2021_Impervious_L48'
+export const DEM_URL = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage'
+export const NLCD_WCS = 'https://www.mrlc.gov/geoserver/ows'
+export const NLCD_COVERAGE = 'mrlc_download__NLCD_2021_Impervious_L48'
 const SDA_URL = 'https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest'
 const NLCD_FILE = 'site-data/nlcd_2021_impervious.tif'
-const NLCD_LAND_COVER = 'mrlc_download__NLCD_2021_Land_Cover_L48'
+export const NLCD_LAND_COVER = 'mrlc_download__NLCD_2021_Land_Cover_L48'
 const LAND_COVER_FILE = 'site-data/nlcd_2021_land_cover.tif'
 /** The desktop's undo file for roughness: every cell's n before the last apply. */
 const ROUGHNESS_UNDO = 'site-data/roughness_before.json'
 const SOILS_FILE = 'site-data/ssurgo_soils.geojson'
 const SOILS_LAYER = 'SSURGO soils (hydrologic group)'
-const ALBERS = 'EPSG:5070'
+export const ALBERS = 'EPSG:5070'
 proj4.defs(ALBERS, '+proj=aea +lat_0=23 +lon_0=-96 +lat_1=29.5 +lat_2=45.5 +x_0=0 +y_0=0 +datum=NAD83 +units=m +no_defs +type=crs')
 
 /** Largest DEM a browser tab holds comfortably: 12 million cells (48 MB of 32-bit floats). */
 export const DEM_MAX_CELLS = 12_000_000
 /** 3DEP's own limit on one image. */
-const DEM_MAX_SIDE = 8000
+export const DEM_MAX_SIDE = 8000
 /** Largest DEM file taken from the computer (it is kept in the browser with the model). */
 export const DEM_UPLOAD_MAX_BYTES = 200 * 1024 * 1024
 const PREVIEW_EDGE = 2048
@@ -55,7 +55,7 @@ class SiteError extends Error {
 }
 
 /** fetch, reporting bytes received as the body arrives. */
-async function fetchBytes(task: SiteTask, label: string, url: string, init?: RequestInit): Promise<Uint8Array> {
+export async function fetchBytes(task: SiteTask, label: string, url: string, init?: RequestInit): Promise<Uint8Array> {
   say(task, { label, done: 0, total: null })
   let r: Response | null = null
   // The federal services drop the odd request at their gateway (502/504): try twice more before giving up.
@@ -92,7 +92,7 @@ async function fetchBytes(task: SiteTask, label: string, url: string, init?: Req
   return out
 }
 
-const isTiff = (b: Uint8Array) => b.length > 4 && ((b[0] === 0x49 && b[1] === 0x49 && b[2] === 42) || (b[0] === 0x4d && b[1] === 0x4d && b[3] === 42))
+export const isTiff = (b: Uint8Array) => b.length > 4 && ((b[0] === 0x49 && b[1] === 0x49 && b[2] === 42) || (b[0] === 0x4d && b[1] === 0x4d && b[3] === 42))
 const snippet = (b: Uint8Array) => new TextDecoder().decode(b.slice(0, 300)).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 
 // ------------------------------------------------------------ the model
@@ -518,6 +518,46 @@ async function sda(sql: string): Promise<Record<string, unknown>[]> {
   return t.slice(1).map((row) => Object.fromEntries(cols.map((c, i) => [c, row[i]])))
 }
 
+/** SSURGO map units inside a closed ring of longitude/latitude points, with their hydrologic group and surface Ksat. */
+export async function soilPolygons(ring: [number, number][]): Promise<{ features: Feature<Polygon | MultiPolygon>[]; mapUnits: number }> {
+  const aoi = `POLYGON ((${ring.map(([x, y]) => `${x.toFixed(7)} ${y.toFixed(7)}`).join(', ')}))`
+  const polys = await sda(
+    `SELECT P.mukey, P.mupolygongeo.STIntersection(geometry::STGeomFromText('${aoi}', 4326)).STAsText() AS wkt FROM mupolygon P WHERE P.mupolygongeo.STIntersects(geometry::STGeomFromText('${aoi}', 4326)) = 1`,
+  )
+  if (!polys.length) throw new SiteError(404, 'Soil Data Access has no SSURGO map units here (SSURGO covers the US).')
+  const keys = [...new Set(polys.map((p) => String(p.mukey)))].filter((k) => /^\d+$/.test(k)).sort()
+  const attrs = new Map(
+    (
+      await sda(
+        'SELECT m.mukey, m.musym, m.muname, a.hydgrpdcd, a.drclassdcd, ' +
+          '(SELECT SUM(c.comppct_r * h.ksat_r) / NULLIF(SUM(c.comppct_r), 0) FROM component c ' +
+          'INNER JOIN chorizon h ON h.cokey = c.cokey WHERE c.mukey = m.mukey AND h.hzdept_r = 0 AND h.ksat_r IS NOT NULL) AS ksat_surface ' +
+          `FROM mapunit m LEFT JOIN muaggatt a ON a.mukey = m.mukey WHERE m.mukey IN (${keys.join(',')})`,
+      )
+    ).map((r) => [String(r.mukey), r]),
+  )
+  const features: Feature<Polygon | MultiPolygon>[] = []
+  for (const p of polys) {
+    const parts = wktPolygons(String(p.wkt ?? '')).filter((rings) => rings.length && rings[0]!.length >= 4)
+    if (!parts.length) continue
+    const a = (attrs.get(String(p.mukey)) ?? {}) as Record<string, unknown>
+    const ks = a.ksat_surface
+    features.push({
+      type: 'Feature',
+      geometry: parts.length === 1 ? { type: 'Polygon', coordinates: parts[0]! } : { type: 'MultiPolygon', coordinates: parts },
+      properties: {
+        mukey: String(p.mukey),
+        musym: a.musym ?? null,
+        muname: a.muname ?? null,
+        hsg: a.hydgrpdcd ?? null,
+        drainage: a.drclassdcd ?? null,
+        ksat_um_s: ks === null || ks === undefined || ks === '' ? null : Number(ks),
+      },
+    })
+  }
+  return { features, mapUnits: keys.length }
+}
+
 export async function downloadSoils(): Promise<SiteSoils> {
   const c = await context()
   const [x0, y0, x1, y1] = extent(0.05)
@@ -529,43 +569,9 @@ export async function downloadSoils(): Promise<SiteSoils> {
   }
   edge(x0, y0, x1, y0); edge(x1, y0, x1, y1); edge(x1, y1, x0, y1); edge(x0, y1, x0, y0)
   ring.push(ring[0]!)
-  const aoi = `POLYGON ((${ring.map(([x, y]) => `${x.toFixed(7)} ${y.toFixed(7)}`).join(', ')}))`
   try {
-    const polys = await sda(
-      `SELECT P.mukey, P.mupolygongeo.STIntersection(geometry::STGeomFromText('${aoi}', 4326)).STAsText() AS wkt FROM mupolygon P WHERE P.mupolygongeo.STIntersects(geometry::STGeomFromText('${aoi}', 4326)) = 1`,
-    )
-    if (!polys.length) throw new SiteError(404, 'Soil Data Access has no SSURGO map units here (SSURGO covers the US).')
-    const keys = [...new Set(polys.map((p) => String(p.mukey)))].filter((k) => /^\d+$/.test(k)).sort()
-    const attrs = new Map(
-      (
-        await sda(
-          'SELECT m.mukey, m.musym, m.muname, a.hydgrpdcd, a.drclassdcd, ' +
-            '(SELECT SUM(c.comppct_r * h.ksat_r) / NULLIF(SUM(c.comppct_r), 0) FROM component c ' +
-            'INNER JOIN chorizon h ON h.cokey = c.cokey WHERE c.mukey = m.mukey AND h.hzdept_r = 0 AND h.ksat_r IS NOT NULL) AS ksat_surface ' +
-            `FROM mapunit m LEFT JOIN muaggatt a ON a.mukey = m.mukey WHERE m.mukey IN (${keys.join(',')})`,
-        )
-      ).map((r) => [String(r.mukey), r]),
-    )
+    const { features, mapUnits } = await soilPolygons(ring)
     say('soils', { label: 'Working out each subcatchment’s soils', done: 0, total: null })
-    const features: Feature<Polygon | MultiPolygon>[] = []
-    for (const p of polys) {
-      const parts = wktPolygons(String(p.wkt ?? '')).filter((rings) => rings.length && rings[0]!.length >= 4)
-      if (!parts.length) continue
-      const a = (attrs.get(String(p.mukey)) ?? {}) as Record<string, unknown>
-      const ks = a.ksat_surface
-      features.push({
-        type: 'Feature',
-        geometry: parts.length === 1 ? { type: 'Polygon', coordinates: parts[0]! } : { type: 'MultiPolygon', coordinates: parts },
-        properties: {
-          mukey: String(p.mukey),
-          musym: a.musym ?? null,
-          muname: a.muname ?? null,
-          hsg: a.hydgrpdcd ?? null,
-          drainage: a.drclassdcd ?? null,
-          ksat_um_s: ks === null || ks === undefined || ks === '' ? null : Number(ks),
-        },
-      })
-    }
     const fc: FeatureCollection = { type: 'FeatureCollection', features }
     await siteStore.write(SOILS_FILE, JSON.stringify(fc))
     // One soils layer on the map: a new download replaces the last.
@@ -576,7 +582,7 @@ export async function downloadSoils(): Promise<SiteSoils> {
     } catch {
       layer = null
     }
-    return { file: SOILS_FILE, map_units: keys.length, polygons: features.length, layer, ...(await soilsSummary()) } as unknown as SiteSoils
+    return { file: SOILS_FILE, map_units: mapUnits, polygons: features.length, layer, ...(await soilsSummary()) } as unknown as SiteSoils
   } finally {
     say('soils', null)
   }

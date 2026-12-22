@@ -73,6 +73,9 @@ import {
 } from '../components/map/NetworkMap'
 import { takeEditNext } from '../lib/newModel'
 import { PlaceSearch } from '../components/map/PlaceSearch'
+import { AiBuildPanel } from '../components/map/AiBuildPanel'
+import { BUILD_FILE } from '../lib/aiRequest/build'
+import { getProject as getViewerProject, subscribe as subscribeViewer } from '../viewer/store'
 import { drawsLine, MapToolbar, SHORTCUT as DRAW_SHORTCUT, type DrawMode, type LinkDrawKind } from '../components/map/MapToolbar'
 import { MapLegend } from '../components/map/MapLegend'
 import { RunSummaryCard } from '../components/RunSummaryCard'
@@ -662,6 +665,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   const [forceCascade, setForceCascade] = useState(false)
   const [fitExtentNonce, setFitExtentNonce] = useState(0)
   const [placeSearchDone, setPlaceSearchDone] = useState(false)
+  // A project the person's own AI built (Online): its layers are checked before there is a model.
+  const aiBuild = useSyncExternalStore(subscribeViewer, () => (IS_VIEWER ? getViewerProject()?.projectFiles?.[BUILD_FILE] : undefined))
   useEffect(() => setPlaceSearchDone(false), [projectPath])
   /** Fit on open or after a CRS change: goes to the saved start view if there is one. */
   const [autoFitNonce, setAutoFitNonce] = useState(0)
@@ -1950,6 +1955,25 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     queryFn: api.listGisLayers,
     enabled: Boolean(projectPath),
   })
+
+  // Layers from the person's AI and no model yet: the map opens on them.
+  const layerBounds = useMemo((): [[number, number], [number, number]] | null => {
+    if (!aiBuild) return null
+    const bs = (gisLayers.data?.layers ?? []).flatMap((l) => (l.bounds ? [l.bounds] : []))
+    if (!bs.length) return null
+    return [
+      [Math.min(...bs.map((b) => b.west)), Math.min(...bs.map((b) => b.south))],
+      [Math.max(...bs.map((b) => b.east)), Math.max(...bs.map((b) => b.north))],
+    ]
+  }, [aiBuild, gisLayers.data])
+  const fittedBuild = useRef<Uint8Array | undefined>(undefined)
+  useEffect(() => {
+    if (!aiBuild || !layerBounds || fittedBuild.current === aiBuild || !network.data || crsUnconfirmed) return
+    fittedBuild.current = aiBuild
+    if (network.data.geojson?.features?.length) return
+    const [[west, south], [east, north]] = layerBounds
+    setFitWgsBoundsRequest({ nonce: Date.now(), west, south, east, north })
+  }, [aiBuild, layerBounds, network.data, crsUnconfirmed])
 
   const flowAccum = useQuery({
     queryKey: ['flow-accum', projectPath],
@@ -3340,7 +3364,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 Large network ({network.data?.counts?.links} links) — 3D may be slow.
               </p>
             )}
-            {!crsUnconfirmed && basemap !== 'projected' && network.data && !(network.data.geojson?.features?.length) && !placeSearchDone && (
+            {IS_VIEWER && aiBuild && <AiBuildPanel onLayersChanged={() => void queryClient.invalidateQueries({ queryKey: ['gis-layers'] })} />}
+            {!crsUnconfirmed && !aiBuild && basemap !== 'projected' && network.data && !(network.data.geojson?.features?.length) && !placeSearchDone && (
               <PlaceSearch
                 onClose={() => setPlaceSearchDone(true)}
                 onPick={(b) => {
@@ -3676,6 +3701,8 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 networkUpdatedAt={network.dataUpdatedAt}
                 autoFitNonce={autoFitNonce}
                 fitWgsBoundsRequest={fitWgsBoundsRequest}
+                emptyBounds={layerBounds}
+                fitInsetRight={aiBuild ? 348 : 0}
                 zoomToSelectionNonce={zoomNonce}
                 rightInset={inspectorInset}
               />

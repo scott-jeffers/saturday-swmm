@@ -27,6 +27,7 @@ function EditorRedirect() {
   return <Navigate to={`/data?${q.toString()}`} replace />
 }
 const LibraryPage = lazy(() => import('./pages/LibraryPage').then((m) => ({ default: m.LibraryPage })))
+const AiRequestPage = lazy(() => import('./pages/AiRequestPage').then((m) => ({ default: m.AiRequestPage })))
 const LidPage = lazy(() => import('./pages/LidPage').then((m) => ({ default: m.LidPage })))
 const HistoryPage = lazy(() => import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage })))
 const SeriesPage = lazy(() => import('./pages/SeriesPage').then((m) => ({ default: m.SeriesPage })))
@@ -214,6 +215,7 @@ function AppInner() {
               element={projectPath ? <ModelDataPage /> : <Navigate to="/" replace />}
             />
             {IS_VIEWER && <Route path="/library" element={<LibraryPage onOpen={(path) => setActiveProject(path)} />} />}
+            {IS_VIEWER && <Route path="/ai-request" element={<AiRequestPage />} />}
             <Route path="/lid" element={projectPath ? <LidPage /> : <Navigate to="/" replace />} />
             <Route path="/series" element={projectPath ? <SeriesPage /> : <Navigate to="/" replace />} />
             <Route path="/quality" element={projectPath ? <WaterQualityPage /> : <Navigate to="/" replace />} />

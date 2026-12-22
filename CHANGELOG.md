@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Have your AI build a model (Online)**
+- A model request form: draw the area on a map, pick 1D, 2D or both, choose Find online, My file or Skip for each layer, check the NOAA Atlas 14 design storms, and add comments. Then hand it to Claude Code, Codex or an AI chat. Saturday-SWMM doesn't run an AI and never receives the files.
+- Download starter folder packs the request, your files, a rain file for each storm, and the public data the page can fetch: terrain, land cover, soils, and streets, creeks, culverts and buildings from OpenStreetMap. Anything that didn't download is listed for the AI to look for.
+- The AI sends back a project .zip. Its layers open on the map before there is a model, with a review list beside them: mark each layer as right or needing a fix, answer the AI's questions, and copy the review back.
+- Step by step instructions for the whole thing, and the builder kit the AI follows in `ai-kit/` (instructions, project format, data sources, and `check_project.py`, which checks a project before it is handed over).
+- Opening a project .zip now shades terrain that comes as a GeoTIFF only, and fills in what a hand-written `gis/layers.json` leaves out.
+
 **Flags: mark what is measured and what is estimated**
 - The inspector has a Flags tab for nodes, links and subcatchments. Mark where each value came from (measured, from records, estimated, or filled in because the data was missing), and the mark shows beside the value under Properties. Make flags of your own too: yes/no, a number or text.
 - Select several elements to mark them all at once. Map ⋯ → Checks, cost and flags → Flags counts what is marked, colors the map by it and selects those elements. Flags are also columns in the Elements table.

@@ -14,7 +14,7 @@ import { setModelSource, setPendingMapShare } from '../lib/shareLink'
 import { setCompareTarget } from '../lib/compare'
 import { LEGACY_SETTINGS, MANIFEST, MAP_STYLE_PREF, markProjectSaved, readSavedRuns, readView, reportPrint, VIEW_FILE, type ProjectView } from '../viewer/projectZip'
 import { EPANET_PATH, epanetFilesIn, handOffToEpanet } from '../epanet/entry'
-import { addFiles, addResultSets, getProject, RAIN_FILE, setCrs, setGisLayersFromFolder, setProjectFiles, ViewerFileError, type ResultSet } from '../viewer/store'
+import { addFiles, addResultSets, adoptGisLayer, unshadedDems, getProject, RAIN_FILE, setCrs, setGisLayersFromFolder, setProjectFiles, ViewerFileError, type ResultSet } from '../viewer/store'
 
 export function useViewerOpen(onOpen: (path: string | null) => void) {
   const qc = useQueryClient()
@@ -95,6 +95,7 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
       return true
     }
     const hadModel = Boolean(getProject())
+    let rawDems: { id: string; name: string; file: File }[] = []
     try {
       const { added, ignored } = await addFiles(files)
       if (Object.keys(folder).length && added.some((n) => /\.inp$/i.test(n))) {
@@ -130,7 +131,11 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
         }
         if (gis['layers.json']) {
           try {
-            const skipped = await setGisLayersFromFolder(JSON.parse(new TextDecoder().decode(gis['layers.json'])), (rel) => gis[rel])
+            const manifest = JSON.parse(new TextDecoder().decode(gis['layers.json'])) as unknown
+            // Terrain that comes as a GeoTIFF only (a project an AI made): shaded below, once the CRS is set.
+            rawDems = unshadedDems(manifest, gis)
+            const shadeLater = new Set(rawDems.map((d) => d.name))
+            const skipped = (await setGisLayersFromFolder(manifest, (rel) => gis[rel])).filter((n) => !shadeLater.has(n))
             if (skipped.length) toast({ title: 'Some background layers stay out', description: `${skipped.join(', ')}: their files aren’t in the project.` })
           } catch {
             /* a damaged layer list: open the model without its layers */
@@ -144,6 +149,16 @@ export function useViewerOpen(onOpen: (path: string | null) => void) {
       if (crs) {
         const row = await lookupCrs(crs).catch(() => null)
         if (row) await setCrs(`EPSG:${row[0]}`, row[3])
+      }
+      for (const d of rawDems) {
+        try {
+          const { addDemFile } = await import('../viewer/siteData')
+          const layer = await addDemFile(d.file)
+          // Under the other layers, by the name and id its maker gave it.
+          await adoptGisLayer(layer.id, d.id, { name: d.name, z_order: -1 })
+        } catch (e) {
+          toast({ title: `${d.name} stays off the map`, description: (e as Error).message })
+        }
       }
       const newModel = files.some((f) => /\.inp$/i.test(f.name))
       if (newModel) {
