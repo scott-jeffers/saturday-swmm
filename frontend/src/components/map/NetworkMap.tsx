@@ -304,6 +304,10 @@ interface NetworkMapProps {
   /** Fit without being asked (project opened, CRS changed): uses the start view if set. */
   autoFitNonce?: number
   /** Zoom map to these WGS84 bounds (west/south/east/north). Bump nonce each request. */
+  /** Where to open when the model is still empty: background layers waiting for a check. */
+  emptyBounds?: [[number, number], [number, number]] | null
+  /** Pixels a panel covers on the right, kept clear when fitting (wide screens only). */
+  fitInsetRight?: number
   fitWgsBoundsRequest?: {
     nonce: number
     west: number
@@ -1565,6 +1569,8 @@ export function NetworkMap({
   networkUpdatedAt = 0,
   autoFitNonce = 0,
   fitWgsBoundsRequest = null,
+  emptyBounds = null,
+  fitInsetRight = 0,
 }: NetworkMapProps) {
   // "None" follows the theme: dark in dark mode, light in light mode.
   const theme = useResolvedTheme()
@@ -1753,6 +1759,11 @@ export function NetworkMap({
   const projectInfo = useQuery({ queryKey: ['project'], queryFn: api.currentProject, staleTime: 30_000 })
   const crsAreaRef = useRef<[number, number, number, number] | null>(null)
   crsAreaRef.current = projectInfo.data?.crs_area ?? null
+  const emptyBoundsRef = useRef(emptyBounds)
+  emptyBoundsRef.current = emptyBounds
+  const fitInsetRef = useRef(fitInsetRight)
+  fitInsetRef.current = fitInsetRight
+  const fitRight = (map: maplibregl.Map) => 56 + (map.getContainer().clientWidth > 800 ? fitInsetRef.current : 0)
   // Topo contours in feet for US-unit models, metres otherwise.
   const topoFeetRef = useRef(true)
   topoFeetRef.current = ['CFS', 'GPM', 'MGD'].includes(String(projectInfo.data?.flow_units ?? 'CFS').toUpperCase())
@@ -1874,6 +1885,8 @@ export function NetworkMap({
         // sewer (about 2 m a pixel), around a round grid coordinate.
         const [lng, lat] = projectToWgs84(500000, 5500000, networkRef.current.crs || undefined)
         map.jumpTo({ center: [lng, lat], zoom: 16 })
+      } else if (emptyBoundsRef.current) {
+        map.fitBounds(emptyBoundsRef.current, { padding: { top: 56, bottom: 56, left: 56, right: fitRight(map) }, animate: false, maxZoom: 17 })
       } else if (area && area[2] > area[0] && area[3] > area[1]) {
         map.fitBounds(
           [
@@ -1915,7 +1928,7 @@ export function NetworkMap({
       ],
       {
         // In Edit mode the tools dock covers the bottom of the map.
-        padding: { top: 56, bottom: editingRef.current ? 104 : 56, left: 56, right: 56 },
+        padding: { top: 56, bottom: editingRef.current ? 104 : 56, left: 56, right: fitRight(map) },
         duration: flyToModel ? flightMs((minLng + maxLng) / 2, (minLat + maxLat) / 2) : fitAnimatedRef.current ? 500 : 0,
         maxZoom: 17,
         essential: flyToModel,
@@ -4346,7 +4359,7 @@ export function NetworkMap({
         [east, north],
       ],
       {
-        padding: { top: 56, bottom: 56, left: 56, right: 56 },
+        padding: { top: 56, bottom: 56, left: 56, right: fitRight(map) },
         duration: 450,
         maxZoom: 17,
       },

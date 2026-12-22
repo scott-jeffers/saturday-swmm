@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Have your AI build a model (Online)**
+- A model request form: draw the area on a map, pick 1D, 2D or both, choose Find online, My file or Skip for each layer, check the NOAA Atlas 14 design storms, and add comments. Then hand it to Claude Code, Codex or an AI chat. Saturday-SWMM doesn't run an AI and never receives the files.
+- Download starter folder packs the request, your files, a rain file for each storm, and the public data the page can fetch: terrain, land cover, soils, and streets, creeks, culverts and buildings from OpenStreetMap. Anything that didn't download is listed for the AI to look for.
+- The AI sends back a project .zip. Its layers open on the map before there is a model, with a review list beside them: mark each layer as right or needing a fix, answer the AI's questions, and copy the review back.
+- Step by step instructions for the whole thing, and the builder kit the AI follows in `ai-kit/` (instructions, project format, data sources, and `check_project.py`, which checks a project before it is handed over).
+- Opening a project .zip now shades terrain that comes as a GeoTIFF only, and fills in what a hand-written `gis/layers.json` leaves out.
+
 **Roads in the 2D mesh**
 - Settings → 2D meshing has a Roads section. Roads become rows of quads along the street, four cells across by default (two is the coarsest that still gives the right gutter depth), with the pavement crowned and a curb on each side, so water runs along the gutter instead of spreading over an even surface.
 - Add them from map layers (road centerlines, with the pavement edges when a layer has them, otherwise a width) or draw a centerline on the map with the new Road tool (W). Width, cells across, curb height, crown and pavement roughness can be changed for each road.

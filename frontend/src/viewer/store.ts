@@ -10,7 +10,7 @@ import { OutError, SwmmOut } from './out'
 import { readTwoDPackage, TwoDPackageError, type TwoDPackage } from './twod'
 import type { FeatureCollection } from 'geojson'
 import type { GisLayer, GisLayerStyle, GisWebSource } from '../api/client'
-import { fieldNames, geometryTypes, lonLatBounds } from '../lib/gisSources'
+import { defaultLayerColor, fieldNames, geometryTypes, lonLatBounds } from '../lib/gisSources'
 
 export type ResultSet = {
   id: string
@@ -448,6 +448,44 @@ export async function patchGisLayer(id: string, patch: { visible?: boolean; opac
   return l
 }
 
+/** A hand-written layers.json (from an AI or a script) may name only a layer and its file: the rest is read from the features. */
+function vectorDefaults(l: GisLayer, data: FeatureCollection, index: number): GisLayer {
+  return {
+    ...l,
+    name: l.name || l.id,
+    visible: l.visible ?? true,
+    opacity: l.opacity ?? 0.8,
+    z_order: l.z_order ?? index,
+    bounds: l.bounds ?? lonLatBounds(data),
+    feature_count: l.feature_count ?? data.features.length,
+    geometry_types: l.geometry_types ?? geometryTypes(data),
+    fields: l.fields ?? fieldNames(data),
+    style: l.style ?? { color: defaultLayerColor(index) },
+  }
+}
+
+/** Terrain layers that came as a GeoTIFF with no hillshade picture. */
+export function unshadedDems(manifest: unknown, files: Record<string, Uint8Array>): { id: string; name: string; file: File }[] {
+  const list = (manifest as { layers?: unknown[] } | null)?.layers
+  return (Array.isArray(list) ? list : []).flatMap((raw) => {
+    const l = raw as (GisLayer & { source_rel?: string }) | null
+    const tif = l?.type === 'dem' && typeof l.id === 'string' && l.source_rel ? files[l.source_rel] : undefined
+    if (!l || !tif || (l.preview_rel && files[l.preview_rel])) return []
+    return [{ id: l.id, name: l.name ?? l.id, file: new File([tif as BlobPart], l.source_rel!.split('/').pop()!) }]
+  })
+}
+
+/** Give a layer just added the id and place it has in the project it came from. */
+export async function adoptGisLayer(id: string, as: string, patch: { name: string; z_order: number }) {
+  const l = project?.gisLayers?.find((x) => x.id === id)
+  if (!l) return
+  if (!project!.gisLayers!.some((x) => x.id === as)) l.id = as
+  Object.assign(l, patch)
+  project!.gisLayers = [...project!.gisLayers!].sort((a, b) => a.z_order - b.z_order)
+  await save()
+  notify()
+}
+
 /** Background layers read from a project .zip (gis/layers.json in the desktop app's layout):
  *  vector layers with their features, web layers by address, DEMs with their hillshade.
  *  Layers whose files are missing are left out; returns their names. */
@@ -477,7 +515,7 @@ export async function setGisLayersFromFolder(manifest: unknown, readFile: (rel: 
         // Older desktop files can hold NaN for empty values, which isn't JSON.
         const text = bytes ? new TextDecoder().decode(bytes).replace(/([:,[]\s*)-?(?:NaN|Infinity)(?=\s*[,}\]])/g, '$1null') : ''
         const data = text ? (JSON.parse(text) as FeatureCollection) : null
-        if (data?.features?.length) layers.push({ ...keep, crs: 'EPSG:4326', data })
+        if (data?.features?.length) layers.push({ ...vectorDefaults(keep, data, layers.length), crs: 'EPSG:4326', data })
         else skipped.push(l.name ?? l.id)
       } catch {
         skipped.push(l.name ?? l.id)

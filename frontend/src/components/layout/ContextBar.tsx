@@ -9,7 +9,7 @@
  */
 import * as DM from '@radix-ui/react-dropdown-menu'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, Check, ChevronDown, CloudRain, FolderOpen, LayoutDashboard, LayoutGrid, Pencil, Plus, Settings2, X } from 'lucide-react'
+import { ArrowLeftRight, Check, ChevronDown, CloudRain, FolderOpen, LayoutDashboard, LayoutGrid, Pencil, Plus, Settings2, X, Sparkles } from 'lucide-react'
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, type ProjectInfo } from '../../api/client'
@@ -73,6 +73,9 @@ function ProjectItems({ project }: { project: ProjectInfo }) {
     <>
       <Item icon={<Plus className="h-3.5 w-3.5" />} onSelect={openNewModel}>
         New model…
+      </Item>
+      <Item icon={<Sparkles className="h-3.5 w-3.5" />} onSelect={() => navigate('/ai-request')}>
+        Have your AI build one…
       </Item>
       <Item icon={<FolderOpen className="h-3.5 w-3.5" />} onSelect={() => navigate('/')}>
         Open files…

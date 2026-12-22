@@ -9,7 +9,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ["site/**", "frontend/**", "manual/**", "VERSION", ".github/workflows/pages.yml"]
+    paths: ["site/**", "frontend/**", "manual/**", "ai-kit/**", "VERSION", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:

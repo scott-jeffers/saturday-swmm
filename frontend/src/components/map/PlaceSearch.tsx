@@ -4,9 +4,9 @@
 import { Loader2, MapPin, Search, X } from 'lucide-react'
 import { useState } from 'react'
 
-type Hit = { name: string; detail: string; west: number; south: number; east: number; north: number }
+export type PlaceHit = { name: string; detail: string; west: number; south: number; east: number; north: number }
 
-async function search(q: string): Promise<Hit[]> {
+export async function searchPlaces(q: string): Promise<PlaceHit[]> {
   const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=${encodeURIComponent(q)}`
   const res = await fetch(url, { headers: { Accept: 'application/json' } })
   if (!res.ok) throw new Error(`Place search answered ${res.status}`)
@@ -20,7 +20,7 @@ async function search(q: string): Promise<Hit[]> {
 
 export function PlaceSearch({ onPick, onClose }: { onPick: (b: { west: number; south: number; east: number; north: number }) => void; onClose: () => void }) {
   const [q, setQ] = useState('')
-  const [hits, setHits] = useState<Hit[] | null>(null)
+  const [hits, setHits] = useState<PlaceHit[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const run = async () => {
@@ -28,7 +28,7 @@ export function PlaceSearch({ onPick, onClose }: { onPick: (b: { west: number; s
     setBusy(true)
     setError(null)
     try {
-      setHits(await search(q.trim()))
+      setHits(await searchPlaces(q.trim()))
     } catch (e) {
       setHits(null)
       setError(e instanceof TypeError ? 'Place search needs an internet connection.' : (e as Error).message)
