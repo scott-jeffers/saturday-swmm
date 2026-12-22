@@ -8,6 +8,7 @@ it was), writes the file once, and names the edit so it is one undo step.
 from __future__ import annotations
 
 import math
+import re
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Optional
@@ -15,6 +16,7 @@ from typing import Any, Optional
 from fastapi import HTTPException
 
 from app.services.fs_utils import atomic_write_text
+from app.services.inp_model_service import FLAG_KIND
 from app.services.scenario_service import parse_inp, render_inp
 
 LINK_SECTIONS = ("CONDUITS", "PUMPS", "ORIFICES", "WEIRS", "OUTLETS")
@@ -105,6 +107,17 @@ class _Model:
             t = _split_comment(line)[0]
             if len(t) >= 3 and _num(t[1]) is not None and _num(t[2]) is not None:
                 out.append((float(t[1]), float(t[2])))
+        return out
+
+    def flag_keys(self, kind: str, oid: str) -> list[str]:
+        """Keys of the [USER_FLAG_VALUES] rows on one object."""
+        if "USER_FLAG_VALUES" not in self.secs:
+            return []
+        out = []
+        for k in self.rows("USER_FLAG_VALUES"):
+            word, _, rest = k.partition(" ")
+            if FLAG_KIND.get(word.upper()) == kind and rest.lower().startswith(oid.lower() + " "):
+                out.append(k)
         return out
 
     def set_vertices(self, lid: str, pts: list[tuple[float, float]]) -> None:
@@ -393,6 +406,11 @@ class NetworkToolsService:
             row = m.toks(sec, link_id)
             if row:
                 m.rows(sec)[new_link] = ["  ".join([new_link, *row[1:]])]
+        # Both halves are the same pipe, so they carry the same flags.
+        for k in m.flag_keys("link", link_id):
+            word, _, flag = k.split(" ")
+            row = m.rows("USER_FLAG_VALUES")[k][-1]
+            m.rows("USER_FLAG_VALUES")[f"{word} {new_link} {flag}"] = [re.sub(r"^(\s*\S+\s+)\S+", lambda g: g.group(1) + new_link, row, count=1)]
         m.set_vertices(link_id, first_v)
         m.set_vertices(new_link, second_v)
         self._save(m, f"Split {link_id} at {round(fraction * 100)} %")
@@ -493,6 +511,10 @@ class NetworkToolsService:
         for lid in dropped:
             for sec in LINK_KEYED:
                 m.rows(sec).pop(lid, None)
+            for k in m.flag_keys("link", lid):
+                m.rows("USER_FLAG_VALUES").pop(k)
+        for k in m.flag_keys("node", remove):
+            m.rows("USER_FLAG_VALUES").pop(k)
         for sid in list(m.rows("SUBCATCHMENTS").keys()):
             t = m.toks("SUBCATCHMENTS", sid)
             if t and len(t) > 2 and t[2] == remove:

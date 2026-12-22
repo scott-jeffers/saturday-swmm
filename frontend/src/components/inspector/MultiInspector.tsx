@@ -11,6 +11,7 @@ import { api, type ModelNetwork } from '../../api/client'
 import type { Selection } from '../map/NetworkMap'
 import { refreshAfterEdit } from '../UndoRedo'
 import { Button, Panel, useToast } from '../ui'
+import { BulkFlags } from './ElementFlags'
 import { flowLengthOf, isUsFlow, useFlowLengthPref, widthFor } from '../../lib/flowLength'
 
 type Item = NonNullable<Selection>
@@ -200,6 +201,8 @@ export function MultiInspector({
           </Button>
         </div>
       )}
+
+      {!readOnly && <BulkFlags target={activeType} ids={targets.map((t) => t.id)} noun={TYPE_LABEL[activeType]} />}
 
       <div className="mt-3 flex flex-wrap gap-2 [&_button]:whitespace-nowrap">
         <Button

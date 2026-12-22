@@ -5,6 +5,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Flags: mark what is measured and what is estimated**
+- The inspector has a Flags tab for nodes, links and subcatchments. Mark where each value came from (measured, from records, estimated, or filled in because the data was missing), and the mark shows beside the value under Properties. Make flags of your own too: yes/no, a number or text.
+- Select several elements to mark them all at once. Map ⋯ → Checks, cost and flags → Flags counts what is marked, colors the map by it and selects those elements. Flags are also columns in the Elements table.
+- They are OpenSWMM 6's own user flags, saved in the model file under `[USER_FLAGS]` and `[USER_FLAG_VALUES]`, so other OpenSWMM programs read them. The engine keeps one value per object and flag, so the source of a field is a text flag named after it, such as `ROUGHNESS_SOURCE`. Flags never change results.
+- Fixed: a model with these sections could not run with EPA SWMM 5.2 (ERROR 205). They are now left out of the copy EPA SWMM runs. EPA SWMM opened on its own still stops on them.
+- Splitting, merging and deleting elements keep their flags in step, and the model check reports flags that OpenSWMM would misread.
+
 **Roads in the 2D mesh**
 - Settings → 2D meshing has a Roads section. Roads become rows of quads along the street, four cells across by default (two is the coarsest that still gives the right gutter depth), with the pavement crowned and a curb on each side, so water runs along the gutter instead of spreading over an even surface.
 - Add them from map layers (road centerlines, with the pavement edges when a layer has them, otherwise a width) or draw a centerline on the map with the new Road tool (W). Width, cells across, curb height, crown and pavement roughness can be changed for each road.

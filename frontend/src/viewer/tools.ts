@@ -200,6 +200,30 @@ export function checkModel(m: ParsedModel) {
     }
   } else if (nodes.size) add('error', 'The model has no outfall.')
 
+  // OpenSWMM 6 user flags, as flags_service.check does on the desktop.
+  const defs = new Map(m.rows('USER_FLAGS').filter((t) => t.length > 1).map((t) => [t[0]!.toUpperCase(), t[1]!.toUpperCase()]))
+  const flagged = m.rows('USER_FLAG_VALUES').filter((t) => t.length > 3)
+  if (flagged.length) {
+    const lower = (k: Iterable<string>) => new Set([...k].map((i) => i.toLowerCase()))
+    const known: Record<string, [string, Set<string>]> = { NODE: ['node', lower(nodes.keys())], LINK: ['link', lower(links.keys())], SUBCATCHMENT: ['subcatchment', lower(m.subcatchments.keys())] }
+    known.SUBCATCH = known.SUBCATCHMENT!
+    const fits: Record<string, RegExp> = { BOOLEAN: /^(yes|true|on|1|no|false|off|0)$/i, INTEGER: /^[-+]?\d+$/, REAL: /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i }
+    const undeclared = new Set<string>()
+    for (const [word, id, name, value] of flagged as [string, string, string, string][]) {
+      const flag = name.toUpperCase()
+      const type = defs.get(flag)
+      const on = known[word.toUpperCase()]
+      if (!type) undeclared.add(flag)
+      else if (fits[type] && !fits[type]!.test(value)) add('error', `Flag ${flag} on ${id} is “${value}”, which isn’t ${type}.`, on?.[0] ?? null, id)
+      if (!on && word.toUpperCase() !== 'GAGE') add('warning', `[USER_FLAG_VALUES] has a flag on “${word}”; OpenSWMM uses NODE, LINK and SUBCATCHMENT.`)
+      else if (on && !on[1].has(id.toLowerCase())) add('warning', `Flag ${flag} is set on ${on[0]} ${id}, which doesn’t exist.`)
+    }
+    for (const flag of [...undeclared].sort()) add('warning', `Flag ${flag} has values but isn’t declared in [USER_FLAGS], so OpenSWMM reads it as text.`)
+    const order = Object.keys(m.sections).map((k) => k.toUpperCase())
+    if (order.includes('USER_FLAGS') && order.indexOf('USER_FLAG_VALUES') < order.indexOf('USER_FLAGS'))
+      add('warning', '[USER_FLAG_VALUES] comes before [USER_FLAGS], so OpenSWMM reads every flag as text. Move [USER_FLAGS] first.')
+  }
+
   const order = { error: 0, warning: 1, info: 2 }
   issues.sort((a, b) => order[a.severity] - order[b.severity])
   return {

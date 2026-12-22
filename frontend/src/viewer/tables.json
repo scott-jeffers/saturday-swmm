@@ -451,6 +451,17 @@
    "Object type",
    "Name",
    "Tag"
+  ],
+  "USER_FLAGS": [
+   "Name",
+   "Type",
+   "Description"
+  ],
+  "USER_FLAG_VALUES": [
+   "Object type",
+   "Name",
+   "Flag",
+   "Value"
   ]
  },
  "text_sections": [

@@ -13,6 +13,8 @@ from typing import Optional
 WHOLE_SECTIONS = {"TITLE", "CONTROLS", "TRANSECTS", "MAP", "BACKDROP"}
 # Sections whose rows are keyed by the first two tokens.
 TWO_TOKEN_KEYS = {"TAGS", "INFLOWS", "DWF", "LID_USAGE", "LOADINGS", "BUILDUP", "WASHOFF", "TREATMENT", "COVERAGES"}
+# …and by the first three (object type, object, flag).
+THREE_TOKEN_KEYS = {"USER_FLAG_VALUES"}
 
 _SECTION_RE = re.compile(r"^\s*\[([^\]]+)\]\s*$")
 
@@ -52,7 +54,7 @@ def parse_inp(text: str) -> "OrderedDict[str, Section]":
             toks = _tokens(raw)
             if not toks:
                 continue
-            key = " ".join(toks[:2]) if up in TWO_TOKEN_KEYS and len(toks) > 1 else toks[0]
+            key = " ".join(toks[: 3 if up in THREE_TOKEN_KEYS else 2 if up in TWO_TOKEN_KEYS else 1])
         rows.setdefault(key, []).append(raw.rstrip())
     return out
 
