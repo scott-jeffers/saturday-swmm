@@ -75,7 +75,7 @@ import {
 /** Subcatchments as pale land with white edges, so the network and the water lead. */
 const SUB_FILL = '#d6e0d2'
 const SUB_OUTLINE = '#ffffff'
-import type { DrawMode } from './MapToolbar'
+import { drawsLine, type DrawMode } from './MapToolbar'
 import { BLANK_DARK, BLANK_LIGHT, CANVAS_MAXZOOM, CARTO_ATTRIBUTION, CARTO_TILES, effectiveBasemap, emptyStyle, ESRI_IMAGERY, ESRI_LABELS, ESRI_ROADS, isLightBasemap, TOPO_PAPER, type BasemapMode, type MapBackground } from './MapCanvas'
 import { syncTopo, TOPO_HILLSHADE_PAINT } from './layers/topo'
 import type { ReliefFit, ReliefRampId } from './layers/colorRelief'
@@ -2184,7 +2184,7 @@ export function NetworkMap({
         return
       }
 
-      if (mode === 'draw-mesh-aoi' || mode === 'draw-channel') {
+      if (mode === 'draw-mesh-aoi' || drawsLine(mode)) {
         const coord: Position = [e.lngLat.lng, e.lngLat.lat]
         const next = [...(h.meshAoiDraft ?? []), coord]
         h.onMeshAoiDraftChange?.(next)
@@ -2437,11 +2437,11 @@ export function NetworkMap({
         }
         return
       }
-      if (h.drawMode === 'draw-mesh-aoi' || h.drawMode === 'draw-channel') {
+      if (h.drawMode === 'draw-mesh-aoi' || drawsLine(h.drawMode)) {
         e.preventDefault()
         const draft = h.meshAoiDraft ?? []
-        // A double-click adds its point twice (two clicks): a channel line needs two others.
-        if (draft.length < (h.drawMode === 'draw-channel' ? 2 : 3)) return
+        // A double-click adds its point twice (two clicks): a channel or road line needs two others.
+        if (draft.length < (drawsLine(h.drawMode) ? 2 : 3)) return
         const ring = draft.map(([lng, lat]) =>
           wgs84ToProject(lng, lat, h.networkCrs),
         )
@@ -3782,7 +3782,7 @@ export function NetworkMap({
     }
 
     if (map.getSource('mesh-aoi')) {
-      ;(map.getSource('mesh-aoi') as GeoJSONSource).setData(draftCollection(meshAoiDraft, drawMode === 'draw-channel'))
+      ;(map.getSource('mesh-aoi') as GeoJSONSource).setData(draftCollection(meshAoiDraft, drawsLine(drawMode)))
     }
     pinDemLayersBelowOverlays(map)
   }, [

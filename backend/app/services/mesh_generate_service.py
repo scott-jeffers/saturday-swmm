@@ -23,6 +23,7 @@ from fastapi import HTTPException
 
 from app.services import meshkit_adapter as mk
 from app.services import river_channels as rc
+from app.services import roads as rd
 
 
 class _LazyNumpy:
@@ -82,6 +83,9 @@ class GeneratedMesh:
     channel_count: int = 0
     channel_cells: int = 0
     deepest_cut: float = 0.0
+    road_strips: int = 0
+    road_cells: int = 0
+    road_length: float = 0.0
 
     @property
     def vertex_count(self) -> int:
@@ -552,30 +556,32 @@ def network_sources(
     return lines, pins
 
 
-def layer_lines(layer_ids: Sequence[str]) -> list[list[tuple[float, float]]]:
-    """Lines (and polygon outlines) of GIS vector layers, in the project CRS."""
-    if not layer_ids:
-        return []
+def layer_frame(layer_id: str, bounds: Optional[tuple[float, float, float, float]] = None):
+    """A GIS vector layer's own features (not its simplified preview) in the project CRS, as a
+    GeoDataFrame; ``bounds`` keeps those touching a box."""
     import geopandas as gpd
 
     from app.services.gis_service import gis_service
 
     man = gis_service._read_manifest()
-    root = gis_service._gis_root()
-    by_id = {L.get("id"): L for L in man.get("layers", [])}
+    L = next((x for x in man.get("layers", []) if x.get("id") == layer_id), None)
+    if not L or L.get("type") != "vector":
+        raise HTTPException(status_code=400, detail=f"Layer {layer_id!r} isn't a vector layer in this project")
+    src = gis_service._gis_root() / L["source_rel"] if L.get("source_rel") else Path(L.get("source_path", ""))
+    df = gpd.read_file(src)
+    if L.get("source_crs"):  # the CRS chosen at import wins over the file's own claim
+        df = df.set_crs(L["source_crs"], allow_override=True)
+    target = L.get("crs") or gis_service.project_crs()
+    if df.crs is not None:
+        df = df.to_crs(target)
+    return df.cx[bounds[0] : bounds[2], bounds[1] : bounds[3]] if bounds else df
+
+
+def layer_lines(layer_ids: Sequence[str]) -> list[list[tuple[float, float]]]:
+    """Lines (and polygon outlines) of GIS vector layers, in the project CRS."""
     out: list[list[tuple[float, float]]] = []
     for lid in layer_ids:
-        L = by_id.get(lid)
-        if not L or L.get("type") != "vector":
-            raise HTTPException(status_code=400, detail=f"Break-line layer {lid!r} isn't a vector layer in this project")
-        src = root / L["source_rel"] if L.get("source_rel") else Path(L.get("source_path", ""))
-        df = gpd.read_file(src)
-        if L.get("source_crs"):  # the CRS chosen at import wins over the file's own claim
-            df = df.set_crs(L["source_crs"], allow_override=True)
-        target = L.get("crs") or gis_service.project_crs()
-        if df.crs is not None:
-            df = df.to_crs(target)
-        for geom in df.geometry:
+        for geom in layer_frame(lid).geometry:
             if geom is None or geom.is_empty:
                 continue
             for g in getattr(geom, "geoms", [geom]):
@@ -709,6 +715,59 @@ def prepare_channels(
             f"{len(in_channel)} junctions sit in a river channel; each is coupled to the channel vertex nearest it."
         )
     return kept, regions, out_lines, out_pins, in_channel, warnings
+
+
+def road_grade(road: rd.Road, raster: Optional[mk.Raster], step: float) -> float:
+    """The slope along a road that three quarters of it stays under, off the DEM."""
+    if raster is None:
+        return 0.0
+    _, mid, _ = rd.sections_of(road, step)
+    z = sample_raster(raster, np.array([p[0] for p in mid]), np.array([p[1] for p in mid]))
+    # Over five stations: from one to the next, lidar noise reads as slope.
+    k = min(5, len(mid) - 1)
+    run = np.array([math.dist(a, b) for a, b in zip(mid, mid[k:])])
+    rise = np.abs(z[k:] - z[:-k])
+    ok = np.isfinite(rise) & (run > 0.5 * step)
+    return float(np.percentile(rise[ok] / run[ok], 75)) if ok.any() else 0.0
+
+
+def longest_cell(strips: Sequence[rd.Strip]) -> float:
+    """A little over the longest edge of the roads' cells: MeshKit refuses a patch whose cells
+    are larger than the size asked for where they sit."""
+    return 1.05 * max((math.dist(a, b) for s in strips for r, q in zip(s.rows, s.rows[1:]) for a, b in zip(r, q)), default=0.0)
+
+
+def road_surrounds(strips: Sequence[rd.Strip], min_size: float) -> list[list[tuple[float, float]]]:
+    """Rings round the roads that the fine corridors along break lines keep out of: their small
+    cells grade up at 0.25 a unit, and would ask for smaller cells than a road has."""
+    from shapely.geometry import Polygon
+
+    grow = max(CLEARANCE * min_size, (longest_cell(strips) - min_size) / 0.25)
+    return [[(x, y) for x, y in Polygon(s.outline()).buffer(grow, quad_segs=2).exterior.coords][:-1] for s in strips]
+
+
+def keep_out_of_roads(
+    strips: Sequence[rd.Strip],
+    lines: list[list[tuple[float, float]]],
+    pins: dict[str, tuple[float, float]],
+    min_size: float,
+) -> tuple[list[list[tuple[float, float]]], dict[str, tuple[float, float]], dict[str, tuple[float, float]]]:
+    """(break lines outside the roads, fixed points outside them, junctions in them)."""
+    if not strips:
+        return lines, pins, {}
+    import shapely
+    from shapely.geometry import LineString, Point, Polygon
+
+    area = shapely.unary_union([Polygon(s.outline()) for s in strips]).buffer(CLEARANCE * min_size, quad_segs=2)
+    shapely.prepare(area)
+    out_lines = []
+    for coords in lines:
+        g = LineString(coords).difference(area)
+        for piece in getattr(g, "geoms", [g]):
+            if piece.geom_type == "LineString" and piece.length >= min_size:
+                out_lines.append([(float(x), float(y)) for x, y, *_ in piece.coords])
+    in_road = {name: xy for name, xy in pins.items() if area.covers(Point(xy))}
+    return out_lines, {name: xy for name, xy in pins.items() if name not in in_road}, in_road
 
 
 def with_channel_ends(
@@ -885,6 +944,7 @@ class MeshGenerateService:
         crs: str = "",
         max_cells: int = MAX_CELLS,
         channels: Sequence[rc.Channel] = (),
+        roads: Sequence[dict[str, Any]] = (),
     ) -> GeneratedMesh:
         """Mesh ``polygon`` with MeshKit.
 
@@ -896,6 +956,8 @@ class MeshGenerateService:
         ``node_vertices``. ``terrain_tolerance`` is in Z units (default 0.1 m).
         ``channels`` are river channels meshed with bank-following quads, given their own
         Manning's n and a bed cut below the DEM (see :mod:`app.services.river_channels`).
+        ``roads`` (the API's ``MeshRoad`` rows) are meshed with rows of quads along the
+        pavement, with a crown and curbs (see :mod:`app.services.roads`).
         """
         if max_size <= 0:
             raise HTTPException(status_code=400, detail="The largest cell size must be positive")
@@ -933,16 +995,43 @@ class MeshGenerateService:
             warnings.append(f"Used constant Z={constant_z}")
 
         v_m = METRES_PER_UNIT.get(vertical_unit, 1.0)
+        unit_ft = 0.3048 / METRES_PER_UNIT.get(horizontal_unit, 1.0)
+        road_specs: list[rd.Road] = []
+        for i, row in enumerate(roads):
+            try:
+                road = rd.from_dict(row, unit_ft=unit_ft)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=f"{row.get('name') or f'Road {i + 1}'}: {exc}") from exc
+            road.grade = road.grade or road_grade(road, raster, rd.STATION_FT * unit_ft) * v_m / METRES_PER_UNIT.get(horizontal_unit, 1.0)
+            road_specs.append(road)
+
+        def lay_roads() -> tuple[list[rd.Strip], list[str]]:
+            return rd.strips(
+                road_specs,
+                outer,
+                holes,
+                gap=CLEARANCE * min_size,
+                max_size=0.95 * max_size,  # MeshKit holds a patch's cells to the size field, with rounding
+                unit_ft=unit_ft,
+                z_unit_ft=0.3048 / v_m,
+                avoid=[rc.ring(c.left, c.right) for c in chans],
+            )
+
+        def corridors() -> list[tuple[list[tuple[float, float]], float]]:
+            clear = [rc.ring(c.left, c.right) for c in chans] + road_surrounds(strips, min_size)
+            return [(ring, min_size) for ring in breakline_corridors(lines, outer, 2.0 * min_size, keep_out=clear)]
+
+        strips, road_warn = lay_roads()
+        warnings.extend(road_warn)
+        lines, pins, road_pins = keep_out_of_roads(strips, lines, pins, min_size)
         tol = terrain_tolerance if terrain_tolerance is not None else DEFAULT_TERRAIN_TOLERANCE_M / v_m
         job = mk.MeshJob(
             outer=outer,
             holes=holes,
             breaklines=lines,
             fixed_points=list(pins.values()),
-            size_regions=[
-                (ring, min_size)
-                for ring in breakline_corridors(lines, outer, 2.0 * min_size, keep_out=[rc.ring(c.left, c.right) for c in chans])
-            ],
+            size_regions=corridors(),
+            near_size=max(0.5 * max_size, longest_cell(strips)) if strips else 0.0,
             max_size=float(max_size),
             min_size=min_size,
             raster=level_channels(raster, chans) if raster is not None and chans else raster,
@@ -954,6 +1043,7 @@ class MeshGenerateService:
             crs=crs,
             max_cells=int(max_cells),
             quad_regions=regions,
+            fixed_patches=[s.patch() for s in strips],
         )
         try:
             try:
@@ -967,17 +1057,17 @@ class MeshGenerateService:
                 chans, regions, lines, pins, inside_pins, _ = prepare_channels(
                     channels, outer, holes, lines, pins, min_size, max_size, to_edge=False
                 )
+                strips, _ = lay_roads()
+                lines, pins, road_pins = keep_out_of_roads(strips, lines, pins, min_size)
                 job = replace(
                     job,
                     outer=outer,
                     breaklines=lines,
                     fixed_points=list(pins.values()),
-                    size_regions=[
-                        (ring, min_size)
-                        for ring in breakline_corridors(lines, outer, 2.0 * min_size, keep_out=[rc.ring(c.left, c.right) for c in chans])
-                    ],
+                    size_regions=corridors(),
                     raster=level_channels(raster, chans) if raster is not None and chans else raster,
                     quad_regions=regions,
+                    fixed_patches=[s.patch() for s in strips],
                 )
                 out = mk.run(job)
                 warnings.append("The river channels stop just inside the 2D area's edge: MeshKit couldn't end them on it there.")
@@ -998,6 +1088,11 @@ class MeshGenerateService:
         node_vertices = {name: vid for name, vid in zip(pins.keys(), out.fixed_vertex)}
         applied = rc.apply(vertices, triangles, quads, chans)
         vertices, triangles, quads = applied.vertices, applied.triangles, applied.quads
+        paved = rd.apply(vertices, quads, strips)
+        vertices, quads = paved.vertices, paved.quads
+        node_vertices.update(rd.couple(road_pins, vertices, paved.gutters))
+        if road_pins:
+            warnings.append(f"{len(road_pins)} junctions sit in a road; each is coupled to the gutter vertex nearest it.")
         if inside_pins:
             # Junctions in a channel couple to the channel vertex nearest them.
             vx, vy = out.vertices[:, 0], out.vertices[:, 1]
@@ -1022,6 +1117,9 @@ class MeshGenerateService:
             channel_count=len(chans),
             channel_cells=applied.channel_cells,
             deepest_cut=applied.deepest_cut,
+            road_strips=len(strips),
+            road_cells=paved.road_cells,
+            road_length=sum(s.length for s in strips),
         )
 
     def build_for_project(
@@ -1040,6 +1138,7 @@ class MeshGenerateService:
         breakline_layer_ids: Sequence[str] = (),
         crs: str = "",
         channels: Sequence[rc.Channel] = (),
+        roads: Sequence[dict[str, Any]] = (),
     ) -> GeneratedMesh:
         """Mesh an area of the open project, with its channels, junctions and chosen line layers."""
         from app.services.inp_model_service import inp_model_service, length_unit_from_proj4
@@ -1062,6 +1161,7 @@ class MeshGenerateService:
             vertical_unit=inp_model_service.detect_length_unit(inp),
             crs=crs,
             channels=channels,
+            roads=roads,
         )
 
     def preview_payload(self, mesh: GeneratedMesh, *, crs: str = "EPSG:25832") -> dict[str, Any]:
@@ -1077,6 +1177,9 @@ class MeshGenerateService:
                 "quads": len(mesh.quads),
                 "channels": mesh.channel_count,
                 "channel_cells": mesh.channel_cells,
+                "road_strips": mesh.road_strips,
+                "road_cells": mesh.road_cells,
+                "road_length": round(mesh.road_length),
             },
             "sizes": mesh.size_stats(),
             "warnings": mesh.warnings,

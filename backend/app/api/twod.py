@@ -270,6 +270,7 @@ def _build_from_request(body: MeshGenerateRequest):
         breakline_layer_ids=body.breakline_layer_ids,
         crs=project_service.get_crs(),
         channels=_channels(body.channels),
+        roads=[r.model_dump() for r in body.roads],
     )
 
 
