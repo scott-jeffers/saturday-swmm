@@ -23,9 +23,9 @@ import { onLaunchFiles, takeLaunchFiles, updateIfIdle } from '../lib/pwa'
 /** The example cards: a picture of each network (examples/thumbs, drawn from its .inp) and what's in it. */
 const EXAMPLE_CARDS: { key: ExampleKey; thumb: string; title: string; place: string; size: string; about: string; tags: string[] }[] = [
   {
-    key: 'nlr', thumb: 'northern-liberties-roofs', title: 'Blue/green roofs in Northern Liberties', place: 'Philadelphia, United States', size: 'About 28 MB',
-    about: 'A low corner of Philadelphia that floods in cloudbursts, with 117 large roofs as they are today, as green roofs, and as blue/green roofs that hold water in a storage layer. Nine runs: each kind of roof in the 2-, 10- and 100-year storm. In the 10-year storm the storage layer nearly halves the water in the streets. Pick a scenario and a storm at the top (the model’s own rainfall is the 10-year), then press play. The buildings, streets and lidar ground are real; the sewers are assumed.',
-    tags: ['2D surface mesh', 'Street flooding', 'Blue/green roofs', '9 runs to compare', 'Assumed sewers', 'OpenSWMM 6'],
+    key: 'nlr', thumb: 'northern-liberties-roofs', title: 'Blue/green roofs in Northern Liberties', place: 'Philadelphia, United States', size: 'About 33 MB',
+    about: 'A low corner of Philadelphia that floods in cloudbursts, with 117 large roofs as they are today, as green roofs, and as blue/green roofs that hold water in a storage layer. Nine runs: each kind of roof in the 2-, 10- and 100-year storm. In the 10-year storm the storage layer cuts the water on the ground by more than half. Pick a scenario and a storm at the top (the model’s own rainfall is the 10-year), then press play. The streets are meshed from the city’s curb lines, with its 306 inlets. The buildings, streets, inlets and lidar ground are real; the sewers are assumed.',
+    tags: ['2D surface mesh', 'Roads of quads', 'Street flooding', 'Blue/green roofs', '9 runs to compare', 'Assumed sewers', 'OpenSWMM 6'],
   },
   {
     key: 'bwi', thumb: 'brandywine-ida', title: 'Brandywine Creek in Hurricane Ida', place: 'Downingtown, Pennsylvania, United States', size: 'About 3 MB',
