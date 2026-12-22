@@ -4,6 +4,7 @@
  * banks, with its own Manning's n, a bed cut below the DEM and water to start with.
  */
 import { useState, useSyncExternalStore } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Trash2, Waves } from 'lucide-react'
 import { Button, useToast } from './ui'
 import { getMeshSettings, patchChannel, patchMeshSettings, removeChannel, subscribeMeshSettings } from '../lib/meshSettingsStore'
@@ -13,12 +14,13 @@ import { findStreams } from '../lib/streamFinder'
 export function RiverChannelsPanel({ crs, lengthUnit, mPerUnit }: { crs: string; lengthUnit: string; mPerUnit: number }) {
   const mesh = useSyncExternalStore(subscribeMeshSettings, getMeshSettings, getMeshSettings)
   const { toast } = useToast()
+  const navigate = useNavigate()
   const [finding, setFinding] = useState(false)
   const minSize = mesh.minCellSize ?? mesh.cellSize / 2
   const u = lengthUnit
 
   const draw = () => {
-    window.location.hash = '#/map'
+    navigate('/map')
     window.setTimeout(() => window.dispatchEvent(new CustomEvent('saturday-swmm-map-tool', { detail: 'draw:draw-channel' })), 50)
   }
 

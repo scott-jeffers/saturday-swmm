@@ -200,3 +200,10 @@ export function geoJsonWgsBounds(
     [maxLng, maxLat],
   ]
 }
+
+/** Metres per unit of a projected CRS, from its proj4 string. */
+export function metresPerUnit(def?: string | null): number {
+  const toM = /\+to_meter=([\d.eE+-]+)/.exec(def ?? '')?.[1]
+  const u = /\+units=([\w-]+)/.exec(def ?? '')?.[1]
+  return toM ? Number(toM) : u === 'us-ft' ? 1200 / 3937 : u === 'ft' ? 0.3048 : 1
+}

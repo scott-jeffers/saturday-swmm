@@ -5,6 +5,14 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Roads in the 2D mesh**
+- Settings → 2D meshing has a Roads section. Roads become rows of quads along the street, four cells across by default (two is the coarsest that still gives the right gutter depth), with the pavement crowned and a curb on each side, so water runs along the gutter instead of spreading over an even surface.
+- Add them from map layers (road centerlines, with the pavement edges when a layer has them, otherwise a width) or draw a centerline on the map with the new Road tool (W). Width, cells across, curb height, crown and pavement roughness can be changed for each road.
+- Intersections, cul-de-sac bulbs and tight bends stay triangles. Junctions that sit in a road connect to the nearest gutter. Works in Desktop and Online, along with river channels.
+
+**The map stays as you left it**
+- Fixed: going from the map to Model setup and back rebuilt the whole map each time. That also left "Draw on the map" for river channels on the Select tool, so clicks drew nothing. On Desktop the button did not go to the map at all.
+
 **New example: blue/green roofs in Northern Liberties, Philadelphia**
 - 173 acres around N American and Wildey streets, a low spot that floods in cloudbursts, with 117 buildings over 2,500 ft² under three kinds of roof: as they are, green roofs, and blue/green roofs with a storage layer. Each runs in the 2-, 10- and 100-year 24-hour storm, so nine runs to compare, with street flooding on a 27,000-cell lidar surface.
 - In the 10-year storm the storage layer cuts the most water standing in the streets by 44% (223,000 to 125,000 ft³). It nearly ends street flooding in the 2-year storm and takes off about 12% in the 100-year.

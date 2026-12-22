@@ -8,6 +8,7 @@ import {
   Maximize2,
   MousePointer2,
   Pentagon,
+  Route,
   Spline,
   Trash2,
   Triangle,
@@ -25,7 +26,11 @@ export type DrawMode =
   | 'add-subcatchment'
   | 'draw-mesh-aoi'
   | 'draw-channel'
+  | 'draw-road'
   | 'delete'
+
+/** Tools that draw a line for the 2D mesh (rather than an area). */
+export const drawsLine = (m?: DrawMode) => m === 'draw-channel' || m === 'draw-road'
 
 export type LinkDrawKind = 'conduit' | 'pump' | 'orifice' | 'weir' | 'outlet'
 
@@ -47,6 +52,7 @@ const tools: Array<{ mode: DrawMode; label: string; icon: typeof MousePointer2; 
   { mode: 'add-subcatchment', label: 'Subcatchment', icon: Pentagon, color: ELEMENT_COLOR.subcatchment },
   { mode: 'draw-mesh-aoi', label: '2D area', icon: Grid2x2, color: ELEMENT_COLOR.mesh },
   { mode: 'draw-channel', label: 'Channel', icon: Waves, color: ELEMENT_COLOR.mesh },
+  { mode: 'draw-road', label: 'Road', icon: Route, color: ELEMENT_COLOR.mesh },
   { mode: 'delete', label: 'Delete', icon: Trash2 },
 ]
 
@@ -60,6 +66,7 @@ export const SHORTCUT: Record<DrawMode, string> = {
   'add-subcatchment': 'A',
   'draw-mesh-aoi': 'M',
   'draw-channel': 'R',
+  'draw-road': 'W',
   delete: 'D',
 } as Record<DrawMode, string>
 const TIP: Partial<Record<DrawMode, string>> = {
@@ -70,6 +77,7 @@ const TIP: Partial<Record<DrawMode, string>> = {
   'add-subcatchment': 'Draw a subcatchment: click its corners, Enter to finish',
   'draw-mesh-aoi': 'Draw the 2D area: click its corners, Enter to finish',
   'draw-channel': 'Draw a river channel for the 2D mesh: its centerline, or one bank then the other (Settings → 2D meshing)',
+  'draw-road': 'Draw a road for the 2D mesh: its centerline, or one curb line then the other (Settings → 2D meshing)',
   delete: 'Delete: click an element',
 }
 
@@ -115,7 +123,7 @@ export function MapToolbar({
       active ? 'bg-accent/15 font-medium text-accent-soft' : 'text-fg-soft hover:bg-fg/[0.06] hover:text-fg',
     )
   if (dock) {
-    const GROUP_END = new Set<DrawMode>(['select', 'add-storage', 'add-conduit', 'draw-channel'])
+    const GROUP_END = new Set<DrawMode>(['select', 'add-storage', 'add-conduit', 'draw-road'])
     const kindLabel = LINK_KIND_OPTIONS.find((o) => o.value === linkKind)?.label ?? 'Link'
     return (
       <div

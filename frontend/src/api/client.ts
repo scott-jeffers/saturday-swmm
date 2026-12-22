@@ -816,6 +816,8 @@ export interface MeshGenerateRequest {
   replace?: boolean
   /** River channels: bank-following quads, their own n and a cut-in bed. */
   channels?: RiverChannel[]
+  /** Roads: rows of quads along the pavement, with a crown and curbs. */
+  roads?: import('../lib/roads').RoadSpec[]
 }
 
 /** A river channel on the 2D mesh: two banks, or a centerline and a width (project CRS), upstream to downstream. */
@@ -825,7 +827,7 @@ export interface MeshPreviewResponse {
   crs: string
   bounds?: MeshBBox | null
   geojson: import('geojson').FeatureCollection
-  counts: { vertices: number; triangles: number; nodes_on_mesh?: number; breaklines?: number; quads?: number; channels?: number; channel_cells?: number }
+  counts: { vertices: number; triangles: number; nodes_on_mesh?: number; breaklines?: number; quads?: number; channels?: number; channel_cells?: number; road_strips?: number; road_cells?: number; road_length?: number }
   sizes?: { smallest?: number; p5?: number; median?: number; p95?: number; largest?: number }
   warnings: string[]
   cell_size: number
@@ -1909,5 +1911,8 @@ export const api = {
     request<GisLayerList>(`/api/gis/layers/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
+  /** A vector layer's features touching a box, project CRS, unsimplified (desktop). */
+  gisLayerFeatures: (id: string, [minx, miny, maxx, maxy]: [number, number, number, number]) =>
+    request<FeatureCollection>(`/api/gis/layers/${encodeURIComponent(id)}/features?minx=${minx}&miny=${miny}&maxx=${maxx}&maxy=${maxy}`),
   getFlowAccumInfo: () => request<FlowAccumInfo>('/api/gis/flow/info'),
 }

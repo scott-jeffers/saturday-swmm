@@ -17,6 +17,9 @@ import { LANGUAGES } from '../lib/i18n'
 import { Button, Panel, Switch, useToast } from '../components/ui'
 import { ManualLink } from '../components/ManualLink'
 import { RiverChannelsPanel } from '../components/RiverChannelsPanel'
+import { RoadsPanel } from '../components/RoadsPanel'
+import { roadRequest } from '../lib/roads'
+import { metresPerUnit } from '../lib/projection'
 import { MANUAL } from '../lib/manual'
 import {
   clearMeshAoi,
@@ -253,6 +256,8 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
     [gisLayers.data?.layers],
   )
 
+  const meshLengthUnit = twodOpts.data?.length_unit ?? (projectInfo.data && /ft/i.test(projectInfo.data.crs_proj4 ?? '') ? 'ft' : 'm')
+
   const meshRequest = () => {
     if (!mesh.aoiPolygon || mesh.aoiPolygon.length < 3) {
       throw new Error('Draw a polygon AOI on the Map first (grid tool)')
@@ -268,6 +273,7 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
       dem_layer_id: mesh.demId || null,
       mannings_n: mesh.mannings,
       channels: mesh.channels,
+      roads: roadRequest(mesh.roads, mesh.roadSettings),
     }
   }
 
@@ -620,11 +626,12 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
                   }
                 />
               </label>
-              <RiverChannelsPanel crs={projectInfo.data?.crs ?? ''} lengthUnit={twodOpts.data?.length_unit ?? (projectInfo.data && /ft/i.test(projectInfo.data.crs_proj4 ?? '') ? 'ft' : 'm')} mPerUnit={metresPerUnit(projectInfo.data?.crs_proj4)} />
+              <RoadsPanel crs={projectInfo.data?.crs ?? ''} lengthUnit={meshLengthUnit} mPerUnit={metresPerUnit(projectInfo.data?.crs_proj4)} layers={gisLayers.data?.layers ?? []} />
+              <RiverChannelsPanel crs={projectInfo.data?.crs ?? ''} lengthUnit={meshLengthUnit} mPerUnit={metresPerUnit(projectInfo.data?.crs_proj4)} />
               {mesh.preview && (
                 <p className="text-[11px] text-muted">
                   Preview: {mesh.preview.counts.triangles.toLocaleString()} triangles
-                  {mesh.preview.counts.quads ? ` and ${mesh.preview.counts.quads.toLocaleString()} channel quads` : ''}
+                  {mesh.preview.counts.quads ? ` and ${mesh.preview.counts.quads.toLocaleString()} quads${mesh.preview.counts.road_length ? ` (${mesh.preview.counts.road_length.toLocaleString()} ${meshLengthUnit} of road)` : ''}` : ''}
                   {mesh.preview.sizes?.smallest != null && mesh.preview.sizes?.largest != null
                     ? `, ${mesh.preview.sizes.smallest.toFixed(1)} to ${mesh.preview.sizes.largest.toFixed(1)} across`
                     : ''}
@@ -728,11 +735,4 @@ export function SettingsPage({ projectPath }: { projectPath: string }) {
       </div>
     </div>
   )
-}
-
-/** Metres per unit of a projected CRS, from its proj4 string. */
-function metresPerUnit(def?: string | null): number {
-  const toM = /\+to_meter=([\d.eE+-]+)/.exec(def ?? '')?.[1]
-  const u = /\+units=([\w-]+)/.exec(def ?? '')?.[1]
-  return toM ? Number(toM) : u === 'us-ft' ? 1200 / 3937 : u === 'ft' ? 0.3048 : 1
 }

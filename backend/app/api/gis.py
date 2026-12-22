@@ -79,6 +79,16 @@ def get_layer(layer_id: str) -> GisLayerInfo:
     return GisLayerInfo(**gis_service.get_layer(layer_id))
 
 
+@router.get("/layers/{layer_id}/features")
+def layer_features(layer_id: str, minx: float, miny: float, maxx: float, maxy: float) -> Response:
+    """A vector layer's features that touch a box, in the project CRS and as precise as the file
+    (the map's preview is simplified): road edges are read off them."""
+    from app.services.mesh_generate_service import layer_frame
+
+    df = layer_frame(layer_id, (minx, miny, maxx, maxy))
+    return Response(json.dumps(finite_json(json.loads(df.to_json(drop_id=True, default=str)))), media_type="application/geo+json")
+
+
 @router.post("/layers/dem", response_model=GisLayer)
 def ingest_dem(body: GisIngestRequest) -> GisLayer:
     try:

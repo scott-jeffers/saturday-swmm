@@ -5,11 +5,15 @@
  * open-channel links as break lines, a vertex at each junction and river channels filled
  * with bank-following quads. The mesh is then written into the model by the desktop's own
  * Python code running in the page (POST /api/model/2d-mesh), which gives river channels
- * their n, cut-in bed and starting water exactly as the desktop does.
+ * their n, cut-in bed and starting water exactly as the desktop does. Roads are laid out as
+ * strips of quads by that same Python (POST /api/model/road-strips), meshed here as fixed
+ * patches, and given their crown, curbs and n when the mesh is written.
  */
 import type { FeatureCollection } from 'geojson'
 import type { MeshGenerateRequest, MeshPreviewResponse } from '../api/client'
-import { banksOf, CLEARANCE, distToLine, fitChannel, pointInRing, ring, ringIsSimple, ringsOverlap, type RiverChannelSpec, type XY } from '../lib/riverChannels'
+import { banksOf, CLEARANCE, distToLine, fitChannel, pointInRing, pts, resample, ring, ringIsSimple, ringsOverlap, type RiverChannelSpec, type XY } from '../lib/riverChannels'
+import type { RoadSpec } from '../lib/roads'
+import { callBackend } from './py/backend'
 import { getProject } from './store'
 import type { MeshRequest, MeshResult, QuadPatch } from './meshkit/meshkit.d.mts'
 import wasmUrl from './meshkit/meshkit.wasm?url'
@@ -269,12 +273,84 @@ function corridors(lines: XY[][], half: number): XY[][] {
   return out
 }
 
+// ------------------------------------------------------------------ roads
+type Box = [number, number, number, number]
+/** A strip of road as services/roads.py lays it out: `rows` go back with the mesh to be shaped. */
+export type RoadStrip = {
+  name: string
+  rows: number[][][]
+  mannings_n: number
+  curb: number
+  cross_slope: number
+  patch: { xy: number[][]; quads: number[][]; boundary: number[][] }
+  outline: XY[]
+  box: Box
+}
+
+/** The slope along a road that three quarters of it stays under, off the DEM (as the desktop's road_grade). */
+export function roadGrade(road: RoadSpec, g: Grid, ft: number): number {
+  const mid = road.left?.length && road.right?.length ? banksOf({ left: road.left, right: road.right }) : null
+  const line = mid ? null : pts(road.centerline ?? [])
+  const step = 10 * ft
+  const n = Math.max(3, Math.ceil(lineLength(mid ? mid[0] : line!) / step) + 1)
+  const a = resample(mid ? mid[0] : line!, n), b = mid ? resample(mid[1], n) : a
+  if (a.length < 2 || b.length !== a.length) return 0
+  const c = a.map((p, i) => [(p[0] + b[i]![0]) / 2, (p[1] + b[i]![1]) / 2] as XY)
+  const z = c.map((p) => sampleGrid(g, p[0], p[1]))
+  // Over five stations: from one to the next, lidar noise reads as slope.
+  const k = Math.min(5, c.length - 1)
+  const slopes: number[] = []
+  for (let i = 0; i + k < c.length; i++) {
+    const run = Math.hypot(c[i + k]![0] - c[i]![0], c[i + k]![1] - c[i]![1])
+    if (run > 0.5 * step && Number.isFinite(z[i + k]! - z[i]!)) slopes.push(Math.abs(z[i + k]! - z[i]!) / run)
+  }
+  slopes.sort((x, y) => x - y)
+  return slopes[Math.floor(0.75 * (slopes.length - 1))] ?? 0
+}
+
+async function layRoads(roads: RoadSpec[], area: XY[], avoid: XY[][], grid: Grid | null, maxSize: number, gap: number, hM: number, vM: number) {
+  const ft = 0.3048 / hM
+  const r = await callBackend('POST', '/api/model/road-strips', '', {
+    roads: roads.map((q) => ({ ...q, grade: grid ? (roadGrade(q, grid, ft) * vM) / hM : 0 })),
+    area,
+    avoid,
+    gap,
+    max_size: 0.95 * maxSize, // MeshKit holds a patch's cells to the size field, with rounding
+    unit_ft: ft,
+    z_unit_ft: 0.3048 / vM,
+  })
+  if (r.status >= 400) throw new MeshError(r.status, String((r.json as { detail?: unknown })?.detail ?? "The roads couldn't be laid out."))
+  const out = r.json as { strips: Omit<RoadStrip, 'box'>[]; warnings: string[] }
+  const strips: RoadStrip[] = out.strips.map((s) => {
+    const xs = s.outline.map((p) => p[0]), ys = s.outline.map((p) => p[1])
+    return { ...s, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }
+  })
+  return { strips, warnings: out.warnings }
+}
+
+/** The strip's pavement, without the strips behind its curbs. */
+function pavementRing(s: RoadStrip): XY[] {
+  const k = s.curb > 0 ? 1 : 0
+  return ring(s.rows.map((w) => w[k] as XY), s.rows.map((w) => w[w.length - 1 - k] as XY))
+}
+
+/** Is (x, y) in a strip of road, or within `reach` of one? */
+const inRoad = (strips: RoadStrip[], x: number, y: number, reach: number) =>
+  strips.some(
+    (s) =>
+      x > s.box[0] - reach && x < s.box[2] + reach && y > s.box[1] - reach && y < s.box[3] + reach &&
+      (pointInRing(x, y, s.outline) || distToRing(x, y, s.outline) < reach),
+  )
+
 // ------------------------------------------------------------------ the mesh
 export type BrowserMesh = {
   vertices: [number, number, number][]
   triangles: [number, number, number][]
   quads: [number, number, number, number][]
   nodeVertices: [number, string][]
+  roadStrips: RoadStrip[]
+  /** Junctions in a road, coupled to its gutters when the mesh is written. */
+  roadNodes: Record<string, XY>
   channels: RiverChannelSpec[]
   channelRings: XY[][]
   maxSize: number
@@ -319,10 +395,32 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
   const reach = CLEARANCE * minSize
   const inChannel = (x: number, y: number) => fitted.some((f) => pointInRing(x, y, f.ring) || distToRing(x, y, f.ring) < reach)
 
+  // Terrain.
+  let grid: Grid | null = null
+  const constZ = req.constant_z ?? null
+  if (constZ === null) {
+    progress?.('Reading the DEM')
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+    for (const [x, y] of outer) {
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y)
+    }
+    const r = await readDemGrid(req.dem_layer_id ?? '', [x0, y0, x1, y1], minSize)
+    grid = r.grid
+    if (r.filled) warnings.push(`Filled ${r.filled.toLocaleString()} DEM cells with no data from the ground around them.`)
+  } else warnings.push(`Used constant Z=${constZ}`)
+  const tol = grid ? (req.terrain_tolerance ?? 0.1 / vM) : 0
+
+  // Roads: strips of quads, clear of the area's edge, the channels and one another.
+  const laid = req.roads?.length ? await layRoads(req.roads, outer, fitted.map((f) => f.ring), grid, maxSize, reach, hM, vM) : { strips: [], warnings: [] }
+  const roads = laid.strips
+  warnings.push(...laid.warnings)
+  const roadNodes: Record<string, XY> = {}
+
   // Junctions: a vertex each, inside the area, apart from one another; in a channel, the nearest channel vertex.
   const pins: { id: string; xy: XY }[] = []
   const inside: { id: string; xy: XY }[] = []
   const tooClose: string[] = []
+  const placed: XY[] = []
   if (req.pin_nodes !== false) {
     for (const id of p.model.junctions.keys()) {
       const c = p.model.coordinates.get(id)
@@ -333,16 +431,20 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
         inside.push({ id, xy })
         continue
       }
-      if (pins.some((q) => Math.hypot(q.xy[0] - xy[0], q.xy[1] - xy[1]) < reach)) {
+      if (placed.some((q) => Math.hypot(q[0] - xy[0], q[1] - xy[1]) < reach)) {
         tooClose.push(id)
         continue
       }
-      pins.push({ id, xy })
+      placed.push(xy)
+      if (inRoad(roads, xy[0], xy[1], reach)) roadNodes[id] = xy
+      else pins.push({ id, xy })
     }
   }
   if (tooClose.length)
     warnings.push(`${tooClose.length} nodes sit closer than ${+reach.toPrecision(3)} to another node and aren't placed on the mesh: ${tooClose.slice(0, 8).join(', ')}${tooClose.length > 8 ? '…' : ''}`)
   if (inside.length) warnings.push(`${inside.length} junctions sit in a river channel; each is coupled to the channel vertex nearest it.`)
+  const nRoad = Object.keys(roadNodes).length
+  if (nRoad) warnings.push(`${nRoad} junctions sit in a road; each is coupled to the gutter vertex nearest it.`)
 
   // Break lines: open-channel links (and no layers online yet).
   const raw: XY[][] = []
@@ -359,22 +461,7 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
     }
   }
   if (req.breakline_layer_ids?.length) warnings.push('Line layers guide the mesh in Saturday-SWMM Desktop only; Online follows the open-channel links.')
-  const lines = cleanLines(raw, outer, inChannel, pins.map((q) => q.xy), minSize)
-
-  // Terrain.
-  let grid: Grid | null = null
-  const constZ = req.constant_z ?? null
-  if (constZ === null) {
-    progress?.('Reading the DEM')
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
-    for (const [x, y] of outer) {
-      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y)
-    }
-    const r = await readDemGrid(req.dem_layer_id ?? '', [x0, y0, x1, y1], minSize)
-    grid = r.grid
-    if (r.filled) warnings.push(`Filled ${r.filled.toLocaleString()} DEM cells with no data from the ground around them.`)
-  } else warnings.push(`Used constant Z=${constZ}`)
-  const tol = grid ? (req.terrain_tolerance ?? 0.1 / vM) : 0
+  const lines = cleanLines(raw, outer, (x, y) => inChannel(x, y) || inRoad(roads, x, y, reach), pins.map((q) => q.xy), minSize)
 
   // The request.
   progress?.('Meshing with MeshKit')
@@ -397,6 +484,7 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
     if (!patch.ok) throw new MeshError(400, `${f.label}: MeshKit couldn't fill it with quads (${patch.message}).`)
     patches.push(patch)
   }
+  for (const s of roads) patches.push({ xy: s.patch.xy.flat(), quads: s.patch.quads.flat(), boundary: s.patch.boundary.flat(), tag: s.name })
   // A channel that runs out of the area ends on its edge: put those patch corners in the edge
   // itself, or MeshKit reads the edge as crossing the channel by a rounding error.
   const onEdge: [number, number, number][][] = outer.map(() => [])
@@ -429,6 +517,8 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
       }
       quadSize = Math.max(quadSize, 1.05 * Math.sqrt(Math.abs(a) / 2), 1.05 * e)
     }
+  // Neither a channel's cut-in bed nor a road's crown and curbs are in the DEM the mesh is checked against.
+  const bands = [...fitted, ...roads.map((s) => ({ left: s.rows.map((w) => w[0] as XY), right: s.rows.map((w) => w[w.length - 1] as XY) }))]
   const nearSize = Math.min(maxSize, Math.max(minSize, 0.5 * maxSize, quadSize))
   const request: MeshRequest = {
     points: Float64Array.from(points),
@@ -447,7 +537,7 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
       ...(grid && tol > 0 ? { terrainTolerance: tol } : {}),
     },
     limits: { maxCells: MAX_CELLS, maxVertices: MAX_CELLS },
-    ...(grid ? { raster: fitted.length ? levelChannels(grid, fitted) : grid } : {}),
+    ...(grid ? { raster: bands.length ? levelChannels(grid, bands) : grid } : {}),
     ...(patches.length ? { fixedPatches: patches } : {}),
   }
   if ((lines.length || pins.length || patches.length) && minSize < maxSize)
@@ -455,6 +545,7 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
         // A corridor's small cells grade up at 0.25 a unit, so keep them that far from the quads.
         .filter((r) => {
           const reach = quadSize + (quadSize - minSize) / 0.25
+          if (r.some(([x, y]) => inRoad(roads, x, y, reach))) return false
           return !fitted.some((f) => ringsOverlap(r, f.ring) || r.some(([x, y]) => distToRing(x, y, f.ring) < reach) || f.ring.some(([x, y]) => distToRing(x, y, r) < reach))
         })
         .map((r) => ({ ring: Float64Array.from(r.flat()), h: minSize })) }
@@ -465,10 +556,10 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
     // MeshKit refuses a channel's quads (a fixed patch) that miss the terrain tolerance: level
     // a wider band past the banks, then, failing that, size without the terrain.
     const terrainMiss = (r: MeshResult) => !r.ok && r.code === 'fixed_patch' && /terrain/i.test(r.message)
-    if (terrainMiss(res) && grid && fitted.length) res = mk.runJob({ ...request, raster: levelChannels(grid, fitted, 2) })
+    if (terrainMiss(res) && grid && bands.length) res = mk.runJob({ ...request, raster: levelChannels(grid, bands, 2) })
     if (terrainMiss(res)) {
       res = mk.runJob({ ...request, options: { ...request.options, terrainTolerance: 0 } })
-      if (res.ok) warnings.push("Cells weren't sized to the terrain: the river channels' banks are too sharp a step in the DEM for it. Lower the smallest cell size or raise the terrain tolerance to size them.")
+      if (res.ok) warnings.push("Cells weren't sized to the terrain: the river channels' banks or the roads' edges are too sharp a step in the DEM for it. Lower the smallest cell size or raise the terrain tolerance to size them.")
     }
   } catch (e) {
     throw new MeshError(400, `Meshing failed: ${(e as Error).message}`)
@@ -511,6 +602,8 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
   }
   return {
     vertices, triangles, quads, nodeVertices,
+    roadStrips: roads,
+    roadNodes,
     channels: fitted.map((f) => f.spec),
     channelRings: fitted.map((f) => f.ring),
     maxSize, minSize, tolerance: tol, breaklines: lines.length, warnings,
@@ -533,12 +626,17 @@ export function previewPayload(m: BrowserMesh, req: MeshGenerateRequest): MeshPr
     }
     return Math.abs(a) / 2
   }
-  let channelCells = 0
+  let channelCells = 0, roadCells = 0
   const cellN = (ids: number[]) => {
     let x = 0, y = 0
     for (const i of ids) {
       x += m.vertices[i]![0] / ids.length
       y += m.vertices[i]![1] / ids.length
+    }
+    const s = ids.length === 4 ? m.roadStrips.find((q) => x > q.box[0] && x < q.box[2] && y > q.box[1] && y < q.box[3] && pointInRing(x, y, pavementRing(q))) : undefined
+    if (s) {
+      roadCells++
+      return s.mannings_n
     }
     const k = m.channelRings.findIndex((r) => pointInRing(x, y, r))
     if (k >= 0) channelCells++
@@ -565,11 +663,14 @@ export function previewPayload(m: BrowserMesh, req: MeshGenerateRequest): MeshPr
     counts: {
       vertices: m.vertices.length,
       triangles: m.triangles.length,
-      nodes_on_mesh: m.nodeVertices.length,
+      nodes_on_mesh: m.nodeVertices.length + Object.keys(m.roadNodes).length,
       breaklines: m.breaklines,
       quads: m.quads.length,
       channels: m.channels.length,
       channel_cells: channelCells,
+      road_strips: m.roadStrips.length,
+      road_cells: roadCells,
+      road_length: Math.round(m.roadStrips.reduce((s, q) => s + lineLength(q.rows.map((w) => [(w[0]![0]! + w[w.length - 1]![0]!) / 2, (w[0]![1]! + w[w.length - 1]![1]!) / 2] as XY)), 0)),
     },
     sizes: { smallest: pct(0), p5: pct(0.05), median: pct(0.5), p95: pct(0.95), largest: pct(1) },
     warnings: m.warnings,
@@ -591,6 +692,8 @@ export function writeBody(m: BrowserMesh, req: MeshGenerateRequest) {
     mannings_n: Number(req.mannings_n ?? 0.03),
     channels: m.channels,
     node_vertices: m.nodeVertices,
+    road_strips: m.roadStrips.map(({ name, rows, mannings_n, curb, cross_slope }) => ({ name, rows, mannings_n, curb, cross_slope })),
+    road_nodes: m.roadNodes,
   }
 }
 

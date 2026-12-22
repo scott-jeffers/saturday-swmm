@@ -73,7 +73,7 @@ import {
 } from '../components/map/NetworkMap'
 import { takeEditNext } from '../lib/newModel'
 import { PlaceSearch } from '../components/map/PlaceSearch'
-import { MapToolbar, SHORTCUT as DRAW_SHORTCUT, type DrawMode, type LinkDrawKind } from '../components/map/MapToolbar'
+import { drawsLine, MapToolbar, SHORTCUT as DRAW_SHORTCUT, type DrawMode, type LinkDrawKind } from '../components/map/MapToolbar'
 import { MapLegend } from '../components/map/MapLegend'
 import { RunSummaryCard } from '../components/RunSummaryCard'
 import { subscribeMapFocus, takeMapFocus } from '../lib/mapFocus'
@@ -153,7 +153,7 @@ import { useRunStatus } from '../hooks/useRunStatus'
 import { useTriangleSeries } from '../hooks/useTriangleSeries'
 import { useResultsPlayback } from '../hooks/useResultsPlayback'
 import { AlertDialog, Button, Dialog, DialogContent, Tooltip, useToast } from '../components/ui'
-import { wgs84ToProject, ensureCrs, DEFAULT_CRS, projectToWgs84 } from '../lib/projection'
+import { wgs84ToProject, ensureCrs, DEFAULT_CRS, projectToWgs84, metresPerUnit } from '../lib/projection'
 import { meshResponseToCompactWgs, meshResponseToWgsGeoJson } from '../lib/meshGeoJson'
 import { contourLevels, meshContours, velocityArrows } from '../lib/meshOverlays'
 import {
@@ -162,8 +162,10 @@ import {
   patchMeshSettings,
   subscribeMeshSettings,
   finishChannelLine,
+  finishRoadLine,
 } from '../lib/meshSettingsStore'
 import { channelOutlines } from '../lib/riverChannels'
+import { roadOutlines, roadUnits } from '../lib/roads'
 import {
   applyGeometryEdit,
   removeNetworkObject,
@@ -207,7 +209,8 @@ function drawHint(
   pendingFrom: string | null,
   draftLen: number,
   linkKind: LinkDrawKind = 'conduit',
-  channelBank: 'first' | 'second' | null = null,
+  /** Which of a channel's two banks (a road's two curb lines) is being drawn; null for a centerline. */
+  bank: 'first' | 'second' | null = null,
 ) {
   switch (mode) {
     case 'add-junction':
@@ -225,13 +228,21 @@ function drawHint(
         ? `${draftLen} vertices · double-click / Enter to finish · Esc cancel`
         : 'Click to add polygon vertices'
     case 'draw-channel':
-      return channelBank === 'second'
+      return bank === 'second'
         ? `Now the other bank, in the same direction · ${draftLen} points · double-click / Enter to finish`
         : draftLen
           ? `${draftLen} points · double-click / Enter to finish · Esc cancel`
-          : channelBank === 'first'
+          : bank === 'first'
             ? 'River channel: draw one bank, upstream to downstream (then the other)'
             : 'River channel: draw its centerline, upstream to downstream'
+    case 'draw-road':
+      return bank === 'second'
+        ? `Now the other curb line, in the same direction · ${draftLen} points · double-click / Enter to finish`
+        : draftLen
+          ? `${draftLen} points · double-click / Enter to finish · Esc cancel`
+          : bank === 'first'
+            ? 'Road: draw one curb line (then the other)'
+            : 'Road: draw its centerline'
     case 'draw-mesh-aoi':
       return draftLen
         ? `${draftLen} vertices · double-click / Enter to finish · Esc cancel`
@@ -383,9 +394,9 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     getLiveRendering,
   )
   const meshAoiDraft = mesh.aoiDraft as Position[]
-  // River channels drawn for the 2D mesh, outlined on the map until a preview shows their quads.
+  // River channels and roads for the 2D mesh, outlined on the map until a preview shows their quads.
   const channelOutlineGeoJson = useMemo<FeatureCollection | null>(() => {
-    const rings = channelOutlines(mesh.channels)
+    const rings = [...channelOutlines(mesh.channels), ...roadOutlines(mesh.roads)]
     if (!rings.length && !mesh.pendingBank) return null
     return {
       type: 'FeatureCollection',
@@ -394,9 +405,9 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
         ...(mesh.pendingBank ? [{ type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: mesh.pendingBank } }] : []),
       ],
     }
-  }, [mesh.channels, mesh.pendingBank])
-  const finishChannel = (line: number[][]) => {
-    const r = finishChannelLine(line)
+  }, [mesh.channels, mesh.roads, mesh.pendingBank])
+  const finishLine = (line: number[][]) => {
+    const r = drawMode === 'draw-road' ? finishRoadLine(line, mesh.roadWidth ?? roadUnits(metresPerUnit(project.data?.crs_proj4)).width) : finishChannelLine(line)
     if (r === 'added') setDrawMode('select')
   }
   const meshPreview = mesh.preview
@@ -536,7 +547,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
     setPendingLinkFromId(null)
     setPolygonDraft([])
     if (m === 'draw-mesh-aoi') clearMeshAoi()
-    if (m === 'draw-channel') patchMeshSettings({ channelDraft: [], pendingBank: null })
+    if (drawsLine(m)) patchMeshSettings({ channelDraft: [], pendingBank: null })
     if (m !== 'select') setPickMode(null)
   }
   // Edit tools by key: V select, J junction, O outfall, S storage, L link,
@@ -1828,9 +1839,9 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
         patchMeshSettings({ aoiDraft: [], channelDraft: [], pendingBank: null })
         setPickMode(null)
       }
-      if (ev.key === 'Enter' && drawMode === 'draw-channel' && mesh.channelDraft.length >= 2 && network.data) {
+      if (ev.key === 'Enter' && drawsLine(drawMode) && mesh.channelDraft.length >= 2 && network.data) {
         ev.preventDefault()
-        finishChannel(mesh.channelDraft.map(([lng, lat]) => wgs84ToProject(lng!, lat!, network.data!.crs)))
+        finishLine(mesh.channelDraft.map(([lng, lat]) => wgs84ToProject(lng!, lat!, network.data!.crs)))
       }
       if (
         ev.key === 'Enter' &&
@@ -3567,11 +3578,11 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                     ? { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[...delin.polygon, delin.polygon[0]!]] } }] }
                     : null)
                 }
-                meshAoiDraft={drawMode === 'draw-channel' ? (mesh.channelDraft as Position[]) : meshAoiDraft}
-                onMeshAoiDraftChange={(pts) => patchMeshSettings(drawMode === 'draw-channel' ? { channelDraft: pts } : { aoiDraft: pts })}
+                meshAoiDraft={drawsLine(drawMode) ? (mesh.channelDraft as Position[]) : meshAoiDraft}
+                onMeshAoiDraftChange={(pts) => patchMeshSettings(drawsLine(drawMode) ? { channelDraft: pts } : { aoiDraft: pts })}
                 onMeshAoiComplete={(ring) => {
-                  if (drawMode === 'draw-channel') {
-                    finishChannel(ring)
+                  if (drawsLine(drawMode)) {
+                    finishLine(ring)
                     return
                   }
                   patchMeshSettings({
@@ -3678,9 +3689,9 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 {drawHint(
                   drawMode,
                   pendingLinkFromId,
-                  drawMode === 'draw-mesh-aoi' ? meshAoiDraft.length : drawMode === 'draw-channel' ? mesh.channelDraft.length : polygonDraft.length,
+                  drawMode === 'draw-mesh-aoi' ? meshAoiDraft.length : drawsLine(drawMode) ? mesh.channelDraft.length : polygonDraft.length,
                   linkDrawKind,
-                  mesh.channelDrawKind === 'banks' ? (mesh.pendingBank ? 'second' : 'first') : null,
+                  (drawMode === 'draw-road' ? mesh.roadDrawKind === 'edges' : mesh.channelDrawKind === 'banks') ? (mesh.pendingBank ? 'second' : 'first') : null,
                 )}
               </div>
             )}

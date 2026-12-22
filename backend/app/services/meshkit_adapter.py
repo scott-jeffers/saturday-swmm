@@ -103,6 +103,10 @@ class MeshJob:
     #: edges with one another but must not overlap, and no break line or fixed point may
     #: enter them. Any entry switches MeshKit to mixed cells.
     quad_regions: Sequence[dict[str, Any]] = ()
+    #: Quads made beforehand and kept exactly as given (road strips): rows of ``{"xy", "quads",
+    #: "boundary", "tag"}`` in the patch's own vertex numbers, quads counter-clockwise. They must
+    #: not touch one another or any other constraint.
+    fixed_patches: Sequence[dict[str, Any]] = ()
 
 
 @dataclass
@@ -113,7 +117,7 @@ class MeshOutput:
     report: dict[str, Any]
     warnings: list[str] = field(default_factory=list)
     meshkit_version: str = ""
-    #: int64 (Q, 4), counter-clockwise; empty unless the job had ``quad_regions``.
+    #: int64 (Q, 4), counter-clockwise; empty unless the job had ``quad_regions`` or ``fixed_patches``.
     quads: Any = None
 
 
@@ -172,7 +176,7 @@ def to_request(job: MeshJob) -> dict[str, Any]:
     max_size = float(job.max_size)
     min_size = float(min(job.min_size, max_size))
     options: dict[str, Any] = {
-        "cells": "mixed" if job.quad_regions else "triangles",
+        "cells": "mixed" if job.quad_regions or job.fixed_patches else "triangles",
         "maximum_size": max_size,
         "minimum_target": min_size,
         # Never refuse a mesh for a sharp ditch the smallest cell can't resolve: report it instead.
@@ -199,7 +203,7 @@ def to_request(job: MeshJob) -> dict[str, Any]:
         },
     }
     # Grade from the constraints (and the fine corridors along break lines) up to max_size.
-    if (job.breaklines or job.fixed_points or job.size_regions) and min_size < max_size:
+    if (job.breaklines or job.fixed_points or job.size_regions or job.fixed_patches) and min_size < max_size:
         near = float(job.near_size) if job.near_size > 0 else 0.5 * max_size
         request["size_field"] = {
             "near_size": max(min_size, min(near, max_size)),
@@ -226,6 +230,18 @@ def to_request(job: MeshJob) -> dict[str, Any]:
                 "fit_terrain": False,
             }
             for q in job.quad_regions
+        ]
+    if job.fixed_patches:
+        request["fixed_patches"] = [
+            {
+                "xy": np.asarray(p["xy"], dtype="float64").reshape(-1, 2),
+                "quads": np.asarray(p["quads"], dtype="int64").reshape(-1, 4),
+                "boundary": np.asarray(p["boundary"], dtype="int64").reshape(-1, 2),
+                "tag": str(p.get("tag", "road")),
+                # Its crown and curbs are set after meshing, finer than the DEM shows them.
+                "fit_terrain": False,
+            }
+            for p in job.fixed_patches
         ]
     request["_fixed_start"] = fixed_start  # stripped in run()
     return request
@@ -265,6 +281,7 @@ def _shifted(job: MeshJob, ox: float, oy: float) -> MeshJob:
         fixed_points=pts(job.fixed_points),
         size_regions=[(pts(r), size) for r, size in job.size_regions],
         quad_regions=[{**q, "ring": pts(q["ring"])} for q in job.quad_regions],
+        fixed_patches=[{**p, "xy": pts(p["xy"])} for p in job.fixed_patches],
         raster=raster,
     )
 
@@ -306,7 +323,7 @@ def run(job: MeshJob) -> MeshOutput:
     verts[:, 1] += oy
     cells = np.array(result.cells, dtype="int64", copy=True).reshape(-1, 4)
     types = np.array(result.cell_types, dtype="uint8", copy=True).reshape(-1)
-    if (types == 4).any() and not job.quad_regions:  # pragma: no cover - only channels ask for quads
+    if (types == 4).any() and not (job.quad_regions or job.fixed_patches):  # pragma: no cover
         raise MeshKitError("MeshKit returned quadrilaterals for a triangle mesh.")
     tris = cells[types == 3, :3]
     quads = cells[types == 4, :4]

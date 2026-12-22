@@ -970,6 +970,51 @@ class RiverChannel(BaseModel):
         return [] if v is None else v
 
 
+class MeshRoad(BaseModel):
+    """A road meshed with rows of quads along it, with a crown and curbs. Give both pavement
+    edges (curb lines), or a centerline and a width. XY in the project CRS."""
+
+    name: str = ""
+    left: list[list[float]] = Field(default_factory=list, description="One pavement edge")
+    right: list[list[float]] = Field(default_factory=list, description="The other pavement edge")
+    centerline: list[list[float]] = Field(default_factory=list)
+    width: Optional[float] = Field(default=None, gt=0, description="With a centerline: curb to curb, project CRS units")
+    mannings_n: float = Field(0.016, ge=0.001, le=1.0)
+    across: int = Field(4, ge=1, le=20, description="Cells across the pavement; an even number splits at the crown")
+    curb_height: Optional[float] = Field(
+        default=None, ge=0, description="Curb above the gutter, model length units (default 0.5 ft); 0 = no curbs"
+    )
+    cross_slope: float = Field(0.02, ge=0, le=0.2, description="Fall from crown to gutter; 0 keeps the DEM's cross-section")
+    grade: float = Field(0.0, ge=0, description="Typical slope along the road, for the cells' length (the desktop reads it off the DEM)")
+
+    @field_validator("left", "right", "centerline", mode="before")
+    @classmethod
+    def _no_line_is_empty(cls, v):
+        return [] if v is None else v
+
+
+class MeshRoadStrip(BaseModel):
+    """A stretch of road as it was meshed: rows of points across it (services/roads.py)."""
+
+    name: str = ""
+    rows: list[list[list[float]]]
+    mannings_n: float = 0.016
+    curb: float = Field(0.0, ge=0)
+    cross_slope: float = Field(0.0, ge=0)
+
+
+class RoadStripsRequest(BaseModel):
+    """Lay roads out as strips of quads (Saturday-SWMM Online, before it meshes in the page)."""
+
+    roads: list[MeshRoad]
+    area: list[list[float]] = Field(..., min_length=3)
+    avoid: list[list[list[float]]] = Field(default_factory=list, description="Rings to keep clear of (river channels)")
+    gap: float = Field(..., gt=0)
+    max_size: float = Field(..., gt=0)
+    unit_ft: float = Field(1.0, gt=0, description="Project CRS units per foot")
+    z_unit_ft: float = Field(1.0, gt=0, description="Model length units per foot")
+
+
 class MeshGenerateRequest(BaseModel):
     """A 2D mesh made by HydroCouple MeshKit. Provide `polygon` (preferred) or `bbox`.
 
@@ -1014,6 +1059,9 @@ class MeshGenerateRequest(BaseModel):
     channels: list[RiverChannel] = Field(
         default_factory=list, description="River channels: bank-following quads, their own n and a cut-in bed"
     )
+    roads: list[MeshRoad] = Field(
+        default_factory=list, description="Roads: rows of quads along the pavement, with a crown and curbs"
+    )
 
 
 class MeshWriteRequest(BaseModel):
@@ -1027,6 +1075,9 @@ class MeshWriteRequest(BaseModel):
     quads: list[list[int]] = Field(default_factory=list)
     mannings_n: float = Field(0.03, gt=0)
     channels: list[RiverChannel] = Field(default_factory=list)
+    road_strips: list[MeshRoadStrip] = Field(default_factory=list)
+    #: Junctions inside a road, coupled to the gutter vertex nearest each: name -> [x, y].
+    road_nodes: dict[str, list[float]] = Field(default_factory=dict)
     #: [vertex, node] pairs: junctions placed on the mesh.
     node_vertices: list[tuple[int, str]] = Field(default_factory=list)
 

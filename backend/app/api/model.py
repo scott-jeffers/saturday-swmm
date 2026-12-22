@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.models.schemas import (
     MeshWriteRequest,
+    RoadStripsRequest,
     TwoDBoundariesWriteRequest,
     SaveRaingageRequest,
     ApplyRaingageRequest,
@@ -340,12 +341,35 @@ def put_2d_options(body: TwoDOptionsUpdate) -> TwoDOptionsSettings:
     return TwoDOptionsSettings(**result)
 
 
+@router.post("/road-strips")
+def road_strips(body: RoadStripsRequest) -> dict:
+    """Roads as strips of quads, for the browser's mesher: each with its rows (to send back
+    with the mesh) and its MeshKit patch."""
+    from app.services import roads as rd
+
+    try:
+        roads = [rd.from_dict(r.model_dump(), unit_ft=body.unit_ft) for r in body.roads]
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    strips, warnings = rd.strips(
+        roads,
+        [(float(p[0]), float(p[1])) for p in body.area],
+        gap=body.gap,
+        max_size=body.max_size,
+        unit_ft=body.unit_ft,
+        z_unit_ft=body.z_unit_ft,
+        avoid=[[(float(p[0]), float(p[1])) for p in r] for r in body.avoid],
+    )
+    return {"strips": [{**s.to_dict(), "patch": s.patch(), "outline": s.outline()} for s in strips], "warnings": warnings}
+
+
 @router.post("/2d-mesh")
 def write_2d_mesh(body: MeshWriteRequest) -> dict:
     """Write a mesh made elsewhere into the model (Saturday-SWMM Online meshes in the browser
     with MeshKit's WebAssembly build). River channels get their n, cut-in bed and starting
     water here, exactly as the desktop's generator gives them."""
     from app.services import river_channels as rc
+    from app.services import roads as rd
     from app.services.mesh_generate_service import DEFAULT_COUPLING_CD
     from app.services.twod_mesh_service import twod_mesh_service
 
@@ -359,6 +383,7 @@ def write_2d_mesh(body: MeshWriteRequest) -> dict:
                 raise HTTPException(status_code=400, detail=f"A {'quad' if k == 4 else 'triangle'} names a vertex the mesh doesn't have.")
     try:
         channels = [rc.from_dict(c.model_dump()) for c in body.channels]
+        strips = [rd.strip_from_dict(s.model_dump()) for s in body.road_strips]
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     n = float(body.mannings_n)
@@ -368,14 +393,18 @@ def write_2d_mesh(body: MeshWriteRequest) -> dict:
         [(a, b, c, d, n) for a, b, c, d in body.quads],
         channels,
     )
+    paved = rd.apply(applied.vertices, applied.quads, strips)
+    coupled = [(int(v), str(node)) for v, node in body.node_vertices]
+    nodes = {name: (float(p[0]), float(p[1])) for name, p in body.road_nodes.items()}
+    coupled += [(v, name) for name, v in rd.couple(nodes, paved.vertices, paved.gutters).items()]
     edit_history.set_label("Generate a 2D mesh")
     written = inp_model_service.write_2d_mesh(
         inp,
-        vertices=applied.vertices,
+        vertices=paved.vertices,
         triangles=applied.triangles,
-        quads=applied.quads,
+        quads=paved.quads,
         initial_hgl=applied.initial_hgl,
-        vertex_node_map=[(int(v), str(node), DEFAULT_COUPLING_CD) for v, node in body.node_vertices],
+        vertex_node_map=[(v, node, DEFAULT_COUPLING_CD) for v, node in coupled],
     )
     return {
         "info": twod_mesh_service.info(inp),
@@ -383,6 +412,7 @@ def write_2d_mesh(body: MeshWriteRequest) -> dict:
         "channel_cells": applied.channel_cells,
         "lowered_vertices": applied.lowered_vertices,
         "deepest_cut": applied.deepest_cut,
+        "road_cells": paved.road_cells,
     }
 
 
