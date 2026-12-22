@@ -22,6 +22,7 @@ PAIRS = {  # desktop example -> viewer folder and stem
     "Green_Roof_Richards": "green-roof",
     "Tools_Tour": "tools-tour",
     "Norfolk_Coastal": "norfolk-coastal",
+    "Northern_Liberties_Roofs": "northern-liberties-roofs",
 }
 
 

@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "id": "base",
+      "name": "Existing roofs",
+      "parent": null,
+      "inp": "Northern_Liberties_Roofs.inp",
+      "created": "2026-12-22T00:00:00+00:00",
+      "description": "The neighborhood as it is: roofs drain straight to the sewer."
+    },
+    {
+      "id": "s-green",
+      "name": "Green roofs",
+      "parent": "base",
+      "inp": "scenarios/green/Northern_Liberties_Roofs.inp",
+      "created": "2026-12-22T00:00:00+00:00",
+      "description": "Every building over 2,500 ft² gets a green roof: 6 in of growing media on 80% of the roof."
+    },
+    {
+      "id": "s-blue-green",
+      "name": "Blue/green roofs",
+      "parent": "base",
+      "inp": "scenarios/blue-green/Northern_Liberties_Roofs.inp",
+      "created": "2026-12-22T00:00:00+00:00",
+      "description": "The same roofs, the same 6 in of growing layers, over a 2 in storage layer with a restricted drain."
+    }
+  ]
+}

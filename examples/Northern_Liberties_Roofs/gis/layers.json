@@ -1,0 +1,100 @@
+{
+  "layers": [
+    {
+      "id": "vec_other_buildings",
+      "name": "Other buildings",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": true,
+      "opacity": 0.9,
+      "z_order": 0,
+      "bounds": {
+        "west": -75.1466891,
+        "south": 39.964472,
+        "east": -75.1361137,
+        "north": 39.9728069
+      },
+      "feature_count": 1994,
+      "geometry_types": [
+        "Polygon"
+      ],
+      "fields": [],
+      "warning": null,
+      "source_rel": "source/vec_other_buildings.geojson",
+      "preview_rel": "preview/vec_other_buildings.geojson",
+      "meta_rel": "preview/vec_other_buildings_meta.json",
+      "style": {
+        "color": "#a8adb5",
+        "fill_opacity": 0.8,
+        "line_width": 0.4
+      }
+    },
+    {
+      "id": "vec_large_roofs",
+      "name": "Roofs over 2,500 ft²",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": true,
+      "opacity": 0.9,
+      "z_order": 1,
+      "bounds": {
+        "west": -75.1466105,
+        "south": 39.964509,
+        "east": -75.1360652,
+        "north": 39.9728124
+      },
+      "feature_count": 117,
+      "geometry_types": [
+        "Polygon"
+      ],
+      "fields": [
+        "roof",
+        "address",
+        "area_ft2"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_large_roofs.geojson",
+      "preview_rel": "preview/vec_large_roofs.geojson",
+      "meta_rel": "preview/vec_large_roofs_meta.json",
+      "style": {
+        "color": "#2c9fb8",
+        "fill_opacity": 0.9,
+        "line_width": 0.8
+      }
+    },
+    {
+      "id": "vec_street_names",
+      "name": "Street names",
+      "type": "vector",
+      "crs": "EPSG:2272",
+      "source_crs": "EPSG:4326",
+      "visible": true,
+      "opacity": 0.9,
+      "z_order": 2,
+      "bounds": {
+        "west": -75.1462825,
+        "south": 39.9647801,
+        "east": -75.1364698,
+        "north": 39.972451
+      },
+      "feature_count": 38,
+      "geometry_types": [
+        "Point"
+      ],
+      "fields": [
+        "name"
+      ],
+      "warning": null,
+      "source_rel": "source/vec_street_names.geojson",
+      "preview_rel": "preview/vec_street_names.geojson",
+      "meta_rel": "preview/vec_street_names_meta.json",
+      "style": {
+        "color": "#1f2937",
+        "point_radius": 0,
+        "label_field": "name"
+      }
+    }
+  ]
+}

@@ -454,7 +454,7 @@ class ProjectService:
         try:
             from app.services.twod_mesh_service import twod_mesh_service
 
-            info = twod_mesh_service.info(self._inp_path)
+            info = twod_mesh_service.info(self._inp_path, self.results_inp())
             has_2d_mesh = bool(info["has_mesh"])
             has_2d_results = bool(info["has_results"])
             twod_path = info.get("twod_path")
@@ -803,10 +803,10 @@ class ProjectService:
         return self._cell()[1]
 
     def twod_h5_path(self) -> Optional[Path]:
-        """Resolved 2D HDF5 path from [2D_OPTIONS] OUTPUT_FILE, or None."""
+        """2D HDF5 results of the active scenario and storm, from [2D_OPTIONS] OUTPUT_FILE, or None."""
         from app.services.twod_mesh_service import twod_mesh_service
 
-        return twod_mesh_service.resolve_h5_path(self.require_inp())
+        return twod_mesh_service.resolve_h5_path(self.require_inp(), self.results_inp())
 
 
 project_service = ProjectService()

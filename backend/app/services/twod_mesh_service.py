@@ -487,8 +487,11 @@ class TwoDMeshService:
         self.invalidate()
         return {"file": str(target.path), "cells": len(values), "in_inp": target is model}
 
-    def resolve_h5_path(self, inp_path: Path) -> Optional[Path]:
-        """Resolve OUTPUT_FILE relative to the INP directory, if configured."""
+    def resolve_h5_path(self, inp_path: Path, results_inp: Optional[Path] = None) -> Optional[Path]:
+        """Resolve OUTPUT_FILE relative to the INP directory, if configured.
+
+        ``results_inp``: the run copy the results came from (a library storm's), when it isn't ``inp_path``.
+        """
         mesh = self.load(inp_path)
         if not mesh.has_mesh:
             return None
@@ -497,12 +500,12 @@ class TwoDMeshService:
             return None
         candidate = Path(name)
         if not candidate.is_absolute():
-            candidate = inp_path.parent / candidate
+            candidate = (results_inp or inp_path).parent / candidate
         return candidate
 
-    def info(self, inp_path: Path) -> dict[str, Any]:
+    def info(self, inp_path: Path, results_inp: Optional[Path] = None) -> dict[str, Any]:
         mesh = self.load(inp_path)
-        h5 = self.resolve_h5_path(inp_path) if mesh.has_mesh else None
+        h5 = self.resolve_h5_path(inp_path, results_inp) if mesh.has_mesh else None
         boundary_edge_count = 0
         if mesh.has_mesh:
             boundary_edge_count = len(self.open_boundary_edges(mesh))

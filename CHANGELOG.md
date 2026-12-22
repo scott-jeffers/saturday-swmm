@@ -5,6 +5,15 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**New example: blue/green roofs in Northern Liberties, Philadelphia**
+- 173 acres around N American and Wildey streets, a low spot that floods in cloudbursts, with 117 buildings over 2,500 ft² under three kinds of roof: as they are, green roofs, and blue/green roofs with a storage layer. Each runs in the 2-, 10- and 100-year 24-hour storm, so nine runs to compare, with street flooding on a 27,000-cell lidar surface.
+- In the 10-year storm the storage layer cuts the most water standing in the streets by 44% (223,000 to 125,000 ft³). It nearly ends street flooding in the 2-year storm and takes off about 12% in the 100-year.
+- Real buildings, streets, ground and rainfall; every sewer is assumed, and it is a demonstration, not a design. Built by `scripts/build_northern_liberties_roofs_example.py`.
+
+**2D results follow the storm (Desktop)**
+- Fixed: with a storm from the library picked, the map kept showing the 2D flooding from the model's own rainfall. It now shows that storm's own 2D results, or none until it has run.
+- Online examples can hold a scenario's run under a library storm, not only the base model's.
+
 **MeshKit 0.3.3**
 - 2D meshing now uses HydroCouple MeshKit 0.3.3 (was 0.3.2). Meshes are unchanged; the release adds groundwork for the engine's adaptive mesh refinement that Saturday-SWMM doesn't use yet.
 
