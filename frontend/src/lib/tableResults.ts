@@ -8,6 +8,7 @@ import type { Feature } from 'geojson'
 import type { RptTable } from '../api/client'
 import { buildAttributes } from './elementAttributes'
 import type { ColDef, TabKind } from './tableColumns'
+import { flagKey, flagLabel, sourceField, valueLabel, type Flags } from './flags'
 import { FT3_PER_MGAL } from './units'
 
 export type ExtraColumns = {
@@ -64,6 +65,25 @@ export function sentence(c: string): string {
 }
 
 const fmt = (n: number) => String(Number(n.toPrecision(6)))
+
+/** The model's OpenSWMM flags as read-only columns; the source of each input is a tick away in Columns. */
+export function flagColumns(target: 'node' | 'link' | 'subcatchment', ids: string[], flags: Flags): ExtraColumns {
+  const cols: ColDef[] = []
+  const values: ExtraColumns['values'] = new Map()
+  for (const def of flags.defs) {
+    const source = sourceField(def)
+    let any = false
+    for (const id of ids) {
+      const v = flags.values.get(flagKey(target, id))?.[def.name]
+      if (v == null) continue
+      any = true
+      values.set(id, { ...values.get(id), [`flag_${def.name}`]: valueLabel(def, v) })
+    }
+    if (!any) continue
+    cols.push({ key: `flag_${def.name}`, label: flagLabel(def), group: 'Flags', num: def.type === 'INTEGER' || def.type === 'REAL', readOnly: true, hint: `${def.description || def.name}. Set it in the inspector.`, source: 'derived', optional: Boolean(source) })
+  }
+  return { cols, values }
+}
 
 export function extraColumns(tab: TabKind, features: Feature[], tables: RptTable[] | undefined, us: boolean): ExtraColumns {
   const values = new Map<string, Record<string, string>>()

@@ -1,6 +1,7 @@
 import { IS_VIEWER } from '../../lib/mode'
 import { ElementConnections, ElementNotes, ElementResults, ModelOverview, ResultsGlance } from './InspectorExtras'
 import { ElementRules, NodeInflows, SubcatchmentLid } from './ElementInputs'
+import { ElementFlags } from './ElementFlags'
 import { InspectorTabs } from './InspectorTabs'
 import { StorageLid } from './StorageLid'
 import { requestGraph } from '../../lib/graphRequest'
@@ -17,6 +18,8 @@ import { useInheritance } from '../../hooks/useInheritance'
 import { useScenarioActions } from '../scenarios/ChangesPanel'
 import { Tooltip } from '../ui'
 import { explainError, type Explained } from '../../lib/explainError'
+import { useFlags } from '../../hooks/useFlags'
+import { flagKey, sourceFlag, sourceOf } from '../../lib/flags'
 import { FLOW_LENGTH_HINT, flowLengthOf, isUsFlow, useFlowLengthPref, widthFor } from '../../lib/flowLength'
 
 interface ObjectInspectorProps {
@@ -415,6 +418,25 @@ function buildPatch(
   return { patch, errors }
 }
 
+/** A field's source beside its name; a click opens the Flags tab. */
+function SourceMark({ value, onClick }: { value: string; onClick: () => void }) {
+  const s = sourceOf(value)
+  return (
+    <button
+      type="button"
+      title={s ? `${s.label}: ${s.hint.toLowerCase()}. Change it under Flags.` : `Source: ${value}. Change it under Flags.`}
+      className="inline-flex max-w-[5rem] shrink-0 items-center gap-1 rounded bg-fg/[0.06] px-1 text-[10px] text-fg-soft hover:bg-fg/10"
+      onClick={(e) => {
+        e.preventDefault()
+        onClick()
+      }}
+    >
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: s?.color ?? '#9ca3af' }} aria-hidden />
+      <span className="truncate">{s?.short ?? value}</span>
+    </button>
+  )
+}
+
 export function ObjectInspector({
   selection,
   onSaved,
@@ -430,7 +452,7 @@ export function ObjectInspector({
   const [fieldErrors, setFieldErrors] = useState<Record<string, { message: string; fix?: string }>>({})
   const [generalError, setGeneralError] = useState<Explained | null>(null)
   const [savedAt, setSavedAt] = useState<number | null>(null)
-  const [tab, setTab] = useState<'properties' | 'inflows' | 'lid' | 'results' | 'connections' | 'notes'>('properties')
+  const [tab, setTab] = useState<'properties' | 'inflows' | 'lid' | 'results' | 'connections' | 'flags' | 'notes'>('properties')
 
   const projectInfo = useQuery({ queryKey: ['project'], queryFn: api.currentProject })
   const us = isUsFlow(projectInfo.data?.flow_units)
@@ -574,6 +596,8 @@ export function ObjectInspector({
   }
   const fieldRefs = useRef<Record<string, HTMLInputElement | HTMLSelectElement | null>>({})
   const refNames = useReferenceNames()
+  const { flags } = useFlags()
+  const marks = selection ? flags.values.get(flagKey(selection.object_type, selection.id)) : undefined
 
   if (!selection) return <ModelOverview />
 
@@ -653,6 +677,7 @@ export function ObjectInspector({
           ...(selection.object_type === 'subcatchment' || (selection.object_type === 'node' && String(detail.data?.attributes?.node_kind ?? '') === 'storage') ? (['lid'] as const) : []),
           'results',
           'connections',
+          'flags',
           'notes',
         ] as const}
         value={tab}
@@ -675,6 +700,7 @@ export function ObjectInspector({
       )}
       {tab === 'results' && <ElementResults selection={selection} />}
       {tab === 'connections' && <ElementConnections selection={selection} />}
+      {tab === 'flags' && <ElementFlags selection={selection} attributes={detail.data?.id === selection.id ? detail.data.attributes : {}} />}
       {tab === 'notes' && <ElementNotes selection={selection} />}
       {tab === 'properties' && (
       <>
@@ -693,10 +719,14 @@ export function ObjectInspector({
             <span className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-[12px] text-fg-soft">
               <span className="min-w-0 flex-1" title={hint}>
                 {label}
+                {unitText(unit, projectInfo.data?.flow_units) && ' '}
                 {unitText(unit, projectInfo.data?.flow_units) && (
-                  <span className="ml-1 text-[10px] text-muted/80">({unitText(unit, projectInfo.data?.flow_units)})</span>
+                  <span className="text-[10px] text-muted/80">({unitText(unit, projectInfo.data?.flow_units)})</span>
                 )}
               </span>
+              {marks?.[sourceFlag(modelKey(key))] && (
+                <SourceMark value={marks[sourceFlag(modelKey(key))]!} onClick={() => setTab('flags')} />
+              )}
               {(() => {
                 const ch = inh?.byField.get(`${objKey}:${modelKey(key)}`)
                 const fl = inh?.flagsByField.get(`${objKey}:${modelKey(key)}`)

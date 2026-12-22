@@ -252,6 +252,38 @@ def bulk_patch(body: BulkPatchBody) -> dict:
     return {"changed": done, "errors": errors}
 
 
+class FlagDef(BaseModel):
+    name: str
+    type: Literal["BOOLEAN", "INTEGER", "REAL", "STRING"]
+    description: str = ""
+
+
+class FlagValue(BaseModel):
+    object_type: Literal["node", "link", "subcatchment"]
+    id: str
+    flag: str
+    #: None or "" clears the flag on this object.
+    value: Optional[str] = None
+
+
+class FlagsBody(BaseModel):
+    define: list[FlagDef] = []
+    remove: list[str] = []
+    values: list[FlagValue] = []
+    label: Optional[str] = None
+
+
+@router.post("/flags")
+def update_flags(body: FlagsBody) -> dict:
+    """Declare or remove OpenSWMM user flags and set them on objects, as one edit (one undo step)."""
+    from app.services import flags_service
+
+    inp = project_service.require_inp()
+    res = flags_service.update(inp, [d.model_dump() for d in body.define], body.remove, [v.model_dump() for v in body.values])
+    edit_history.set_label(body.label or (f"Remove flag {body.remove[0]}" if body.remove else "Change flags"))
+    return res
+
+
 class SiteValuesBody(BaseModel):
     section: Literal["SUBCATCHMENTS", "INFILTRATION"]
     #: subcatchment id -> {column index: value as written}

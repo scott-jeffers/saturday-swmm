@@ -2,7 +2,7 @@
 
 import {
   Activity, ArrowDownToLine, ArrowRightFromLine, CalendarClock, CalendarDays, CalendarRange, ChartLine, Circle, CircleDashed, CircleDot,
-  Clock, CloudRain, Crosshair, Cylinder, Droplets, Fan, FileBox, FileText, Filter, FlaskConical, Gauge, Grid2x2, Grid3x3, Hash, Hexagon,
+  Clock, CloudRain, Crosshair, Cylinder, Droplets, Fan, FileBox, FileText, Filter, Flag, FlaskConical, Gauge, Grid2x2, Grid3x3, Hash, Hexagon,
   Image, LandPlot, Layers, LayoutGrid, LineChart, ListChecks, LogIn, LogOut, Map as MapIcon, MapPin, MapPinned, Mountain, Route, Shapes, Sigma,
   SlidersHorizontal, Snowflake, Spline, Split, Sprout, SunDim, Tag, Tags, Thermometer, TrendingDown, TrendingUp, Type, Waves, Waypoints,
   type LucideIcon,
@@ -60,6 +60,8 @@ export const SECTION_INFO: Record<string, string> = {
   CURVES: 'Curves used by pumps, storage, rating and tidal boundaries.',
   TIMESERIES: 'Time series of rainfall, inflows and other values.',
   PATTERNS: 'Monthly, daily and hourly patterns for dry-weather flow.',
+  USER_FLAGS: 'Flags you can put on nodes, links and subcatchments: name, type and what each is for (OpenSWMM 6).',
+  USER_FLAG_VALUES: 'The value of each flag on each object. Flags never change results (OpenSWMM 6).',
   '2D_OPTIONS': 'Options of the 2D surface: solver, rainfall on the mesh, infiltration and groundwater switches, results file.',
   '2D_MESH_FILE': 'The file holding the 2D mesh: vertices, cells, node links and edge conditions.',
   '2D_INFILTRATION_OPTIONS': 'How often the ground under the mesh is updated.',
@@ -85,6 +87,8 @@ export const PRETTY: Record<string, string> = {
   TIMESERIES: 'Time series',
   RAINGAGES: 'Rain gauges',
   INLET_USAGE: 'Inlet usage',
+  USER_FLAGS: 'Flags',
+  USER_FLAG_VALUES: 'Flag values',
   '2D_OPTIONS': '2D options',
   '2D_MESH_FILE': '2D mesh file',
   '2D_INFILTRATION_OPTIONS': '2D infiltration options',
@@ -116,6 +120,7 @@ export const GROUPS: [string, string[]][] = [
   ['Inflows', ['INFLOWS', 'DWF', 'RDII', 'HYDROGRAPHS']],
   ['Water quality', ['POLLUTANTS', 'LANDUSES', 'COVERAGES', 'LOADINGS', 'BUILDUP', 'WASHOFF', 'TREATMENT']],
   ['Curves & series', ['CURVES', 'TIMESERIES', 'PATTERNS']],
+  ['Flags', ['USER_FLAGS', 'USER_FLAG_VALUES']],
   ['Map', ['MAP', 'COORDINATES', 'VERTICES', 'POLYGONS', 'SYMBOLS', 'LABELS', 'BACKDROP', 'TAGS']],
 ]
 
@@ -133,7 +138,7 @@ const ICONS: Record<string, LucideIcon> = {
   '2D_OPTIONS': SlidersHorizontal, '2D_MESH_FILE': Grid3x3, '2D_INFILTRATION_OPTIONS': ArrowDownToLine, '2D_INFILTRATION_DEFAULTS': ArrowDownToLine,
   '2D_INFILTRATION': ArrowDownToLine, '2D_AQUIFER_OPTIONS': SlidersHorizontal, '2D_AQUIFER': Layers, '2D_AQUIFER_NODE': Droplets,
   '2D_AQUIFER_LINKS': Spline, '2D_AQUIFER_BOUNDARIES': Hexagon,
-  MAP: MapIcon, COORDINATES: Crosshair, VERTICES: Waypoints, POLYGONS: Hexagon, SYMBOLS: MapPin, LABELS: Tag, BACKDROP: Image, TAGS: Tags, PROFILES: Mountain,
+  MAP: MapIcon, COORDINATES: Crosshair, VERTICES: Waypoints, POLYGONS: Hexagon, SYMBOLS: MapPin, LABELS: Tag, BACKDROP: Image, TAGS: Tags, USER_FLAGS: Flag, USER_FLAG_VALUES: Flag, PROFILES: Mountain,
 }
 
 /** The icon for a section in the INP text page's list. */

@@ -41,7 +41,8 @@ import { flowLengthOf, useFlowLengthPref, widthFor } from '../lib/flowLength'
 import { cellToValue, compileExpr, ExprError, truthy, valueToCell, type Compiled } from '../lib/tableExpr'
 import { planPaste, type PasteEdit } from '../lib/tablePaste'
 import { requestMapSelection, useMapSelection } from '../lib/mapSelection'
-import { extraColumns } from '../lib/tableResults'
+import { useFlags } from '../hooks/useFlags'
+import { extraColumns, flagColumns } from '../lib/tableResults'
 import { downloadText, safeName, toCsv } from '../lib/exportFiles'
 import { MapContextMenu, type MenuItem } from '../components/map/MapContextMenu'
 import { ManualLink } from '../components/ManualLink'
@@ -172,10 +173,16 @@ export function TablePage({ embedded = false, docked = false, kind, onClose }: {
   }, [network.data])
 
   const us = !['CMS', 'LPS', 'MLD'].includes(String(project.data?.flow_units ?? 'CFS').toUpperCase())
-  const extra = useMemo(
-    () => extraColumns(tab, (network.data?.geojson.features ?? []) as Feature[], rpt.data?.available ? rpt.data.tables : undefined, us),
-    [tab, network.data, rpt.data, us],
-  )
+  const { flags } = useFlags()
+  const extra = useMemo(() => {
+    const features = (network.data?.geojson.features ?? []) as Feature[]
+    const results = extraColumns(tab, features, rpt.data?.available ? rpt.data.tables : undefined, us)
+    if (!flags.defs.length) return results
+    const mine = grouped[tab === 'subcatchments' ? 'subs' : tab] as Feature[]
+    const marked = flagColumns(tab === 'subcatchments' ? 'subcatchment' : LINK_KIND_TABS.has(tab) ? 'link' : 'node', mine.map(idOf), flags)
+    for (const [id, v] of marked.values) results.values.set(id, { ...results.values.get(id), ...v })
+    return { cols: [...marked.cols, ...results.cols], values: results.values }
+  }, [tab, network.data, rpt.data, us, flags, grouped])
   const flowLengthPref = useFlowLengthPref()
   const allCols = useMemo(() => [...columnsFor(tab, project.data?.infiltration, flowLengthPref), ...extra.cols], [tab, project.data?.infiltration, flowLengthPref, extra])
   const isShown = (c: ColDef) => c.key === 'id' || (hidden.has(c.key) ? false : c.optional ? shownOpt.has(c.key) : true)

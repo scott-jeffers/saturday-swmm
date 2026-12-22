@@ -5,6 +5,7 @@
 import wasmUrl from './swmm5.wasm?url'
 import { addRunResult, getProject } from '../store'
 import { backendStarted, callBackend } from '../py/backend'
+import { withoutFlags } from '../../lib/flags'
 import { simulationWindow } from '../inp'
 import type { RunMessage } from './swmm.worker'
 
@@ -119,6 +120,7 @@ export async function runInBrowser(): Promise<void> {
       resolve()
     }
     // EPA SWMM 5.2 stops on an [END] line ("invalid keyword"); the desktop's run copy leaves it out too.
-    worker.postMessage({ inpText: withoutEnd(runText), wasmUrl: new URL(wasmUrl, window.location.href).href, totalHours, files })
+    // It stops on OpenSWMM's user flags as well.
+    worker.postMessage({ inpText: withoutFlags(withoutEnd(runText)), wasmUrl: new URL(wasmUrl, window.location.href).href, totalHours, files })
   })
 }

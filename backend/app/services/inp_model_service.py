@@ -16,6 +16,8 @@ SECTION_ALIASES = {
     "POLYGONS": "Polygons",
 }
 
+#: The first word of a [USER_FLAG_VALUES] row (OpenSWMM 6 user flags) -> the kind of object it's on.
+FLAG_KIND = {"NODE": "node", "LINK": "link", "SUBCATCHMENT": "subcatchment", "SUBCATCH": "subcatchment", "GAGE": "raingage"}
 US_FLOW_UNITS = frozenset({"CFS", "GPM", "MGD"})
 SI_FLOW_UNITS = frozenset({"CMS", "LPS", "MLD"})
 
@@ -2068,6 +2070,18 @@ class InpModelService:
             toks = _tokenize(raw)
             if len(toks) >= 2 and toks[0].lower() == tag_kind and toks[1] in ids:
                 out.add(idx)
+        kind = "subcatchment" if tag_kind == "subcatch" else tag_kind
+        return out | self._flag_rows(model, kind, ids)
+
+    @staticmethod
+    def _flag_rows(model: ParsedModel, kind: str, ids: set[str]) -> set[int]:
+        """Line indices of the [USER_FLAG_VALUES] rows on ``ids`` (the engine matches names in any case)."""
+        low = {i.lower() for i in ids}
+        out: set[int] = set()
+        for idx, raw in model.sections.get("USER_FLAG_VALUES", []):
+            toks = _tokenize(raw) if not _is_comment(raw) else []
+            if len(toks) >= 2 and FLAG_KIND.get(toks[0].upper()) == kind and toks[1].lower() in low:
+                out.add(idx)
         return out
 
     @staticmethod
@@ -2654,6 +2668,8 @@ class InpModelService:
                     toks = _tokenize(raw) if not _is_comment(raw) else []
                     if len(toks) >= 2 and toks[0].lower() == "gage" and toks[1] == gage:
                         lines[idx] = self._replace_field_in_line(raw, 1, target)
+                for idx in self._flag_rows(model, "raingage", {gage}):
+                    lines[idx] = self._replace_field_in_line(lines[idx], 1, target)
         else:
             # After the last gage, not after the blank line that ends the section.
             filled = [i for i, raw in model.sections.get("RAINGAGES", []) if raw.strip()]
@@ -2668,8 +2684,8 @@ class InpModelService:
         row = self._find_data_line(model, "RAINGAGES", gage)
         if row is None:
             raise HTTPException(status_code=404, detail=f"Raingage not found: {gage}")
-        # Its map symbol and tag go with it.
-        drop = {row}
+        # Its map symbol, tag and flags go with it.
+        drop = {row} | self._flag_rows(model, "raingage", {gage})
         sym = self._find_data_line(model, "SYMBOLS", gage)
         if sym is not None:
             drop.add(sym)
