@@ -1285,6 +1285,13 @@ export const api = {
   getSection: (name: string) => request<SectionData>(`/api/model/sections/${encodeURIComponent(name)}`),
   putSection: (name: string, body: { rows?: SectionData['rows']; text?: string }) =>
     request<SectionData>(`/api/model/sections/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  /** Declare, remove and set OpenSWMM user flags, as one undo step. An empty value clears it. */
+  updateFlags: (body: {
+    define?: { name: string; type: 'BOOLEAN' | 'INTEGER' | 'REAL' | 'STRING'; description: string }[]
+    remove?: string[]
+    values?: { object_type: 'node' | 'link' | 'subcatchment'; id: string; flag: string; value: string }[]
+    label?: string
+  }) => request<{ flags: number; changed: number }>('/api/model/flags', { method: 'POST', body: JSON.stringify(body) }),
   getSimOptions: () => request<SimOptions>('/api/model/options'),
   putSimOptions: (values: Record<string, string>) =>
     request<SimOptions>('/api/model/options', { method: 'PUT', body: JSON.stringify({ values }) }),

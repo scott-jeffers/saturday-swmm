@@ -3217,7 +3217,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                   { kind: 'toggle', label: 'Flow lines', icon: <Waves className="h-3.5 w-3.5" />, title: 'Animate flow along the pipes', checked: showFlowAnim, onChange: setShowFlowAnim },
                   { kind: 'sep' },
                   { kind: 'toggle', label: 'Select by…', icon: <ListFilter className="h-3.5 w-3.5" />, title: 'Select elements by property or result, e.g. diameter < 12 in and slope < 0.5 %', checked: selectByOpen, onChange: setSelectByOpen },
-                  { kind: 'toggle', label: 'Design checks and cost', icon: <ListChecks className="h-3.5 w-3.5" />, title: 'Check the design against your rules, and estimate construction cost', checked: checksOpen, onChange: (v) => (v ? setChecksOpen(true) : closeChecks()) },
+                  { kind: 'toggle', label: 'Checks, cost and flags', icon: <ListChecks className="h-3.5 w-3.5" />, title: 'Check the design against your rules, estimate construction cost, and see what is flagged', checked: checksOpen, onChange: (v) => (v ? setChecksOpen(true) : closeChecks()) },
                   { kind: 'action', label: 'Print or export…', icon: <Printer className="h-3.5 w-3.5" />, title: 'Print the map or save it as a PDF or PNG, with a title, legend and scale bar', onSelect: () => setPrintOpen(true) },
                   { kind: 'sep' },
                   {
@@ -3250,6 +3250,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
                 network={network.data}
                 onSelectMany={(items) => {
                   selectItems(items)
+                  if (!items.length) return
                   setInspectorCollapsed(false)
                   setZoomNonce((n) => n + 1)
                 }}

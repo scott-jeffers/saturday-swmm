@@ -81,6 +81,8 @@ COLUMNS: dict[str, list[str]] = {
     "LABELS": ["X", "Y", "Label", "Anchor", "Font", "Size", "Bold", "Italic"],
     "BACKDROP": ["Key", "Values"],
     "TAGS": ["Object type", "Name", "Tag"],
+    "USER_FLAGS": ["Name", "Type", "Description"],
+    "USER_FLAG_VALUES": ["Object type", "Name", "Flag", "Value"],
 }
 # Sections edited as free text (multi-line records).
 TEXT_SECTIONS = {"TITLE", "CONTROLS", "TRANSECTS"}
@@ -462,6 +464,12 @@ def check_model() -> dict[str, Any]:
             sim_engine = "openswmm"
         flow = next((_tokenize(r)[1].upper() for _, r in model.sections.get("OPTIONS", []) if not _is_comment(r) and len(_tokenize(r)) > 1 and _tokenize(r)[0].upper() == "FLOW_UNITS"), "CFS")
         lid_nodes.check(model, add, us=flow in ("CFS", "GPM", "MGD"), engine=sim_engine)
+
+    # OpenSWMM 6 user flags
+    from app.services import flags_service
+
+    if model.sections.get("USER_FLAG_VALUES"):
+        flags_service.check(model, add)
 
     # 2D boundary rows written with the old edge numbering land on the wrong side
     # of their triangles, and OpenSWMM ignores the ones that land inside the mesh.

@@ -1,5 +1,5 @@
 /**
- * Design checks and construction cost, opened from the map's ⋯ menu.
+ * Design checks, construction cost and flags, opened from the map's ⋯ menu.
  */
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -25,6 +25,7 @@ import { cn } from '../../lib/cn'
 import { Button, useToast } from '../ui'
 import { invalidateProjectQueries } from '../../lib/projectQueries'
 import { sizeLabel, suggestDiameter } from '../../lib/pipeSizing'
+import { FlagsTab } from './FlagsTab'
 import type { Selection, ThematicStyle } from './NetworkMap'
 
 const TARGETS: [Target, string][] = [
@@ -80,7 +81,10 @@ export function ReviewPanel({
   fix?: string | null
 }) {
   // Find is "Select by…" in the ⋯ menu, and colouring is in Layers.
-  const [tab, setTab] = useState<'checks' | 'cost'>(() => (!fix && getPref('review-tab') === 'cost' ? 'cost' : 'checks'))
+  const [tab, setTab] = useState<'checks' | 'cost' | 'flags'>(() => {
+    const last = getPref('review-tab')
+    return !fix && (last === 'cost' || last === 'flags') ? last : 'checks'
+  })
   const project = useQuery({ queryKey: ['project'], queryFn: api.currentProject })
   const rpt = useQuery({ queryKey: ['rpt-summary', 'review', project.data?.has_out], queryFn: api.getRptSummary, retry: false })
   const us = ['CFS', 'GPM', 'MGD'].includes(String(project.data?.flow_units ?? 'CFS').toUpperCase())
@@ -93,18 +97,19 @@ export function ReviewPanel({
   }
 
   return (
-    <aside className="flex h-full w-[340px] shrink-0 flex-col border-r border-border bg-elevated text-[12px]" aria-label="Design checks and cost">
+    <aside className="flex h-full w-[340px] shrink-0 flex-col border-r border-border bg-elevated text-[12px]" aria-label="Checks, cost and flags">
       <header className="flex items-center gap-2 px-3 pb-2 pt-3">
-        <h2 className="m-0 flex-1 text-[13px] font-semibold text-fg">Design checks and cost</h2>
+        <h2 className="m-0 flex-1 text-[13px] font-semibold text-fg">Checks, cost and flags</h2>
         <button type="button" aria-label="Close design checks" title="Close" onClick={onClose} className="rounded p-1 text-muted hover:bg-fg/5 hover:text-fg">
           <X className="h-3.5 w-3.5" />
         </button>
       </header>
-      <div role="tablist" aria-label="Review tools" className="mx-3 mb-1 grid grid-cols-2 gap-0.5 rounded-md bg-fg/5 p-0.5">
+      <div role="tablist" aria-label="Review tools" className="mx-3 mb-1 grid grid-cols-3 gap-0.5 rounded-md bg-fg/5 p-0.5">
         {(
           [
             ['checks', 'Checks', 'Design checks against your rules'],
             ['cost', 'Cost', 'Construction cost estimate'],
+            ['flags', 'Flags', 'What each flag marks, and where values came from'],
           ] as const
         ).map(([k, l, t]) => (
           <button
@@ -121,6 +126,7 @@ export function ReviewPanel({
         ))}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        {tab === 'flags' && <FlagsTab features={features} onSelectMany={onSelectMany} onThematic={onThematic} />}
         {tab === 'cost' && <CostTab features={features} us={us} onThematic={onThematic} />}
         {tab === 'checks' && <ChecksTab key={fix ?? ''} attrs={attrs} features={features} us={us} hasResults={Boolean(rpt.data?.available)} onSelectMany={onSelectMany} onThematic={onThematic} fix={fix} />}
       </div>

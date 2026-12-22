@@ -10,6 +10,8 @@ Handles these families of non-EPA content:
 * 1D-2D conventions: a subcatchment outlet of ``*`` means "runoff goes
   onto the 2D surface". EPA SWMM rejects it (ERROR 209), so those outlets are
   re-pointed at a single isolated dummy outfall (``SURFACE_OUTFALL_ID``).
+* OpenSWMM user flags: ``[USER_FLAGS]`` and ``[USER_FLAG_VALUES]`` are stripped
+  (they never change results, and EPA SWMM stops on them with ERROR 205).
 * Graphics-only sections (``[POLYGONS]``, ``[VERTICES]``, ``[TAGS]`` …) are
   dropped — they can be hundreds of thousands of lines in exports from some SWMM tools and
   the engine never reads them.
@@ -47,6 +49,9 @@ OPENSWMM_ONLY_OPTIONS = frozenset({"QUALITY_SOLVER", "OUTFALL_BACKFLOW_QUALITY",
 
 # OpenSWMM 6 storage-node LID sections (EPA SWMM 5 has no LID on nodes).
 LID_NODE_SECTIONS = frozenset({"LID_NODES", "LID_NODE_OUTLETS", "LID_LAYER_TREATMENT", "LID_RICHARDS"})
+
+# OpenSWMM 6 user flags (notes on objects; EPA SWMM 5 has no such sections).
+USER_FLAG_SECTIONS = frozenset({"USER_FLAGS", "USER_FLAG_VALUES"})
 
 # Map / GUI sections the SWMM engine ignores.
 _GRAPHICS_SECTIONS = frozenset(
@@ -165,7 +170,7 @@ def sanitize_for_pyswmm(
     """Return (EPA-SWMM-parseable INP text, report)."""
     report = SanitizeReport()
     zero = set(zero_surcharge_nodes or ())
-    drop = set(_OPENSWMM_2D_SECTIONS) | _OPENSWMM_ONLY_SECTIONS | LID_NODE_SECTIONS
+    drop = set(_OPENSWMM_2D_SECTIONS) | _OPENSWMM_ONLY_SECTIONS | LID_NODE_SECTIONS | USER_FLAG_SECTIONS
     node_lids = node_lid_designs(text)
     report.removed_node_lids = sorted(node_lids)
     if drop_graphics:

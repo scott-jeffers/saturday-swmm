@@ -41,6 +41,8 @@ SECTION_FIELDS: dict[str, list[tuple[str, str]]] = {
     "SUBAREAS": [("n_imperv", "N-Imperv"), ("n_perv", "N-Perv"), ("s_imperv", "Dstore-Imperv"), ("s_perv", "Dstore-Perv"), ("pct_zero", "% Zero-Imperv"), ("subarea_route_to", "Subarea route to"), ("pct_routed", "% Routed")],
     "COORDINATES": [("x", "X"), ("y", "Y")],
     "OPTIONS": [("value", "Value")],
+    "USER_FLAGS": [("type", "Type"), ("description", "Description")],
+    "USER_FLAG_VALUES": [("object", "Object"), ("flag", "Flag"), ("value", "Value")],
     "RAINGAGES": [("format", "Format"), ("interval", "Interval"), ("scf", "Snow catch factor"), ("source", "Source"), ("data", "Data"), ("station", "Station"), ("units", "Units")],
 }
 

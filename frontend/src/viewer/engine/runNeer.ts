@@ -8,6 +8,7 @@ import { backendStarted, callBackend } from '../py/backend'
 import { projectFolderFiles } from '../projectZip'
 import { ensureMesh, meshPlace } from '../meshFile'
 import { makeZipCompressed } from '../../lib/zip'
+import { withoutFlags } from '../../lib/flags'
 import { cancelNeerRun, neerFile, neerFiles, neerSimulation, startNeerRun, NeerError, type NeerSimulation } from '../../lib/neer'
 import { browserRunState, runInput, set } from './run'
 
@@ -110,7 +111,8 @@ async function packageNow(): Promise<{ zip: Blob; text: string; ran: Parameters<
   if ('error' in prep) return prep
   if (meshPlace(p)?.kind === 'missing') await ensureMesh()
   const folder = new Map(projectFolderFiles().map((f) => [f.path, f.data]))
-  const { files, missing } = neerPackage(prep.text, p.activeInp ?? p.inpName, folder, prep.files)
+  // Without a 2D mesh NEER runs EPA SWMM, which stops on OpenSWMM's user flags.
+  const { files, missing } = neerPackage(has2D(prep.text) ? prep.text : withoutFlags(prep.text), p.activeInp ?? p.inpName, folder, prep.files)
   if (missing.length) return { error: `The model reads ${[...new Set(missing)].join(', ')}, which isn’t in this browser. Add it (drop it on the map) and run again.` }
   return {
     zip: await makeZipCompressed(files),

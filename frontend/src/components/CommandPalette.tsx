@@ -108,7 +108,7 @@ export function CommandPalette({ enabled }: { enabled: boolean }) {
                 ...(IS_VIEWER ? [] : [{ id: 'a-share', label: 'Download a review package (.zip) for Saturday-SWMM Online', group: 'Actions', run: () => window.open('/api/projects/package', '_self') }]),
               ],
           { id: 'm-results', label: 'Map: show results', group: 'Actions', run: mode('results') },
-          { id: 'm-review', label: 'Map: design checks and cost', group: 'Actions', run: mode('review') },
+          { id: 'm-review', label: 'Map: design checks, cost and flags', group: 'Actions', run: mode('review') },
           // The map's Tools menu: open the map, then start the tool there.
           ...MAP_TOOL_COMMANDS.filter((c) => !(IS_VIEWER && c.id === 'region')).map((c) => ({
             id: `t-${c.id}`,
