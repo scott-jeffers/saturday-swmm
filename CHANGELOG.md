@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**MeshKit 0.4.1**
+- 2D meshing now uses HydroCouple MeshKit 0.4.1 (was 0.3.3). Region and channel spacing now refines only the cells that touch the region, not its whole bounding box, so meshes come out a little coarser away from creeks (Exton at 20 to 60 ft: 74,091 triangles, was 77,039, with the same 226 manholes on vertices). MeshKit's own notes, such as "this looks like longitude and latitude", now show with the other mesh warnings. The release also fixes quad channel corners that failed with "constraint crosses another constraint" and DEM edges that gave a "nonfinite height" error.
+
 **MeshKit 0.3.3**
 - 2D meshing now uses HydroCouple MeshKit 0.3.3 (was 0.3.2). Meshes are unchanged; the release adds groundwork for the engine's adaptive mesh refinement that Saturday-SWMM doesn't use yet.
 

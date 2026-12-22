@@ -35,7 +35,7 @@ np = _LazyNumpy()
 
 
 #: The MeshKit release this adapter was written and tested against.
-TESTED_MESHKIT = "0.3.3"
+TESTED_MESHKIT = "0.4.1"
 
 #: Report statuses that carry a usable mesh.
 _OK = {"complete", "complete_with_exceptions"}
@@ -318,6 +318,8 @@ def run(job: MeshJob) -> MeshOutput:
             warnings.append(f"{n:,} {text}.")
     if int(rep.get("terrain_unknown", 0) or 0):
         warnings.append(f"{int(rep['terrain_unknown']):,} cells have no DEM under part of them.")
+    # MeshKit 0.4+: its own advisory notes (e.g. "looks like longitude/latitude").
+    warnings.extend(str(w) for w in (rep.get("warnings") or []) if str(w).strip())
 
     summary = {
         k: rep.get(k)
