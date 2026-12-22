@@ -10,6 +10,8 @@ It is **not** the City of Philadelphia's or the Philadelphia Water Department's 
 
 - **Buildings and streets**: City of Philadelphia building footprints (`LI_BUILDING_FOOTPRINTS`) and street
   centerlines (`Street_Centerline`), [OpenDataPhilly](https://opendataphilly.org/).
+- **Curbs and inlets**: the city's curb lines (`Curbs_No_Cartways`) and street inlet locations (`INLETS`), OpenDataPhilly.
+  Streets are strips of quads from curb to curb, 6.8 miles of them. The 306 inlets sit on the nearest gutter.
 - **Ground**: USGS 3D Elevation Program 1 m lidar, resampled to 5 ft, NAVD88. Public domain. Construction pits and
   sunken lots in the lidar hold water in the model as they would in a storm.
 - **Imperviousness**: NLCD 2021 (USGS / MRLC).
@@ -20,32 +22,37 @@ It is **not** the City of Philadelphia's or the Philadelphia Water Department's 
 
 ## Assumed, not real
 
-- **Every sewer.** One under each street, sized by the rational method for the 5-year storm, draining to one 8 ft trunk
+- **Every sewer.** One under each street, sized by the rational method for the 5-year storm, draining to one 9 ft trunk
   and a Delaware River outfall. The city's pipes are not public.
+- **The pipe from each inlet** to the nearest manhole, sized for its block's 10-minute runoff, 15 in or larger. The crown (2%) and
+  curb height (6 in) of the streets are assumed too. Covers of manholes that inlets drain to are taken as closed.
 - The roughly 1,000 acres of the sewershed upstream, and sanitary flow, are left out. Real flooding here can be worse.
 - **Green roofs**: 6 in of growing layers on 80% of each roof. **Blue/green roofs**: the same 6 in over a 2 in storage
-  layer (2.2 in of water) with a restricted drain. Both start the storm half wet (halfway between wilting point and field
-  capacity). Illustrative values. Structure, access and cost are not considered.
-- Rain on the small roofs, yards and streets goes to the sewer first; the 2D surface carries what the sewer can't take.
+  layer (2.2 in of water) with a restricted drain. Both start the storm with the soil halfway
+  between wilting point and field capacity and the storage empty. A daily water balance with 30 years of Philadelphia airport
+  weather puts the soil somewhat wetter than that before a typical 1 in storm. The starting moisture is entered as the soil's
+  wilting point (0.205 and 0.315; the soils' own is 0.05), because SWMM's initial saturation would part-fill the storage too. Illustrative values. Structure, access and cost are not considered.
+- Rain on the small roofs, yards and streets goes to the inlets first; the 2D surface carries what the sewers can't take.
+- The runs stop at 14:00, two hours after the peak of the storm.
 
 ## Results
 
-Largest depth in each of the 27,429 cells of the 2D surface over the storm, and the most water standing in the streets at once.
+Largest depth in each of the 25,788 cells of the 2D surface over the storm, and the most water on the surface at one time
+(streets, sidewalks, lots and yards together), read every 5 minutes.
 
 | Storm | Roofs | Over 3 in deep (ac) | Over 6 in deep (ac) | Most water on the surface (ft³) |
 |---|---|---|---|---|
-| 2-year, 3.27 in | Existing | 1.8 | 0.7 | 43,300 |
-| | Green | 1.5 | 0.5 | 36,000 |
-| | Blue/green | 0.1 | 0.0 | 3,100 |
-| 10-year, 4.86 in | Existing | 7.0 | 4.1 | 223,200 |
-| | Green | 6.9 | 4.1 | 220,800 |
-| | Blue/green | 4.4 | 2.3 | 124,800 |
-| 100-year, 7.82 in | Existing | 16.2 | 10.5 | 638,300 |
-| | Green | 16.4 | 10.5 | 632,000 |
-| | Blue/green | 15.1 | 9.6 | 564,600 |
+| 2-year, 3.27 in | Existing | 0.2 | 0.1 | 4,600 |
+| | Green | 0.1 | 0.0 | 2,700 |
+| | Blue/green | 0.0 | 0.0 | 0 |
+| 10-year, 4.86 in | Existing | 4.1 | 2.3 | 128,900 |
+| | Green | 4.0 | 2.3 | 126,400 |
+| | Blue/green | 1.6 | 1.0 | 51,800 |
+| 100-year, 7.82 in | Existing | 14.2 | 8.2 | 507,700 |
+| | Green | 14.1 | 8.2 | 501,100 |
+| | Blue/green | 12.5 | 7.3 | 425,700 |
 
-The storage layer nearly ends street flooding in the 2-year storm and cuts the water on the streets by 44% in the 10-year.
-In the 100-year storm it fills just before the peak, so it takes off about 12%. The growing layers alone are close to
-full when the peak arrives, so green roofs change little in the two larger storms. In the 100-year storm SWMM's green roof
-gives a short burst of runoff above the rainfall rate as its soil saturates; it barely moves the flooding.
-Continuity errors are 0.23% or less in every run.
+The 2-year storm barely floods the streets even with existing roofs, because the assumed sewers are sized for the 5-year
+storm. In the 10-year storm the storage layer cuts the most water on the surface by 60%. In the 100-year storm it fills during
+the peak, so it takes off 16%. The growing layers alone are full before the peak arrives, so green roofs change little in the two
+larger storms (2% and 1%). Continuity errors are 0.37% or less in every run.

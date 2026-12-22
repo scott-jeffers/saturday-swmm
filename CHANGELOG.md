@@ -28,9 +28,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Fixed: going from the map to Model setup and back rebuilt the whole map each time. That also left "Draw on the map" for river channels on the Select tool, so clicks drew nothing. On Desktop the button did not go to the map at all.
 
 **New example: blue/green roofs in Northern Liberties, Philadelphia**
-- 173 acres around N American and Wildey streets, a low spot that floods in cloudbursts, with 117 buildings over 2,500 ft² under three kinds of roof: as they are, green roofs, and blue/green roofs with a storage layer. Each runs in the 2-, 10- and 100-year 24-hour storm, so nine runs to compare, with street flooding on a 27,000-cell lidar surface.
-- In the 10-year storm the storage layer cuts the most water standing in the streets by 44% (223,000 to 125,000 ft³). It nearly ends street flooding in the 2-year storm and takes off about 12% in the 100-year.
-- Real buildings, streets, ground and rainfall; every sewer is assumed, and it is a demonstration, not a design. Built by `scripts/build_northern_liberties_roofs_example.py`.
+- 173 acres around N American and Wildey streets, a low spot that floods in cloudbursts, with 117 buildings over 2,500 ft² under three kinds of roof: as they are, green roofs, and blue/green roofs with a storage layer. Each runs in the 2-, 10- and 100-year 24-hour storm, so nine runs to compare, with street flooding on a 26,000-cell lidar surface.
+- The streets are strips of quads with a crown and curbs, made with the new Roads option from the city's curb lines, and the city's 306 street inlets carry water between the streets and the sewers. The roofs start each storm with their soil halfway from wilting point to field capacity and the storage empty.
+- In the 10-year storm the storage layer cuts the most water on the surface at one time by 60% (129,000 to 52,000 ft³). It ends the little street flooding there is in the 2-year storm and takes off 16% in the 100-year.
+- Real buildings, streets, curbs, inlet locations, ground and rainfall; every sewer is assumed, and it is a demonstration, not a design. Built by `scripts/build_northern_liberties_roofs_example.py`.
 
 **2D results follow the storm (Desktop)**
 - Fixed: with a storm from the library picked, the map kept showing the 2D flooding from the model's own rainfall. It now shows that storm's own 2D results, or none until it has run.
