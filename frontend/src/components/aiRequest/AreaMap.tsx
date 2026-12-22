@@ -71,7 +71,8 @@ export function AreaMap({ area, pin, onArea, onPin, onPlace }: { area: Box | nul
     })
     mapRef.current = map
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
-    map.on('load', () => setReady(true))
+    // Not 'load': that waits for every street tile, and the box has to work before then.
+    map.on('style.load', () => setReady(true))
     map.on('click', (e) => {
       if (!live.current.drawing) return
       const at: [number, number] = [e.lngLat.lng, e.lngLat.lat]
