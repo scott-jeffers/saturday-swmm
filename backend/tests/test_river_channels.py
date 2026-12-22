@@ -347,3 +347,22 @@ def test_spill_tracker_splits_quads_and_keeps_their_flow():
     assert tf[1, 1] == pytest.approx(-tf[2, 2])
     # The quad's own sides keep their flow: b-c (0), c-d (1), d-a (2), a-b (3).
     assert [tf[1, 0], tf[2, 0], tf[2, 1], tf[1, 2]] == [1.0, -0.5, 2.0, -3.5]
+
+
+def test_channel_meshes_on_rough_sloping_lidar_with_terrain_sizing():
+    """Real lidar water isn't flat: it slopes downstream and is noisy, so even the levelled DEM
+    failed the channel's quads on the tolerance ("Mapped cell exceeds the terrain error
+    tolerance"). The bed is cut in after meshing, so channel quads are left out of the
+    terrain check (MeshKit 0.4 fit_terrain) and keep their spacing."""
+    from app.services import meshkit_adapter as mk
+
+    (L, R), centre = _meander()
+    xs = np.arange(-30.0, 631.0, 2.0)
+    ys = np.arange(-30.0, 331.0, 2.0)
+    X, Y = np.meshgrid(xs, ys)
+    heights = _ground(X, Y, centre) - 0.02 * X + np.random.default_rng(1).normal(0.0, 0.3, X.shape)
+    raster = mk.Raster(heights=heights, origin=(xs[0], ys[0]), spacing=(2.0, 2.0), identity="rough")
+    ch = rc.Channel(left=L, right=R, depth=2.0)
+    on = MeshGenerateService().build(polygon=AREA, max_size=25.0, min_size=5.0, raster=raster, terrain_tolerance=0.1, channels=[ch])
+    off = MeshGenerateService().build(polygon=AREA, max_size=25.0, min_size=5.0, raster=raster, terrain_tolerance=0.0, channels=[ch])
+    assert len(on.quads) == len(off.quads) > 0

@@ -221,6 +221,9 @@ def to_request(job: MeshJob) -> dict[str, Any]:
                 "h_across": float(q["h_across"]),
                 "along_angle_degrees": float(q.get("along_angle", 0.0)),
                 "tag": str(q.get("tag", "channel")),
+                # MeshKit 0.4+: the bed is cut in after meshing, so lidar (water, not bed)
+                # must not refine or refuse the channel. Its cells are reported terrain_exempt.
+                "fit_terrain": False,
             }
             for q in job.quad_regions
         ]
