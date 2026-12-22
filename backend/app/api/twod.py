@@ -56,7 +56,7 @@ router = APIRouter(prefix="/api/2d", tags=["2d"])
 @router.get("/info", response_model=TwoDInfo)
 def twod_info() -> TwoDInfo:
     inp = project_service.require_inp()
-    return TwoDInfo(**twod_mesh_service.info(inp))
+    return TwoDInfo(**twod_mesh_service.info(inp, project_service.results_inp()))
 
 
 @router.get("/mesh", response_model=TwoDMeshResponse)
@@ -308,7 +308,7 @@ def mesh_generate(body: MeshGenerateRequest) -> MeshGenerateResponse:
         quads=mesh.quads,
         initial_hgl=mesh.initial_hgl,
     )
-    info = TwoDInfo(**twod_mesh_service.info(inp))
+    info = TwoDInfo(**twod_mesh_service.info(inp, project_service.results_inp()))
     mesh_payload = TwoDMeshResponse(
         **twod_mesh_service.mesh_payload(inp, crs=project_service.get_crs())
     )

@@ -699,7 +699,7 @@ def run(inp: Path) -> dict:
     return {}
 
 
-def storm_cell(inp: Path, storm: str) -> Path:
+def storm_cell(inp: Path, storm: str, ex: Path = EX) -> Path:
     """Write the run copy of a scenario under a library storm, where the app keeps it."""
     from datetime import datetime, timedelta
 
@@ -707,13 +707,13 @@ def storm_cell(inp: Path, storm: str) -> Path:
     from app.services.scenario_service import _rewrite_file_refs
     from app.services.storm_service import CELL_DIR, apply_storm
 
-    s = next(x for x in json.loads((EX / "storms" / "storms.json").read_text(encoding="utf-8"))["storms"] if x["id"] == storm)
+    s = next(x for x in json.loads((ex / "storms" / "storms.json").read_text(encoding="utf-8"))["storms"] if x["id"] == storm)
     run_inp = inp.parent / CELL_DIR / storm / inp.name
     run_inp.parent.mkdir(parents=True, exist_ok=True)
     text = _rewrite_file_refs(inp.read_text(encoding="utf-8"), inp.parent, run_inp.parent)
     start = datetime.fromisoformat(s["start"])
     end = datetime.fromisoformat(s["end"]) + timedelta(hours=float(s.get("after_hours") or 0))
-    text = apply_storm(text, str((EX / "storms" / s["file"]).resolve()), s["station"], s["format"], s["interval"], s["units"], start, end)
+    text = apply_storm(text, str((ex / "storms" / s["file"]).resolve()), s["station"], s["format"], s["interval"], s["units"], start, end)
     run_inp.write_text(text, encoding="utf-8", newline="\n")
     return run_inp
 

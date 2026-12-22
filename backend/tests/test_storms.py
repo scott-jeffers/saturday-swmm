@@ -104,6 +104,19 @@ def test_storm_library_and_cells(project: Path) -> None:
         storm_service.delete(MODEL)
 
 
+def test_storm_run_has_its_own_2d_results(tmp_path: Path) -> None:
+    mesh = "\n[2D_VERTICES]\n0 0 1\n10 0 1\n0 10 1\n\n[2D_TRIANGLES]\n0 1 2 0.02\n\n[2D_OPTIONS]\nOUTPUT_FILE demo.2d.h5\n"
+    (tmp_path / "demo.inp").write_text(INP + mesh, encoding="utf-8")
+    (tmp_path / "rain.dat").write_text("STA 2020 1 1 0 0 0.1\n", encoding="utf-8")
+    project_service.open_project(str(tmp_path))
+    storm_service.create("10-year", RAIN, fmt="VOLUME", interval="0:05", units="IN")
+    (tmp_path / "demo.2d.h5").write_bytes(b"")
+    assert project_service.twod_h5_path() == tmp_path / "demo.2d.h5"
+    assert project_service.set_active_storm("10-year").has_2d_results is False  # not the model's own rain's
+    cell = project_service.run_inp().parent
+    assert project_service.twod_h5_path() == cell / "demo.2d.h5" != tmp_path / "demo.2d.h5"
+
+
 def test_storm_text_returns_the_rain_file(project: Path) -> None:
     s = storm_service.create("2-year", RAIN, fmt="VOLUME", interval="0:05", units="IN")
     t = storm_service.text(s["id"])

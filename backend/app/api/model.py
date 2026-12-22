@@ -400,7 +400,7 @@ def read_2d_info() -> dict:
     """The browser's copy of GET /api/2d/info, for a mesh with no results yet."""
     from app.services.twod_mesh_service import twod_mesh_service
 
-    return twod_mesh_service.info(project_service.require_inp())
+    return twod_mesh_service.info(project_service.require_inp(), project_service.results_inp())
 
 
 @router.get("/2d-boundaries")

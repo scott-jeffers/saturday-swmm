@@ -52,6 +52,8 @@ examples/**/*.csv
 !examples/Drexel_Campus/scenarios/no-lid/*.out
 !examples/Drexel_Campus/.Drexel_Campus.lid/
 !examples/Drexel_Campus/.Drexel_Campus.lid/*.txt
+!examples/Northern_Liberties_Roofs/scenarios.json
+!examples/Northern_Liberties_Roofs/scenarios/
 !examples/Tools_Tour/scenarios.json
 !examples/Tools_Tour/scenarios/
 !examples/Tools_Tour/*.rpt
@@ -99,6 +101,8 @@ examples/**/.*.2d-coupling.json
 **/gis/
 # ...except the Drexel example's background layers, which ship with it
 !examples/Drexel_Campus/gis/
+!examples/Northern_Liberties_Roofs/gis/
+!frontend/public/examples/northern-liberties-roofs/gis/
 !examples/Tools_Tour/gis/
 !frontend/public/examples/tools-tour/gis/
 !examples/Philadelphia_Sanitary/gis/
@@ -186,6 +190,9 @@ dist-viewer/
 !frontend/public/examples/exton-groundwater/
 !frontend/public/examples/exton-groundwater/*.out
 !frontend/public/examples/exton-groundwater/*.rpt
+!frontend/public/examples/northern-liberties-roofs/
+!frontend/public/examples/northern-liberties-roofs/*.out
+!frontend/public/examples/northern-liberties-roofs/*.rpt
 !frontend/public/examples/tools-tour/
 !frontend/public/examples/tools-tour/*.out
 !frontend/public/examples/tools-tour/*.rpt
@@ -208,4 +215,5 @@ dist-viewer/
 
 # Runs of a scenario under a library storm (made by the app)
 **/.storms/
+**/storm-runs/
 scripts/__pycache__/

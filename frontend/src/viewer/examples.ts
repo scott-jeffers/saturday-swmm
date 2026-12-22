@@ -54,6 +54,29 @@ export const EXAMPLES = {
     'graettinger-2d/graettinger-2d.out',
     'graettinger-2d/graettinger-2d.ss2d.gz',
   ],
+  // Nine runs, three kinds of roof under three storms; the existing roofs' 10-year storm (the .inp itself) last, so it opens current.
+  nlr: [
+    'northern-liberties-roofs/northern-liberties-roofs.inp',
+    'northern-liberties-roofs/northern-liberties-roofs-100yr.rpt',
+    'northern-liberties-roofs/northern-liberties-roofs-100yr.out',
+    'northern-liberties-roofs/northern-liberties-roofs-2yr.rpt',
+    'northern-liberties-roofs/northern-liberties-roofs-2yr.out',
+    'northern-liberties-roofs/northern-liberties-roofs-green-100yr.rpt',
+    'northern-liberties-roofs/northern-liberties-roofs-green-100yr.out',
+    'northern-liberties-roofs/northern-liberties-roofs-green-2yr.rpt',
+    'northern-liberties-roofs/northern-liberties-roofs-green-2yr.out',
+    'northern-liberties-roofs/northern-liberties-roofs-green.rpt',
+    'northern-liberties-roofs/northern-liberties-roofs-green.out',
+    'northern-liberties-roofs/northern-liberties-roofs-blue-green-100yr.rpt',
+    'northern-liberties-roofs/northern-liberties-roofs-blue-green-100yr.out',
+    'northern-liberties-roofs/northern-liberties-roofs-blue-green-2yr.rpt',
+    'northern-liberties-roofs/northern-liberties-roofs-blue-green-2yr.out',
+    'northern-liberties-roofs/northern-liberties-roofs-blue-green.rpt',
+    'northern-liberties-roofs/northern-liberties-roofs-blue-green.out',
+    'northern-liberties-roofs/northern-liberties-roofs.rpt',
+    'northern-liberties-roofs/northern-liberties-roofs.out',
+    'northern-liberties-roofs/northern-liberties-roofs.ss2d.gz',
+  ],
   // One run, no sewers: the two tidal rivers' 2D surface only.
   phr: ['philly-rivers/philly-rivers.inp', 'philly-rivers/philly-rivers.rpt', 'philly-rivers/philly-rivers.out', 'philly-rivers/philly-rivers.ss2d.gz'],
   // One run: Hurricane Helene's flood through Asheville, rain on the 2D surface and SWMM hillsides around it.
@@ -101,6 +124,7 @@ export const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   tour: 'EPSG:2272',
   nfk: 'EPSG:2284',
   grt: 'EPSG:3417',
+  nlr: 'EPSG:2272',
   phr: 'EPSG:2272',
   phc: 'EPSG:2272',
   vc: 'EPSG:2272',
@@ -124,6 +148,11 @@ export const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>>
     { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
     { web: { kind: 'arcgis', url: 'https://gis.buncombecounty.org/arcgis/rest/services/opendata_2/MapServer?layers=show:5' }, name: 'Buildings (Buncombe County)', visible: false, opacity: 0.8 },
     { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: false, opacity: 0.5 },
+  ],
+  nlr: [
+    { file: 'northern-liberties-roofs/gis/other_buildings.geojson', name: 'Other buildings', visible: false, style: { color: '#a8adb5', fill_opacity: 0.8, line_width: 0.4 } },
+    { file: 'northern-liberties-roofs/gis/large_roofs.geojson', name: 'Roofs over 2,500 ft²', visible: true, style: { color: '#2c9fb8', fill_opacity: 0.9, line_width: 0.8 } },
+    { file: 'northern-liberties-roofs/gis/street_names.geojson', name: 'Street names', visible: true, style: { color: '#1f2937', point_radius: 0, label_field: 'name' } },
   ],
   bgr: [
     { file: 'blue-green-roof/gis/roofs-conventional.geojson', name: 'Conventional roofs', visible: true, style: { color: '#9aa0a8', fill_opacity: 0.85, line_width: 0.8 } },
@@ -207,6 +236,8 @@ export const EXAMPLE_VIEW: Partial<Record<keyof typeof EXAMPLES, ShareMapState>>
   tpa: { sv: 'wq', p: { bm: 'satellite' }, f: { md: true }, t: 87 },
   // On the aerial photo at Ida's peak (23:45 at the gauge): scrub back to watch the creek leave its banks.
   bwi: { p: { bm: 'satellite' }, t: 47 },
+  // Tilted over the low point with the buildings up, near the 10-year peak (noon): switch scenario and storm at the top.
+  nlr: { c: [-75.1418, 39.9664, 15.9, -30, 50], p: { bm: 'topo', b3: '1' }, f: { md: true }, h: ['junction', 'outfall', 'subcatchment'], t: 145 },
   // Over Exton on the aerial photo, at the crash (11:45): press play to follow the spill down the valley.
   vcs: { c: [-75.6355, 40.0213, 13.7, 0, 0], p: { bm: 'satellite' }, f: { md: true }, h: ['junction', 'outfall', 'subcatchment', 'orifice', 'weir'], t: 8 },
 }
@@ -215,10 +246,10 @@ export const EXAMPLE_VIEW: Partial<Record<keyof typeof EXAMPLES, ShareMapState>>
  * Examples with two or more runs (a design and its alternatives), opened named and ready to compare.
  * `other` is the run compared against; `more` are further alternatives, in the order of their scenarios.
  * `twod`: each alternative has its own 2D results, <stem><other>.ss2d.gz.
- * A run with a `storm` is the base model under that storm (from the example's storms/), not a scenario.
+ * A run with a `storm` is a scenario of the model (`scenario`, or the base) under that storm (from the example's storms/).
  */
-type PairRun = { other: string; otherLabel: string; storm?: string }
-export const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: string; label: string; other: string; otherLabel: string; otherStorm?: string; more?: PairRun[]; storms?: boolean; lid: boolean; twod?: boolean }>> = {
+type PairRun = { other: string; otherLabel: string; storm?: string; scenario?: string }
+export const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: string; label: string; other: string; otherLabel: string; otherStorm?: string; otherScenario?: string; more?: PairRun[]; storms?: boolean; lid: boolean; twod?: boolean }>> = {
   lid: { dir: 'lid-sample', stem: 'lid-sample', label: 'With LID', other: '-nolid', otherLabel: 'No LID (fully impervious)', lid: true },
   drexel: { dir: 'drexel', stem: 'drexel', label: 'With LID', other: '-nolid', otherLabel: 'No LID (campus today)', lid: true },
   phl: { dir: 'philly-sanitary', stem: 'philly-sanitary', label: 'Existing system', other: '-rehab', otherLabel: 'Bustleton I/I reduction', lid: false },
@@ -244,6 +275,20 @@ export const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: s
       { other: '-10-year', otherLabel: '10-year, 6-hour (3.53 in)' },
       { other: '-500-year', otherLabel: '500-year, 6-hour (8.32 in)' },
       { other: '-bigger-pipes', otherLabel: 'Every pipe 1.5x larger (100-year)' },
+    ],
+    lid: false,
+    twod: true,
+  },
+  nlr: {
+    dir: 'northern-liberties-roofs', stem: 'northern-liberties-roofs', label: 'Existing roofs, 10-year', other: '-blue-green', otherLabel: 'Blue/green roofs, 10-year', otherScenario: 's-blue-green', storms: true,
+    more: [
+      { other: '-green', otherLabel: 'Green roofs, 10-year', scenario: 's-green' },
+      { other: '-2yr', otherLabel: 'Existing roofs, 2-year', storm: '2-year-24-hour' },
+      { other: '-green-2yr', otherLabel: 'Green roofs, 2-year', scenario: 's-green', storm: '2-year-24-hour' },
+      { other: '-blue-green-2yr', otherLabel: 'Blue/green roofs, 2-year', scenario: 's-blue-green', storm: '2-year-24-hour' },
+      { other: '-100yr', otherLabel: 'Existing roofs, 100-year', storm: '100-year-24-hour' },
+      { other: '-green-100yr', otherLabel: 'Green roofs, 100-year', scenario: 's-green', storm: '100-year-24-hour' },
+      { other: '-blue-green-100yr', otherLabel: 'Blue/green roofs, 100-year', scenario: 's-blue-green', storm: '100-year-24-hour' },
     ],
     lid: false,
     twod: true,
@@ -359,12 +404,13 @@ export async function openExample(kind: ExampleKey, take: (files: File[], crs?: 
         const baseName = sc.index.scenarios.find((x) => x.id === 'base')?.name
         if (lid) await updateResult(lid.id, { scenarioId: 'base', scenarioName: baseName })
         let next = 0
-        for (const [run, storm] of [[nolid, pair.otherStorm], ...more.map((m) => [m.run, m.storm] as const)] as const) {
+        for (const [run, storm, scenario] of [[nolid, pair.otherStorm, pair.otherScenario], ...more.map((m) => [m.run, m.storm, m.scenario] as const)] as const) {
+          const named = children.find((x) => x.id === scenario)
           if (storm) {
-            if (run) await updateResult(run.id, { scenarioId: 'base', scenarioName: baseName, stormId: storm, stormName: storms.get(storm) ?? storm })
+            if (run) await updateResult(run.id, { scenarioId: named?.id ?? 'base', scenarioName: named?.name ?? baseName, stormId: storm, stormName: storms.get(storm) ?? storm })
             continue
           }
-          const child = children[next++]
+          const child = named ?? children[next++]
           if (run && child) await updateResult(run.id, { scenarioId: child.id, scenarioName: child.name, inpPrint: fingerprint(sc.texts.get(child.id)!) })
         }
       }

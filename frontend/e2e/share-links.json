@@ -181,6 +181,18 @@
    "name": "bwi: example only",
    "hash": "#/map?share=1jeyJtIjp7ImUiOiJid2kifX0",
    "inp": "brandywine-ida.inp"
+  },
+  {
+   "name": "nlr: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJubHIifX0",
+   "inp": "northern-liberties-roofs.inp",
+   "run": "Existing roofs, 10-year"
+  },
+  {
+   "name": "nlr: a scenario under a library storm",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJubHIifSwiciI6IkJsdWUvZ3JlZW4gcm9vZnMsIDEwMC15ZWFyIn0",
+   "inp": "northern-liberties-roofs.inp",
+   "run": "Blue/green roofs, 100-year"
   }
  ]
 }

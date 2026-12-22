@@ -95,6 +95,7 @@ function ProjectItems({ project }: { project: ProjectInfo }) {
         ['gw', 'Valley Creek groundwater'],
         ['1d', 'Bellinge'],
         ['2d', 'Bellinge 2D flood'],
+        ['nlr', 'Northern Liberties blue/green roofs (2D)'],
         ['bgr', 'Blue-green roofs vs green roofs (2D)'],
         ['tour', 'Tools tour'],
         ['slid', 'Bioretention cell on a storage node'],

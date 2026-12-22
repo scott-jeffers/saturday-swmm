@@ -5,6 +5,15 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**New example: blue/green roofs in Northern Liberties, Philadelphia**
+- 173 acres around N American and Wildey streets, a low spot that floods in cloudbursts, with 117 buildings over 2,500 ft² under three kinds of roof: as they are, green roofs, and blue/green roofs with a storage layer. Each runs in the 2-, 10- and 100-year 24-hour storm, so nine runs to compare, with street flooding on a 27,000-cell lidar surface.
+- In the 10-year storm the storage layer cuts the most water standing in the streets by 44% (223,000 to 125,000 ft³). It nearly ends street flooding in the 2-year storm and takes off about 12% in the 100-year.
+- Real buildings, streets, ground and rainfall; every sewer is assumed, and it is a demonstration, not a design. Built by `scripts/build_northern_liberties_roofs_example.py`.
+
+**2D results follow the storm (Desktop)**
+- Fixed: with a storm from the library picked, the map kept showing the 2D flooding from the model's own rainfall. It now shows that storm's own 2D results, or none until it has run.
+- Online examples can hold a scenario's run under a library storm, not only the base model's.
+
 **MeshKit 0.4.1**
 - 2D meshing now uses HydroCouple MeshKit 0.4.1 (was 0.3.3). Region and channel spacing now refines only the cells that touch the region, not its whole bounding box, so meshes come out a little coarser away from creeks (Exton at 20 to 60 ft: 74,091 triangles, was 77,039, with the same 226 manholes on vertices). MeshKit's own notes, such as "this looks like longitude and latitude", now show with the other mesh warnings. The release also fixes quad channel corners that failed with "constraint crosses another constraint" and DEM edges that gave a "nonfinite height" error.
 - River channels now mesh with terrain sizing on. Before, a terrain tolerance above 0 failed on real lidar ("Mapped cell exceeds the terrain error tolerance") because the lidar shows the water, not the bed. Channel quads are now left out of the terrain check (the bed is cut in after meshing), so they keep their spacing. With tolerance 0, channel meshes are unchanged (Brandywine: the same 1,452 quads at the same places).
