@@ -91,6 +91,10 @@ class MeshJob:
     terrain_tolerance: float = 0.0
     #: Growth of cell size per unit distance away from break lines, fixed points and edges.
     gradation: float = 0.25
+    #: How many times larger a cell may be than its neighbor.
+    adjacent_ratio: float = 2.0
+    #: The sharpest corner a triangle may have, degrees (a goal: sharp corners in the outlines stay).
+    minimum_angle: float = 28.0
     flat_elevation: float = 0.0
     horizontal_metres_per_unit: float = 1.0
     vertical_metres_per_unit: float = 1.0
@@ -181,8 +185,8 @@ def to_request(job: MeshJob) -> dict[str, Any]:
         "minimum_target": min_size,
         # Never refuse a mesh for a sharp ditch the smallest cell can't resolve: report it instead.
         "strict_sizing": False,
-        "adjacent_ratio": 2.0,
-        "minimum_angle_degrees": 28.0,
+        "adjacent_ratio": float(job.adjacent_ratio),
+        "minimum_angle_degrees": float(job.minimum_angle),
         "smoothing_passes": int(job.smoothing_passes),
         "coarsen_passes": int(job.coarsen_passes),
         "flat_elevation": float(job.flat_elevation),
