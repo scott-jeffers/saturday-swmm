@@ -282,14 +282,12 @@ export type RoadStrip = {
   mannings_n: number
   curb: number
   cross_slope: number
-  /** Where the curb opens onto a side street: [side, first row, last row]. */
-  mouths: number[][]
   patch: { xy: number[][]; quads: number[][]; boundary: number[][] }
   outline: XY[]
   box: Box
 }
 type Patch = RoadStrip['patch']
-/** A side street's mouth, or an intersection no street runs through: the pavement inside `ring`, meshed with triangles through `seeds`, and the curbs round it. */
+/** An intersection: the pavement inside `ring`, meshed with triangles through `seeds`, and the curbs round it. */
 export type RoadCorner = {
   name: string
   ring: XY[]
@@ -724,7 +722,7 @@ export function writeBody(m: BrowserMesh, req: MeshGenerateRequest) {
     mannings_n: Number(req.mannings_n ?? 0.03),
     channels: m.channels,
     node_vertices: m.nodeVertices,
-    road_strips: m.roadStrips.map(({ name, rows, mannings_n, curb, cross_slope, mouths }) => ({ name, rows, mannings_n, curb, cross_slope, mouths })),
+    road_strips: m.roadStrips.map(({ name, rows, mannings_n, curb, cross_slope }) => ({ name, rows, mannings_n, curb, cross_slope })),
     road_corners: m.roadCorners.map(({ name, ring, curbs, rises, mannings_n }) => ({ name, ring, curbs, rises, mannings_n })),
     road_nodes: m.roadNodes,
   }

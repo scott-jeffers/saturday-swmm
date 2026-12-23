@@ -5,6 +5,14 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Scenarios in one place**
+- One Scenarios panel at the right of every page, like the EPANET viewer's. Click the scenario button at the top to open it. It lists every scenario with its flooding under the picked storm. Click one to open it.
+- New scenario asks only for a name and copies the open one. A Run button runs just the ones that need it.
+- Pick another scenario under Compare and the numbers for both show side by side, with the change on the map. Opening the one you compare with swaps the two. Switching storms now moves both to the new storm.
+- The button at the top says which scenario is open and what it is compared with. The project has its own menu beside it.
+- This replaces the long menu at the top, the Scenarios page and the Manage scenarios window. What they did (what a scenario changes, taking or keeping a parent's values, duplicate, rename, lock, make it the Base, delete) is under ⋯ beside each scenario, along with a new one-line note. The full grid is now Model setup → Scenarios and storms.
+- Fixed: in the examples with storm runs, the alternatives' storm runs said "Out of date" when they were not.
+
 **Have your AI build a model (Online)**
 - A model request form: draw the area on a map, pick 1D, 2D or both, choose Find online, My file or Skip for each layer, check the NOAA Atlas 14 design storms, and add comments. Then hand it to Claude Code, Codex or an AI chat. Saturday-SWMM doesn't run an AI and never receives the files.
 - Download starter folder packs the request, your files, a rain file for each storm, and the public data the page can fetch: terrain, land cover, soils, and streets, creeks, culverts and buildings from OpenStreetMap. Anything that didn't download is listed for the AI to look for.
@@ -22,7 +30,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 **Roads in the 2D mesh**
 - Settings → 2D meshing has a Roads section. Roads become rows of quads along the street, two cells across by default (the fewest that still give the right gutter depth, which keeps models of whole cities small; four or more can be picked for closer work), with the pavement crowned and a curb on each side, so water runs along the gutter instead of spreading over an even surface.
 - Add them from map layers (road centerlines, with the pavement edges when a layer has them, otherwise a width) or draw a centerline on the map with the new Road tool (W). Width, cells across, curb height, crown and pavement roughness can be changed for each road.
-- Where a side street meets a bigger one, the bigger street's rows of quads run straight through, crown and all. Its curb opens at the side street's mouth, small triangles fill just the mouth, and curbs join the two streets. Where no street runs through (a Y), the curbs curve around each corner and small triangles fill the pavement between them. Streets read from pavement outlines run on through the wider pavement at an intersection. Corners with no room, very wide intersections with turn lanes, cul-de-sac bulbs and tight bends stay ordinary mesh. Junctions that sit in a road connect to the nearest gutter. Works in Desktop and Online, along with river channels.
+- Where three or more streets meet, the curbs curve around each corner and the pavement inside is meshed with small triangles, so the right share of water turns into the side street. Streets read from pavement outlines run on through the wider pavement at an intersection. Corners with no room, very wide intersections with turn lanes, cul-de-sac bulbs and tight bends stay ordinary mesh. Junctions that sit in a road connect to the nearest gutter. Works in Desktop and Online, along with river channels.
 
 **The map stays as you left it**
 - Fixed: going from the map to Model setup and back rebuilt the whole map each time. That also left "Draw on the map" for river channels on the Select tool, so clicks drew nothing. On Desktop the button did not go to the map at all.
