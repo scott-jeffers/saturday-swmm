@@ -181,3 +181,34 @@ def test_removed_elements_have_ghost_shapes(tree) -> None:
     assert c.delete("/api/model/objects/link/C2").status_code == 200
     fc = c.get(f"/api/scenarios/{ga['id']}/removed-geojson").json()
     assert [f["properties"]["id"] for f in fc["features"]] == ["C2"]
+
+
+def test_record_with_the_parents_own_file_paths_is_not_a_change(tmp_path):
+    """The online examples keep ``.parent.inp`` with the parent's paths as written: reading the
+    list must leave the models alone (their results went "Out of date"), a real edit still arrives."""
+    from app.services.project_service import project_service
+    from app.services.scenario_service import scenario_service
+
+    root = tmp_path / "p"
+    child = root / "scenarios" / "a" / "m.inp"
+    child.parent.mkdir(parents=True)
+    (root / "storms").mkdir()
+    (root / "storms" / "r.dat").write_text("STA 2025 6 1 0 0 0.1\n")
+    base = INP + '\n[RAINGAGES]\nG1 VOLUME 0:05 1.0 FILE "storms/r.dat" STA IN\n'
+    own = base.replace("C1 J1 J2 100 0.013", "C1 J1 J2 100 0.02")
+    (root / "m.inp").write_text(base)
+    child.write_text(own)
+    (child.parent / ".parent.inp").write_text(base)
+    (root / "scenarios.json").write_text(
+        '{"version": 1, "scenarios": [{"id": "base", "name": "Now", "parent": null, "inp": "m.inp"},'
+        ' {"id": "s-a", "name": "A", "parent": "base", "inp": "scenarios/a/m.inp"}]}'
+    )
+    project_service.open_project(str(root))
+    assert project_service.set_active_scenario("s-a").scenario_name == "A"
+    assert [s["changes"] for s in scenario_service.list()["scenarios"]] == [0, 1]
+    assert child.read_text() == own
+
+    (root / "m.inp").write_text(base.replace("J1 10 5", "J1 11 5"))
+    scenario_service.list()
+    assert row(child, "JUNCTIONS", "J1")[1] == "11"
+    assert row(child, "CONDUITS", "C1")[4] == "0.02"

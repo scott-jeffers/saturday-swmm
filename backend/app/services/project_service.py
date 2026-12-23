@@ -526,9 +526,9 @@ class ProjectService:
         try:
             from app.services.scenario_service import scenario_service
 
-            for sc in scenario_service.list()["scenarios"]:
-                if sc["id"] == sid:
-                    return sc["name"]
+            name = scenario_service.name(sid)
+            if name:
+                return name
         except Exception:
             pass
         return "Base" if sid == "base" else sid

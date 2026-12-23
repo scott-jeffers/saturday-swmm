@@ -14,11 +14,11 @@ import { fingerprint } from '../lib/fingerprint'
 import { buildProfile, getObject, networkPayload, NotFound, simulationWindow } from './inp'
 import { OutError } from './out'
 import { parseReport, summarize } from './rpt'
-import { addGisVectorLayer, addGisWebLayer, getProject, gisPreviewPng, makeCurrent, outOf, patchGisLayer, removeGisLayer, removeResult, setCrs, setProjectFile, setStormLocally, updateResult, type ResultSet } from './store'
+import { addGisVectorLayer, addGisWebLayer, getProject, gisPreviewPng, makeCurrent, openModelLocally, outOf, patchGisLayer, removeGisLayer, removeResult, setCrs, setProjectFile, setStormLocally, updateResult, type ResultSet } from './store'
 import type { FeatureCollection } from 'geojson'
 import type { GisWebSource } from '../api/client'
 import T from './tables.json'
-import { BACKEND_PREFIXES, backendStarted, callBackend } from './py/backend'
+import { BACKEND_PREFIXES, backendStarted, callBackend, editorReady, editorRevision, editorSettled, noteModelSwitch } from './py/backend'
 import { noaaPfdsCsv, openMeteoArchive, openMeteoForecast, WebDataError } from './web'
 import { checkModel, getOptions, getSection, listSections } from './tools'
 import { readLidLayers } from '../lib/lidLayers'
@@ -184,6 +184,55 @@ export function localStorms(p: { projectFiles?: Record<string, Uint8Array>; stor
   }
 }
 
+type ScenarioRows = { active: string; scenarios: ScenRow[] }
+type StormRows = { active: string; storms: StormRow[] }
+const editorLists = new Map<string, { rev: number; json: ScenarioRows | StormRows }>()
+
+/** The editor's scenario or storm list. Asking it again takes seconds on a big model, so its
+ *  answer is kept until something changes there; which one is open is the page's to say. */
+async function editorList(path: '/api/scenarios' | '/api/storms'): Promise<{ status: number; json: unknown }> {
+  const kept = keptList(path)
+  if (kept) return ok(kept)
+  const r = await callBackend('GET', path, '', null)
+  if (r.status >= 400) return r
+  editorLists.set(path, { rev: editorRevision(), json: r.json as ScenarioRows | StormRows })
+  return ok(keptList(path) ?? r.json)
+}
+
+/** The editor's last answer, if nothing has changed there since. */
+function keptList(path: '/api/scenarios' | '/api/storms'): ScenarioRows | StormRows | null {
+  const kept = editorLists.get(path)
+  if (!kept || kept.rev !== editorRevision()) return null
+  const p = getProject()
+  const json = structuredClone(kept.json)
+  json.active = (path === '/api/scenarios' ? p?.scenario?.id : p?.storm?.id) ?? (path === '/api/scenarios' ? 'base' : 'model')
+  return json
+}
+
+/**
+ * Open another scenario or storm in the page, at once: the project's files are all here, and
+ * its results too. The editor (Python, and the whole model copied into it) isn't started or
+ * waited for; if it runs, it follows on its next call. False: only the editor can answer.
+ */
+async function switchInPage(what: 'scenario' | 'storm', id: string): Promise<boolean> {
+  await editorSettled()
+  const p = getProject()
+  if (!p) return false
+  if (what === 'storm') {
+    const st = localStorms()?.storms.find((x) => x.id === id) ?? (id === 'model' ? MODEL_STORM : null)
+    if (!st) return false
+    await setStormLocally({ id: st.id, name: String(st.name) })
+  } else {
+    const sc = localScenarios()?.scenarios.find((x) => x.id === id)
+    if (!sc) return false
+    const from = p.inpText
+    if (!(await openModelLocally(id === 'base' ? p.inpName : sc.inp, { id, name: sc.name }))) return false
+    noteModelSwitch(from, p.inpText)
+  }
+  await showResultsFor(p.scenario?.id ?? 'base', p.storm?.id ?? localStorms()?.active ?? 'model')
+  return true
+}
+
 /** The project's scenarios and storms: from the editor once a project has any, else Base and the model's own rain. */
 async function scenariosAndStorms(): Promise<{ scenarios: ScenRow[]; activeScenario: string; storms: StormRow[]; activeStorm: string }> {
   const p = getProject()!
@@ -192,17 +241,18 @@ async function scenariosAndStorms(): Promise<{ scenarios: ScenRow[]; activeScena
   let activeScenario = 'base'
   let storms: StormRow[] = [{ id: 'model', name: 'Model rainfall', kind: 'model' }]
   let activeStorm = 'model'
-  // The editor's lists once it runs; if it can't (still loading, or failed to load), what the project's files say.
-  const ask = async (path: string) => {
+  // What the project's files say: they are brought up to date after every change in the editor,
+  // and reading them never waits for it. The editor is asked only when they can't be read.
+  const ask = async (path: '/api/scenarios' | '/api/storms') => {
     try {
-      const r = await callBackend('GET', path, '', null)
+      const r = await editorList(path)
       return r.status < 400 ? r.json : null
     } catch {
       return null
     }
   }
   const local = localScenarios()
-  const fromEditor = backendStarted() || (files.includes('scenarios.json') && !local) ? ((await ask('/api/scenarios')) as { active: string; scenarios: ScenRow[] } | null) : null
+  const fromEditor = files.includes('scenarios.json') && !local ? ((await ask('/api/scenarios')) as { active: string; scenarios: ScenRow[] } | null) : null
   if (fromEditor) {
     scenarios = fromEditor.scenarios
     activeScenario = fromEditor.active
@@ -210,11 +260,11 @@ async function scenariosAndStorms(): Promise<{ scenarios: ScenRow[]; activeScena
     scenarios = local.scenarios
     activeScenario = local.active
   }
-  const localSt = backendStarted() ? null : localStorms()
+  const localSt = localStorms()
   if (localSt) {
     storms = localSt.storms
     activeStorm = localSt.active
-  } else if (backendStarted() || files.some((k) => k.startsWith('storms/'))) {
+  } else if (files.some((k) => k.startsWith('storms/'))) {
     const j = (await ask('/api/storms')) as { active: string; storms: StormRow[] } | null
     if (j) {
       storms = j.storms
@@ -277,6 +327,8 @@ const batch: { running: boolean; items: BatchItem[]; cancelled: boolean } = { ru
 let computerCells: ComputerCell[] | null = null
 /** …or on NEER (computerCells then holds NEER's cells). */
 let cellsWhere: 'computer' | 'neer' = 'computer'
+/** The batch opens its scenarios in this page one by one (the Runner gets the files instead). */
+const cellsAreHere = () => !computerCells || cellsWhere === 'neer'
 const batchStatus = () => ({
   running: batch.running,
   where: computerCells ? cellsWhere : 'browser',
@@ -747,19 +799,19 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
           // A model with no scenarios yet doesn't need the editor started to say so.
           if (!backendStarted() && !p.projectFiles?.['scenarios.json'])
             return ok(withResults({ active: 'base', scenarios: [{ id: 'base', name: 'Base', parent: null, inp: p.inpName, created: '', description: '', locked: false, exists: true, has_results: false, children: [], changes: 0, flags: 0, behind: 0, results_stale: false }] }))
-          const local = method === 'GET' && !backendStarted() ? localScenarios() : null
+          const local = method === 'GET' && !editorReady() ? localScenarios() : null
           if (local) return ok(withResults(local))
-          const r = await callBackend(method, path, url.search.replace(/^\?/, ''), body)
+          const r = method === 'GET' ? await editorList(path) : await callBackend(method, path, url.search.replace(/^\?/, ''), body)
           if (r.status < 400) r.json = withResults(r.json as Parameters<typeof withResults>[0])
           return r
         }
         // Lists the editor answers once it has started; before that, what an untouched project holds.
         case '/api/storms': {
-          const local = method === 'GET' && !backendStarted() ? localStorms() : null
+          const local = method === 'GET' ? localStorms() : null
           if (local) return ok(local)
           if (!backendStarted() && !Object.keys(p.projectFiles ?? {}).some((k) => k.startsWith('storms/')))
             return ok({ active: 'model', storms: [MODEL_STORM] })
-          return await callBackend(method, path, url.search.replace(/^\?/, ''), body)
+          return method === 'GET' ? await editorList(path) : await callBackend(method, path, url.search.replace(/^\?/, ''), body)
         }
         case '/api/snapshots':
           if (!backendStarted() && !Object.keys(p.projectFiles ?? {}).some((k) => k.startsWith('snapshots/'))) return ok({ snapshots: [] })
@@ -1016,17 +1068,15 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
       }
     }
     // Switching scenario or storm shows that pair's newest results (as each has its own on the desktop).
-    // A locked project holds finished runs only: switching storm shows that storm's run,
-    // with no editor to start (it would load Python and the whole model to change nothing).
-    if (p && method === 'PUT' && path === '/api/storms/active' && p.locked && !backendStarted()) {
-      const id = String((body as { id?: unknown } | null)?.id ?? '')
-      const st = localStorms()?.storms.find((x) => x.id === id) ?? (id === 'model' ? MODEL_STORM : null)
-      if (!st) return err(404, `Storm not found: ${id}`)
-      await setStormLocally({ id: st.id, name: String(st.name) })
-      await showResultsFor(p.scenario?.id ?? 'base', st.id)
-      return ok(projectInfo())
-    }
     if (p && method === 'PUT' && (path === '/api/scenarios/active' || path === '/api/storms/active')) {
+      // Runs in this page open each scenario in turn: switching under them would run the wrong one.
+      if (batch.running && cellsAreHere()) return err(409, 'Wait for the runs to finish, or stop them, before switching.')
+      const what = path === '/api/storms/active' ? 'storm' : 'scenario'
+      const id = String((body as { id?: unknown } | null)?.id ?? '')
+      if (await switchInPage(what, id)) {
+        if (what === 'storm') return ok(projectInfo())
+        return ok(withResults((keptList('/api/scenarios') as ScenarioRows | null) ?? localScenarios()!))
+      }
       const r = await callBackend(method, path, url.search.replace(/^\?/, ''), body)
       if (r.status < 400) {
         const q2 = getProject()

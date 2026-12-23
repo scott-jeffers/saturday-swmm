@@ -589,6 +589,27 @@ export async function setFromBackend(u: {
   notify()
 }
 
+/** Open another model of this project (the base, or a scenario) from the files kept here,
+ *  without the editor. The model that was open is put back in the folder first. False when
+ *  the project doesn't hold that model's text. */
+export async function openModelLocally(activeInp: string, scenario: { id: string; name: string }): Promise<boolean> {
+  if (!project) return false
+  const was = project.activeInp ?? project.inpName
+  if (was !== activeInp) {
+    const kept = project.projectFiles?.[activeInp]
+    const text = activeInp === project.inpName ? baseInpText(project) : kept ? new TextDecoder().decode(kept) : null
+    if (text === null) return false
+    project.projectFiles = { ...(project.projectFiles ?? {}), [was]: new TextEncoder().encode(project.inpText) }
+    project.model = parseInp(text)
+    project.inpText = text
+    project.activeInp = activeInp
+  }
+  project.scenario = scenario
+  await save()
+  notify()
+  return true
+}
+
 /** The base model's text, wherever it is kept: the open model when Base is open, else its
  *  copy in the project folder. Projects saved before that copy was kept may have lost it;
  *  then it comes back from a child scenario's record of its parent (as at the last fork or

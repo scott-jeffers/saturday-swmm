@@ -18,10 +18,25 @@ let seq = 0
 const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
 const progress = new Set<(text: string | null) => void>()
 let synced: { name: string; text: string; rain: string } | null = null
+/** The scenario and storm the editor has open. Switching happens in the page, at once; the
+ *  editor follows on its next call (see align). */
+let opened: { scenario: string; storm: string } | null = null
+/** Changes being made in the editor now, and a count that moves with every change. */
+let changing = 0
+let changes = 0
+/** Moves whenever the project's scenarios or storms may have changed in the editor. */
+export const editorRevision = () => changes
+/** Resolves when the changes being made in the editor are back in the page. */
+export const editorSettled = (): Promise<unknown> => (changing ? queue : Promise.resolve())
+/** The page opened another model of the same project, whose files the editor already has. */
+export function noteModelSwitch(from: string, to: string) {
+  if (synced?.text === from) synced = { ...synced, text: to }
+}
 
 /** The project's other files changed outside the editor: write them again on the next call. */
 export function forgetSync() {
   synced = null
+  changes++
 }
 const ROOT = '/project'
 const rel = (abs: string) => (abs.startsWith(`${ROOT}/`) ? abs.slice(ROOT.length + 1) : abs)
@@ -70,6 +85,8 @@ export function bootBackend(): Promise<void> {
 }
 
 export const backendStarted = () => ready !== null
+/** Loaded, with the project open in it: it can answer without a wait for Python. */
+export const editorReady = () => opened !== null && ready !== null
 
 /** Put the viewer's model and rain files into the worker if they changed. */
 async function sync(): Promise<void> {
@@ -83,6 +100,7 @@ async function sync(): Promise<void> {
   // The whole folder as saved in this browser (scenarios, restore points, storms…), then
   // the open model on top: the base .inp, or the scenario's when one is open.
   const active = p.activeInp ?? p.inpName
+  const text = p.inpText
   // Site data and DEM rasters stay out: the editor never reads them and they can be tens of MB.
   const kept = fresh ? Object.entries(p.projectFiles ?? {}).filter(([path]) => !isSiteFile(path)).map(([path, data]) => ({ path: `${ROOT}/${path}`, data })) : []
   // A scenario open in a project that lost its base copy (saved before it was kept): put
@@ -91,15 +109,32 @@ async function sync(): Promise<void> {
   const files = [
     ...kept,
     ...(base !== null ? [{ path: `${ROOT}/${p.inpName}`, text: base }] : []),
-    { path: `${ROOT}/${active}`, text: p.inpText },
+    { path: `${ROOT}/${active}`, text },
     ...(p.rainFiles ?? []).map((f) => ({ path: `${ROOT}/${f.name}`, text: f.text })),
   ]
   await send({ op: 'write', files, clear: fresh })
   if (fresh) {
     const r = await send<Res>({ op: 'call', method: 'POST', path: '/api/projects/open', query: '', body: JSON.stringify({ path: '/project' }) })
     if (r.status >= 400) throw new Error(`Couldn’t open the model in the editor: ${r.body.slice(0, 200)}`)
+    const info = JSON.parse(r.body) as { scenario_id?: string; storm_id?: string }
+    opened = { scenario: info.scenario_id ?? 'base', storm: info.storm_id ?? 'model' }
+    changes++
   }
-  synced = { name: p.inpName, text: p.inpText, rain }
+  synced = { name: p.inpName, text, rain }
+}
+
+/** Have the editor open the scenario and storm that the page shows. */
+async function align(): Promise<void> {
+  const p = getProject()
+  if (!p || !opened) return
+  const want = { scenario: p.scenario?.id ?? 'base', storm: p.storm?.id ?? 'model' }
+  for (const k of ['scenario', 'storm'] as const) {
+    if (opened[k] === want[k]) continue
+    const r = await send<Res>({ op: 'call', method: 'PUT', path: `/api/${k}s/active`, query: '', body: JSON.stringify({ id: want[k] }) })
+    // An edit must never land in another scenario; a storm that's gone only means the model's own rain.
+    if (r.status >= 400 && k === 'scenario') throw new Error(`Couldn’t open this ${k} in the editor: ${r.body.slice(0, 200)}`)
+    opened[k] = want[k]
+  }
 }
 
 /** Read the project back into the store after a change: which model is open (base or a
@@ -130,6 +165,7 @@ async function pull(): Promise<void> {
     if (t !== null) rainFiles.push({ name: rel(f), text: t })
   }
   synced = { name: p.inpName, text, rain: JSON.stringify(rainFiles) }
+  opened = { scenario: info.scenario_id ?? 'base', storm: info.storm_id ?? 'model' }
   await setFromBackend({
     inpText: text,
     activeInp: rel(activeAbs),
@@ -148,11 +184,16 @@ let queue: Promise<unknown> = Promise.resolve()
 /** Send one API request to the Python backend; calls run one at a time. */
 export function callBackend(method: string, path: string, query: string, body: unknown): Promise<{ status: number; json: unknown }> {
   if (localStorage.getItem('saturday-swmm.debug') === '1') console.debug('[py]', method, path)
+  const edits = method !== 'GET'
   const run = async () => {
     await bootBackend()
     await sync()
+    await align()
     const r = await send<Res>({ op: 'call', method, path, query, body: body === null || body === undefined ? null : JSON.stringify(body) })
-    if (method !== 'GET') await pull()
+    if (edits) {
+      await pull()
+      changes++
+    }
     let json: unknown = r.body
     if (r.ctype.includes('json')) {
       try {
@@ -163,7 +204,8 @@ export function callBackend(method: string, path: string, query: string, body: u
     }
     return { status: r.status, json }
   }
-  const next = queue.then(run, run)
+  if (edits) changing++
+  const next = queue.then(run, run).finally(() => edits && changing--)
   queue = next.catch(() => undefined)
   return next
 }
@@ -182,8 +224,10 @@ export function pushFiles(files: { path: string; data: Uint8Array }[], inpText?:
     if (inpText !== undefined) out.push({ path: `${ROOT}/${p.activeInp ?? p.inpName}`, text: inpText })
     await send({ op: 'write', files: out, clear: false })
     if (inpText !== undefined) synced = { ...synced, text: inpText }
+    changes++
   }
-  const next = queue.then(run, run)
+  changing++
+  const next = queue.then(run, run).finally(() => changing--)
   queue = next.catch(() => undefined)
   return next
 }
