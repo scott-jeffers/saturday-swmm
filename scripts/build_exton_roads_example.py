@@ -1,7 +1,8 @@
 """Run and package the Exton roads and creek example.
 
-    python scripts/build_exton_roads_example.py            # run the three scenarios and package them
+    python scripts/build_exton_roads_example.py            # run the four scenarios and package them
     python scripts/build_exton_roads_example.py --package  # package the runs that are there for the online viewer
+    python scripts/build_exton_roads_example.py --only quad-corners   # just that scenario
 
 The models in examples/Exton_Roads_Creek are kept as built. They start from the Downtown Exton
 2D example, with the streets meshed by the app's Roads option, Valley Creek and Lionville Run as
@@ -9,7 +10,7 @@ river channels, and the 10-year storm. The street edges come from West Whiteland
 impervious surface mapping, which is not in this repository, so the meshes can't be rebuilt from
 here. ATTRIBUTION.md says how each one was made.
 
-The three runs go side by side, one thread each, and take one to two hours.
+The runs go side by side, one thread each, and take one to two hours.
 Needs OpenSWMM 6 for the 2D surface.
 """
 
@@ -30,7 +31,10 @@ NAME = "Exton_Roads_Creek"
 EX = ROOT / "examples" / NAME
 VIEWER = ROOT / "frontend" / "public" / "examples" / "exton-roads"
 #: scenario id, its folder under scenarios/, the viewer's file suffix
-SCENARIOS = [("base", None, ""), ("s-street-rain", "street-rain", "-street-rain"), ("s-curbed-corners", "curbed-corners", "-curbed-corners")]
+SCENARIOS = [("base", None, ""), ("s-street-rain", "street-rain", "-street-rain"), ("s-curbed-corners", "curbed-corners", "-curbed-corners"),
+             ("s-quad-corners", "quad-corners", "-quad-corners")]
+if "--only" in sys.argv:
+    SCENARIOS = [s for s in SCENARIOS if s[1] == sys.argv[sys.argv.index("--only") + 1]]
 
 
 def model(folder: str | None) -> Path:
@@ -42,7 +46,7 @@ def run(inp: Path) -> str:
 
     t0 = time.time()
     text = inp.read_text(encoding="utf-8")
-    one = inp.with_name(f"{NAME}.one-thread.inp")  # three runs share the machine better with a thread each
+    one = inp.with_name(f"{NAME}.one-thread.inp")  # the runs share the machine better with a thread each
     one.write_text("\n".join("THREADS  1" if x.startswith("THREADS") else x for x in text.splitlines()) + "\n", encoding="utf-8")
     try:
         with Solver(str(one), str(inp.with_suffix(".rpt")), str(inp.with_suffix(".out"))) as s:
