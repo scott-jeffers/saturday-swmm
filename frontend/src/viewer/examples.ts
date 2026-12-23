@@ -27,6 +27,8 @@ export const EXAMPLES = {
     'exton-roads/exton-roads-street-rain.out',
     'exton-roads/exton-roads-curbed-corners.rpt',
     'exton-roads/exton-roads-curbed-corners.out',
+    'exton-roads/exton-roads-quad-corners.rpt',
+    'exton-roads/exton-roads-quad-corners.out',
     'exton-roads/exton-roads.rpt',
     'exton-roads/exton-roads.out',
     'exton-roads/exton-roads.ss2d.gz',
@@ -265,11 +267,12 @@ export const EXAMPLE_VIEW: Partial<Record<keyof typeof EXAMPLES, ShareMapState>>
 /**
  * Examples with two or more runs (a design and its alternatives), opened named and ready to compare.
  * `other` is the run compared against; `more` are further alternatives, in the order of their scenarios.
+ * `opensOn`: the scenario it opens on from the start page. Share links open as they always have: on the base, or the run they name.
  * `twod`: each alternative has its own 2D results, <stem><other>.ss2d.gz.
  * A run with a `storm` is a scenario of the model (`scenario`, or the base) under that storm (from the example's storms/).
  */
 type PairRun = { other: string; otherLabel: string; storm?: string; scenario?: string }
-export const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: string; label: string; other: string; otherLabel: string; otherStorm?: string; otherScenario?: string; more?: PairRun[]; storms?: boolean; lid: boolean; twod?: boolean }>> = {
+export const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: string; label: string; other: string; otherLabel: string; otherStorm?: string; otherScenario?: string; more?: PairRun[]; opensOn?: string; storms?: boolean; lid: boolean; twod?: boolean }>> = {
   lid: { dir: 'lid-sample', stem: 'lid-sample', label: 'With LID', other: '-nolid', otherLabel: 'No LID (fully impervious)', lid: true },
   drexel: { dir: 'drexel', stem: 'drexel', label: 'With LID', other: '-nolid', otherLabel: 'No LID (campus today)', lid: true },
   phl: { dir: 'philly-sanitary', stem: 'philly-sanitary', label: 'Existing system', other: '-rehab', otherLabel: 'Bustleton I/I reduction', lid: false },
@@ -278,7 +281,8 @@ export const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: s
   ext2d: { dir: 'exton-2d', stem: 'exton-2d', label: 'Existing creek', other: '-wider', otherLabel: 'Wider creek', storms: true, lid: false, twod: true },
   exr: {
     dir: 'exton-roads', stem: 'exton-roads', label: 'Rain to the sewers', other: '-curbed-corners', otherLabel: 'Rain on the streets, curbed corners', otherScenario: 's-curbed-corners',
-    more: [{ other: '-street-rain', otherLabel: 'Rain on the streets, open corners', scenario: 's-street-rain' }],
+    more: [{ other: '-street-rain', otherLabel: 'Rain on the streets, open corners', scenario: 's-street-rain' }, { other: '-quad-corners', otherLabel: 'Rain on the streets, quad corners', scenario: 's-quad-corners' }],
+    opensOn: 's-quad-corners',
     storms: true,
     lid: false,
     twod: true,
