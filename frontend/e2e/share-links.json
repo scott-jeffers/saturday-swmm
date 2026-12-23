@@ -193,6 +193,18 @@
    "hash": "#/map?share=1jeyJtIjp7ImUiOiJubHIifSwiciI6IkJsdWUvZ3JlZW4gcm9vZnMsIDEwMC15ZWFyIn0",
    "inp": "northern-liberties-roofs.inp",
    "run": "Blue/green roofs, 100-year"
+  },
+  {
+   "name": "exr: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJleHIifX0",
+   "inp": "exton-roads.inp",
+   "run": "Rain to the sewers"
+  },
+  {
+   "name": "exr: the curbed corners scenario",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJleHIifSwiciI6IlJhaW4gb24gdGhlIHN0cmVldHMsIGN1cmJlZCBjb3JuZXJzIn0",
+   "inp": "exton-roads.inp",
+   "run": "Rain on the streets, curbed corners"
   }
  ]
 }

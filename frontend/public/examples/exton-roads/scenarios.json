@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "id": "base",
+      "name": "Rain to the sewers",
+      "parent": null,
+      "inp": "exton-roads.inp",
+      "created": "2026-12-23T00:00:00+00:00",
+      "description": "The streets are meshed curb to curb, with an open gap where they meet. All rain goes to the storm sewers through the subcatchments, so the streets stay nearly dry."
+    },
+    {
+      "id": "s-street-rain",
+      "name": "Rain on the streets, open corners",
+      "parent": "base",
+      "inp": "scenarios/street-rain/exton-roads.inp",
+      "created": "2026-12-23T00:00:00+00:00",
+      "description": "The same mesh. Rain on the pavement lands on the street and runs along the gutters. That pavement comes out of the subcatchments, so it is not counted twice."
+    },
+    {
+      "id": "s-curbed-corners",
+      "name": "Rain on the streets, curbed corners",
+      "parent": "base",
+      "inp": "scenarios/curbed-corners/exton-roads.inp",
+      "created": "2026-12-23T00:00:00+00:00",
+      "description": "The same rain on a new street mesh: streets run on to where they meet, and the curbs curve around 18 corners."
+    }
+  ]
+}

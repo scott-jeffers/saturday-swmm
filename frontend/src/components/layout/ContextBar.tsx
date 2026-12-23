@@ -88,6 +88,7 @@ function ProjectItems({ project }: { project: ProjectInfo }) {
         ['phl', 'Northeast Philadelphia sewers'],
         ['ext', 'Downtown Exton stormwater'],
         ['ext2d', 'Downtown Exton 2D flood'],
+        ['exr', 'Exton streets and creeks (2D)'],
         ['vc', 'Valley Creek 1D-2D flood'],
         ['vcs', 'Valley Creek tanker spill (2D tracer)'],
         ['nfk', 'Norfolk coastal flooding'],

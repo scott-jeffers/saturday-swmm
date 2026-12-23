@@ -12,6 +12,7 @@ describe('example scenarios', () => {
     ['Philadelphia_Sanitary', 'philly-sanitary'],
     ['Exton_Stormwater', 'exton'],
     ['Exton_2D', 'exton-2d'],
+    ['Exton_Roads_Creek', 'exton-roads'],
     ['Storage_LID', 'storage-lid'],
     ['Tools_Tour', 'tools-tour'],
   ]) {
