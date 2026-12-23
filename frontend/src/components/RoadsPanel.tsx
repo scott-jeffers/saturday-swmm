@@ -102,7 +102,7 @@ export function RoadsPanel({ crs, lengthUnit: u, mPerUnit, layers }: { crs: stri
       </legend>
       <p className="text-[10px]">
         Rows of cells that follow the pavement and split at the crown, with a raised strip behind each curb, so gutters carry water at the right depth.
-        The curb carries on round the corners where streets meet. Tight bends stay ordinary mesh.
+        Where streets meet, the bigger one runs straight through and the side street's cells run into it. Tight bends stay ordinary mesh.
       </p>
       <div className="grid grid-cols-2 gap-2">
         <label className="block">

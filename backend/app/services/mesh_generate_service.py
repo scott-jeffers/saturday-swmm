@@ -1137,8 +1137,8 @@ class MeshGenerateService:
             channel_count=len(chans),
             channel_cells=applied.channel_cells,
             deepest_cut=applied.deepest_cut,
-            road_strips=len(laid.strips),
-            road_corners=len(laid.corners),
+            road_strips=sum(not s.joins for s in laid.strips),
+            road_corners=len(laid.corners) + sum(s.joins for s in laid.strips),
             road_cells=paved.road_cells,
             road_length=sum(s.length for s in laid.strips),
         )

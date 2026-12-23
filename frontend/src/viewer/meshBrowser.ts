@@ -282,12 +282,16 @@ export type RoadStrip = {
   mannings_n: number
   curb: number
   cross_slope: number
+  /** Where the curb opens onto a side street: [side, first row, last row]. */
+  mouths: number[][]
+  /** The end of a side street, from the through street's gutter to its own strip. */
+  joins: boolean
   patch: { xy: number[][]; quads: number[][]; boundary: number[][] }
   outline: XY[]
   box: Box
 }
 type Patch = RoadStrip['patch']
-/** An intersection: the pavement inside `ring`, meshed with triangles through `seeds`, and the curbs round it. */
+/** A side street's mouth, or an intersection no street runs through: the pavement inside `ring`, meshed with triangles through `seeds`, and the curbs round it. */
 export type RoadCorner = {
   name: string
   ring: XY[]
@@ -698,8 +702,8 @@ export function previewPayload(m: BrowserMesh, req: MeshGenerateRequest): MeshPr
       quads: m.quads.length,
       channels: m.channels.length,
       channel_cells: channelCells,
-      road_strips: m.roadStrips.length,
-      road_corners: m.roadCorners.length,
+      road_strips: m.roadStrips.filter((s) => !s.joins).length,
+      road_corners: m.roadCorners.length + m.roadStrips.filter((s) => s.joins).length,
       road_cells: roadCells,
       road_length: Math.round(m.roadStrips.reduce((s, q) => s + lineLength(q.rows.map((w) => [(w[0]![0]! + w[w.length - 1]![0]!) / 2, (w[0]![1]! + w[w.length - 1]![1]!) / 2] as XY)), 0)),
     },
@@ -723,7 +727,7 @@ export function writeBody(m: BrowserMesh, req: MeshGenerateRequest) {
     mannings_n: Number(req.mannings_n ?? 0.03),
     channels: m.channels,
     node_vertices: m.nodeVertices,
-    road_strips: m.roadStrips.map(({ name, rows, mannings_n, curb, cross_slope }) => ({ name, rows, mannings_n, curb, cross_slope })),
+    road_strips: m.roadStrips.map(({ name, rows, mannings_n, curb, cross_slope, mouths, joins }) => ({ name, rows, mannings_n, curb, cross_slope, mouths, joins })),
     road_corners: m.roadCorners.map(({ name, ring, curbs, rises, mannings_n }) => ({ name, ring, curbs, rises, mannings_n })),
     road_nodes: m.roadNodes,
   }
