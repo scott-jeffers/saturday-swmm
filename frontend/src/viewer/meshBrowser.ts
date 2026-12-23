@@ -552,7 +552,8 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
       cells: patches.length ? 'automaticMixed' : 'triangles',
       minimumTarget: minSize,
       strictSizing: false,
-      adjacentRatio: 2,
+      // The strips behind curbs are 4 ft wide: at 2 they ring every street with small triangles (as BESIDE_CURBS on the desktop).
+      adjacentRatio: roads.length ? 4 : 2,
       minimumAngleDegrees: 28,
       smoothingPasses: 2,
       coarsenPasses: 2,

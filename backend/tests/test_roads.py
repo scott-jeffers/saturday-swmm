@@ -159,6 +159,18 @@ def test_mesh_has_crown_curbs_and_pavement_n():
     assert z(420) == pytest.approx(n + 0.5) and z(380) == pytest.approx(s + 0.5)
 
 
+def test_curbs_do_not_ring_the_street_with_small_triangles(monkeypatch):
+    """The 4 ft strips behind the curbs don't hold their neighbors to twice their size."""
+    from app.services import mesh_generate_service as mg
+
+    road = {**MAIN, "across": 2, "grade": 0.02}
+    now = _build([road])
+    monkeypatch.setattr(mg, "BESIDE_CURBS", 2.0)
+    held = _build([road])
+    assert len(now.quads) == len(held.quads)
+    assert len(now.triangles) < 0.9 * len(held.triangles)
+
+
 def test_zero_cross_slope_keeps_the_dem():
     mesh = _build([{**MAIN, "cross_slope": 0, "curb_height": 0}], _plane(sx=0.01, sy=0.01))
     for x, y, z in mesh.vertices:

@@ -732,6 +732,11 @@ def road_grade(road: rd.Road, raster: Optional[mk.Raster], step: float) -> float
     return float(np.percentile(rise[ok] / run[ok], 75)) if ok.any() else 0.0
 
 
+#: How many times larger a cell may be than its neighbor in a mesh with roads. The strip behind a
+#: curb is 4 ft wide: held to MeshKit's usual 2, it rings every street with small triangles.
+BESIDE_CURBS = 4.0
+
+
 def longest_cell(strips: Sequence[rd.Strip]) -> float:
     """A little over the longest edge of the roads' cells: MeshKit refuses a patch whose cells
     are larger than the size asked for where they sit."""
@@ -1051,6 +1056,7 @@ class MeshGenerateService:
             raster=level_channels(raster, chans) if raster is not None and chans else raster,
             terrain_tolerance=float(tol) if raster is not None else 0.0,
             gradation=gradation,
+            adjacent_ratio=BESIDE_CURBS if laid.strips else 2.0,
             flat_elevation=float(constant_z or 0.0),
             horizontal_metres_per_unit=METRES_PER_UNIT.get(horizontal_unit, 1.0),
             vertical_metres_per_unit=v_m,
