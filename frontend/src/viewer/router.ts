@@ -14,7 +14,7 @@ import { fingerprint } from '../lib/fingerprint'
 import { buildProfile, getObject, networkPayload, NotFound, simulationWindow } from './inp'
 import { OutError } from './out'
 import { parseReport, summarize } from './rpt'
-import { addGisVectorLayer, addGisWebLayer, getProject, gisPreviewPng, makeCurrent, openModelLocally, outOf, patchGisLayer, removeGisLayer, removeResult, setCrs, setProjectFile, setStormLocally, updateResult, type ResultSet } from './store'
+import { addGisVectorLayer, addGisWebLayer, getProject, gisPreviewPng, makeCurrent, openModelLocally, outOf, patchGisLayer, removeGisLayer, removeResult, setCrs, setProjectFile, setStormLocally, shownResult, showNoResults, updateResult, type ResultSet, type ViewerProject } from './store'
 import type { FeatureCollection } from 'geojson'
 import type { GisWebSource } from '../api/client'
 import T from './tables.json'
@@ -76,10 +76,10 @@ async function searchCrs(q: string, limit: number) {
 }
 
 // ------------------------------------------------------------- results
-const current = (): ResultSet | undefined => getProject()?.results[0]
+const current = (): ResultSet | undefined => shownResult()
 function resultSet(id: string): ResultSet {
   const p = getProject()
-  const r = id === 'current' ? p?.results[0] : p?.results.find((x) => x.id === id)
+  const r = id === 'current' ? shownResult(p) : p?.results.find((x) => x.id === id)
   if (!r) throw new NotFound(`Run not found: ${id}`)
   return r
 }
@@ -107,7 +107,7 @@ function projectInfo() {
     flow_units: o.FLOW_UNITS ?? null, infiltration: o.INFILTRATION ?? null,
     files: [p.inpName, ...(r?.rptName ? [r.rptName] : []), ...(r?.outName ? [r.outName] : []), ...(p.rainFiles ?? []).map((f) => f.name)],
     out_path: r?.outName ?? null, rpt_path: r?.rptName ?? null, has_out: Boolean(r?.outBuf), has_rpt: Boolean(r?.rptText),
-    has_2d_mesh: Boolean(p.twod?.pkg), has_2d_results: Boolean(p.twod?.pkg), twod_path: p.twod?.name ?? null,
+    has_2d_mesh: Boolean(p.twod?.pkg), has_2d_results: Boolean(p.twod?.pkg) && !p.nothingShown, twod_path: p.twod?.name ?? null,
     crs: p.crs ?? DEFAULT_CRS, crs_proj4: p.proj4, crs_confirmed: Boolean(p.crs),
     // The browser runs EPA SWMM 5.2; results loaded from elsewhere name their own engine.
     simulation_engine: r?.rptText ? engineOf(r.rptText.slice(0, 400)) : 'pyswmm', has_flow_accum_results: false,
@@ -314,11 +314,31 @@ function withResults(j: { active: string; scenarios: (ScenRow & { has_results?: 
   return j
 }
 
-/** After switching scenario or storm, show that pair's newest results, if there are any. */
+/** After switching scenario or storm, show that pair's newest results. If it hasn't run, show
+ *  results loaded from files for it, else none: another run's would say nothing about it. */
 async function showResultsFor(scenario: string, storm: string) {
-  const p = getProject()
-  const r = p?.results.find((x) => !x.imported && scenOf(x) === scenario && stormOf(x) === storm && x.outBuf)
-  if (r && p && p.results[0] !== r) await makeCurrent(r.id)
+  const mine = getProject()?.results.filter((x) => scenOf(x) === scenario && stormOf(x) === storm) ?? []
+  const r = mine.find((x) => !x.imported && x.outBuf) ?? mine.find((x) => x.imported)
+  if (r) await makeCurrent(r.id)
+  else await showNoResults()
+}
+
+/** Ask the editor; when that opened another scenario or storm (one made, copied or deleted), show its results. */
+async function callEditor(...ask: Parameters<typeof callBackend>) {
+  const open = () => `${getProject()?.scenario?.id ?? 'base'}|${getProject()?.storm?.id ?? 'model'}`
+  const was = open()
+  const r = await callBackend(...ask)
+  if (ask[0] !== 'GET' && open() !== was) await showResultsFor(...(open().split('|') as [string, string]))
+  return r
+}
+
+/** The 2D package to draw: the results shown, or with none, only a mesh of the open scenario. */
+function held2d(p: ViewerProject): { name: string; pkg: TwoDPackage; ran: boolean } | null {
+  const own = current()?.twod
+  if (own?.pkg) return { name: own.name, pkg: own.pkg, ran: true }
+  const mesh = p.nothingShown ? p.results.find((x) => scenOf(x) === (p.scenario?.id ?? 'base') && x.twod?.pkg)?.twod : null
+  const t = mesh ?? p.twod
+  return t?.pkg ? { name: t.name, pkg: t.pkg, ran: !p.nothingShown } : null
 }
 
 type BatchItem = { scenario: string; storm: string; state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'; progress: number; note: string | null }
@@ -801,7 +821,7 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
             return ok(withResults({ active: 'base', scenarios: [{ id: 'base', name: 'Base', parent: null, inp: p.inpName, created: '', description: '', locked: false, exists: true, has_results: false, children: [], changes: 0, flags: 0, behind: 0, results_stale: false }] }))
           const local = method === 'GET' && !editorReady() ? localScenarios() : null
           if (local) return ok(withResults(local))
-          const r = method === 'GET' ? await editorList(path) : await callBackend(method, path, url.search.replace(/^\?/, ''), body)
+          const r = method === 'GET' ? await editorList(path) : await callEditor(method, path, url.search.replace(/^\?/, ''), body)
           if (r.status < 400) r.json = withResults(r.json as Parameters<typeof withResults>[0])
           return r
         }
@@ -811,7 +831,7 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
           if (local) return ok(local)
           if (!backendStarted() && !Object.keys(p.projectFiles ?? {}).some((k) => k.startsWith('storms/')))
             return ok({ active: 'model', storms: [MODEL_STORM] })
-          return method === 'GET' ? await editorList(path) : await callBackend(method, path, url.search.replace(/^\?/, ''), body)
+          return method === 'GET' ? await editorList(path) : await callEditor(method, path, url.search.replace(/^\?/, ''), body)
         }
         case '/api/snapshots':
           if (!backendStarted() && !Object.keys(p.projectFiles ?? {}).some((k) => k.startsWith('snapshots/'))) return ok({ snapshots: [] })
@@ -820,8 +840,8 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
           // Git runs on the desktop; the panel is shown greyed out (as a project not yet tracked).
           return ok({ available: true, repo: false, branch: null, commits: [] })
         case '/api/2d/info': {
-          const held = current()?.twod?.pkg ? current()!.twod! : p.twod
-          if (held?.pkg) return ok(held.pkg.info(held.name))
+          const held = held2d(p)
+          if (held) return ok(held.ran ? held.pkg.info(held.name) : { ...held.pkg.info(held.name), output_file: null, has_results: false })
           // The model's own mesh (made here or on the desktop), before any 2D results.
           return ok((await import('./meshOnline')).modelInfo())
         }
@@ -855,7 +875,7 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
       // 2D mesh and results (from a .ss2d package)
       if (seg[0] === '2d') {
         // The current run's own 2D results, else the project's.
-        const held = current()?.twod?.pkg ? current()!.twod! : p.twod
+        const held = held2d(p)
         const t = held?.pkg
         if (path === '/api/2d/spill/saved' || path === '/api/2d/spill/frames') {
           // A spill tracked on the desktop and shipped with the example, for this run.
@@ -881,6 +901,7 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         }
         if (path === '/api/2d/mesh') return ok(t.mesh())
         if (path === '/api/2d/boundaries') return ok({ crs: t.header.crs, geojson: { type: 'FeatureCollection', features: [] }, count: 0, bc_types: [] })
+        if (!held!.ran) return err(404, 'This scenario has no 2D results yet. Run it to see them.')
         if (path === '/api/2d/periods') return ok(t.periods())
         const us = ['CFS', 'GPM', 'MGD'].includes(String(p.model.options().FLOW_UNITS ?? 'CFS').toUpperCase())
         if (path === '/api/2d/metadata') return ok(t.metadata(held!.name, us))
@@ -1034,15 +1055,16 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
     }
     // The 2D mesh made in the page with MeshKit (WebAssembly) and written by the editor, and
     // the boundaries of a mesh with no results yet (viewer/meshOnline.ts).
-    if (p && method !== 'GET' && (path === '/api/2d/mesh/preview' || path === '/api/2d/mesh/generate' || (path === '/api/2d/boundaries' && !(current()?.twod?.pkg ?? p.twod?.pkg)))) {
+    if (p && method !== 'GET' && (path === '/api/2d/mesh/preview' || path === '/api/2d/mesh/generate' || (path === '/api/2d/boundaries' && !held2d(p)))) {
       const own = await (await import('./meshOnline')).handleModelMesh(method, path, body)
       if (own) return own
     }
     // A cross-section across the 2D mesh (the desktop's /api/2d/section).
     if (p && path === '/api/2d/section' && method === 'POST') {
-      const held = current()?.twod?.pkg ? current()!.twod! : p.twod
+      const held = held2d(p)
       const t = held?.pkg
       if (!t) return err(404, 'This model has no 2D mesh.')
+      if (!held!.ran) return err(404, 'This scenario has no 2D results yet. Run it to see them.')
       const coords = (body as { coords?: [number, number][] } | null)?.coords ?? []
       if (coords.length < 2) return err(422, 'Draw a line with at least two points.')
       let c = sectionCache.get(t)
@@ -1146,7 +1168,7 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
       const local = readProjectFileLocally(p, path, q)
       if (local) return local
     }
-    if (p && servedByBackend(path)) return await callBackend(method, path, url.search.replace(/^\?/, ''), body)
+    if (p && servedByBackend(path)) return await callEditor(method, path, url.search.replace(/^\?/, ''), body)
     return err(501, DESKTOP_ONLY)
   } catch (e) {
     if (e instanceof NotFound) return err(404, e.message)

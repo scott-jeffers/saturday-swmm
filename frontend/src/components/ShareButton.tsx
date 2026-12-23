@@ -20,7 +20,7 @@ import { parseSavedProfiles } from '../lib/savedProfiles'
 import { api } from '../api/client'
 import { EXAMPLES, fetchExampleFile, isExample } from '../viewer/examples'
 import { rawUrl } from '../viewer/library'
-import { baseInpText, getProject, getVersion, subscribe } from '../viewer/store'
+import { baseInpText, getProject, getVersion, shownResult, subscribe } from '../viewer/store'
 import { Button, Dialog, DialogContent, Tooltip, useToast } from './ui'
 
 /** What the button can share now, or why not. */
@@ -76,7 +76,7 @@ function currentShareState(): ShareState | null {
   const { src } = shareability()
   if (!p || !src) return null
   const state: ShareState = { m: src.m, ...collectMapShare() }
-  const shown = p.results[0]
+  const shown = shownResult(p)
   if (shown?.label) state.r = shown.label
   const cmpId = getPref('compare-target:This browser')
   const compared = cmpId ? p.results.find((r) => r.id === cmpId && r.id !== shown?.id) : undefined

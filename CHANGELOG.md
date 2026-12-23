@@ -14,6 +14,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Fixed: in the examples with storm runs, the alternatives' storm runs said "Out of date" when they were not.
 - Switching scenario or storm Online is much faster. It used to start the model editor and read every scenario's model again just to show another one. Now the page switches by itself, and the editor catches up only when you edit. Scenario lists are also quicker on Desktop with big models.
 - A scenario with no results under the picked storm is grey.
+- Online, opening a scenario or storm that hasn't run now shows the plain model. The map used to keep the water of the one open before.
 - Fixed: opening a scenario in the Exton streets example marked its finished results "Out of date".
 
 **Have your AI build a model (Online)**

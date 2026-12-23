@@ -86,6 +86,28 @@ describe('switching scenario or storm in the page', () => {
     expect(calls).toEqual([])
   })
 
+  it('shows no results for one that has not run, and brings them back after', async () => {
+    const { store, ask } = await open()
+    await ask('PUT', '/api/storms/active', { id: '10yr' })
+    expect((await ask('GET', '/api/projects/current')).json).toMatchObject({ has_out: false, has_2d_results: false })
+    expect((await ask('GET', '/api/out/periods')).status).toBe(404)
+    expect((await ask('GET', '/api/rpt')).status).toBe(404)
+    // A run picked by hand is shown whatever is open.
+    await store.makeCurrent('r0')
+    expect((await ask('GET', '/api/projects/current')).json.has_out).toBe(true)
+    await ask('PUT', '/api/storms/active', { id: 'model' })
+    expect((await ask('GET', '/api/projects/current')).json.has_out).toBe(true)
+  })
+
+  it('keeps results loaded from files with the model they came with', async () => {
+    const { p, ask } = await open()
+    p.results = [{ ...p.results[0]!, scenarioId: undefined, imported: true }]
+    await ask('PUT', '/api/scenarios/active', { id: 's-a' })
+    expect((await ask('GET', '/api/projects/current')).json.has_out).toBe(false)
+    await ask('PUT', '/api/scenarios/active', { id: 'base' })
+    expect((await ask('GET', '/api/projects/current')).json.has_out).toBe(true)
+  })
+
   it('has the editor follow before the next edit, which lands in the open scenario', async () => {
     const { p, ask } = await open()
     await ask('POST', '/api/edits/undo')
