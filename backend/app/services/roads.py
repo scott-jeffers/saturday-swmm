@@ -11,10 +11,11 @@ The layout comes from straight-street tests in the engine: two cells across, spl
 crown, is the coarsest that keeps the gutter's depth; four is closer, and what wide arterials
 need. Along the road a cell can be 40 ft long, less on a grade (about 0.4 ft of fall per cell).
 
-Where streets meet, :func:`layout` ends each strip at the corner and carries the curb round
-between them (a :class:`Corner`), with small triangles on the pavement inside. Without that the
-curb and gutter stop short of the intersection and too much water can turn down the wrong
-street. Corners that can't be drawn (streets meeting at a sliver of an angle, or packed
+Where a side street meets one that runs on, :func:`layout` keeps the through street's quads
+going, crown and all, and opens its curb across the side street's mouth; small triangles fill
+just the mouth (a :class:`Corner`), between curbs that join the two streets. Where no street
+runs on (a Y), every strip ends at the corner and triangles fill the pavement between them.
+Without the curbs carried round, too much water can turn down the wrong street. Corners that can't be drawn (streets meeting at a sliver of an angle, or packed
 together), cul-de-sac bulbs and bends too tight for a row of quads are left to triangles, on
 the DEM: no curb crosses the mouth of a side street.
 
@@ -79,6 +80,9 @@ class Strip:
     curb: float = 0.0
     #: Fall from crown to gutter, height units per XY unit.
     cross_slope: float = 0.0
+    #: Where the curb opens onto a side street: (side, first row, last row), side 0 for the left
+    #: and 1 for the right. The curb strip has no cells between those rows.
+    mouths: list[tuple[int, int, int]] = field(default_factory=list)
 
     @property
     def pavement(self) -> range:
@@ -93,21 +97,40 @@ class Strip:
 
     def outline(self) -> list[XY]:
         """The strip's outline, counter-clockwise."""
-        return _loop(self.rows)
+        p = self.patch()
+        after = dict(p["boundary"])
+        at = p["boundary"][0][0]
+        out = []
+        for _ in after:
+            out.append(p["xy"][at])
+            at = after[at]
+        return out
+
+    def _open(self, i: int, j: int) -> bool:
+        """Is point ``j`` of row ``i`` one that a mouth leaves out?"""
+        return any(a < i < b and j == (len(self.rows[0]) - 1 if side else 0) for side, a, b in self.mouths)
 
     def patch(self) -> dict[str, Any]:
         """The strip as a MeshKit fixed patch: ``xy``, counter-clockwise ``quads``, ``boundary`` edges."""
         nr, nc = len(self.rows), len(self.rows[0])
-        ids = [[i * nc + j for j in range(nc)] for i in range(nr)]
+        ids: dict[tuple[int, int], int] = {}
+        for i in range(nr):
+            for j in range(nc):
+                if not self._open(i, j):
+                    ids[i, j] = len(ids)
+        shut = {(i, nc - 2 if side else 0) for side, a, b in self.mouths for i in range(a, b)}
         # Rows run left to right looking along the road, so this winding is counter-clockwise.
         quads = [
-            [ids[i][j], ids[i][j + 1], ids[i + 1][j + 1], ids[i + 1][j]] for i in range(nr - 1) for j in range(nc - 1)
+            [ids[i, j], ids[i, j + 1], ids[i + 1, j + 1], ids[i + 1, j]]
+            for i in range(nr - 1)
+            for j in range(nc - 1)
+            if (i, j) not in shut
         ]
-        loop = _loop(ids)
+        sides = {(a, b): None for q in quads for a, b in zip(q, q[1:] + q[:1])}
         return {
-            "xy": [p for row in self.rows for p in row],
+            "xy": [self.rows[i][j] for i, j in ids],
             "quads": quads,
-            "boundary": [[a, b] for a, b in zip(loop, loop[1:] + loop[:1])],
+            "boundary": [[a, b] for a, b in sides if (b, a) not in sides],
             "tag": self.name or "road",
         }
 
@@ -118,6 +141,7 @@ class Strip:
             "mannings_n": self.mannings_n,
             "curb": self.curb,
             "cross_slope": self.cross_slope,
+            "mouths": [list(m) for m in self.mouths],
         }
 
 
@@ -126,18 +150,23 @@ def strip_from_dict(d: dict) -> Strip:
     curb = float(d.get("curb") or 0.0)
     if len(rows) < 2 or len({len(r) for r in rows}) != 1 or len(rows[0]) < (4 if curb > 0 else 2):
         raise ValueError("A road strip needs two or more rows with the same number of points.")
+    mouths = [(int(m[0]), int(m[1]), int(m[2])) for m in d.get("mouths") or [] if len(m) == 3]
+    if len(mouths) != len(d.get("mouths") or []) or any(m[0] not in (0, 1) or not 0 <= m[1] < m[2] < len(rows) or curb <= 0 for m in mouths):
+        raise ValueError("A road strip's mouths need a side and two of its rows, and a curb to open.")
     return Strip(
         rows=rows,
         name=str(d.get("name") or ""),
         mannings_n=float(d.get("mannings_n") or DEFAULT_ROAD_N),
         curb=curb,
         cross_slope=float(d.get("cross_slope") or 0.0),
+        mouths=mouths,
     )
 
 
 @dataclass
 class Corner:
-    """An intersection: the pavement between the strips that meet there, and the curbs round it."""
+    """Pavement meshed with triangles where streets meet, and the curbs round it: a side
+    street's mouth, or a whole intersection that no street runs through."""
 
     #: The pavement's edge, counter-clockwise.
     ring: list[XY]
@@ -380,9 +409,26 @@ Section = tuple[XY, XY, XY, XY]  # behind the left curb, left gutter, right gutt
 class _Plan:
     """A corner being laid out."""
 
-    corner: Corner
+    corners: list[Corner]
     #: Road -> the stations its corner covers, first and last; its strips end on those that aren't the road's own ends.
     covers: dict[int, tuple[int, int]]
+    #: The road whose strip runs on through, and its curb's openings.
+    through: Optional[int] = None
+    mouths: list[_Mouth] = field(default_factory=list)
+
+    def outlines(self) -> list[list[XY]]:
+        return [r for c in self.corners for r in c.outlines()]
+
+
+@dataclass
+class _Mouth:
+    """Where a side street opens the through street's curb, between two places along it
+    (stations and a fraction), with the points there: at the gutter and, if a curb joins it, behind."""
+
+    side: int  # 0 left, 1 right
+    first: float
+    last: float
+    ends: tuple[tuple[XY, Optional[XY]], tuple[XY, Optional[XY]]]
 
 
 @dataclass
@@ -472,6 +518,230 @@ def _seeds(ring: Sequence[XY], step: float) -> list[XY]:
     return out
 
 
+def _cross(u: XY, v: XY) -> float:
+    return u[0] * v[1] - u[1] * v[0]
+
+
+def _meet(p: XY, u: XY, q: XY, v: XY) -> Optional[XY]:
+    """Where the line through ``p`` along ``u`` crosses the one through ``q`` along ``v``."""
+    c = _cross(u, v)
+    if abs(c) < 0.05:
+        return None
+    t = _cross((q[0] - p[0], q[1] - p[1]), v) / c
+    return p[0] + t * u[0], p[1] + t * u[1]
+
+
+def _unit(a: XY, b: XY) -> XY:
+    d = math.dist(a, b) or 1.0
+    return (b[0] - a[0]) / d, (b[1] - a[1]) / d
+
+
+def _between(a: XY, b: XY, f: float) -> XY:
+    return a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])
+
+
+def _plan_mouths(
+    starts: Sequence[_Arm],
+    roads: Sequence[Road],
+    mids: Sequence[list[XY]],
+    half: Sequence[float],
+    curbs: Sequence[float],
+    section: Callable[[int, int], Optional[Section]],
+    step: float,
+    unit_ft: float,
+) -> Optional[_Plan]:
+    """An intersection that the widest through street crosses in one piece: a corner in the mouth
+    of each side street, or None if there's no such street or no room."""
+    both = [i for i in dict.fromkeys(a.road for a in starts) if sum(a.road == i for a in starts) == 2]
+    if not both:
+        return None
+    # The widest; of two about as wide, the longer one.
+    widest = max(half[i] for i in both)
+    main = max((i for i in both if half[i] > 0.9 * widest), key=lambda i: (len(mids[i]), half[i]))
+    near = [a for a in starts if a.road == main]
+    reach = math.ceil(3 * CORNER_RADIUS_FT * unit_ft / step)
+    k0 = max(1, min(a.k for a in near) - reach)
+    k1 = min(len(mids[main]) - 2, max(a.k for a in near) + reach)
+    street = [section(main, k) for k in range(k0, k1 + 1)]
+    # Only the stretch around the middle that has all its sections.
+    mid = (near[0].k + near[1].k) // 2 - k0
+    if not 0 <= mid < len(street) or not street[mid]:
+        return None
+    lo = hi = mid
+    while lo > 0 and street[lo - 1]:
+        lo -= 1
+    while hi + 1 < len(street) and street[hi + 1]:
+        hi += 1
+    if hi - lo < 2:
+        return None
+    street, k0 = street[lo : hi + 1], k0 + lo
+    w = CURB_STRIP_FT * unit_ft
+
+    def at(f: float, c: int) -> XY:
+        n = min(int(f), len(street) - 2)
+        return _between(street[n][c], street[n + 1][c], f - n)  # type: ignore[index]
+
+    arms = []
+    for arm in (a for a in starts if a.road != main):
+        found = None
+        for radius in (CORNER_RADIUS_FT * unit_ft, 0.6 * CORNER_RADIUS_FT * unit_ft, SMALLEST_RADIUS_FT * unit_ft):
+            found = _mouth(arm, street, mids[arm.road], section, radius, step, unit_ft)
+            if found:
+                break
+        if not found:
+            return None
+        arms.append(found)
+    # Curbs that end across the street from one another do so on one row of its cells.
+    ends = sorted((e for m in arms for e in m.ends), key=lambda e: e.f)
+    k = 0
+    while k < len(ends):
+        same = [e for e in ends[k:] if e.f - ends[k].f < 0.8]
+        if len({e.side for e in same}) != len(same) and len(same) > 1:
+            return None
+        f = sum(e.f for e in same) / len(same)
+        for e in same:
+            e.f = f
+        k += len(same)
+    corners, mouths = [], []
+    covers: dict[int, tuple[int, int]] = {}
+    for m in arms:
+        if not all(1 <= e.f <= len(street) - 2 for e in m.ends):
+            return None
+        lefts, rights = [], []
+        joins: dict[bool, tuple[XY, Optional[XY]]] = {}
+        gutter, behind = (1, 0) if m.side == 0 else (2, 3)
+        curbed = curbs[main] > 0 and curbs[m.arm.road] > 0
+        for e, rows in zip(m.ends, (lefts, rights)):
+            g = at(e.f, gutter)
+            line = [g, *([e.bend] if e.bend else []), e.gutter]
+            path = [g]
+            for a, b in zip(line, line[1:]):
+                path += _spread(a, b, 1.25 * CORNER_CELL_FT * unit_ft)[1:]
+            if curbed:
+                # Its back meets the back of the through street's curb: one shared, mitred edge.
+                u = _unit(path[0], path[1])
+                away = (-u[1], u[0]) if e.left else (u[1], -u[0])  # from the pavement
+                n = min(int(e.f), len(street) - 2)
+                along = _unit(street[n][behind], street[n + 1][behind])  # type: ignore[index]
+                back = _meet(at(e.f, behind), along, (g[0] + w * away[0], g[1] + w * away[1]), u)
+                if back is None or math.dist(back, g) > 2.5 * w:
+                    return None
+                # _behind looks to the right of a line: run it so that the pavement is on the left.
+                inward = path[::-1] if e.left else path
+                ends_ = (e.back, back) if e.left else (back, e.back)
+                line_b = _behind(inward, *ends_, w)
+                if line_b is None:
+                    return None
+                rows += list(zip(inward, line_b))
+                joins[e.first] = g, back
+            else:
+                rows += [(p, p) for p in (path[::-1] if e.left else path)]
+                joins[e.first] = g, None
+        a, b = sorted(e.f for e in m.ends)
+        if b - a < 0.5:
+            return None
+        across = [at(n, gutter) for n in range(math.floor(a) + 1, math.ceil(b))]
+        if not m.ends[0].first:
+            across = across[::-1]
+        # Counter-clockwise: in along the side street's left curb, across its mouth, out along the right.
+        ring = [p for p, _ in lefts] + across + [p for p, _ in rights]
+        rows_ = [lefts, rights] if curbed else []
+        if not _simple(ring) or not all(_sound(Strip([list(r) for r in c])) for c in rows_):
+            return None
+        rise = (curbs[main] + curbs[m.arm.road]) / 2
+        road = roads[m.arm.road]
+        names = " and ".join(dict.fromkeys(n for n in (roads[main].name, road.name) if n))
+        corners.append(Corner(ring, rows_, _seeds(ring, CORNER_CELL_FT * unit_ft), names, road.mannings_n, [rise] * len(rows_)))
+        mouths.append(_Mouth(m.side, k0 + a, k0 + b, (joins[True], joins[False])))
+    # A side street that crosses is covered from one strip to the other; one that ends here, to its end.
+    for i in {a.arm.road for a in arms}:
+        ks = {a.arm.way: a.arm.k for a in arms if a.arm.road == i}
+        covers[i] = (ks.get(-1, 0), ks.get(1, len(mids[i]) - 1))
+    for side in (0, 1):
+        spans = sorted((m.first, m.last) for m in mouths if m.side == side)
+        if any(b[0] - a[1] < 1 for a, b in zip(spans, spans[1:])):
+            return None
+    covers[main] = (math.floor(min(m.first for m in mouths)), math.ceil(max(m.last for m in mouths)))
+    return _Plan(corners, covers, main, mouths)
+
+
+@dataclass
+class _End:
+    """One curb of a side street, from the through street's gutter to the side street's strip."""
+
+    left: bool  # the side street's left, looking away from the corner
+    side: int
+    f: float  # where it leaves the through street's gutter, in stations
+    first: bool  # the end nearer the through street's start
+    bend: Optional[XY]
+    gutter: XY
+    back: XY
+
+
+@dataclass
+class _Side:
+    """A side street at the through street: which side, and its left and right curbs."""
+
+    arm: _Arm
+    side: int
+    ends: list[_End]
+
+
+def _mouth(
+    arm: _Arm,
+    street: Sequence[Optional[Section]],
+    mid: Sequence[XY],
+    section: Callable[[int, int], Optional[Section]],
+    radius: float,
+    step: float,
+    unit_ft: float,
+) -> Optional[_Side]:
+    """Side street ``arm`` where it opens onto ``street``. Each of its curbs cuts the corner on a
+    line that touches a curb of the given radius at its middle: an arc would leave the through
+    street's gutter at a sliver of an angle."""
+    furthest = arm.k + arm.way * math.ceil(4 * radius / step + 3)
+    k = arm.k
+    while 0 <= k < len(mid) and (furthest - k) * arm.way >= 0:
+        sec = section(arm.road, k)
+        k += arm.way
+        if not sec:
+            continue
+        here = k - arm.way
+        a, b = mid[max(here - 1, 0)], mid[min(here + 1, len(mid) - 1)]
+        u = _unit(a, b) if arm.way > 0 else _unit(b, a)
+        looking = sec if arm.way > 0 else sec[::-1]
+        middle = _between(looking[1], looking[2], 0.5)
+        n = min(range(len(street)), key=lambda q: math.dist(_between(street[q][1], street[q][2], 0.5), middle))  # type: ignore[index]
+        n = min(n, len(street) - 2)
+        side = 0 if _cross(_unit(street[n][1], street[n + 1][1]), (middle[0] - street[n][1][0], middle[1] - street[n][1][1])) > 0 else 1  # type: ignore[index]
+        line = [s[1 + side] for s in street]  # type: ignore[index]
+        ends = []
+        for left in (True, False):
+            gutter, back = (looking[1], looking[0]) if left else (looking[2], looking[3])
+            far = (gutter[0] - 8 * radius * u[0] - 20 * step * u[0], gutter[1] - 8 * radius * u[1] - 20 * step * u[1])
+            hits = [(q, p) for q in range(len(line) - 1) for p in _crossings([gutter, far], [line[q], line[q + 1]])]
+            if not hits:
+                break  # still inside the through street
+            q, p = min(hits, key=lambda h: math.dist(h[1], gutter))
+            along = _unit(line[q], line[q + 1])
+            # Going down the through street, one on its left shows its own left curb first.
+            first = left == (side == 0)
+            way = -1 if first else 1
+            turn = math.acos(max(-1.0, min(1.0, -way * (along[0] * u[0] + along[1] * u[1]))))
+            if turn > math.pi - SHARPEST_CORNER:
+                return None
+            cut = radius * (math.tan(turn / 2) - math.tan(turn / 4)) if turn > math.radians(70) else 0.0
+            room = math.dist(p, gutter)
+            if room < cut + 0.3 * step:
+                break  # further back
+            f = q + math.dist(line[q], p) / (math.dist(line[q], line[q + 1]) or 1.0) + way * cut / (math.dist(line[q], line[q + 1]) or 1.0)
+            bend = (p[0] + cut * u[0], p[1] + cut * u[1]) if cut else None
+            ends.append(_End(left, side, f, first, bend, gutter, back))
+        if len(ends) == 2:
+            return _Side(_Arm(arm.road, arm.way, here), side, ends)
+    return None
+
+
 def _plan_corner(
     at: Sequence[XY],
     members: Sequence[int],
@@ -483,9 +753,11 @@ def _plan_corner(
     fits: Callable[[_Plan], bool],
     step: float,
     unit_ft: float,
+    run_on: bool = True,
 ) -> Optional[_Plan]:
     """The corner where ``members`` meet (at the points ``at``), its curbs as round as there's
-    room for, or None if it can't be drawn."""
+    room for, or None if it can't be drawn. With ``run_on``, a street that goes through keeps
+    its quads if it can."""
     J = (sum(p[0] for p in at) / len(at), sum(p[1] for p in at) / len(at))
     centers = {i: min(range(len(mids[i])), key=lambda k: math.dist(mids[i][k], J)) for i in members}
     least = SMALLEST_RADIUS_FT * unit_ft
@@ -499,6 +771,10 @@ def _plan_corner(
                 starts.append(_Arm(i, way, centers[i] + way * math.ceil(across / step)))
     if len(starts) < 3:
         return None
+    if run_on:
+        plan = _plan_mouths(starts, roads, mids, half, curbs, section, step, unit_ft)
+        if plan and fits(plan):
+            return plan
 
     def out_along(arm: _Arm) -> XY:
         line = mids[arm.road]
@@ -575,7 +851,7 @@ def _plan_corner(
                 ks = [a.k for a, _, _ in ends if a.road == i]
                 ways = {a.way for a, _, _ in ends if a.road == i}
                 covers[i] = (min(ks) if -1 in ways else 0, max(ks) if 1 in ways else len(mids[i]) - 1)
-            plan = _Plan(corner, covers)
+            plan = _Plan([corner], covers)
             if fits(plan):
                 return plan
             break
@@ -617,6 +893,28 @@ def layout(
     the ``avoid`` rings (river channels), so triangles fit between. ``max_size`` is the
     longest a cell may be. ``unit_ft`` / ``z_unit_ft`` are XY and height units per foot.
     """
+    ended: set[tuple[int, ...]] = set()
+    while True:
+        laid, broken = _lay_out(roads, outer, holes, gap, max_size, unit_ft, z_unit_ft, avoid, corners, ended)
+        if not broken:
+            return laid
+        ended |= broken
+
+
+def _lay_out(
+    roads: Sequence[Road],
+    outer: Sequence[XY],
+    holes: Sequence[Sequence[XY]],
+    gap: float,
+    max_size: float,
+    unit_ft: float,
+    z_unit_ft: float,
+    avoid: Sequence[Sequence[XY]],
+    corners: bool,
+    ended: set[tuple[int, ...]],
+) -> tuple[Layout, set[tuple[int, ...]]]:
+    """One pass of :func:`layout`, and the intersections whose through street didn't get its
+    strip all the way across: in the next pass (``ended``) every street ends there."""
     warnings: list[str] = []
     step = STATION_FT * unit_ft
     area = list(outer)
@@ -653,6 +951,7 @@ def layout(
     # Sections stand a station apart, so ask for half a station more to be sure of the gap.
     taken = _Near(gap + step / 2)
     plans: list[_Plan] = []
+    keys: list[tuple[int, ...]] = []
     #: Meetings the strips stop short of: those no corner was drawn for.
     meets: list[list[tuple[XY, float]]] = [[] for _ in roads]
     groups = _groups(pairs, half)
@@ -663,13 +962,14 @@ def layout(
         if corners and all(widths[i] > 0 for i in members):
             at = [pairs[m][2] for m in group]
             fits = lambda p: _fits(p, plans, clear, mids, half, gap)
-            plan = _plan_corner(at, members, roads, mids, half, curbs, section, fits, step, unit_ft)
+            plan = _plan_corner(at, members, roads, mids, half, curbs, section, fits, step, unit_ft, tuple(sorted(group)) not in ended)
         if plan:
-            for ring in plan.corner.outlines():
+            for ring in plan.outlines():
                 for a, b in zip(ring, [*ring[1:], ring[0]]):
                     for p in _spread(a, b, gap / 2):
                         taken.add(p, owner=-2 - len(plans))
             plans.append(plan)
+            keys.append(tuple(sorted(group)))
             continue
         for m in group:
             i, j, p = pairs[m]
@@ -689,6 +989,7 @@ def layout(
 
     out: list[Strip] = []
     empty: list[str] = []
+    whole: set[int] = set()
     tight = 0
     order = sorted(range(len(roads)), key=lambda i: (-widths[i], -rc.length(mids[i])))
     for i in order:
@@ -698,7 +999,7 @@ def layout(
             warnings.append(f"{label}'s edges are on top of each other; it was left out.")
             continue
         n = len(mids[i])
-        covers = [p.covers[i] for p in plans if i in p.covers]
+        covers = [p.covers[i] for p in plans if i in p.covers and p.through != i]
         cuts = {k for c in covers for k in c if 0 < k < n - 1}
         sections: list[Optional[Section]] = []
         own = _Near(gap + step / 2)
@@ -747,6 +1048,9 @@ def layout(
             while e + 1 < n and sections[e + 1] is not None:
                 e += 1
             run = sections[k : e + 1]
+            start = k
+            runs_on = [c for c, p in enumerate(plans) if p.through == i and k < p.covers[i][0] and p.covers[i][1] < e]
+            openings = [m for c in runs_on for m in plans[c].mouths]
             at_corner = k in cuts or e in cuts
             k = e + 1
             if len(run) < 2:
@@ -754,17 +1058,29 @@ def layout(
             size = rc.length([((q[1][0] + q[2][0]) / 2, (q[1][1] + q[2][1]) / 2) for q in run])
             if size < (step / 2 if at_corner else shortest):
                 continue
+            stops = _stops(len(run) - 1, size, along, [(m.first - start, m.last - start) for m in openings], 1.3 * CORNER_CELL_FT * unit_ft)
+            rows = _rows(run, stops, road.across, s > 0)
+            mouths = []
+            for m in openings if s > 0 else ():
+                a, b = stops.index(m.first - start), stops.index(m.last - start)
+                mouths.append((m.side, a, b))
+                for q, (gutter, back) in zip((a, b), m.ends):
+                    rows[q][-2 if m.side else 1] = gutter
+                    if back:
+                        rows[q][-m.side] = back
             strip = Strip(
-                rows=_rows(run, max(2, math.ceil(size / along - 1e-6)), road.across, s > 0),
+                rows=rows,
                 name=label,
                 mannings_n=road.mannings_n,
                 curb=curbs[i],
                 cross_slope=road.cross_slope * z_unit_ft / unit_ft,
+                mouths=mouths,
             )
             if not _sound(strip):
                 tight += 1
                 continue
             made += 1
+            whole.update(runs_on)
             out.append(strip)
             for sec in run:
                 for p in _spread(sec[0], sec[3], gap / 2):
@@ -784,7 +1100,18 @@ def layout(
         )
     if tight:
         warnings.append(f"{tight} stretch{'es' if tight > 1 else ''} of road bend too tightly for road cells and stay ordinary mesh.")
-    return Layout(out, [p.corner for p in plans], warnings)
+    broken = {keys[c] for c, p in enumerate(plans) if p.through is not None and c not in whole}
+    return Layout(out, [k for p in plans for k in p.corners], warnings), broken
+
+
+def _side_by_side(a: Sequence[_Mouth], b: Sequence[_Mouth]) -> bool:
+    """Can one street have the mouths of both: apart on each side, and no slivers of cells across it?"""
+    return not any(
+        (m.side == q.side and m.first < q.last + 1 and q.first < m.last + 1)
+        or any(1e-9 < abs(x - y) < 0.5 for x in (m.first, m.last) for y in (q.first, q.last))
+        for m in a
+        for q in b
+    )
 
 
 def _fits(
@@ -796,26 +1123,32 @@ def _fits(
     gap: float,
 ) -> bool:
     """Is there room for a corner: inside the area, clear of other streets and other corners?"""
-    rings = plan.corner.outlines()
+    rings = plan.outlines()
     if not all(clear(p) for r in rings for p in r):
         return False
     points = [p for r in rings for p in r]
     x0, y0, x1, y1 = _bbox(points)
-    ring = [*plan.corner.ring, plan.corner.ring[0]]
+    pavements = [c.ring for c in plan.corners]
     for i, line in enumerate(mids):
         if i in plan.covers:
             continue
         near = half[i] + gap
         for p in line:
+            # The end of another side street, inside the through street.
+            if plan.through is not None and rc.dist_to_line(p[0], p[1], mids[plan.through]) < half[plan.through]:
+                continue
             if x0 - near < p[0] < x1 + near and y0 - near < p[1] < y1 + near:
-                if rc.point_in_ring(p[0], p[1], plan.corner.ring) or rc.dist_to_line(p[0], p[1], ring) < near:
+                if any(rc.point_in_ring(p[0], p[1], r) or rc.dist_to_line(p[0], p[1], [*r, r[0]]) < near for r in pavements):
                     return False
     for other in others:
         shared = plan.covers.keys() & other.covers.keys()
-        if any(plan.covers[i][0] <= other.covers[i][1] and other.covers[i][0] <= plan.covers[i][1] for i in shared):
+        both = {plan.through} & {other.through} & shared
+        if both and not _side_by_side(plan.mouths, other.mouths):
+            return False
+        if any(plan.covers[i][0] <= other.covers[i][1] and other.covers[i][0] <= plan.covers[i][1] for i in shared - both):
             return False
         near = 0.0 if shared else gap
-        theirs = [p for r in other.corner.outlines() for p in r]
+        theirs = [p for r in other.outlines() for p in r]
         ox0, oy0, ox1, oy1 = _bbox(theirs)
         if ox0 - near < x1 and x0 < ox1 + near and oy0 - near < y1 and y0 < oy1 + near:
             if any(rc.point_in_ring(p[0], p[1], r) for p in theirs for r in rings) or any(math.dist(p, q) < near for p in points for q in theirs):
@@ -829,11 +1162,25 @@ def _spread(a: XY, b: XY, step: float) -> list[XY]:
     return [(a[0] + (b[0] - a[0]) * t / n, a[1] + (b[1] - a[1]) * t / n) for t in range(n + 1)]
 
 
-def _rows(run: Sequence[tuple[XY, XY, XY, XY]], cells: int, across: int, curbed: bool) -> list[list[XY]]:
-    """``cells`` + 1 evenly spaced rows of points over a run of sections."""
+def _stops(n: int, size: float, along: float, mouths: Sequence[tuple[float, float]], beside: float) -> list[float]:
+    """Where the rows of cells go over ``n`` stations (``size`` long): evenly spaced ``along``
+    apart, but with a row at each end of every mouth and rows ``beside`` apart across it."""
+    if not mouths:
+        cells = max(2, math.ceil(size / along - 1e-6))
+        return [i * n / cells for i in range(cells + 1)]
+    fixed = sorted({0.0, float(n), *(f for m in mouths for f in m)})
+    out = [0.0]
+    for a, b in zip(fixed, fixed[1:]):
+        longest = min(along, beside) if any(m[0] <= a and b <= m[1] for m in mouths) else along
+        cells = max(1, math.ceil((b - a) * size / n / longest - 0.05))
+        out += [a + (b - a) * i / cells for i in range(1, cells)] + [b]
+    return out
+
+
+def _rows(run: Sequence[tuple[XY, XY, XY, XY]], stops: Sequence[float], across: int, curbed: bool) -> list[list[XY]]:
+    """Rows of points at the given places along a run of sections."""
     rows = []
-    for i in range(cells + 1):
-        at = i * (len(run) - 1) / cells
+    for at in stops:
         k = min(int(at), len(run) - 2)
         f = at - k
         lo, l, r, ro = ((p[0] + f * (q[0] - p[0]), p[1] + f * (q[1] - p[1])) for p, q in zip(run[k], run[k + 1]))
@@ -904,11 +1251,11 @@ def apply(
     gutters: list[int] = []
     for k, s in enumerate(strips_):
         cols = s.pavement
-        for row in s.rows:
+        for i, row in enumerate(s.rows):
             ids = [find(p) for p in row]
-            if any(v is None for v in ids):
-                continue
             on = [ids[c] for c in cols]
+            if any(v is None for v in on):
+                continue
             w = math.dist(row[cols[0]], row[cols[-1]])
             m = len(on) - 1
             z = [verts[v][2] for v in on]
@@ -927,7 +1274,9 @@ def apply(
                 paved[v] = k
             gutters += [on[0], on[-1]]
             if s.curb > 0:
-                for v, gutter in ((ids[0], z[0]), (ids[-1], z[-1])):
+                for j, v, gutter in ((0, ids[0], z[0]), (len(row) - 1, ids[-1], z[-1])):
+                    if v is None or s._open(i, j):
+                        continue
                     verts[v] = (verts[v][0], verts[v][1], max(verts[v][2], gutter + s.curb))
     cells = 0
     for i, (a, b, c, d, _) in enumerate(qs):

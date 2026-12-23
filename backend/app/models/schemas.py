@@ -1001,6 +1001,7 @@ class MeshRoadStrip(BaseModel):
     mannings_n: float = 0.016
     curb: float = Field(0.0, ge=0)
     cross_slope: float = Field(0.0, ge=0)
+    mouths: list[list[int]] = Field(default_factory=list, description="Where the curb opens: [side, first row, last row]")
 
 
 class MeshRoadCorner(BaseModel):
