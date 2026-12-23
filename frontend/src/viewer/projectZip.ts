@@ -7,7 +7,7 @@ import { crc32, makeZip, makeZipCompressed } from '../lib/zip'
 import type { GisLayer } from '../api/client'
 import { getPref } from '../lib/prefs'
 import { collectMapShare, sanitizeShare, type ShareMapState } from '../lib/shareLink'
-import { baseInpText, getProject, type ResultSet, type ViewerProject } from './store'
+import { baseInpText, getProject, shownResult, type ResultSet, type ViewerProject } from './store'
 
 declare const __APP_VERSION__: string
 const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'
@@ -157,7 +157,7 @@ export function currentView(p: ViewerProject): ProjectView | null {
     const kept = p.projectFiles?.[VIEW_FILE]
     if (kept) Object.assign(v, readView(kept) ?? {})
   }
-  const shown = p.results[0]
+  const shown = shownResult(p)
   if (shown) v.run = shown.id
   const cmp = getPref('compare-target:This browser')
   if (cmp && cmp !== shown?.id && p.results.some((r) => r.id === cmp)) v.compare = cmp
@@ -337,7 +337,7 @@ export function standaloneInp(p: ViewerProject): string {
 export function downloadReviewPackage() {
   const p = getProject()
   if (!p) return
-  const r = p.results[0]
+  const r = shownResult(p)
   const files: { path: string; data: Uint8Array | string }[] = [{ path: p.inpName, data: standaloneInp(p) }]
   for (const f of p.rainFiles ?? []) files.push({ path: f.name, data: f.text })
   if (r?.rptText) files.push({ path: r.rptName ?? `${stem()}.rpt`, data: r.rptText })

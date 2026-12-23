@@ -818,7 +818,7 @@ export function MapPage({ projectPath, visible = true }: MapPageProps) {
   graphPathRef.current = project.data?.path ?? ''
 
   const projectCrs = project.data?.crs ?? DEFAULT_CRS
-  const inheritance = useInheritance(project.data?.scenario_id)
+  const inheritance = useInheritance(mapMode === 'edit' ? project.data?.scenario_id : null)
   const [showScenarioChanges, setShowScenarioChanges] = useState(false)
   const ghostQ = useQuery({
     queryKey: ['inheritance', 'ghosts', inheritance?.sid],

@@ -308,7 +308,7 @@ class StormService:
         from app.services.scenario_service import scenario_service
 
         out = {"base": project_service.base_inp()}
-        for s in scenario_service.list()["scenarios"]:
+        for s in scenario_service.entries():
             if s["id"] != "base":
                 try:
                     out[s["id"]] = scenario_service.inp_path(s["id"])

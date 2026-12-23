@@ -23,6 +23,7 @@ child is created so they still point at the same files from the subfolder.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -65,6 +66,8 @@ def _slug(name: str) -> str:
 
 def diff_inp(old_text: str, new_text: str) -> list[dict[str, Any]]:
     """Object-level changes going from ``old`` to ``new``."""
+    if old_text == new_text:
+        return []
     a, b = parse_inp(old_text), parse_inp(new_text)
     changes: list[dict[str, Any]] = []
     for sec in list(a.keys()) + [k for k in b if k not in a]:
@@ -179,7 +182,15 @@ def _rewrite_file_refs(text: str, src_dir: Path, dst_dir: Path) -> str:
 
 
 # ------------------------------------------------------------------ service
+def _digest(text: str) -> bytes:
+    return hashlib.blake2b(text.encode("utf-8", "replace"), digest_size=16).digest()
+
+
 class ScenarioService:
+    def __init__(self) -> None:
+        # How many changes a scenario has, by the texts compared (parent, child).
+        self._change_counts: dict[tuple[bytes, bytes], int] = {}
+
     def _root(self) -> Path:
         from app.services.project_service import project_service
 
@@ -216,6 +227,13 @@ class ScenarioService:
             if s["id"] == sid:
                 return s
         raise HTTPException(status_code=404, detail=f"Scenario not found: {sid}")
+
+    def entries(self) -> "list[dict[str, Any]]":
+        """The scenario tree as saved: ids, names and files, without reading any model."""
+        return self._load()["scenarios"]
+
+    def name(self, sid: str) -> Optional[str]:
+        return next((s["name"] for s in self.entries() if s["id"] == sid), None)
 
     def inp_path(self, sid: str) -> Path:
         data = self._load()
@@ -370,6 +388,16 @@ class ScenarioService:
         child_p = self._root() / s["inp"]
         return _rewrite_file_refs(parent_p.read_text(encoding="utf-8", errors="replace"), parent_p.parent, child_p.parent)
 
+    def _parent_changed(self, data: dict[str, Any], s: dict[str, Any], snap: str) -> bool:
+        """Has the parent's model changed since the child last took its changes?
+
+        The child's record may hold the parent's file paths as the parent has them (the online
+        examples) or as seen from the child's folder: neither alone is a change."""
+        raw = (self._root() / self._get(data, s["parent"])["inp"]).read_text(encoding="utf-8", errors="replace")
+        if snap == raw:
+            return False
+        return bool(diff_inp(snap, self._parent_text(data, s)) and diff_inp(snap, raw))
+
     @staticmethod
     def _read_notes(p: Path) -> dict[str, Any]:
         try:
@@ -384,13 +412,21 @@ class ScenarioService:
         if not child.is_file():
             return {"changes": 0, "flags": 0, "behind": 0}
         try:
-            snap_t = snap.read_text(encoding="utf-8", errors="replace") if snap.is_file() else child.read_text(encoding="utf-8", errors="replace")
-            ov = inh.overrides(snap_t, child.read_text(encoding="utf-8", errors="replace"))
+            child_t = child.read_text(encoding="utf-8", errors="replace")
+            snap_t = snap.read_text(encoding="utf-8", errors="replace") if snap.is_file() else child_t
+            # Comparing two big models takes seconds in the browser: do it once per pair of texts.
+            key = (_digest(snap_t), _digest(child_t))
+            changes = self._change_counts.get(key)
+            if changes is None:
+                ov = inh.overrides(snap_t, child_t)
+                changes = len({(c.get("object") or c["section"], c["id"], c.get("key") if c["change"] == "modified" else c["change"]) for c in ov})
+                if len(self._change_counts) >= 200:
+                    self._change_counts.clear()
+                self._change_counts[key] = changes
         except Exception:
-            ov = []
+            changes = 0
         notes = self._read_notes(notes_p)
-        distinct = {(c.get("object") or c["section"], c["id"], c.get("key") if c["change"] == "modified" else c["change"]) for c in ov}
-        return {"changes": len(distinct), "flags": len(notes.get("flags", [])), "behind": int(notes.get("behind", 0))}
+        return {"changes": changes, "flags": len(notes.get("flags", [])), "behind": int(notes.get("behind", 0))}
 
     def _write_child(self, child: Path, before: str, after: str, label: str) -> None:
         from app.services.edit_history import edit_history
@@ -436,7 +472,7 @@ class ScenarioService:
             parent_now = self._parent_text(data, c)
             snap = snap_p.read_text(encoding="utf-8", errors="replace") if snap_p.is_file() else parent_now
             notes = self._read_notes(notes_p)
-            if not diff_inp(snap, parent_now):
+            if not self._parent_changed(data, c, snap):
                 continue
             if c.get("locked"):
                 # A locked scenario waits; it takes the changes when unlocked.
@@ -501,7 +537,7 @@ class ScenarioService:
         updated: list[str] = []
         for c in [x for x in data["scenarios"] if x.get("parent") == sid]:
             child, snap_p, _ = self._paths(c)
-            if child.is_file() and snap_p.is_file() and diff_inp(snap_p.read_text(encoding="utf-8", errors="replace"), self._parent_text(data, c)):
+            if child.is_file() and snap_p.is_file() and self._parent_changed(data, c, snap_p.read_text(encoding="utf-8", errors="replace")):
                 updated += self._cascade(sid)
                 break
         for c in [x for x in self._load()["scenarios"] if x.get("parent") == sid]:

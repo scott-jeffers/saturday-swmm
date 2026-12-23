@@ -12,6 +12,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - The button at the top says which scenario is open and what it is compared with. The project has its own menu beside it.
 - This replaces the long menu at the top, the Scenarios page and the Manage scenarios window. What they did (what a scenario changes, taking or keeping a parent's values, duplicate, rename, lock, make it the Base, delete) is under ⋯ beside each scenario, along with a new one-line note. The full grid is now Model setup → Scenarios and storms.
 - Fixed: in the examples with storm runs, the alternatives' storm runs said "Out of date" when they were not.
+- Switching scenario or storm Online is much faster. It used to start the model editor and read every scenario's model again just to show another one. Now the page switches by itself, and the editor catches up only when you edit. Scenario lists are also quicker on Desktop with big models.
+- A scenario with no results under the picked storm is grey.
+- Online, opening a scenario or storm that hasn't run now shows the plain model. The map used to keep the water of the one open before.
+- Fixed: opening a scenario in the Exton streets example marked its finished results "Out of date".
 
 **Have your AI build a model (Online)**
 - A model request form: draw the area on a map, pick 1D, 2D or both, choose Find online, My file or Skip for each layer, check the NOAA Atlas 14 design storms, and add comments. Then hand it to Claude Code, Codex or an AI chat. Saturday-SWMM doesn't run an AI and never receives the files.

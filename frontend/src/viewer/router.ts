@@ -14,11 +14,11 @@ import { fingerprint } from '../lib/fingerprint'
 import { buildProfile, getObject, networkPayload, NotFound, simulationWindow } from './inp'
 import { OutError } from './out'
 import { parseReport, summarize } from './rpt'
-import { addGisVectorLayer, addGisWebLayer, getProject, gisPreviewPng, makeCurrent, outOf, patchGisLayer, removeGisLayer, removeResult, setCrs, setProjectFile, setStormLocally, updateResult, type ResultSet } from './store'
+import { addGisVectorLayer, addGisWebLayer, getProject, gisPreviewPng, makeCurrent, openModelLocally, outOf, patchGisLayer, removeGisLayer, removeResult, setCrs, setProjectFile, setStormLocally, shownResult, showNoResults, updateResult, type ResultSet, type ViewerProject } from './store'
 import type { FeatureCollection } from 'geojson'
 import type { GisWebSource } from '../api/client'
 import T from './tables.json'
-import { BACKEND_PREFIXES, backendStarted, callBackend } from './py/backend'
+import { BACKEND_PREFIXES, backendStarted, callBackend, editorReady, editorRevision, editorSettled, noteModelSwitch } from './py/backend'
 import { noaaPfdsCsv, openMeteoArchive, openMeteoForecast, WebDataError } from './web'
 import { checkModel, getOptions, getSection, listSections } from './tools'
 import { readLidLayers } from '../lib/lidLayers'
@@ -76,10 +76,10 @@ async function searchCrs(q: string, limit: number) {
 }
 
 // ------------------------------------------------------------- results
-const current = (): ResultSet | undefined => getProject()?.results[0]
+const current = (): ResultSet | undefined => shownResult()
 function resultSet(id: string): ResultSet {
   const p = getProject()
-  const r = id === 'current' ? p?.results[0] : p?.results.find((x) => x.id === id)
+  const r = id === 'current' ? shownResult(p) : p?.results.find((x) => x.id === id)
   if (!r) throw new NotFound(`Run not found: ${id}`)
   return r
 }
@@ -107,7 +107,7 @@ function projectInfo() {
     flow_units: o.FLOW_UNITS ?? null, infiltration: o.INFILTRATION ?? null,
     files: [p.inpName, ...(r?.rptName ? [r.rptName] : []), ...(r?.outName ? [r.outName] : []), ...(p.rainFiles ?? []).map((f) => f.name)],
     out_path: r?.outName ?? null, rpt_path: r?.rptName ?? null, has_out: Boolean(r?.outBuf), has_rpt: Boolean(r?.rptText),
-    has_2d_mesh: Boolean(p.twod?.pkg), has_2d_results: Boolean(p.twod?.pkg), twod_path: p.twod?.name ?? null,
+    has_2d_mesh: Boolean(p.twod?.pkg), has_2d_results: Boolean(p.twod?.pkg) && !p.nothingShown, twod_path: p.twod?.name ?? null,
     crs: p.crs ?? DEFAULT_CRS, crs_proj4: p.proj4, crs_confirmed: Boolean(p.crs),
     // The browser runs EPA SWMM 5.2; results loaded from elsewhere name their own engine.
     simulation_engine: r?.rptText ? engineOf(r.rptText.slice(0, 400)) : 'pyswmm', has_flow_accum_results: false,
@@ -184,6 +184,55 @@ export function localStorms(p: { projectFiles?: Record<string, Uint8Array>; stor
   }
 }
 
+type ScenarioRows = { active: string; scenarios: ScenRow[] }
+type StormRows = { active: string; storms: StormRow[] }
+const editorLists = new Map<string, { rev: number; json: ScenarioRows | StormRows }>()
+
+/** The editor's scenario or storm list. Asking it again takes seconds on a big model, so its
+ *  answer is kept until something changes there; which one is open is the page's to say. */
+async function editorList(path: '/api/scenarios' | '/api/storms'): Promise<{ status: number; json: unknown }> {
+  const kept = keptList(path)
+  if (kept) return ok(kept)
+  const r = await callBackend('GET', path, '', null)
+  if (r.status >= 400) return r
+  editorLists.set(path, { rev: editorRevision(), json: r.json as ScenarioRows | StormRows })
+  return ok(keptList(path) ?? r.json)
+}
+
+/** The editor's last answer, if nothing has changed there since. */
+function keptList(path: '/api/scenarios' | '/api/storms'): ScenarioRows | StormRows | null {
+  const kept = editorLists.get(path)
+  if (!kept || kept.rev !== editorRevision()) return null
+  const p = getProject()
+  const json = structuredClone(kept.json)
+  json.active = (path === '/api/scenarios' ? p?.scenario?.id : p?.storm?.id) ?? (path === '/api/scenarios' ? 'base' : 'model')
+  return json
+}
+
+/**
+ * Open another scenario or storm in the page, at once: the project's files are all here, and
+ * its results too. The editor (Python, and the whole model copied into it) isn't started or
+ * waited for; if it runs, it follows on its next call. False: only the editor can answer.
+ */
+async function switchInPage(what: 'scenario' | 'storm', id: string): Promise<boolean> {
+  await editorSettled()
+  const p = getProject()
+  if (!p) return false
+  if (what === 'storm') {
+    const st = localStorms()?.storms.find((x) => x.id === id) ?? (id === 'model' ? MODEL_STORM : null)
+    if (!st) return false
+    await setStormLocally({ id: st.id, name: String(st.name) })
+  } else {
+    const sc = localScenarios()?.scenarios.find((x) => x.id === id)
+    if (!sc) return false
+    const from = p.inpText
+    if (!(await openModelLocally(id === 'base' ? p.inpName : sc.inp, { id, name: sc.name }))) return false
+    noteModelSwitch(from, p.inpText)
+  }
+  await showResultsFor(p.scenario?.id ?? 'base', p.storm?.id ?? localStorms()?.active ?? 'model')
+  return true
+}
+
 /** The project's scenarios and storms: from the editor once a project has any, else Base and the model's own rain. */
 async function scenariosAndStorms(): Promise<{ scenarios: ScenRow[]; activeScenario: string; storms: StormRow[]; activeStorm: string }> {
   const p = getProject()!
@@ -192,17 +241,18 @@ async function scenariosAndStorms(): Promise<{ scenarios: ScenRow[]; activeScena
   let activeScenario = 'base'
   let storms: StormRow[] = [{ id: 'model', name: 'Model rainfall', kind: 'model' }]
   let activeStorm = 'model'
-  // The editor's lists once it runs; if it can't (still loading, or failed to load), what the project's files say.
-  const ask = async (path: string) => {
+  // What the project's files say: they are brought up to date after every change in the editor,
+  // and reading them never waits for it. The editor is asked only when they can't be read.
+  const ask = async (path: '/api/scenarios' | '/api/storms') => {
     try {
-      const r = await callBackend('GET', path, '', null)
+      const r = await editorList(path)
       return r.status < 400 ? r.json : null
     } catch {
       return null
     }
   }
   const local = localScenarios()
-  const fromEditor = backendStarted() || (files.includes('scenarios.json') && !local) ? ((await ask('/api/scenarios')) as { active: string; scenarios: ScenRow[] } | null) : null
+  const fromEditor = files.includes('scenarios.json') && !local ? ((await ask('/api/scenarios')) as { active: string; scenarios: ScenRow[] } | null) : null
   if (fromEditor) {
     scenarios = fromEditor.scenarios
     activeScenario = fromEditor.active
@@ -210,11 +260,11 @@ async function scenariosAndStorms(): Promise<{ scenarios: ScenRow[]; activeScena
     scenarios = local.scenarios
     activeScenario = local.active
   }
-  const localSt = backendStarted() ? null : localStorms()
+  const localSt = localStorms()
   if (localSt) {
     storms = localSt.storms
     activeStorm = localSt.active
-  } else if (backendStarted() || files.some((k) => k.startsWith('storms/'))) {
+  } else if (files.some((k) => k.startsWith('storms/'))) {
     const j = (await ask('/api/storms')) as { active: string; storms: StormRow[] } | null
     if (j) {
       storms = j.storms
@@ -264,11 +314,31 @@ function withResults(j: { active: string; scenarios: (ScenRow & { has_results?: 
   return j
 }
 
-/** After switching scenario or storm, show that pair's newest results, if there are any. */
+/** After switching scenario or storm, show that pair's newest results. If it hasn't run, show
+ *  results loaded from files for it, else none: another run's would say nothing about it. */
 async function showResultsFor(scenario: string, storm: string) {
-  const p = getProject()
-  const r = p?.results.find((x) => !x.imported && scenOf(x) === scenario && stormOf(x) === storm && x.outBuf)
-  if (r && p && p.results[0] !== r) await makeCurrent(r.id)
+  const mine = getProject()?.results.filter((x) => scenOf(x) === scenario && stormOf(x) === storm) ?? []
+  const r = mine.find((x) => !x.imported && x.outBuf) ?? mine.find((x) => x.imported)
+  if (r) await makeCurrent(r.id)
+  else await showNoResults()
+}
+
+/** Ask the editor; when that opened another scenario or storm (one made, copied or deleted), show its results. */
+async function callEditor(...ask: Parameters<typeof callBackend>) {
+  const open = () => `${getProject()?.scenario?.id ?? 'base'}|${getProject()?.storm?.id ?? 'model'}`
+  const was = open()
+  const r = await callBackend(...ask)
+  if (ask[0] !== 'GET' && open() !== was) await showResultsFor(...(open().split('|') as [string, string]))
+  return r
+}
+
+/** The 2D package to draw: the results shown, or with none, only a mesh of the open scenario. */
+function held2d(p: ViewerProject): { name: string; pkg: TwoDPackage; ran: boolean } | null {
+  const own = current()?.twod
+  if (own?.pkg) return { name: own.name, pkg: own.pkg, ran: true }
+  const mesh = p.nothingShown ? p.results.find((x) => scenOf(x) === (p.scenario?.id ?? 'base') && x.twod?.pkg)?.twod : null
+  const t = mesh ?? p.twod
+  return t?.pkg ? { name: t.name, pkg: t.pkg, ran: !p.nothingShown } : null
 }
 
 type BatchItem = { scenario: string; storm: string; state: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'; progress: number; note: string | null }
@@ -277,6 +347,8 @@ const batch: { running: boolean; items: BatchItem[]; cancelled: boolean } = { ru
 let computerCells: ComputerCell[] | null = null
 /** …or on NEER (computerCells then holds NEER's cells). */
 let cellsWhere: 'computer' | 'neer' = 'computer'
+/** The batch opens its scenarios in this page one by one (the Runner gets the files instead). */
+const cellsAreHere = () => !computerCells || cellsWhere === 'neer'
 const batchStatus = () => ({
   running: batch.running,
   where: computerCells ? cellsWhere : 'browser',
@@ -747,19 +819,19 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
           // A model with no scenarios yet doesn't need the editor started to say so.
           if (!backendStarted() && !p.projectFiles?.['scenarios.json'])
             return ok(withResults({ active: 'base', scenarios: [{ id: 'base', name: 'Base', parent: null, inp: p.inpName, created: '', description: '', locked: false, exists: true, has_results: false, children: [], changes: 0, flags: 0, behind: 0, results_stale: false }] }))
-          const local = method === 'GET' && !backendStarted() ? localScenarios() : null
+          const local = method === 'GET' && !editorReady() ? localScenarios() : null
           if (local) return ok(withResults(local))
-          const r = await callBackend(method, path, url.search.replace(/^\?/, ''), body)
+          const r = method === 'GET' ? await editorList(path) : await callEditor(method, path, url.search.replace(/^\?/, ''), body)
           if (r.status < 400) r.json = withResults(r.json as Parameters<typeof withResults>[0])
           return r
         }
         // Lists the editor answers once it has started; before that, what an untouched project holds.
         case '/api/storms': {
-          const local = method === 'GET' && !backendStarted() ? localStorms() : null
+          const local = method === 'GET' ? localStorms() : null
           if (local) return ok(local)
           if (!backendStarted() && !Object.keys(p.projectFiles ?? {}).some((k) => k.startsWith('storms/')))
             return ok({ active: 'model', storms: [MODEL_STORM] })
-          return await callBackend(method, path, url.search.replace(/^\?/, ''), body)
+          return method === 'GET' ? await editorList(path) : await callEditor(method, path, url.search.replace(/^\?/, ''), body)
         }
         case '/api/snapshots':
           if (!backendStarted() && !Object.keys(p.projectFiles ?? {}).some((k) => k.startsWith('snapshots/'))) return ok({ snapshots: [] })
@@ -768,8 +840,8 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
           // Git runs on the desktop; the panel is shown greyed out (as a project not yet tracked).
           return ok({ available: true, repo: false, branch: null, commits: [] })
         case '/api/2d/info': {
-          const held = current()?.twod?.pkg ? current()!.twod! : p.twod
-          if (held?.pkg) return ok(held.pkg.info(held.name))
+          const held = held2d(p)
+          if (held) return ok(held.ran ? held.pkg.info(held.name) : { ...held.pkg.info(held.name), output_file: null, has_results: false })
           // The model's own mesh (made here or on the desktop), before any 2D results.
           return ok((await import('./meshOnline')).modelInfo())
         }
@@ -803,7 +875,7 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
       // 2D mesh and results (from a .ss2d package)
       if (seg[0] === '2d') {
         // The current run's own 2D results, else the project's.
-        const held = current()?.twod?.pkg ? current()!.twod! : p.twod
+        const held = held2d(p)
         const t = held?.pkg
         if (path === '/api/2d/spill/saved' || path === '/api/2d/spill/frames') {
           // A spill tracked on the desktop and shipped with the example, for this run.
@@ -829,6 +901,7 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
         }
         if (path === '/api/2d/mesh') return ok(t.mesh())
         if (path === '/api/2d/boundaries') return ok({ crs: t.header.crs, geojson: { type: 'FeatureCollection', features: [] }, count: 0, bc_types: [] })
+        if (!held!.ran) return err(404, 'This scenario has no 2D results yet. Run it to see them.')
         if (path === '/api/2d/periods') return ok(t.periods())
         const us = ['CFS', 'GPM', 'MGD'].includes(String(p.model.options().FLOW_UNITS ?? 'CFS').toUpperCase())
         if (path === '/api/2d/metadata') return ok(t.metadata(held!.name, us))
@@ -982,15 +1055,16 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
     }
     // The 2D mesh made in the page with MeshKit (WebAssembly) and written by the editor, and
     // the boundaries of a mesh with no results yet (viewer/meshOnline.ts).
-    if (p && method !== 'GET' && (path === '/api/2d/mesh/preview' || path === '/api/2d/mesh/generate' || (path === '/api/2d/boundaries' && !(current()?.twod?.pkg ?? p.twod?.pkg)))) {
+    if (p && method !== 'GET' && (path === '/api/2d/mesh/preview' || path === '/api/2d/mesh/generate' || (path === '/api/2d/boundaries' && !held2d(p)))) {
       const own = await (await import('./meshOnline')).handleModelMesh(method, path, body)
       if (own) return own
     }
     // A cross-section across the 2D mesh (the desktop's /api/2d/section).
     if (p && path === '/api/2d/section' && method === 'POST') {
-      const held = current()?.twod?.pkg ? current()!.twod! : p.twod
+      const held = held2d(p)
       const t = held?.pkg
       if (!t) return err(404, 'This model has no 2D mesh.')
+      if (!held!.ran) return err(404, 'This scenario has no 2D results yet. Run it to see them.')
       const coords = (body as { coords?: [number, number][] } | null)?.coords ?? []
       if (coords.length < 2) return err(422, 'Draw a line with at least two points.')
       let c = sectionCache.get(t)
@@ -1016,17 +1090,15 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
       }
     }
     // Switching scenario or storm shows that pair's newest results (as each has its own on the desktop).
-    // A locked project holds finished runs only: switching storm shows that storm's run,
-    // with no editor to start (it would load Python and the whole model to change nothing).
-    if (p && method === 'PUT' && path === '/api/storms/active' && p.locked && !backendStarted()) {
-      const id = String((body as { id?: unknown } | null)?.id ?? '')
-      const st = localStorms()?.storms.find((x) => x.id === id) ?? (id === 'model' ? MODEL_STORM : null)
-      if (!st) return err(404, `Storm not found: ${id}`)
-      await setStormLocally({ id: st.id, name: String(st.name) })
-      await showResultsFor(p.scenario?.id ?? 'base', st.id)
-      return ok(projectInfo())
-    }
     if (p && method === 'PUT' && (path === '/api/scenarios/active' || path === '/api/storms/active')) {
+      // Runs in this page open each scenario in turn: switching under them would run the wrong one.
+      if (batch.running && cellsAreHere()) return err(409, 'Wait for the runs to finish, or stop them, before switching.')
+      const what = path === '/api/storms/active' ? 'storm' : 'scenario'
+      const id = String((body as { id?: unknown } | null)?.id ?? '')
+      if (await switchInPage(what, id)) {
+        if (what === 'storm') return ok(projectInfo())
+        return ok(withResults((keptList('/api/scenarios') as ScenarioRows | null) ?? localScenarios()!))
+      }
       const r = await callBackend(method, path, url.search.replace(/^\?/, ''), body)
       if (r.status < 400) {
         const q2 = getProject()
@@ -1096,7 +1168,7 @@ export async function handle(method: string, url: URL, body: unknown): Promise<R
       const local = readProjectFileLocally(p, path, q)
       if (local) return local
     }
-    if (p && servedByBackend(path)) return await callBackend(method, path, url.search.replace(/^\?/, ''), body)
+    if (p && servedByBackend(path)) return await callEditor(method, path, url.search.replace(/^\?/, ''), body)
     return err(501, DESKTOP_ONLY)
   } catch (e) {
     if (e instanceof NotFound) return err(404, e.message)

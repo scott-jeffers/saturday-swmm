@@ -3,7 +3,7 @@
  *
  * Click one to open it, make a new one, run the ones that need it, and pick
  * another to compare with. Each row shows one number, its flooding under the
- * storm picked at the top. The same panel idea as the EPANET viewer's.
+ * storm picked at the top; one with no results yet is grey. The same panel idea as the EPANET viewer's.
  */
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeftRight, Loader2, Lock, MoreHorizontal, Play, Plus, X } from 'lucide-react'
@@ -173,6 +173,9 @@ export function ScenariosPanel() {
         <ul className="m-0 flex list-none flex-col gap-0.5 p-0" aria-label="Scenarios">
           {scenarioTree(list).map(({ s, depth }) => {
             const on = s.id === activeId
+            // Grey until it has results under this storm; still there to open, change and run.
+            const cell = cellOf(s.id)
+            const empty = Boolean(cell && !cell.has_results)
             const opening = activate.isPending && activate.variables === s.id
             return (
               <li
@@ -199,16 +202,16 @@ export function ScenariosPanel() {
                   e.preventDefault()
                   setMenu({ id: s.id, x: e.clientX, y: e.clientY })
                 }}
-                className={cn('group relative rounded-md pr-1', on ? 'bg-accent/10' : 'hover:bg-fg/[0.04]', over === s.id && 'ring-2 ring-accent', drag === s.id && 'opacity-50')}
+                className={cn('group relative rounded-md pr-1', on ? (empty ? 'bg-fg/[0.06]' : 'bg-accent/10') : 'hover:bg-fg/[0.04]', over === s.id && 'ring-2 ring-accent', drag === s.id && 'opacity-50')}
                 // One step in for copies of a copy; first copies line up under the starting model.
                 style={{ paddingLeft: Math.max(0, depth - 1) * 14 }}
               >
-                {on && <span className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r bg-accent" aria-hidden />}
+                {on && <span className={cn('absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r', empty ? 'bg-muted' : 'bg-accent')} aria-hidden />}
                 <div className="flex items-start gap-1">
                   <button type="button" aria-current={on ? 'true' : undefined} disabled={activate.isPending} onClick={() => open(s.id)} className="flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/50">
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
-                        <span className={cn('truncate', on ? 'font-semibold text-accent' : 'font-medium text-fg')} title={s.name}>
+                        <span className={cn('truncate', on ? 'font-semibold' : 'font-medium', empty ? 'text-muted' : on ? 'text-accent' : 'text-fg')} title={s.name}>
                           {s.name}
                         </span>
                         {s.locked && <Lock className="h-3 w-3 shrink-0 text-muted" aria-label="locked" />}

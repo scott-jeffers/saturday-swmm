@@ -45,7 +45,10 @@ export type ViewerProject = {
   model: ParsedModel
   crs: string | null
   proj4: string | null
-  results: ResultSet[] // newest first; results[0] is "current"
+  results: ResultSet[] // newest first; results[0] is "current" (see shownResult)
+  /** The scenario and storm open now haven't run: no results are shown until they have, or
+   *  until a run is picked. Another scenario's water on this one's map would mislead. */
+  nothingShown?: boolean
   /** 2D mesh + results package (.ss2d / .ss2d.gz), kept as the file's bytes. */
   twod?: { name: string; buf: ArrayBuffer; pkg?: TwoDPackage } | null
   /** Rain data files (.dat, .txt…) that rain gages or time series read. */
@@ -145,7 +148,7 @@ export async function addFiles(files: File[]): Promise<{ added: string[]; ignore
     const text = await f.text()
     // An LID report (a unit's own time series) belongs to the current run.
     if (/^\s*SWMM5? LID Report File/i.test(text)) {
-      const cur = project.results[0]
+      const cur = shownResult(project)
       if (cur) {
         cur.lidReports = [...(cur.lidReports ?? []).filter((r) => r.name !== f.name), { name: f.name, text }]
         added.push(f.name)
@@ -191,6 +194,7 @@ export async function addFiles(files: File[]): Promise<{ added: string[]; ignore
     // Results added with or after the model are taken to be from this version of it.
     set.inpPrint = fingerprint(project.inpText)
     if (!project.results.includes(set)) project.results.unshift(set)
+    project.nothingShown = false
   }
   // Storage-node LID layers go with the results of the same name, else the current ones.
   for (const f of layerFiles) {
@@ -250,6 +254,7 @@ export async function addRunResult(
     }
   }
   project.results.unshift(set)
+  project.nothingShown = false
   await save()
   notify()
 }
@@ -267,6 +272,7 @@ export async function addResultSets(sets: ResultSet[]) {
     }
   }
   const ids = new Set(sets.map((r) => r.id))
+  project.nothingShown = false
   project.results = [...sets, ...project.results.filter((r) => !ids.has(r.id))]
   await save()
   notify()
@@ -281,11 +287,23 @@ export async function setLidReports(id: string, reports: { name: string; text: s
   notify()
 }
 
+/** The results on screen (map, graphs, report), if any. */
+export const shownResult = (p: ViewerProject | null = project): ResultSet | undefined => (p?.nothingShown ? undefined : p?.results[0])
+
+/** Show no results: what's open now hasn't run. */
+export async function showNoResults() {
+  if (!project || project.nothingShown) return
+  project.nothingShown = true
+  await save()
+  notify()
+}
+
 /** Make a result set the current one (the one the map, graphs and report show). */
 export async function makeCurrent(id: string) {
   if (!project) return
   const i = project.results.findIndex((r) => r.id === id)
-  if (i <= 0) return
+  if (i < 0 || (i === 0 && !project.nothingShown)) return
+  project.nothingShown = false
   const [r] = project.results.splice(i, 1)
   project.results.unshift(r)
   await save()
@@ -587,6 +605,27 @@ export async function setFromBackend(u: {
   if (u.rainFiles) project.rainFiles = u.rainFiles
   await save()
   notify()
+}
+
+/** Open another model of this project (the base, or a scenario) from the files kept here,
+ *  without the editor. The model that was open is put back in the folder first. False when
+ *  the project doesn't hold that model's text. */
+export async function openModelLocally(activeInp: string, scenario: { id: string; name: string }): Promise<boolean> {
+  if (!project) return false
+  const was = project.activeInp ?? project.inpName
+  if (was !== activeInp) {
+    const kept = project.projectFiles?.[activeInp]
+    const text = activeInp === project.inpName ? baseInpText(project) : kept ? new TextDecoder().decode(kept) : null
+    if (text === null) return false
+    project.projectFiles = { ...(project.projectFiles ?? {}), [was]: new TextEncoder().encode(project.inpText) }
+    project.model = parseInp(text)
+    project.inpText = text
+    project.activeInp = activeInp
+  }
+  project.scenario = scenario
+  await save()
+  notify()
+  return true
 }
 
 /** The base model's text, wherever it is kept: the open model when Base is open, else its

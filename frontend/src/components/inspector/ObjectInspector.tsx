@@ -458,7 +458,7 @@ export function ObjectInspector({
   const us = isUsFlow(projectInfo.data?.flow_units)
   const flowLen = useFlowLengthPref() && selection?.object_type === 'subcatchment'
   // In a child scenario: which values are this scenario's own, and which come from its parent.
-  const inh = useInheritance(projectInfo.data?.scenario_id)
+  const inh = useInheritance(selection ? projectInfo.data?.scenario_id : null)
   const scenarioActions = useScenarioActions(inh?.sid ?? 'base')
   const objKey = selection ? `${selection.object_type}:${selection.id}` : ''
   const ownCount = inh ? (inh.byObject.get(objKey) ?? []).filter((c) => c.change === 'modified').length : 0
