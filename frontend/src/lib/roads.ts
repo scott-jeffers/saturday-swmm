@@ -180,10 +180,12 @@ const smooth = (v: number[], half: number) =>
 
 /**
  * A road's pavement edges, read square across its centerline every 10 ft. Stretches where the
- * pavement flares (intersections, turn lanes, bulbs) are left out, and a lasting change of
- * width starts a new stretch. `ft` is project units per foot.
+ * pavement flares (turn lanes, bulbs) are left out, and a lasting change of width starts a new
+ * stretch. Where one of the `others` (streets' centerlines) meets the road it runs on through
+ * the flare, up to 120 ft each side, so the mesher can draw the corner. `ft` is project units
+ * per foot.
  */
-export function edgesFromPavement(line: XY[], polys: Pavement[], ft: number): { left: XY[]; right: XY[] }[] {
+export function edgesFromPavement(line: XY[], polys: Pavement[], ft: number, others: XY[][] = []): { left: XY[]; right: XY[] }[] {
   const step = 10 * ft
   const n = Math.floor(length(line) / step) + 1
   if (n < 6) return []
@@ -202,20 +204,58 @@ export function edgesFromPavement(line: XY[], polys: Pavement[], ft: number): { 
   // The road proper is its narrower third: flares only ever widen it.
   const usual = known[Math.floor(0.35 * (known.length - 1))]!
   const good = width.map((w) => w > 10 * ft && w < 1.35 * usual)
-  const out: { left: XY[]; right: XY[] }[] = []
+  // Steady stretches: first and last station, and how far the pavement runs left and right.
+  const runs: { k: number; e: number; hi: number[]; lo: number[] }[] = []
   for (let k = 0; k < n; k++) {
     if (!good[k]) continue
     let e = k
     while (e + 1 < n && good[e + 1] && Math.abs(width[e + 1]! - width[e]!) < 6 * ft) e++
     if ((e - k) * step >= 40 * ft) {
       const at = Array.from({ length: e - k + 1 }, (_, i) => k + i)
-      const hi = smooth(at.map((i) => span[i]![1]), 3), lo = smooth(at.map((i) => span[i]![0]), 3)
-      const edge = (d: number[]) => at.map((i, j) => [c[i]![0] + normal[i]![0] * d[j]!, c[i]![1] + normal[i]![1] * d[j]!] as XY)
-      out.push({ left: edge(hi), right: edge(lo) })
+      runs.push({ k, e, hi: smooth(at.map((i) => span[i]![1]), 3), lo: smooth(at.map((i) => span[i]![0]), 3) })
     }
     k = e
   }
-  return out
+  const [bx0, by0, bx1, by1] = pavement([c]).box
+  const pad = 10 * ft
+  const cross = others.filter((l) => {
+    const b = pavement([l]).box
+    return b[0] < bx1 + pad && b[2] > bx0 - pad && b[1] < by1 + pad && b[3] > by0 - pad
+  })
+  /** The stations from `a` to `b` where another street meets this one. */
+  const meets = (a: number, b: number) => {
+    const at: number[] = []
+    for (let i = Math.max(0, a); i <= Math.min(n - 1, b); i++) if (cross.some((l) => distToLine(c[i]![0], c[i]![1], l) < pad)) at.push(i)
+    return at
+  }
+  const far = Math.round((120 * ft) / step)
+  const joined: typeof runs = []
+  for (const r of runs) {
+    const p = joined[joined.length - 1]
+    const at = p ? meets(p.e, r.k) : []
+    if (p && at.length && at[0]! - p.e <= far && r.k - at[at.length - 1]! <= far) {
+      for (const d of ['hi', 'lo'] as const) {
+        const a = p[d][p[d].length - 1]!, b = r[d][0]!
+        for (let i = p.e + 1; i < r.k; i++) p[d].push(a + ((b - a) * (i - p.e)) / (r.k - p.e))
+        p[d].push(...r[d])
+      }
+      p.e = r.e
+    } else joined.push(r)
+  }
+  // A street that ends on another runs on to it.
+  const first = joined[0], last = joined[joined.length - 1]
+  if (first && first.k <= far && meets(0, 1).length) {
+    for (const d of ['hi', 'lo'] as const) first[d].unshift(...Array<number>(first.k).fill(first[d][0]!))
+    first.k = 0
+  }
+  if (last && n - 1 - last.e <= far && meets(n - 2, n - 1).length) {
+    for (const d of ['hi', 'lo'] as const) last[d].push(...Array<number>(n - 1 - last.e).fill(last[d][last[d].length - 1]!))
+    last.e = n - 1
+  }
+  return joined.map((r) => {
+    const edge = (d: number[]) => d.map((v, j) => [c[r.k + j]![0] + normal[r.k + j]![0] * v, c[r.k + j]![1] + normal[r.k + j]![1] * v] as XY)
+    return { left: edge(r.hi), right: edge(r.lo) }
+  })
 }
 
 /** The field that most looks like a street name, from a layer's features. */
@@ -294,11 +334,11 @@ export function roadsFromLayers(o: {
       add(s.name, { centerline: round(s.line), width: o.width })
       continue
     }
-    const parts = edgesFromPavement(s.line, near, ft)
+    const parts = edgesFromPavement(s.line, near, ft, found.filter((q) => q !== s).map((q) => q.line))
     if (!parts.length) bare++
     for (const p of parts) add(s.name, { left: round(p.left), right: round(p.right) })
   }
-  const notes = near ? ['Intersections, turn lanes and cul-de-sac bulbs stay ordinary mesh.'] : []
+  const notes = near ? ['Turn lanes and cul-de-sac bulbs stay ordinary mesh.'] : []
   if (bare) notes.push(`${bare} of ${found.length} streets show no steady stretch of pavement in that layer and were left out.`)
   return { roads, notes }
 }

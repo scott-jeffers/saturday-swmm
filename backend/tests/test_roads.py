@@ -130,7 +130,7 @@ def test_bad_roads_are_refused():
 
 
 def test_mesh_has_crown_curbs_and_pavement_n():
-    # Ground tilting across the road: the road keeps the tilt and mean height, plus a crown.
+    # Ground tilting across the road: it keeps the tilt, and its height between the gutters, plus a crown.
     mesh = _build([{**MAIN, "mannings_n": 0.015}], _plane(sy=0.01))
     assert mesh.road_strips == 1 and mesh.road_cells == 4 * (len(mesh.quads) // 6)
     paved = [q for q in mesh.quads if q[4] == 0.015]
@@ -146,7 +146,7 @@ def test_mesh_has_crown_curbs_and_pavement_n():
     n, c, s = z(416), z(400), z(384)
     assert n - s == pytest.approx(0.32, abs=1e-6)  # the DEM's tilt over 32 ft
     assert c - (n + s) / 2 == pytest.approx(0.32, abs=1e-6)  # 2% over 16 ft
-    assert (z(408) * 2 + c * 2 + z(392) * 2 + n + s) / 8 == pytest.approx(104.0, abs=1e-6)
+    assert (z(408) + c + z(392)) / 3 == pytest.approx(104.0, abs=1e-6)
     assert z(420) == pytest.approx(n + 0.5) and z(380) == pytest.approx(s + 0.5)
 
 
@@ -196,6 +196,94 @@ def test_strips_survive_the_trip_through_the_browser():
     assert rd.strip_from_dict(s.to_dict()) == s
     with pytest.raises(ValueError):
         rd.strip_from_dict({"rows": [[[0, 0], [1, 0]]]})
+
+
+# ---------------------------------------------------------------- corners
+def _street(angle, width=30, start=(500, 400), **kw):
+    a = math.radians(angle)
+    return {"centerline": [list(start), [start[0] + 380 * math.cos(a), start[1] + 380 * math.sin(a)]], "width": width, **kw}
+
+
+THROUGH = {"name": "Main", "centerline": [[120, 400], [880, 400]], "width": 36}
+CROSS = {"name": "Oak", "centerline": [[500, 20], [500, 780]], "width": 28}
+MEETINGS = {
+    "four-way": [THROUGH, CROSS],
+    "T": [THROUGH, _street(270)],
+    "skewed T": [THROUGH, _street(235)],
+    "skewed four-way": [THROUGH, {"centerline": [[280, 20], [720, 780]], "width": 28}],
+    "Y": [_street(90), _street(210), _street(330)],
+    "five-way": [THROUGH, CROSS, _street(45)],
+    "in line, three names": [_street(180), _street(0), _street(90)],
+    "one street without curbs": [THROUGH, {**CROSS, "curb_height": 0}],
+}
+
+
+def _layout(rows, **kw):
+    return rd.layout([rd.from_dict(r) for r in rows], AREA, **{"gap": 15.0, "max_size": 57.0, **kw})
+
+
+@pytest.mark.parametrize("name", MEETINGS)
+def test_corners_mesh_and_close_up_with_the_streets(name):
+    laid = _layout(MEETINGS[name])
+    (corner,) = laid.corners
+    ends = {tuple(round(v, 6) for v in p) for s in laid.strips for row in (s.rows[0], s.rows[-1]) for p in row}
+    for curb in corner.curbs:
+        assert all(tuple(round(v, 6) for v in p) in ends for row in (curb[0], curb[-1]) for p in row)
+    mesh = _build(MEETINGS[name])
+    assert mesh.road_corners == 1
+    # Every side belongs to one cell or two: the pieces share their edges and nothing overlaps.
+    sides: dict[tuple[int, int], int] = {}
+    for c in [*(t[:3] for t in mesh.triangles), *(q[:4] for q in mesh.quads)]:
+        for a, b in zip(c, (*c[1:], c[0])):
+            sides[min(a, b), max(a, b)] = sides.get((min(a, b), max(a, b)), 0) + 1
+    assert max(sides.values()) == 2
+    # The triangles on the corner's pavement are small, and carry the street's n.
+    x = np.array(mesh.vertices)[:, :2]
+    paved = np.array([t[:3] for t in mesh.triangles if t[3] == rd.DEFAULT_ROAD_N])
+    assert len(paved) > 20
+    long = np.linalg.norm(x[paved] - x[np.roll(paved, 1, axis=1)], axis=2)
+    assert np.median(long) < 13
+
+
+def test_the_curb_is_carried_round_the_corner():
+    mesh = _build(MEETINGS["four-way"], raster=_plane(sx=0.01, sy=0.015))
+    (corner,) = _layout(MEETINGS["four-way"]).corners
+    assert len(corner.curbs) == 4
+    at = {(round(v[0], 2), round(v[1], 2)): v[2] for v in mesh.vertices}
+    for curb in corner.curbs:
+        rise = [at[round(b[0], 2), round(b[1], 2)] - at[round(a[0], 2), round(a[1], 2)] for a, b in curb]
+        assert min(rise) == pytest.approx(0.5, abs=0.01) and max(rise) < 0.6
+
+
+def test_corners_without_room_stay_open():
+    # Too sharp to draw, and one that a channel runs through.
+    assert not _layout([THROUGH, _street(20)]).corners
+    pond = [(520.0, 415.0), (560.0, 415.0), (560.0, 460.0), (520.0, 460.0)]
+    laid = _layout(MEETINGS["four-way"], avoid=[pond])
+    assert not laid.corners and len(laid.strips) == 4
+    # Side streets close together get what fits between them.
+    close = _layout([THROUGH, CROSS, {**CROSS, "centerline": [[570, 20], [570, 780]]}])
+    assert len(close.corners) == 2
+
+
+def test_gutter_height_ignores_the_curb_the_dem_blurs():
+    """A 3 ft DEM spreads the curb's face into the gutter; the street's height is read clear of it."""
+    xs, ys = np.arange(-21.0, 1022.0, 3.0), np.arange(-21.0, 822.0, 3.0)
+    off = np.abs(ys - 400)
+    street = 100 + 0.02 * (16 - off)
+    z = np.where(off < 14, street, np.where(off < 18, 100.25, 100.5))
+    raster = mk.Raster(heights=np.repeat(z[:, None], len(xs), axis=1), origin=(xs[0], ys[0]), spacing=(3.0, 3.0), identity="curb")
+    mesh = _build([MAIN], raster=raster)
+    gutter = [v[2] for v in mesh.vertices if 200 < v[0] < 800 and abs(abs(v[1] - 400) - 16) < 0.01]
+    assert gutter and np.mean(gutter) == pytest.approx(100.0, abs=0.03)
+
+
+def test_corners_survive_the_trip_through_the_browser():
+    (c,) = _layout(MEETINGS["T"]).corners
+    back = rd.corner_from_dict(c.to_dict())
+    assert (back.ring, back.curbs, back.rises, back.name) == (c.ring, c.curbs, c.rises, "Main")
+    with pytest.raises(ValueError):
+        rd.corner_from_dict({"ring": c.ring, "curbs": c.to_dict()["curbs"], "rises": []})
 
 
 # ---------------------------------------------------------------- through the API
