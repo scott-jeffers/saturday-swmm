@@ -29,7 +29,7 @@ const EXAMPLE_CARDS: { key: ExampleKey; thumb: string; title: string; place: str
     tags: ['2D surface mesh', 'Roads of quads', 'Street flooding', 'Blue/green roofs', '9 runs to compare', 'Assumed sewers', 'OpenSWMM 6'],
   },
   {
-    key: 'exr', thumb: 'exton-roads', title: 'Exton streets and creeks', place: 'Exton, Pennsylvania, United States', size: 'About 38 MB',
+    key: 'exr', thumb: 'exton-roads', title: 'Exton streets and creeks', place: 'Exton, Pennsylvania, United States', size: 'About 51 MB',
     about: 'Downtown Exton with 4.4 miles of street meshed from curb to curb, Valley Creek and Lionville Run as river channels, and the storm sewers below, in a 10-year storm. It opens on the newest street mesh, where the bigger street’s quads run straight through each corner and the side street’s run into them. Three more runs to compare: open corners, corners with the curbs carried around, and rain straight to the sewers. Pick a scenario at the top and zoom in to an intersection to compare the meshes. The creeks do the flooding: water on the streets is mostly under an inch deep, so it hardly shows in the depth colors.',
     tags: ['Roads of quads', 'River channels of quads', 'Quads through corners', 'Rain on the streets', '2D surface mesh', '4 runs to compare', 'OpenSWMM 6'],
   },
