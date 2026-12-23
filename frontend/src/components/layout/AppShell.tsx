@@ -34,7 +34,7 @@ import { Activity, Check, History, FlaskConical, Layers,
   Sprout,
   ChartSpline,
   BookOpen,
-  Workflow, Menu, X as XIcon, FolderOpen, LayoutGrid, Power, GitBranch, Mountain, ChartLine, ChevronDown } from 'lucide-react'
+  Workflow, Menu, X as XIcon, FolderOpen, Power, GitBranch, Mountain, ChartLine, ChevronDown } from 'lucide-react'
 import { KeyboardShortcuts } from '../KeyboardShortcuts'
 import { ModelCheckDialog } from '../ModelCheckDialog'
 import { UndoRedoControls } from '../UndoRedo'
@@ -56,6 +56,8 @@ import { ShareButton } from '../ShareButton'
 import { fingerprint } from '../../lib/fingerprint'
 import { getProject as getViewerProject, subscribe as subscribeViewer } from '../../viewer/store'
 import { ContextBar, HeaderFit } from './ContextBar'
+import { ScenariosPanel } from '../scenarios/ScenariosPanel'
+import { useScenariosOpen } from '../../lib/scenariosPanel'
 import { useRunSummary } from '../RunSummaryCard'
 import { CommandPalette } from '../CommandPalette'
 import { useT } from '../../lib/i18n'
@@ -94,8 +96,7 @@ const NAV_GROUPS: { label: string; items: NavDef[] }[] = [
   {
     label: 'Analysis',
     items: [
-      { to: '/scenarios', label: 'Scenarios', icon: GitBranch, tone: 'text-ic-scen' },
-      { to: '/runs', label: 'Runs', icon: LayoutGrid, tone: 'text-ic-scen' },
+      { to: '/runs', label: 'Scenarios and storms', icon: GitBranch, tone: 'text-ic-scen' },
       { to: '/results', label: 'Results', icon: ChartColumnIncreasing, tone: 'text-ic-report' },
       { to: '/console', label: 'Python console', icon: SquareTerminal, tone: 'text-ic-code' },
     ],
@@ -104,7 +105,7 @@ const NAV_GROUPS: { label: string; items: NavDef[] }[] = [
 
 /**
  * Desktop navigation: a few workspace tabs across the top instead of a long sidebar.
- * Model setup holds several existing pages (Rainfall and Scenarios too), listed in a sub-nav
+ * Model setup holds several existing pages (Rainfall and the runs grid too), listed in a sub-nav
  * on the left of the page. Every page keeps its URL.
  */
 type Section = { label: string; items: (NavDef & { group?: string })[] }
@@ -115,13 +116,12 @@ const SETUP: Section = {
     { to: '/storm', label: 'Rainfall', icon: CloudRain, group: 'Simulation' },
     { to: '/groundwater', label: 'Groundwater', icon: Layers, group: 'Simulation' },
     { to: '/quality', label: 'Water quality', icon: FlaskConical, group: 'Simulation' },
-    { to: '/scenarios', label: 'Scenarios', icon: GitBranch, group: 'Model data' },
     { to: '/lid', label: 'LID controls', icon: Sprout, group: 'Model data' },
     { to: '/transects', label: 'Transects', icon: Activity, group: 'Model data' },
     { to: '/controls', label: 'Control rules', icon: Workflow, group: 'Model data' },
     { to: '/series', label: 'Series and curves', icon: ChartSpline, group: 'Model data' },
     { to: '/data', label: 'INP text', icon: Code2, group: 'Model data' },
-    { to: '/runs', label: 'Runs and comparisons', icon: LayoutGrid, group: 'Runs' },
+    { to: '/runs', label: 'Scenarios and storms', icon: GitBranch, group: 'Runs' },
   ],
 }
 type TabDef = { to: string; label: string; icon: typeof MapIcon; tone: string; section?: Section; match?: string[] }
@@ -564,6 +564,7 @@ export function AppShell({
   // The header tightens step by step on narrow screens (see HeaderFit) rather than cutting off.
   const [headerFit, headerLeftRef] = useFitLevel(4, `${location.pathname}|${project.data?.inp_name}|${project.data?.scenario_id}|${project.data?.storm_id}`)
   useEffect(() => setMenuOpen(false), [location.pathname, phone])
+  const scenariosOpen = useScenariosOpen()
   const expanded = phone || (sidePref ? sidePref === 'open' : typeof window !== 'undefined' && window.innerWidth >= 1360)
   const theme = useResolvedTheme()
   const t = useT()
@@ -906,6 +907,11 @@ export function AppShell({
                 <SectionNav section={sectionFor(location.pathname)!} pathname={location.pathname} />
               )}
               <div className="h-full min-h-0 min-w-0 flex-1 overflow-hidden">{children}</div>
+              {projectPath && scenariosOpen && !isEmbedded() && (
+                <PageErrorBoundary compact resetKey={projectPath}>
+                  <ScenariosPanel />
+                </PageErrorBoundary>
+              )}
             </div>
           </main>
         </div>

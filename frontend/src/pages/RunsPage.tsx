@@ -6,9 +6,9 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ShieldAlert, ArrowLeftRight, CheckCircle2, CloudRain, Eye, FileText, GitBranch, History, LayoutGrid, Loader2, Map as MapIcon, MoreHorizontal, Play, Plus, RotateCw, Square, Trash2, type LucideIcon } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { api, type RunCell, type RunMatrix, type Storm } from '../api/client'
+import { api, type RunCell, type Storm } from '../api/client'
 import { AlertDialog, Button, PageHeader, useToast } from '../components/ui'
 import { SectionNav } from '../components/layout/SectionNav'
 import { WorstCase } from '../components/results/WorstCase'
@@ -18,6 +18,8 @@ import { cn } from '../lib/cn'
 import { useCompare } from '../lib/compare'
 import { MANUAL } from '../lib/manual'
 import { invalidateProjectQueries } from '../lib/projectQueries'
+import { useRunBatch } from '../lib/runBatch'
+import { scenarioTree, setScenariosOpen } from '../lib/scenariosPanel'
 import { formatVolume } from '../lib/units'
 
 type Metric = 'flooded_nodes' | 'flood_volume' | 'surcharged_nodes' | 'surcharged_conduits'
@@ -27,19 +29,6 @@ const METRICS: { k: Metric; label: string; short: string }[] = [
   { k: 'surcharged_nodes', label: 'Surcharged nodes', short: 'surcharged' },
   { k: 'surcharged_conduits', label: 'Surcharged conduits', short: 'surch. pipes' },
 ]
-
-function tree(list: RunMatrix['scenarios']) {
-  const out: { s: RunMatrix['scenarios'][number]; depth: number }[] = []
-  const walk = (parent: string | null, depth: number) => {
-    for (const s of list.filter((x) => (x.parent ?? null) === parent)) {
-      out.push({ s, depth })
-      walk(s.id, depth + 1)
-    }
-  }
-  walk(null, 0)
-  for (const s of list) if (!out.some((o) => o.s.id === s.id)) out.push({ s, depth: 0 })
-  return out
-}
 
 const key = (scenario: string, storm: string) => `${scenario}~${storm}`
 
@@ -64,7 +53,7 @@ function when(iso: string | null) {
 
 type View = 'grid' | 'log' | 'worst' | 'problems'
 const VIEWS: { id: View; label: string; icon: LucideIcon; group: string }[] = [
-  { id: 'grid', label: 'Scenarios × storms', icon: LayoutGrid, group: 'Runs' },
+  { id: 'grid', label: 'Scenarios and storms', icon: LayoutGrid, group: 'Runs' },
   { id: 'log', label: 'Run log', icon: History, group: 'Runs' },
   { id: 'worst', label: 'Worst case', icon: ShieldAlert, group: 'Results' },
   { id: 'problems', label: 'Problems', icon: AlertTriangle, group: 'Checks' },
@@ -101,24 +90,7 @@ export function RunsPage() {
     else n.set('section', v)
     return n
   }, { replace: true })
-  const batch = useQuery({ queryKey: ['run-batch'], queryFn: api.batchStatus, refetchInterval: (q) => (q.state.data?.running ? 1000 : false) })
-  const wasRunning = useRef(false)
-
-  // When a batch finishes, refresh the grid and anything showing results.
-  useEffect(() => {
-    const running = Boolean(batch.data?.running)
-    if (wasRunning.current && !running) {
-      invalidateProjectQueries(qc)
-      const failed = batch.data?.items.filter((i) => i.state === 'failed') ?? []
-      toast(
-        failed.length
-          ? { title: `${failed.length} run${failed.length === 1 ? '' : 's'} failed`, description: failed[0]?.note ?? undefined, tone: 'danger' }
-          : { title: 'Runs finished', tone: 'success' },
-      )
-    }
-    if (running) void qc.invalidateQueries({ queryKey: ['run-matrix'] })
-    wasRunning.current = running
-  }, [batch.data, qc, toast])
+  const { batch, run: startRuns } = useRunBatch()
 
   // A right-click menu closes on any click elsewhere, a key or a scroll.
   useEffect(() => {
@@ -135,7 +107,7 @@ export function RunsPage() {
   }, [menu])
 
   const m = matrix.data
-  const rows = useMemo(() => (m ? tree(m.scenarios) : []), [m])
+  const rows = useMemo(() => (m ? scenarioTree(m.scenarios) : []), [m])
   const cellOf = useMemo(() => new Map((m?.cells ?? []).map((c) => [key(c.scenario, c.storm), c])), [m])
   // Cells running now: one at a time in this browser, several at once on the Runner.
   const runningKeys = new Set((batch.data?.running ? batch.data.items.filter((i) => i.state === 'running') : []).map((i) => key(i.scenario, i.storm)))
@@ -158,14 +130,7 @@ export function RunsPage() {
     },
     onError: (e: Error) => toast({ title: 'Couldn’t open those results', description: e.message, tone: 'danger' }),
   })
-  const run = useMutation({
-    mutationFn: (cells: { scenario: string; storm: string }[]) => api.startBatch(cells.map(({ scenario, storm }) => ({ scenario, storm }))),
-    onSuccess: (d) => {
-      qc.setQueryData(['run-batch'], d)
-      setPicked(new Set())
-    },
-    onError: (e: Error) => toast({ title: 'Couldn’t start the runs', description: e.message, tone: 'danger' }),
-  })
+  const run = { ...startRuns, mutate: (cells: { scenario: string; storm: string }[]) => startRuns.mutate(cells, { onSuccess: () => setPicked(new Set()) }) }
   const stop = useMutation({ mutationFn: api.cancelBatch, onSuccess: (d) => qc.setQueryData(['run-batch'], d) })
   const removeStorm = useMutation({
     mutationFn: (id: string) => api.deleteStorm(id),
@@ -375,7 +340,7 @@ export function RunsPage() {
         ) : (
         <>
         <PageHeader
-          title="Scenarios × storms"
+          title="Scenarios and storms"
           description="Every scenario under every storm. Right-click a run for more."
           actions={
             busy ? (
@@ -599,9 +564,9 @@ export function RunsPage() {
               ))}
               <tr>
                 <td className="px-3 py-2" colSpan={m.storms.length + 2}>
-                  <Link to="/scenarios" className="inline-flex items-center gap-1 text-[12px] text-accent-soft hover:underline">
+                  <button type="button" onClick={() => setScenariosOpen(true)} className="inline-flex items-center gap-1 text-[12px] text-accent-soft hover:underline">
                     <Plus className="h-3.5 w-3.5" /> Add scenario
-                  </Link>
+                  </button>
                 </td>
               </tr>
             </tbody>
