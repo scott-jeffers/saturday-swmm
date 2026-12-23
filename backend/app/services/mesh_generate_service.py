@@ -84,6 +84,7 @@ class GeneratedMesh:
     channel_cells: int = 0
     deepest_cut: float = 0.0
     road_strips: int = 0
+    road_corners: int = 0
     road_cells: int = 0
     road_length: float = 0.0
 
@@ -737,28 +738,41 @@ def longest_cell(strips: Sequence[rd.Strip]) -> float:
     return 1.05 * max((math.dist(a, b) for s in strips for r, q in zip(s.rows, s.rows[1:]) for a, b in zip(r, q)), default=0.0)
 
 
-def road_surrounds(strips: Sequence[rd.Strip], min_size: float) -> list[list[tuple[float, float]]]:
+def road_rings(laid: rd.Layout) -> list[list[tuple[float, float]]]:
+    """The outlines of the strips and the corners."""
+    return [s.outline() for s in laid.strips] + [r for c in laid.corners for r in c.outlines()]
+
+
+def road_patches(laid: rd.Layout) -> list[dict[str, Any]]:
+    return [s.patch() for s in laid.strips] + [p for c in laid.corners for p in c.patches()]
+
+
+def corner_points(laid: rd.Layout) -> list[tuple[float, float]]:
+    return [p for c in laid.corners for p in c.seeds]
+
+
+def road_surrounds(laid: rd.Layout, min_size: float) -> list[list[tuple[float, float]]]:
     """Rings round the roads that the fine corridors along break lines keep out of: their small
     cells grade up at 0.25 a unit, and would ask for smaller cells than a road has."""
     from shapely.geometry import Polygon
 
-    grow = max(CLEARANCE * min_size, (longest_cell(strips) - min_size) / 0.25)
-    return [[(x, y) for x, y in Polygon(s.outline()).buffer(grow, quad_segs=2).exterior.coords][:-1] for s in strips]
+    grow = max(CLEARANCE * min_size, (longest_cell(laid.strips) - min_size) / 0.25)
+    return [[(x, y) for x, y in Polygon(r).buffer(grow, quad_segs=2).exterior.coords][:-1] for r in road_rings(laid)]
 
 
 def keep_out_of_roads(
-    strips: Sequence[rd.Strip],
+    laid: rd.Layout,
     lines: list[list[tuple[float, float]]],
     pins: dict[str, tuple[float, float]],
     min_size: float,
 ) -> tuple[list[list[tuple[float, float]]], dict[str, tuple[float, float]], dict[str, tuple[float, float]]]:
     """(break lines outside the roads, fixed points outside them, junctions in them)."""
-    if not strips:
+    if not laid.strips and not laid.corners:
         return lines, pins, {}
     import shapely
     from shapely.geometry import LineString, Point, Polygon
 
-    area = shapely.unary_union([Polygon(s.outline()) for s in strips]).buffer(CLEARANCE * min_size, quad_segs=2)
+    area = shapely.unary_union([Polygon(r) for r in road_rings(laid)]).buffer(CLEARANCE * min_size, quad_segs=2)
     shapely.prepare(area)
     out_lines = []
     for coords in lines:
@@ -1005,8 +1019,8 @@ class MeshGenerateService:
             road.grade = road.grade or road_grade(road, raster, rd.STATION_FT * unit_ft) * v_m / METRES_PER_UNIT.get(horizontal_unit, 1.0)
             road_specs.append(road)
 
-        def lay_roads() -> tuple[list[rd.Strip], list[str]]:
-            return rd.strips(
+        def lay_roads() -> rd.Layout:
+            return rd.layout(
                 road_specs,
                 outer,
                 holes,
@@ -1018,20 +1032,20 @@ class MeshGenerateService:
             )
 
         def corridors() -> list[tuple[list[tuple[float, float]], float]]:
-            clear = [rc.ring(c.left, c.right) for c in chans] + road_surrounds(strips, min_size)
+            clear = [rc.ring(c.left, c.right) for c in chans] + road_surrounds(laid, min_size)
             return [(ring, min_size) for ring in breakline_corridors(lines, outer, 2.0 * min_size, keep_out=clear)]
 
-        strips, road_warn = lay_roads()
-        warnings.extend(road_warn)
-        lines, pins, road_pins = keep_out_of_roads(strips, lines, pins, min_size)
+        laid = lay_roads()
+        warnings.extend(laid.warnings)
+        lines, pins, road_pins = keep_out_of_roads(laid, lines, pins, min_size)
         tol = terrain_tolerance if terrain_tolerance is not None else DEFAULT_TERRAIN_TOLERANCE_M / v_m
         job = mk.MeshJob(
             outer=outer,
             holes=holes,
             breaklines=lines,
-            fixed_points=list(pins.values()),
+            fixed_points=[*pins.values(), *corner_points(laid)],
             size_regions=corridors(),
-            near_size=max(0.5 * max_size, longest_cell(strips)) if strips else 0.0,
+            near_size=max(0.5 * max_size, longest_cell(laid.strips)) if laid.strips else 0.0,
             max_size=float(max_size),
             min_size=min_size,
             raster=level_channels(raster, chans) if raster is not None and chans else raster,
@@ -1043,7 +1057,7 @@ class MeshGenerateService:
             crs=crs,
             max_cells=int(max_cells),
             quad_regions=regions,
-            fixed_patches=[s.patch() for s in strips],
+            fixed_patches=road_patches(laid),
         )
         try:
             try:
@@ -1057,17 +1071,17 @@ class MeshGenerateService:
                 chans, regions, lines, pins, inside_pins, _ = prepare_channels(
                     channels, outer, holes, lines, pins, min_size, max_size, to_edge=False
                 )
-                strips, _ = lay_roads()
-                lines, pins, road_pins = keep_out_of_roads(strips, lines, pins, min_size)
+                laid = lay_roads()
+                lines, pins, road_pins = keep_out_of_roads(laid, lines, pins, min_size)
                 job = replace(
                     job,
                     outer=outer,
                     breaklines=lines,
-                    fixed_points=list(pins.values()),
+                    fixed_points=[*pins.values(), *corner_points(laid)],
                     size_regions=corridors(),
                     raster=level_channels(raster, chans) if raster is not None and chans else raster,
                     quad_regions=regions,
-                    fixed_patches=[s.patch() for s in strips],
+                    fixed_patches=road_patches(laid),
                 )
                 out = mk.run(job)
                 warnings.append("The river channels stop just inside the 2D area's edge: MeshKit couldn't end them on it there.")
@@ -1088,8 +1102,8 @@ class MeshGenerateService:
         node_vertices = {name: vid for name, vid in zip(pins.keys(), out.fixed_vertex)}
         applied = rc.apply(vertices, triangles, quads, chans)
         vertices, triangles, quads = applied.vertices, applied.triangles, applied.quads
-        paved = rd.apply(vertices, quads, strips)
-        vertices, quads = paved.vertices, paved.quads
+        paved = rd.apply(vertices, quads, laid.strips, laid.corners, triangles)
+        vertices, quads, triangles = paved.vertices, paved.quads, paved.triangles
         node_vertices.update(rd.couple(road_pins, vertices, paved.gutters))
         if road_pins:
             warnings.append(f"{len(road_pins)} junctions sit in a road; each is coupled to the gutter vertex nearest it.")
@@ -1117,9 +1131,10 @@ class MeshGenerateService:
             channel_count=len(chans),
             channel_cells=applied.channel_cells,
             deepest_cut=applied.deepest_cut,
-            road_strips=len(strips),
+            road_strips=len(laid.strips),
+            road_corners=len(laid.corners),
             road_cells=paved.road_cells,
-            road_length=sum(s.length for s in strips),
+            road_length=sum(s.length for s in laid.strips),
         )
 
     def build_for_project(
@@ -1178,6 +1193,7 @@ class MeshGenerateService:
                 "channels": mesh.channel_count,
                 "channel_cells": mesh.channel_cells,
                 "road_strips": mesh.road_strips,
+                "road_corners": mesh.road_corners,
                 "road_cells": mesh.road_cells,
                 "road_length": round(mesh.road_length),
             },

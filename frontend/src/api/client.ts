@@ -827,7 +827,7 @@ export interface MeshPreviewResponse {
   crs: string
   bounds?: MeshBBox | null
   geojson: import('geojson').FeatureCollection
-  counts: { vertices: number; triangles: number; nodes_on_mesh?: number; breaklines?: number; quads?: number; channels?: number; channel_cells?: number; road_strips?: number; road_cells?: number; road_length?: number }
+  counts: { vertices: number; triangles: number; nodes_on_mesh?: number; breaklines?: number; quads?: number; channels?: number; channel_cells?: number; road_strips?: number; road_corners?: number; road_cells?: number; road_length?: number }
   sizes?: { smallest?: number; p5?: number; median?: number; p95?: number; largest?: number }
   warnings: string[]
   cell_size: number

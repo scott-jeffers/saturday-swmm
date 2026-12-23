@@ -46,6 +46,23 @@ describe('roads', () => {
     for (const { left } of e) for (const [x] of left) expect(x <= 200 || x >= 230).toBe(true)
   })
 
+  it('carries a street through the flare where another meets it, and only there', () => {
+    const p = [rect(0, 85, 1000, 115), rect(190, 0, 240, 600), rect(600, 60, 650, 140)]
+    const e = edgesFromPavement([[0, 100], [1000, 100]], p, 1, [[[215, 0], [215, 600]]])
+    expect(e).toHaveLength(2)
+    expect(length(e[0]!.left)).toBeGreaterThan(550)
+    expect(e.every(({ left, right }) => left.every((q) => Math.abs(q[1] - 115) < 1e-6) && right.every((q) => Math.abs(q[1] - 85) < 1e-6))).toBe(true)
+  })
+
+  it('runs a side street on to the street it ends at', () => {
+    const p = [rect(0, 85, 1000, 115), rect(485, 100, 515, 600), rect(460, 115, 540, 135)]
+    const side: XY[] = [[500, 100], [500, 600]]
+    expect(Math.min(...edgesFromPavement(side, p, 1)[0]!.left.map((q) => q[1]))).toBeGreaterThan(130)
+    const [e] = edgesFromPavement(side, p, 1, [[[0, 100], [1000, 100]]])
+    expect(Math.min(...e!.left.map((q) => q[1]))).toBeCloseTo(100, 3)
+    expect(roadWidth({ left: e!.left, right: e!.right })).toBeCloseTo(30, 1)
+  })
+
   it('builds roads from layers, with a width or with the pavement', () => {
     const lines = [{ name: 'Main', line: [[0, 100], [500, 100]] as XY[] }, { name: 'Main', line: [[500, 100], [1000, 100]] as XY[] }, { name: 'Far', line: [[0, 900], [900, 900]] as XY[] }]
     const a = roadsFromLayers({ area: AREA, lines, pavements: null, width: 28, ft: 1 })

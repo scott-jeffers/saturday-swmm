@@ -1003,6 +1003,16 @@ class MeshRoadStrip(BaseModel):
     cross_slope: float = Field(0.0, ge=0)
 
 
+class MeshRoadCorner(BaseModel):
+    """An intersection as it was meshed: its pavement and the curbs round it (services/roads.py)."""
+
+    name: str = ""
+    ring: list[list[float]]
+    curbs: list[list[list[list[float]]]] = Field(default_factory=list, description="Rows of [gutter, behind the curb]")
+    rises: list[float] = Field(default_factory=list, description="Curb rise above the gutter, for each of curbs")
+    mannings_n: float = 0.016
+
+
 class RoadStripsRequest(BaseModel):
     """Lay roads out as strips of quads (Saturday-SWMM Online, before it meshes in the page)."""
 
@@ -1076,6 +1086,7 @@ class MeshWriteRequest(BaseModel):
     mannings_n: float = Field(0.03, gt=0)
     channels: list[RiverChannel] = Field(default_factory=list)
     road_strips: list[MeshRoadStrip] = Field(default_factory=list)
+    road_corners: list[MeshRoadCorner] = Field(default_factory=list)
     #: Junctions inside a road, coupled to the gutter vertex nearest each: name -> [x, y].
     road_nodes: dict[str, list[float]] = Field(default_factory=dict)
     #: [vertex, node] pairs: junctions placed on the mesh.

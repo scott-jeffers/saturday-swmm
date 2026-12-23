@@ -375,15 +375,15 @@ def put_2d_options(body: TwoDOptionsUpdate) -> TwoDOptionsSettings:
 
 @router.post("/road-strips")
 def road_strips(body: RoadStripsRequest) -> dict:
-    """Roads as strips of quads, for the browser's mesher: each with its rows (to send back
-    with the mesh) and its MeshKit patch."""
+    """Roads as strips of quads and the corners between them, for the browser's mesher: each
+    with its shape (to send back with the mesh) and its MeshKit patches."""
     from app.services import roads as rd
 
     try:
         roads = [rd.from_dict(r.model_dump(), unit_ft=body.unit_ft) for r in body.roads]
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    strips, warnings = rd.strips(
+    laid = rd.layout(
         roads,
         [(float(p[0]), float(p[1])) for p in body.area],
         gap=body.gap,
@@ -392,7 +392,11 @@ def road_strips(body: RoadStripsRequest) -> dict:
         z_unit_ft=body.z_unit_ft,
         avoid=[[(float(p[0]), float(p[1])) for p in r] for r in body.avoid],
     )
-    return {"strips": [{**s.to_dict(), "patch": s.patch(), "outline": s.outline()} for s in strips], "warnings": warnings}
+    return {
+        "strips": [{**s.to_dict(), "patch": s.patch(), "outline": s.outline()} for s in laid.strips],
+        "corners": [{**c.to_dict(), "patches": c.patches(), "outlines": c.outlines(), "seeds": c.seeds} for c in laid.corners],
+        "warnings": laid.warnings,
+    }
 
 
 @router.post("/2d-mesh")
@@ -416,6 +420,7 @@ def write_2d_mesh(body: MeshWriteRequest) -> dict:
     try:
         channels = [rc.from_dict(c.model_dump()) for c in body.channels]
         strips = [rd.strip_from_dict(s.model_dump()) for s in body.road_strips]
+        corners = [rd.corner_from_dict(c.model_dump()) for c in body.road_corners]
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     n = float(body.mannings_n)
@@ -425,7 +430,7 @@ def write_2d_mesh(body: MeshWriteRequest) -> dict:
         [(a, b, c, d, n) for a, b, c, d in body.quads],
         channels,
     )
-    paved = rd.apply(applied.vertices, applied.quads, strips)
+    paved = rd.apply(applied.vertices, applied.quads, strips, corners, applied.triangles)
     coupled = [(int(v), str(node)) for v, node in body.node_vertices]
     nodes = {name: (float(p[0]), float(p[1])) for name, p in body.road_nodes.items()}
     coupled += [(v, name) for name, v in rd.couple(nodes, paved.vertices, paved.gutters).items()]
@@ -433,7 +438,7 @@ def write_2d_mesh(body: MeshWriteRequest) -> dict:
     written = inp_model_service.write_2d_mesh(
         inp,
         vertices=paved.vertices,
-        triangles=applied.triangles,
+        triangles=paved.triangles,
         quads=paved.quads,
         initial_hgl=applied.initial_hgl,
         vertex_node_map=[(v, node, DEFAULT_COUPLING_CD) for v, node in coupled],

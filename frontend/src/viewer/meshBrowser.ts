@@ -286,6 +286,25 @@ export type RoadStrip = {
   outline: XY[]
   box: Box
 }
+type Patch = RoadStrip['patch']
+/** An intersection: the pavement inside `ring`, meshed with triangles through `seeds`, and the curbs round it. */
+export type RoadCorner = {
+  name: string
+  ring: XY[]
+  curbs: number[][][][]
+  rises: number[]
+  mannings_n: number
+  patches: Patch[]
+  /** The pavement and the strips behind the curbs. */
+  outlines: XY[][]
+  seeds: XY[]
+  box: Box
+}
+
+const boxOf = (points: XY[]): Box => {
+  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1])
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]
+}
 
 /** The slope along a road that three quarters of it stays under, off the DEM (as the desktop's road_grade). */
 export function roadGrade(road: RoadSpec, g: Grid, ft: number): number {
@@ -320,12 +339,10 @@ async function layRoads(roads: RoadSpec[], area: XY[], avoid: XY[][], grid: Grid
     z_unit_ft: 0.3048 / vM,
   })
   if (r.status >= 400) throw new MeshError(r.status, String((r.json as { detail?: unknown })?.detail ?? "The roads couldn't be laid out."))
-  const out = r.json as { strips: Omit<RoadStrip, 'box'>[]; warnings: string[] }
-  const strips: RoadStrip[] = out.strips.map((s) => {
-    const xs = s.outline.map((p) => p[0]), ys = s.outline.map((p) => p[1])
-    return { ...s, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }
-  })
-  return { strips, warnings: out.warnings }
+  const out = r.json as { strips: Omit<RoadStrip, 'box'>[]; corners: Omit<RoadCorner, 'box'>[]; warnings: string[] }
+  const strips: RoadStrip[] = out.strips.map((s) => ({ ...s, box: boxOf(s.outline) }))
+  const corners: RoadCorner[] = out.corners.map((c) => ({ ...c, box: boxOf(c.outlines.flat()) }))
+  return { strips, corners, warnings: out.warnings }
 }
 
 /** The strip's pavement, without the strips behind its curbs. */
@@ -334,12 +351,13 @@ function pavementRing(s: RoadStrip): XY[] {
   return ring(s.rows.map((w) => w[k] as XY), s.rows.map((w) => w[w.length - 1 - k] as XY))
 }
 
-/** Is (x, y) in a strip of road, or within `reach` of one? */
-const inRoad = (strips: RoadStrip[], x: number, y: number, reach: number) =>
-  strips.some(
+type Shape = { box: Box; rings: XY[][] }
+/** Is (x, y) in a strip of road or a corner, or within `reach` of one? */
+const inRoad = (shapes: Shape[], x: number, y: number, reach: number) =>
+  shapes.some(
     (s) =>
       x > s.box[0] - reach && x < s.box[2] + reach && y > s.box[1] - reach && y < s.box[3] + reach &&
-      (pointInRing(x, y, s.outline) || distToRing(x, y, s.outline) < reach),
+      s.rings.some((r) => pointInRing(x, y, r) || distToRing(x, y, r) < reach),
   )
 
 // ------------------------------------------------------------------ the mesh
@@ -349,6 +367,7 @@ export type BrowserMesh = {
   quads: [number, number, number, number][]
   nodeVertices: [number, string][]
   roadStrips: RoadStrip[]
+  roadCorners: RoadCorner[]
   /** Junctions in a road, coupled to its gutters when the mesh is written. */
   roadNodes: Record<string, XY>
   channels: RiverChannelSpec[]
@@ -411,8 +430,9 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
   const tol = grid ? (req.terrain_tolerance ?? 0.1 / vM) : 0
 
   // Roads: strips of quads, clear of the area's edge, the channels and one another.
-  const laid = req.roads?.length ? await layRoads(req.roads, outer, fitted.map((f) => f.ring), grid, maxSize, reach, hM, vM) : { strips: [], warnings: [] }
-  const roads = laid.strips
+  const laid = req.roads?.length ? await layRoads(req.roads, outer, fitted.map((f) => f.ring), grid, maxSize, reach, hM, vM) : { strips: [], corners: [], warnings: [] }
+  const roads = laid.strips, corners = laid.corners
+  const paved: Shape[] = [...roads.map((s) => ({ box: s.box, rings: [s.outline] })), ...corners.map((c) => ({ box: c.box, rings: c.outlines }))]
   warnings.push(...laid.warnings)
   const roadNodes: Record<string, XY> = {}
 
@@ -436,7 +456,7 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
         continue
       }
       placed.push(xy)
-      if (inRoad(roads, xy[0], xy[1], reach)) roadNodes[id] = xy
+      if (inRoad(paved, xy[0], xy[1], reach)) roadNodes[id] = xy
       else pins.push({ id, xy })
     }
   }
@@ -461,7 +481,7 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
     }
   }
   if (req.breakline_layer_ids?.length) warnings.push('Line layers guide the mesh in Saturday-SWMM Desktop only; Online follows the open-channel links.')
-  const lines = cleanLines(raw, outer, (x, y) => inChannel(x, y) || inRoad(roads, x, y, reach), pins.map((q) => q.xy), minSize)
+  const lines = cleanLines(raw, outer, (x, y) => inChannel(x, y) || inRoad(paved, x, y, reach), pins.map((q) => q.xy), minSize)
 
   // The request.
   progress?.('Meshing with MeshKit')
@@ -477,14 +497,16 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
   paths.push({ kind: 0, vertices: [], marker: 1 })
   for (const l of lines) paths.push({ kind: 2, vertices: add(l), marker: 3 })
   const fixedStart = points.length / 2
-  add(pins.map((q) => q.xy))
+  add([...pins.map((q) => q.xy), ...corners.flatMap((c) => c.seeds)])
   const patches: QuadPatch[] = []
   for (const f of fitted) {
     const patch = mk.makeBankPairPatch({ bankA: Float64Array.from(f.left.flat()), bankB: Float64Array.from(f.right.flat()), across: f.across, along: 0, tag: f.label })
     if (!patch.ok) throw new MeshError(400, `${f.label}: MeshKit couldn't fill it with quads (${patch.message}).`)
     patches.push(patch)
   }
-  for (const s of roads) patches.push({ xy: s.patch.xy.flat(), quads: s.patch.quads.flat(), boundary: s.patch.boundary.flat(), tag: s.name })
+  const lay = (q: Patch, tag: string) => patches.push({ xy: q.xy.flat(), quads: q.quads.flat(), boundary: q.boundary.flat(), tag })
+  for (const s of roads) lay(s.patch, s.name)
+  for (const c of corners) for (const q of c.patches) lay(q, c.name)
   // A channel that runs out of the area ends on its edge: put those patch corners in the edge
   // itself, or MeshKit reads the edge as crossing the channel by a rounding error.
   const onEdge: [number, number, number][][] = outer.map(() => [])
@@ -518,7 +540,8 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
       quadSize = Math.max(quadSize, 1.05 * Math.sqrt(Math.abs(a) / 2), 1.05 * e)
     }
   // Neither a channel's cut-in bed nor a road's crown and curbs are in the DEM the mesh is checked against.
-  const bands = [...fitted, ...roads.map((s) => ({ left: s.rows.map((w) => w[0] as XY), right: s.rows.map((w) => w[w.length - 1] as XY) }))]
+  const bands = [...fitted, ...roads.map((s) => ({ left: s.rows.map((w) => w[0] as XY), right: s.rows.map((w) => w[w.length - 1] as XY) })),
+    ...corners.flatMap((c) => c.curbs.map((k) => ({ left: k.map((w) => w[0] as XY), right: k.map((w) => w[1] as XY) })))]
   const nearSize = Math.min(maxSize, Math.max(minSize, 0.5 * maxSize, quadSize))
   const request: MeshRequest = {
     points: Float64Array.from(points),
@@ -545,7 +568,7 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
         // A corridor's small cells grade up at 0.25 a unit, so keep them that far from the quads.
         .filter((r) => {
           const reach = quadSize + (quadSize - minSize) / 0.25
-          if (r.some(([x, y]) => inRoad(roads, x, y, reach))) return false
+          if (r.some(([x, y]) => inRoad(paved, x, y, reach))) return false
           return !fitted.some((f) => ringsOverlap(r, f.ring) || r.some(([x, y]) => distToRing(x, y, f.ring) < reach) || f.ring.some(([x, y]) => distToRing(x, y, r) < reach))
         })
         .map((r) => ({ ring: Float64Array.from(r.flat()), h: minSize })) }
@@ -603,6 +626,7 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
   return {
     vertices, triangles, quads, nodeVertices,
     roadStrips: roads,
+    roadCorners: corners,
     roadNodes,
     channels: fitted.map((f) => f.spec),
     channelRings: fitted.map((f) => f.ring),
@@ -638,6 +662,11 @@ export function previewPayload(m: BrowserMesh, req: MeshGenerateRequest): MeshPr
       roadCells++
       return s.mannings_n
     }
+    const corner = ids.length === 3 ? m.roadCorners.find((q) => x > q.box[0] && x < q.box[2] && y > q.box[1] && y < q.box[3] && pointInRing(x, y, q.ring)) : undefined
+    if (corner) {
+      roadCells++
+      return corner.mannings_n
+    }
     const k = m.channelRings.findIndex((r) => pointInRing(x, y, r))
     if (k >= 0) channelCells++
     return k >= 0 ? chN[k]! : n
@@ -669,6 +698,7 @@ export function previewPayload(m: BrowserMesh, req: MeshGenerateRequest): MeshPr
       channels: m.channels.length,
       channel_cells: channelCells,
       road_strips: m.roadStrips.length,
+      road_corners: m.roadCorners.length,
       road_cells: roadCells,
       road_length: Math.round(m.roadStrips.reduce((s, q) => s + lineLength(q.rows.map((w) => [(w[0]![0]! + w[w.length - 1]![0]!) / 2, (w[0]![1]! + w[w.length - 1]![1]!) / 2] as XY)), 0)),
     },
@@ -693,6 +723,7 @@ export function writeBody(m: BrowserMesh, req: MeshGenerateRequest) {
     channels: m.channels,
     node_vertices: m.nodeVertices,
     road_strips: m.roadStrips.map(({ name, rows, mannings_n, curb, cross_slope }) => ({ name, rows, mannings_n, curb, cross_slope })),
+    road_corners: m.roadCorners.map(({ name, ring, curbs, rises, mannings_n }) => ({ name, ring, curbs, rises, mannings_n })),
     road_nodes: m.roadNodes,
   }
 }
