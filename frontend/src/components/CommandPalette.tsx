@@ -7,6 +7,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { Search } from 'lucide-react'
 import { api, type ModelNetwork } from '../api/client'
 import { focusOnMap } from '../lib/mapFocus'
+import { setScenariosOpen } from '../lib/scenariosPanel'
 import { setPref } from '../lib/prefs'
 import { IS_VIEWER } from '../lib/mode'
 import { cn } from '../lib/cn'
@@ -67,8 +68,8 @@ export function CommandPalette({ enabled }: { enabled: boolean }) {
             { id: 'p-results', label: 'Results', group: 'Go to', run: go('/results') },
             { id: 'p-calib', label: 'Calibration and sensitivity', group: 'Go to', run: go('/results') },
             { id: 'p-report', label: 'Report (print or PDF)', group: 'Go to', run: go('/results?tab=report') },
-            { id: 'p-runs', label: 'Runs: every scenario under every storm', group: 'Go to', run: go('/runs') },
-            { id: 'p-scen', label: 'Scenarios: what differs between them', group: 'Go to', run: go('/scenarios') },
+            { id: 'p-runs', label: 'Scenarios and storms: every scenario under every storm', group: 'Go to', run: go('/runs') },
+            { id: 'p-scen', label: 'Scenarios: open, make and compare', group: 'Go to', run: () => setScenariosOpen(true) },
             { id: 'p-console', label: 'Python console', group: 'Go to', run: go('/console') },
             { id: 'p-settings', label: 'Simulation options', group: 'Go to', run: go('/settings') },
           ]

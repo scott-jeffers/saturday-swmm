@@ -434,7 +434,9 @@ export async function openExample(kind: ExampleKey, take: (files: File[], crs?: 
         for (const [run, storm, scenario] of [[nolid, pair.otherStorm, pair.otherScenario], ...more.map((m) => [m.run, m.storm, m.scenario] as const)] as const) {
           const named = children.find((x) => x.id === scenario)
           if (storm) {
-            if (run) await updateResult(run.id, { scenarioId: named?.id ?? 'base', scenarioName: named?.name ?? baseName, stormId: storm, stormName: storms.get(storm) ?? storm })
+            // Its own scenario's print, or every run but the starting model's would say "Out of date".
+            const print = named ? { inpPrint: fingerprint(sc.texts.get(named.id)!) } : {}
+            if (run) await updateResult(run.id, { scenarioId: named?.id ?? 'base', scenarioName: named?.name ?? baseName, stormId: storm, stormName: storms.get(storm) ?? storm, ...print })
             continue
           }
           const child = named ?? children[next++]
