@@ -735,6 +735,8 @@ def road_grade(road: rd.Road, raster: Optional[mk.Raster], step: float) -> float
 #: How many times larger a cell may be than its neighbor in a mesh with roads. The strip behind a
 #: curb is 4 ft wide: held to MeshKit's usual 2, it rings every street with small triangles.
 BESIDE_CURBS = 4.0
+#: With roads the triangles may be sharper, degrees: it takes far fewer to grade away from the road's cells.
+SHARPEST_BY_ROADS = 20.0
 
 
 def longest_cell(strips: Sequence[rd.Strip]) -> float:
@@ -1057,6 +1059,7 @@ class MeshGenerateService:
             terrain_tolerance=float(tol) if raster is not None else 0.0,
             gradation=gradation,
             adjacent_ratio=BESIDE_CURBS if laid.strips else 2.0,
+            minimum_angle=SHARPEST_BY_ROADS if laid.strips else 28.0,
             flat_elevation=float(constant_z or 0.0),
             horizontal_metres_per_unit=METRES_PER_UNIT.get(horizontal_unit, 1.0),
             vertical_metres_per_unit=v_m,

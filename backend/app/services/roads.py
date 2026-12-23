@@ -9,11 +9,11 @@ and fills around them with triangles. :func:`apply` then sets the heights the DE
 
 The layout comes from straight-street tests in the engine: two cells across, split at the
 crown, is the coarsest that keeps the gutter's depth; four is closer, and what wide arterials
-need. Along the road a cell can be 40 ft long, less on a grade (about 0.4 ft of fall per cell).
+need. Along the road a cell can be 40 ft long, less on a grade (about 0.8 ft of fall per cell; 0.4 is no closer at the corners).
 
 Where a side street meets one that runs on, :func:`layout` keeps the through street's quads
 going, crown and all, and opens its curb across the side street's mouth. The side street's
-quads run straight into them, flared to the width of the corner; where they can't, small triangles
+quads run straight into them; where they can't, small triangles
 fill just the mouth (a :class:`Corner`), between curbs that join the two streets. Where no street
 runs on (a Y), every strip ends at the corner and triangles fill the pavement between them.
 Without the curbs carried round, too much water can turn down the wrong street. Corners that
@@ -45,15 +45,13 @@ DEFAULT_CROSS_SLOPE = 0.02
 DEFAULT_CURB_FT = 0.5
 CURB_STRIP_FT = 4.0  # the strip behind the curb that carries its rise
 LONGEST_FT, SHORTEST_FT = 40.0, 12.0  # cells along the road
-FALL_FT = 0.4  # most fall along one cell
+FALL_FT = 0.8  # most fall along one cell
 STATION_FT = 10.0
 SHORTEST_STRIP_FT = 40.0
 #: Corners: the curb's radius (less where there's no room, down to the smallest), the length of
 #: the curb's cells, the spacing of the pavement's triangles, the smallest angle between streets.
 CORNER_RADIUS_FT, SMALLEST_RADIUS_FT = 25.0, 8.0
 CORNER_CELL_FT = 10.0
-FLARE = 0.0
-LIP = 0.0
 SHARPEST_CORNER = math.radians(35.0)
 
 
@@ -604,7 +602,7 @@ def _plan_mouths(
     for arm in (a for a in starts if a.road != main):
         found = None
         for radius in (CORNER_RADIUS_FT * unit_ft, 0.6 * CORNER_RADIUS_FT * unit_ft, SMALLEST_RADIUS_FT * unit_ft):
-            found = _mouth(arm, street, mids[arm.road], section, radius, step, FLARE if quads else 1.0, 1.0 if quads else 0.3)
+            found = _mouth(arm, street, mids[arm.road], section, radius, step, quads)
             if found:
                 break
         if not found:
@@ -632,9 +630,6 @@ def _plan_mouths(
         curbed = curbs[main] > 0 and curbs[m.arm.road] > 0
         for e, rows in zip(m.ends, (lefts, rights)):
             g = at(e.f, gutter)
-            if quads:
-                # Straight from the gutter to the side street's strip: one flared row of cells.
-                e.bend = None
             line = [g, *([e.bend] if e.bend else []), e.gutter]
             path = [g]
             for a, b in zip(line, line[1:]):
@@ -738,12 +733,12 @@ def _mouth(
     section: Callable[[int, int], Optional[Section]],
     radius: float,
     step: float,
-    flare: float,
-    least: float,
+    square: bool,
 ) -> Optional[_Side]:
     """Side street ``arm`` where it opens onto ``street``. Each of its curbs cuts the corner on a
     line that touches a curb of the given radius at its middle: an arc would leave the through
-    street's gutter at a sliver of an angle."""
+    street's gutter at a sliver of an angle. With ``square`` they run straight to it: a flared
+    mouth of cells this large draws too much of the gutter's water into the side street."""
     furthest = arm.k + arm.way * math.ceil(4 * radius / step + 3)
     k = arm.k
     while 0 <= k < len(mid) and (furthest - k) * arm.way >= 0:
@@ -775,9 +770,9 @@ def _mouth(
             turn = math.acos(max(-1.0, min(1.0, -way * (along[0] * u[0] + along[1] * u[1]))))
             if turn > math.pi - SHARPEST_CORNER:
                 return None
-            cut = flare * radius * (math.tan(turn / 2) - math.tan(turn / 4)) if turn > math.radians(70) else 0.0
+            cut = radius * (math.tan(turn / 2) - math.tan(turn / 4)) if turn > math.radians(70) and not square else 0.0
             room = math.dist(p, gutter)
-            if room < cut + least * step:
+            if room < cut + (1.0 if square else 0.3) * step:
                 break  # further back
             f = q + math.dist(line[q], p) / (math.dist(line[q], line[q + 1]) or 1.0) + way * cut / (math.dist(line[q], line[q + 1]) or 1.0)
             bend = (p[0] + cut * u[0], p[1] + cut * u[1]) if cut else None
@@ -1361,8 +1356,6 @@ def apply(
         if any(v is None for row in ids for v in row):
             continue
         last = len(ids) - 1
-        for v in ids[0][2:-2]:
-            verts[v] = (*verts[v][:2], verts[v][2] + LIP)
         for i, row in enumerate(ids[1:-1], 1):
             for v, a, b in zip(row, ids[0], ids[-1]):
                 verts[v] = (verts[v][0], verts[v][1], verts[a][2] + (verts[b][2] - verts[a][2]) * i / last)

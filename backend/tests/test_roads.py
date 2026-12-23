@@ -79,7 +79,7 @@ def test_edges_drawn_either_way_round_give_the_same_road():
 
 def test_cells_are_shorter_on_a_grade():
     flat, _ = _lay([MAIN])
-    steep, _ = _lay([{**MAIN, "grade": 0.02}])
+    steep, _ = _lay([{**MAIN, "grade": 0.04}])
     assert math.dist(steep[0].rows[0][0], steep[0].rows[1][0]) == pytest.approx(20, abs=0.5)
     assert len(steep[0].rows) > 1.9 * len(flat[0].rows)
 
@@ -160,12 +160,14 @@ def test_mesh_has_crown_curbs_and_pavement_n():
 
 
 def test_curbs_do_not_ring_the_street_with_small_triangles(monkeypatch):
-    """The 4 ft strips behind the curbs don't hold their neighbors to twice their size."""
+    """The 4 ft strips behind the curbs don't hold their neighbors to twice their size, and
+    the triangles that grade away from them may be sharper."""
     from app.services import mesh_generate_service as mg
 
     road = {**MAIN, "across": 2, "grade": 0.02}
     now = _build([road])
     monkeypatch.setattr(mg, "BESIDE_CURBS", 2.0)
+    monkeypatch.setattr(mg, "SHARPEST_BY_ROADS", 28.0)
     held = _build([road])
     assert len(now.quads) == len(held.quads)
     assert len(now.triangles) < 0.9 * len(held.triangles)
@@ -178,7 +180,7 @@ def test_zero_cross_slope_keeps_the_dem():
 
 
 def test_grade_is_read_from_the_dem():
-    flat, steep = _build([MAIN]), _build([MAIN], _plane(sx=0.02))
+    flat, steep = _build([MAIN]), _build([MAIN], _plane(sx=0.04))
     assert steep.road_cells > 1.8 * flat.road_cells
 
 
@@ -241,6 +243,8 @@ MEETINGS = {
 }
 #: Side streets' mouths on a street that runs through; the rest are one corner that every street ends at.
 MOUTHS = {"four-way": 2, "T": 1, "skewed T": 1, "skewed four-way": 2, "one street without curbs": 2, "side streets not quite opposite": 2, "a bend": 1}
+#: Of those, the ones whose side streets' quads run into the through street's; triangles fill the other mouths.
+BY_QUADS = {"four-way": 2, "T": 1, "skewed T": 1, "side streets not quite opposite": 2, "a bend": 1}
 
 
 def _layout(rows, **kw):
@@ -250,8 +254,12 @@ def _layout(rows, **kw):
 @pytest.mark.parametrize("name", MEETINGS)
 def test_corners_mesh_and_close_up_with_the_streets(name):
     laid = _layout(MEETINGS[name])
-    assert len(laid.corners) == MOUTHS.get(name, 1)
-    ends = {tuple(round(v, 6) for v in p) for s in laid.strips for p in s.patch()["xy"]}
+    joins = [s for s in laid.strips if s.joins]
+    assert len(joins) == BY_QUADS.get(name, 0)
+    assert len(laid.corners) == MOUTHS.get(name, 1) - len(joins)
+    ends = {tuple(round(v, 6) for v in p) for s in laid.strips if not s.joins for p in s.patch()["xy"]}
+    for join in joins:
+        assert all(tuple(round(v, 6) for v in p) in ends for row in (join.rows[0], join.rows[-1]) for p in row)
     for curb in (c for corner in laid.corners for c in corner.curbs):
         assert all(tuple(round(v, 6) for v in p) in ends for row in (curb[0], curb[-1]) for p in row)
     if name in MOUTHS:
@@ -259,7 +267,7 @@ def test_corners_mesh_and_close_up_with_the_streets(name):
         assert main.length > 0.95 * rc.length([tuple(p) for p in MEETINGS[name][0]["centerline"]]) - 30
         assert len(main.mouths) == MOUTHS[name]
     mesh = _build(MEETINGS[name])
-    assert mesh.road_corners == len(laid.corners)
+    assert mesh.road_corners == len(laid.corners) + len(joins)
     # Every side belongs to one cell or two: the pieces share their edges and nothing overlaps.
     sides: dict[tuple[int, int], int] = {}
     for c in [*(t[:3] for t in mesh.triangles), *(q[:4] for q in mesh.quads)]:
@@ -270,6 +278,9 @@ def test_corners_mesh_and_close_up_with_the_streets(name):
     x = np.array(mesh.vertices)[:, :2]
     paved = np.array([t[:3] for t in mesh.triangles if t[3] == rd.DEFAULT_ROAD_N])
     assert len(paved) >= 8 * len(laid.corners)
+    if not laid.corners:
+        assert not len(paved)
+        return
     long = np.linalg.norm(x[paved] - x[np.roll(paved, 1, axis=1)], axis=2)
     assert np.median(long) < 14
 
@@ -283,9 +294,12 @@ def test_a_through_street_keeps_its_crown_and_opens_its_curb():
         ground = 100 + 0.01 * x
         assert at[x, 400] - at[x, 418] == pytest.approx(0.36, abs=1e-6)  # 2% over 18 ft
         assert at[x, 422] == pytest.approx(max(ground, at[x, 418] + 0.5), abs=1e-6)  # the far curb never breaks
-    (corner,) = _layout(MEETINGS["T"]).corners
-    mouth = [x for x, y in corner.ring if y == pytest.approx(382)]
-    assert max(mouth) - min(mouth) > 40
+    (join,) = (s for s in _layout(MEETINGS["T"]).strips if s.joins)
+    mouth = [x for x, y in join.rows[0][1:-1]]
+    assert [y for _, y in join.rows[0][1:-1]] == pytest.approx([382] * 3)
+    assert max(mouth) - min(mouth) == pytest.approx(30)  # as wide as the side street
+    # The side street's crown runs out at the through street's gutter, which keeps its own grade.
+    assert [at[round(x, 2), 382] for x in mouth] == pytest.approx([at[round(x, 2), 418] for x in mouth], abs=1e-6)
     # No curb stands across the side street.
     assert not any(q for q in mesh.quads if q[4] == 0.03 and all(min(mouth) - 0.1 < mesh.vertices[v][0] < max(mouth) + 0.1 and 377 < mesh.vertices[v][1] < 382.1 for v in q[:4]))
 
@@ -299,8 +313,8 @@ def test_a_street_that_cannot_run_through_ends_at_the_corner():
 
 
 def test_the_curb_is_carried_round_the_corner():
-    mesh = _build(MEETINGS["four-way"], raster=_plane(sx=0.01, sy=0.015))
-    curbs = [c for corner in _layout(MEETINGS["four-way"]).corners for c in corner.curbs]
+    mesh = _build(MEETINGS["skewed four-way"], raster=_plane(sx=0.01, sy=0.015))
+    curbs = [c for corner in _layout(MEETINGS["skewed four-way"]).corners for c in corner.curbs]
     assert len(curbs) == 4
     at = {(round(v[0], 2), round(v[1], 2)): v[2] for v in mesh.vertices}
     for curb in curbs:
@@ -316,7 +330,7 @@ def test_corners_without_room_stay_open():
     assert not laid.corners and len(laid.strips) == 4 and not any(s.mouths for s in laid.strips)
     # Side streets close together get what fits between them.
     close = _layout([THROUGH, CROSS, {**CROSS, "centerline": [[570, 20], [570, 780]]}])
-    assert len(close.corners) == 4
+    assert len(close.corners) + sum(s.joins for s in close.strips) == 4
 
 
 def test_gutter_height_ignores_the_curb_the_dem_blurs():
@@ -333,9 +347,10 @@ def test_gutter_height_ignores_the_curb_the_dem_blurs():
 
 def test_corners_survive_the_trip_through_the_browser():
     laid = _layout(MEETINGS["T"])
-    (c,) = laid.corners
+    (join,) = (s for s in laid.strips if s.joins)
     (main,) = (s for s in laid.strips if s.mouths)
-    assert rd.strip_from_dict(main.to_dict()) == main
+    assert rd.strip_from_dict(main.to_dict()) == main and rd.strip_from_dict(join.to_dict()) == join
+    c = _layout(MEETINGS["skewed four-way"]).corners[0]
     with pytest.raises(ValueError):
         rd.strip_from_dict({**main.to_dict(), "mouths": [[0, 3, 99]]})
     back = rd.corner_from_dict(c.to_dict())
