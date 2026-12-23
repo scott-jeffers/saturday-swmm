@@ -40,7 +40,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Fixed: going from the map to Model setup and back rebuilt the whole map each time. That also left "Draw on the map" for river channels on the Select tool, so clicks drew nothing. On Desktop the button did not go to the map at all.
 
 **New example: Exton streets and creeks**
-- Downtown Exton with 4.4 miles of street as rows of quads, Valley Creek and Lionville Run as river channels, and the township's storm sewers below, in the 10-year, 24-hour storm. Three scenarios: rain to the sewers, rain on the streets, and rain on the streets with curbed corners.
+- Downtown Exton with 4.4 miles of street as rows of quads, Valley Creek and Lionville Run as river channels, and the township's storm sewers below, in the 10-year, 24-hour storm. Four scenarios: rain to the sewers, and rain on the streets with open corners, curbed corners, and quads that run through the corners. It opens on the last, which has 36% fewer cells than the curbed corners.
 
 **New example: blue/green roofs in Northern Liberties, Philadelphia**
 - 173 acres around N American and Wildey streets, a low spot that floods in cloudbursts, with 117 buildings over 2,500 ft² under three kinds of roof: as they are, green roofs, and blue/green roofs with a storage layer. Each runs in the 2-, 10- and 100-year 24-hour storm, so nine runs to compare, with street flooding on a 26,000-cell lidar surface.

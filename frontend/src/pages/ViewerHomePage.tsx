@@ -7,6 +7,7 @@ import { openNewModel } from '../lib/newModel'
 import { useQueryClient } from '@tanstack/react-query'
 import { Plus, FileText, FolderOpen, LibraryBig, Lock, Sparkles, Upload, X, GitPullRequest } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
+import { api } from '../api/client'
 import { cn } from '../lib/cn'
 import { getPref, setPref } from '../lib/prefs'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -14,7 +15,7 @@ import { EPANET_EXAMPLES, EPANET_PATH, handOffEpanetExample } from '../epanet/en
 import { Button, useToast } from '../components/ui'
 import { DOWNLOAD_URL } from '../lib/mode'
 import { closeProject, getProject, subscribe } from '../viewer/store'
-import { isExample, openExample as openExampleFiles, type ExampleKey } from '../viewer/examples'
+import { isExample, openExample as openExampleFiles, PAIRS, type ExampleKey } from '../viewer/examples'
 import { openGitHubDialog } from '../lib/githubProject'
 import { useViewerOpen } from '../hooks/useViewerOpen'
 import { InstallCard } from '../components/AppInstall'
@@ -28,9 +29,9 @@ const EXAMPLE_CARDS: { key: ExampleKey; thumb: string; title: string; place: str
     tags: ['2D surface mesh', 'Roads of quads', 'Street flooding', 'Blue/green roofs', '9 runs to compare', 'Assumed sewers', 'OpenSWMM 6'],
   },
   {
-    key: 'exr', thumb: 'exton-roads', title: 'Exton streets and creeks', place: 'Exton, Pennsylvania, United States', size: 'About 38 MB',
-    about: 'Downtown Exton with 4.4 miles of street meshed from curb to curb, Valley Creek and Lionville Run as river channels, and the storm sewers below, in a 10-year storm. Three runs: rain straight to the sewers, rain on the streets, and rain on the streets with the curbs carried around 18 corners. Pick a scenario at the top and zoom in to an intersection to compare the meshes. The creeks do the flooding: water on the streets is mostly under an inch deep, so it hardly shows in the depth colors.',
-    tags: ['Roads of quads', 'River channels of quads', 'Curbed corners', 'Rain on the streets', '2D surface mesh', '3 runs to compare', 'OpenSWMM 6'],
+    key: 'exr', thumb: 'exton-roads', title: 'Exton streets and creeks', place: 'Exton, Pennsylvania, United States', size: 'About 51 MB',
+    about: 'Downtown Exton with 4.4 miles of street meshed from curb to curb, Valley Creek and Lionville Run as river channels, and the storm sewers below, in a 10-year storm. It opens on the newest street mesh, where the bigger street’s quads run straight through each corner and the side street’s run into them. Three more runs to compare: open corners, corners with the curbs carried around, and rain straight to the sewers. Pick a scenario at the top and zoom in to an intersection to compare the meshes. The creeks do the flooding: water on the streets is mostly under an inch deep, so it hardly shows in the depth colors.',
+    tags: ['Roads of quads', 'River channels of quads', 'Quads through corners', 'Rain on the streets', '2D surface mesh', '4 runs to compare', 'OpenSWMM 6'],
   },
   {
     key: 'bwi', thumb: 'brandywine-ida', title: 'Brandywine Creek in Hurricane Ida', place: 'Downingtown, Pennsylvania, United States', size: 'About 3 MB',
@@ -202,7 +203,13 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
   const openExample = async (kind: ExampleKey): Promise<boolean> => {
     setBusy(true)
     try {
-      return await openExampleFiles(kind, take, qc)
+      const ok = await openExampleFiles(kind, take, qc)
+      const on = PAIRS[kind]?.opensOn
+      if (ok && on) {
+        await api.setActiveScenario(on)
+        await qc.invalidateQueries()
+      }
+      return ok
     } catch (e) {
       toast({ title: 'Couldn’t open the example', description: (e as Error).message, tone: 'danger' })
       setBusy(false)

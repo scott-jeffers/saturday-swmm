@@ -205,6 +205,12 @@
    "hash": "#/map?share=1jeyJtIjp7ImUiOiJleHIifSwiciI6IlJhaW4gb24gdGhlIHN0cmVldHMsIGN1cmJlZCBjb3JuZXJzIn0",
    "inp": "exton-roads.inp",
    "run": "Rain on the streets, curbed corners"
+  },
+  {
+   "name": "exr: the quad corners scenario",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJleHIifSwiciI6IlJhaW4gb24gdGhlIHN0cmVldHMsIHF1YWQgY29ybmVycyJ9",
+   "inp": "exton-roads.inp",
+   "run": "Rain on the streets, quad corners"
   }
  ]
 }

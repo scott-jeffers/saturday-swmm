@@ -24,6 +24,14 @@
       "inp": "scenarios/curbed-corners/Exton_Roads_Creek.inp",
       "created": "2026-12-23T00:00:00+00:00",
       "description": "The same rain on a new street mesh: streets run on to where they meet, and the curbs curve around 18 corners."
+    },
+    {
+      "id": "s-quad-corners",
+      "name": "Rain on the streets, quad corners",
+      "parent": "base",
+      "inp": "scenarios/quad-corners/Exton_Roads_Creek.inp",
+      "created": "2026-12-23T06:36:00+00:00",
+      "description": "The same rain on the newest street mesh, with 36% fewer cells than the curbed corners: the bigger street's quads run straight through each corner and the side street's quads run into them."
     }
   ]
 }
