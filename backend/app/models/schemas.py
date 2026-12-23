@@ -980,7 +980,7 @@ class MeshRoad(BaseModel):
     centerline: list[list[float]] = Field(default_factory=list)
     width: Optional[float] = Field(default=None, gt=0, description="With a centerline: curb to curb, project CRS units")
     mannings_n: float = Field(0.016, ge=0.001, le=1.0)
-    across: int = Field(4, ge=1, le=20, description="Cells across the pavement; an even number splits at the crown")
+    across: int = Field(2, ge=1, le=20, description="Cells across the pavement; an even number splits at the crown")
     curb_height: Optional[float] = Field(
         default=None, ge=0, description="Curb above the gutter, model length units (default 0.5 ft); 0 = no curbs"
     )

@@ -15,9 +15,10 @@ Where a side street meets one that runs on, :func:`layout` keeps the through str
 going, crown and all, and opens its curb across the side street's mouth; small triangles fill
 just the mouth (a :class:`Corner`), between curbs that join the two streets. Where no street
 runs on (a Y), every strip ends at the corner and triangles fill the pavement between them.
-Without the curbs carried round, too much water can turn down the wrong street. Corners that can't be drawn (streets meeting at a sliver of an angle, or packed
-together), cul-de-sac bulbs and bends too tight for a row of quads are left to triangles, on
-the DEM: no curb crosses the mouth of a side street.
+Without the curbs carried round, too much water can turn down the wrong street. Corners that
+can't be drawn (streets meeting at a sliver of an angle, or packed together), cul-de-sac bulbs
+and bends too tight for a row of quads are left to triangles, on the DEM: no curb crosses the
+mouth of a side street.
 
 Pure Python, no NumPy or Shapely: Saturday-SWMM Online runs the same code in the page
 (Pyodide) and hands the strips to MeshKit's WebAssembly build.
@@ -36,7 +37,8 @@ XY = tuple[float, float]
 
 #: Manning's n for asphalt and concrete pavement (HEC-22, Table 4-3: 0.013 to 0.016).
 DEFAULT_ROAD_N = 0.016
-DEFAULT_ACROSS = 4
+#: Split at the crown: the fewest that keep the gutter's depth, for models of whole cities.
+DEFAULT_ACROSS = 2
 DEFAULT_CROSS_SLOPE = 0.02
 #: All in feet; the callers give the project's units per foot.
 DEFAULT_CURB_FT = 0.5
