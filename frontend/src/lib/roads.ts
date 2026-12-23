@@ -25,7 +25,7 @@ export interface RoadSpec {
 
 /** What every road in the mesh shares. */
 export type RoadSettings = { across: number; curbHeight: number | null; crossSlope: number; mannings: number }
-export const DEFAULT_ROAD_SETTINGS: RoadSettings = { across: 4, curbHeight: null, crossSlope: 0.02, mannings: 0.016 }
+export const DEFAULT_ROAD_SETTINGS: RoadSettings = { across: 2, curbHeight: null, crossSlope: 0.02, mannings: 0.016 }
 
 /** Project units per foot, and the width a drawn centerline gets: 30 ft, or 9 m. */
 export const roadUnits = (mPerUnit: number) => ({ ft: 0.3048 / mPerUnit, width: mPerUnit < 0.9 ? 30 : 9 })

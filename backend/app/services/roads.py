@@ -35,7 +35,8 @@ XY = tuple[float, float]
 
 #: Manning's n for asphalt and concrete pavement (HEC-22, Table 4-3: 0.013 to 0.016).
 DEFAULT_ROAD_N = 0.016
-DEFAULT_ACROSS = 4
+#: Split at the crown: the fewest that keep the gutter's depth, for models of whole cities.
+DEFAULT_ACROSS = 2
 DEFAULT_CROSS_SLOPE = 0.02
 #: All in feet; the callers give the project's units per foot.
 DEFAULT_CURB_FT = 0.5

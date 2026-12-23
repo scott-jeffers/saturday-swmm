@@ -34,7 +34,7 @@ def _lay(rows, **kw):
     return rd.strips([rd.from_dict(r) for r in rows], AREA, **kw)
 
 
-MAIN = {"name": "Main", "centerline": [[100, 400], [900, 400]], "width": 32}
+MAIN = {"name": "Main", "centerline": [[100, 400], [900, 400]], "width": 32, "across": 4}
 SIDE = {"name": "Side", "centerline": [[500, 400], [500, 700]], "width": 24}
 
 
@@ -52,6 +52,15 @@ def test_a_straight_road_is_rows_of_quads_with_curb_strips():
         assert sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(c, c[1:] + c[:1])) > 0
     ends = [e for edge in p["boundary"] for e in edge]
     assert all(ends.count(v) == 2 for v in set(ends))
+
+
+def test_two_cells_across_unless_told_otherwise():
+    from app.models.schemas import MeshRoad
+
+    row = {k: v for k, v in MAIN.items() if k != "across"}
+    (s,), _ = _lay([row])
+    assert len(s.rows[0]) == 2 + 1 + 2
+    assert MeshRoad(**row).across == rd.DEFAULT_ACROSS == 2
 
 
 def test_no_curb_no_curb_strip():

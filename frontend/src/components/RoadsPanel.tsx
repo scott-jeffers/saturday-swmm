@@ -180,7 +180,7 @@ export function RoadsPanel({ crs, lengthUnit: u, mPerUnit, layers }: { crs: stri
             <label className="block">
               Cells across
               <select className="field mt-1 h-7 text-[12px]" value={s.across} onChange={(e) => set({ across: Number(e.target.value) })}>
-                <option value={2}>2 (coarsest)</option>
+                <option value={2}>2 (fewest cells)</option>
                 <option value={4}>4</option>
                 <option value={6}>6</option>
                 <option value={8}>8</option>
