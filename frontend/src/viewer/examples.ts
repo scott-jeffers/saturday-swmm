@@ -20,6 +20,17 @@ export const EXAMPLES = {
   phl: ['philly-sanitary/philly-sanitary.inp', 'philly-sanitary/philly-sanitary-rehab.rpt', 'philly-sanitary/philly-sanitary-rehab.out', 'philly-sanitary/philly-sanitary.rpt', 'philly-sanitary/philly-sanitary.out'],
   ext: ['exton/exton.inp', 'exton/exton-culverts.rpt', 'exton/exton-culverts.out', 'exton/exton.rpt', 'exton/exton.out'],
   ext2d: ['exton-2d/exton-2d.inp', 'exton-2d/exton-2d-wider.rpt', 'exton-2d/exton-2d-wider.out', 'exton-2d/exton-2d.rpt', 'exton-2d/exton-2d.out', 'exton-2d/exton-2d.ss2d.gz'],
+  // Three runs, each on its own 2D mesh; rain to the sewers (the .inp itself) last, so it opens current.
+  exr: [
+    'exton-roads/exton-roads.inp',
+    'exton-roads/exton-roads-street-rain.rpt',
+    'exton-roads/exton-roads-street-rain.out',
+    'exton-roads/exton-roads-curbed-corners.rpt',
+    'exton-roads/exton-roads-curbed-corners.out',
+    'exton-roads/exton-roads.rpt',
+    'exton-roads/exton-roads.out',
+    'exton-roads/exton-roads.ss2d.gz',
+  ],
   gr: ['green-roof/green-roof.inp', 'green-roof/green-roof-richards.rpt', 'green-roof/green-roof-richards.out', 'green-roof/green-roof.rpt', 'green-roof/green-roof.out'],
   gw: ['exton-groundwater/exton-groundwater.inp', 'exton-groundwater/exton-groundwater.rpt', 'exton-groundwater/exton-groundwater.out', 'exton-groundwater/exton-groundwater.ss2d.gz'],
   // Six runs, each with its own 2D surface; the king tide (the .inp itself) last, so it opens current.
@@ -124,6 +135,7 @@ export const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   tour: 'EPSG:2272',
   nfk: 'EPSG:2284',
   grt: 'EPSG:3417',
+  exr: 'EPSG:2272',
   nlr: 'EPSG:2272',
   phr: 'EPSG:2272',
   phc: 'EPSG:2272',
@@ -205,6 +217,12 @@ export const EXAMPLE_GIS: Partial<Record<keyof typeof EXAMPLES, ExampleLayer[]>>
     { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
     { web: { kind: 'arcgis', url: 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:14' }, name: 'Buildings (Chester County, PASDA)', visible: false, opacity: 0.8 },
   ],
+  exr: [
+    { file: 'exton/gis/streams.geojson', name: 'Streams (USGS NHD)', visible: false, style: { color: '#38bdf8', line_width: 2.5, label_field: 'name' } },
+    { web: { kind: 'xyz', url: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}' }, name: 'Lidar hillshade (USGS 3DEP)', visible: true, opacity: 0.5 },
+    { web: { kind: 'arcgis', url: 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer?layers=show:28' }, name: 'FEMA flood hazard zones (NFHL)', visible: false, opacity: 0.55 },
+    { web: { kind: 'arcgis', url: 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/ChesterCounty/MapServer?layers=show:14' }, name: 'Buildings (Chester County, PASDA)', visible: false, opacity: 0.8 },
+  ],
   nfk: [
     { file: 'norfolk-coastal/gis/tide_gate.geojson', name: 'Tide gate across The Hague (proposed)', visible: false, style: { color: '#f97316', line_width: 4, label_field: 'name' } },
     { file: 'norfolk-coastal/gis/outfalls.geojson', name: 'Storm outfalls, as published (City of Norfolk)', visible: false, style: { color: '#e4572e', point_radius: 4, label_field: 'id' } },
@@ -238,6 +256,8 @@ export const EXAMPLE_VIEW: Partial<Record<keyof typeof EXAMPLES, ShareMapState>>
   bwi: { p: { bm: 'satellite' }, t: 47 },
   // Tilted over the low point with the buildings up, near the 10-year peak (noon): switch scenario and storm at the top.
   nlr: { c: [-75.1418, 39.9664, 15.9, -30, 50], p: { bm: 'topo', b3: '1' }, f: { md: true }, h: ['junction', 'outfall', 'subcatchment'], t: 145 },
+  // Over the streets and both creeks just after the noon peak: switch scenario at the top, then zoom in to a corner.
+  exr: { c: [-75.6262, 40.0289, 15.2, 0, 0], f: { md: true }, h: ['junction', 'outfall', 'subcatchment', 'storage', 'orifice', 'weir'], t: 73 },
   // Over Exton on the aerial photo, at the crash (11:45): press play to follow the spill down the valley.
   vcs: { c: [-75.6355, 40.0213, 13.7, 0, 0], p: { bm: 'satellite' }, f: { md: true }, h: ['junction', 'outfall', 'subcatchment', 'orifice', 'weir'], t: 8 },
 }
@@ -256,6 +276,13 @@ export const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: s
   ext: { dir: 'exton', stem: 'exton', label: 'Existing system', other: '-culverts', otherLabel: 'Upsized culverts', lid: false },
   // The alternative has its own 2D results: <stem><other>.ss2d.gz.
   ext2d: { dir: 'exton-2d', stem: 'exton-2d', label: 'Existing creek', other: '-wider', otherLabel: 'Wider creek', storms: true, lid: false, twod: true },
+  exr: {
+    dir: 'exton-roads', stem: 'exton-roads', label: 'Rain to the sewers', other: '-curbed-corners', otherLabel: 'Rain on the streets, curbed corners', otherScenario: 's-curbed-corners',
+    more: [{ other: '-street-rain', otherLabel: 'Rain on the streets, open corners', scenario: 's-street-rain' }],
+    storms: true,
+    lid: false,
+    twod: true,
+  },
   // Storage-node LIDs have no per-unit LID reports, so lid is false.
   gr: { dir: 'green-roof', stem: 'green-roof', label: 'Layered (SWMM style)', other: '-richards', otherLabel: 'Richards 1D', lid: false },
   nfk: {

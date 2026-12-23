@@ -226,6 +226,7 @@ draw_flood(EX / "valley-creek-spill/valley-creek-spill.ss2d.gz", EX / "valley-cr
 draw_flood(EX / "norfolk-coastal/norfolk-coastal.ss2d.gz", EX / "norfolk-coastal/norfolk-coastal.inp", "norfolk-coastal")
 draw_flood(EX / "graettinger-2d/graettinger-2d.ss2d.gz", EX / "graettinger-2d/graettinger-2d.inp", "graettinger-2d")
 draw_flood(EX / "northern-liberties-roofs/northern-liberties-roofs.ss2d.gz", EX / "northern-liberties-roofs/northern-liberties-roofs.inp", "northern-liberties-roofs")
+draw_flood(EX / "exton-roads/exton-roads.ss2d.gz", EX / "exton-roads/exton-roads.inp", "exton-roads")
 draw_flood(EX / "philly-rivers/philly-rivers.ss2d.gz", EX / "philly-rivers/philly-rivers.inp", "philly-rivers", bands=RIVER_BANDS)
 draw_flood(EX / "philly-citywide/philly-citywide.ss2d.gz", EX / "philly-citywide/philly-citywide.inp", "philly-citywide", bands=RIVER_BANDS)
 draw_flood(EX / "asheville-helene/asheville-helene.ss2d.gz", EX / "asheville-helene/asheville-helene.inp", "asheville-helene", bands=RIVER_BANDS)

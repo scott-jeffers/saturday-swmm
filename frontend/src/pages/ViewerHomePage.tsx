@@ -28,6 +28,11 @@ const EXAMPLE_CARDS: { key: ExampleKey; thumb: string; title: string; place: str
     tags: ['2D surface mesh', 'Roads of quads', 'Street flooding', 'Blue/green roofs', '9 runs to compare', 'Assumed sewers', 'OpenSWMM 6'],
   },
   {
+    key: 'exr', thumb: 'exton-roads', title: 'Exton streets and creeks', place: 'Exton, Pennsylvania, United States', size: 'About 38 MB',
+    about: 'Downtown Exton with 4.4 miles of street meshed from curb to curb, Valley Creek and Lionville Run as river channels, and the storm sewers below, in a 10-year storm. Three runs: rain straight to the sewers, rain on the streets, and rain on the streets with the curbs carried around 18 corners. Pick a scenario at the top and zoom in to an intersection to compare the meshes. The creeks do the flooding: water on the streets is mostly under an inch deep, so it hardly shows in the depth colors.',
+    tags: ['Roads of quads', 'River channels of quads', 'Curbed corners', 'Rain on the streets', '2D surface mesh', '3 runs to compare', 'OpenSWMM 6'],
+  },
+  {
     key: 'bwi', thumb: 'brandywine-ida', title: 'Brandywine Creek in Hurricane Ida', place: 'Downingtown, Pennsylvania, United States', size: 'About 3 MB',
     about: 'Ida’s record flood down nearly two miles of the East Branch Brandywine Creek on 1 September 2021, 21,000 cfs at the USGS gauge below Downingtown. The creek is a river channel: quadrilateral cells that follow its banks, with their own Manning’s n and a bed cut 4 ft below the lidar water surface, inside a 15,000-cell USGS lidar surface. Press play to watch it leave its banks, or open Spill to follow a made-up spill down the channel.',
     tags: ['River channel of quads', '2D surface mesh', 'Gauged inflow', 'Spill tracking', 'Lidar terrain', 'OpenSWMM 6'],
