@@ -1,4 +1,5 @@
 import { setPref } from './lib/prefs'
+import { setScenariosOpen } from './lib/scenariosPanel'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { ProjectPage } from './pages/ProjectPage'
@@ -35,7 +36,6 @@ const WaterQualityPage = lazy(() => import('./pages/WaterQualityPage').then((m) 
 const TransectsPage = lazy(() => import('./pages/TransectsPage').then((m) => ({ default: m.TransectsPage })))
 const GroundwaterPage = lazy(() => import('./pages/GroundwaterPage').then((m) => ({ default: m.GroundwaterPage })))
 const OverviewPage = lazy(() => import('./pages/OverviewPage').then((m) => ({ default: m.OverviewPage })))
-const ScenariosPage = lazy(() => import('./pages/ScenariosPage').then((m) => ({ default: m.ScenariosPage })))
 const ConsolePage = lazy(() => import('./pages/ConsolePage').then((m) => ({ default: m.ConsolePage })))
 const DesignPage = lazy(() => import('./pages/DesignPage').then((m) => ({ default: m.DesignPage })))
 // The EPANET viewer stands alone (own page, own bundle, outside the SWMM shell): see epanet/entry.ts.
@@ -223,7 +223,7 @@ function AppInner() {
             <Route path="/groundwater" element={projectPath ? <GroundwaterPage /> : <Navigate to="/" replace />} />
             <Route path="/history" element={projectPath ? <HistoryPage /> : <Navigate to="/" replace />} />
             <Route path="/overview" element={projectPath ? <OverviewPage /> : <Navigate to="/" replace />} />
-            <Route path="/scenarios" element={projectPath ? <ScenariosPage /> : <Navigate to="/" replace />} />
+            <Route path="/scenarios" element={projectPath ? <OpenScenarios /> : <Navigate to="/" replace />} />
             <Route path="/runs" element={projectPath ? <RunsPage /> : <Navigate to="/" replace />} />
             <Route path="/report" element={projectPath ? <Navigate to="/results?tab=report" replace /> : <Navigate to="/" replace />} />
             <Route path="/console" element={projectPath ? <ConsolePage /> : <Navigate to="/" replace />} />
@@ -267,6 +267,12 @@ export default function App() {
       )}
     </ToastProvider>
   )
+}
+
+/** Old links to the Scenarios page: the panel now holds the list, beside every page. */
+function OpenScenarios() {
+  useEffect(() => setScenariosOpen(true), [])
+  return <Navigate to="/runs" replace />
 }
 
 /** Old Site data address: the map with its GIS panel open. */

@@ -1,10 +1,10 @@
 /**
- * What can be done to one scenario, and the dialogs that ask first: shared by the
- * scenario manager, the Scenarios page's section list (right-click) and its ⋯ menu.
+ * What can be done to one scenario (right-click or ⋯ in the Scenarios panel), and the
+ * dialogs that ask first.
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, Crown, GitBranch, GitBranchPlus, Lock, LockOpen, Pencil, Play, Trash2 } from 'lucide-react'
+import { Copy, Crown, GitBranch, GitBranchPlus, Lock, LockOpen, Pencil, Play, StickyNote, Trash2 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, type Scenario, type ScenarioList } from '../../api/client'
 import { invalidateProjectQueries } from '../../lib/projectQueries'
@@ -12,7 +12,7 @@ import { AlertDialog, Button, Dialog, DialogContent, useToast } from '../ui'
 
 export type ScenarioAction = { label: string; icon: ReactNode; on: () => void; danger?: boolean; hide?: boolean; disabled?: boolean; separator?: boolean }
 
-export function NameDialog({ open, title, description, initial, action, busy, onCancel, onSubmit }: { open: boolean; title: string; description: string; initial: string; action: string; busy: boolean; onCancel: () => void; onSubmit: (v: string) => void }) {
+export function NameDialog({ open, title, description, initial, action, busy, optional, onCancel, onSubmit }: { /** May be left empty. */ optional?: boolean; open: boolean; title: string; description: string; initial: string; action: string; busy: boolean; onCancel: () => void; onSubmit: (v: string) => void }) {
   const [v, setV] = useState(initial)
   useEffect(() => setV(initial), [initial, open])
   return (
@@ -21,15 +21,15 @@ export function NameDialog({ open, title, description, initial, action, busy, on
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            if (v.trim()) onSubmit(v.trim())
+            if (v.trim() || optional) onSubmit(v.trim())
           }}
         >
-          <input autoFocus aria-label="Name" className="field h-9 w-full" value={v} onChange={(e) => setV(e.target.value)} onFocus={(e) => e.currentTarget.select()} />
+          <input autoFocus aria-label={optional ? 'Note' : 'Name'} className="field h-9 w-full" value={v} onChange={(e) => setV(e.target.value)} onFocus={(e) => e.currentTarget.select()} />
           <div className="mt-4 flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={onCancel}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" disabled={!v.trim() || busy}>
+            <Button type="submit" variant="primary" disabled={(!v.trim() && !optional) || busy}>
               {action}
             </Button>
           </div>
@@ -54,7 +54,7 @@ export function descendants(list: Scenario[], id: string): Scenario[] {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
-type Ask = { kind: 'child' | 'duplicate' | 'insert' | 'rename'; s: Scenario } | null
+type Ask = { kind: 'child' | 'duplicate' | 'insert' | 'rename' | 'note'; s: Scenario } | null
 type Confirm = { kind: 'delete' | 'base'; s: Scenario } | null
 
 export function useScenarioActions({
@@ -85,7 +85,7 @@ export function useScenarioActions({
   }
   const fail = (title: string) => (e: Error) => toast({ title, error: e, description: e.message, tone: 'danger' })
 
-  const activate = useMutation({ mutationFn: (id: string) => api.setActiveScenario(id), onSuccess: (d) => after(d, `Now working in “${d.scenarios.find((s) => s.id === d.active)?.name ?? d.active}”`), onError: fail('Couldn’t switch scenario') })
+  const activate = useMutation({ mutationFn: (id: string) => api.setActiveScenario(id), onSuccess: (d) => after(d), onError: fail('Couldn’t switch scenario') })
   const made = (d: ScenarioList, title: string, description?: string) => {
     after(d, title, description)
     setAsk(null)
@@ -93,12 +93,13 @@ export function useScenarioActions({
   }
   const create = useMutation({
     mutationFn: ({ name, parent }: { name: string; parent: string }) => api.createScenario(name, parent),
-    onSuccess: (d) => made(d, `Created “${d.scenarios.find((s) => s.id === d.active)?.name}” and switched to it`, 'It follows its parent until you change something here.'),
+    onSuccess: (d) => made(d, `Created “${d.scenarios.find((s) => s.id === d.active)?.name}” and switched to it`, 'Change the model, then run it.'),
     onError: fail('Couldn’t create the scenario'),
   })
   const duplicate = useMutation({ mutationFn: ({ id, name }: { id: string; name: string }) => api.duplicateScenario(id, name), onSuccess: (d) => made(d, 'Duplicated, with the same changes and the same parent'), onError: fail('Couldn’t duplicate') })
   const insert = useMutation({ mutationFn: ({ id, name }: { id: string; name: string }) => api.insertParentScenario(id, name), onSuccess: (d) => made(d, 'Added a scenario above it', 'Changes made there reach everything below.'), onError: fail('Couldn’t add the parent') })
   const rename = useMutation({ mutationFn: ({ id, name }: { id: string; name: string }) => api.updateScenario(id, { name }), onSuccess: (d) => (after(d), setAsk(null)), onError: fail('Couldn’t rename') })
+  const note = useMutation({ mutationFn: ({ id, description }: { id: string; description: string }) => api.updateScenario(id, { description }), onSuccess: (d) => (after(d), setAsk(null)), onError: fail('Couldn’t save the note') })
   const lock = useMutation({
     mutationFn: ({ id, locked }: { id: string; locked: boolean }) => api.lockScenario(id, locked),
     onSuccess: (d, v) => after(d, v.locked ? 'Locked' : 'Unlocked', v.locked ? 'It can’t be changed, and waits for its parent’s changes until unlocked.' : 'It has taken any changes its parent made meanwhile.'),
@@ -128,11 +129,12 @@ export function useScenarioActions({
     const kids = descendants(list, s.id)
     return [
       { label: 'Open', icon: <Play className="h-3.5 w-3.5" />, on: () => activate.mutate(s.id), hide: s.id === data?.active },
-      { label: 'New child…', icon: <GitBranchPlus className="h-3.5 w-3.5" />, on: () => setAsk({ kind: 'child', s }) },
+      { label: 'New scenario from this…', icon: <GitBranchPlus className="h-3.5 w-3.5" />, on: () => setAsk({ kind: 'child', s }) },
       { label: 'Duplicate…', icon: <Copy className="h-3.5 w-3.5" />, on: () => setAsk({ kind: 'duplicate', s }), hide: !s.parent },
-      { label: 'Add a parent above…', icon: <GitBranch className="h-3.5 w-3.5" />, on: () => setAsk({ kind: 'insert', s }), hide: !s.parent },
       { label: 'Rename…', icon: <Pencil className="h-3.5 w-3.5" />, on: () => setAsk({ kind: 'rename', s }) },
-      { label: s.locked ? 'Unlock' : 'Lock', icon: s.locked ? <LockOpen className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />, on: () => lock.mutate({ id: s.id, locked: !s.locked }), hide: !s.parent },
+      { label: s.description ? 'Edit the note…' : 'Add a note…', icon: <StickyNote className="h-3.5 w-3.5" />, on: () => setAsk({ kind: 'note', s }) },
+      { label: s.locked ? 'Unlock' : 'Lock', icon: s.locked ? <LockOpen className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />, on: () => lock.mutate({ id: s.id, locked: !s.locked }), hide: !s.parent, separator: true },
+      { label: 'Add a scenario above…', icon: <GitBranch className="h-3.5 w-3.5" />, on: () => setAsk({ kind: 'insert', s }), hide: !s.parent },
       { label: 'Make this the Base…', icon: <Crown className="h-3.5 w-3.5" />, on: () => setConfirm({ kind: 'base', s }), hide: !s.parent },
       s.parent
         ? { label: kids.length ? 'Delete with what’s below…' : 'Delete…', icon: <Trash2 className="h-3.5 w-3.5" />, on: () => setConfirm({ kind: 'delete', s }), danger: true, separator: true }
@@ -159,8 +161,8 @@ export function useScenarioActions({
     <>
       <NameDialog
         open={ask?.kind === 'child'}
-        title="New child scenario"
-        description={`It starts as an exact copy of “${ask?.s.name}” and follows its changes, except where you change it.`}
+        title="New scenario"
+        description={`It starts as a copy of “${ask?.s.name}”. Later changes to “${ask?.s.name}” carry over, except where you changed it here.`}
         initial={ask ? `${ask.s.name} – option` : ''}
         action="Create"
         busy={create.isPending}
@@ -170,7 +172,7 @@ export function useScenarioActions({
       <NameDialog
         open={ask?.kind === 'duplicate'}
         title="Duplicate scenario"
-        description={`A copy of “${ask?.s.name}” with the same changes, next to it under the same parent.`}
+        description={`A copy of “${ask?.s.name}” with the same changes.`}
         initial={ask ? `${ask.s.name} copy` : ''}
         action="Duplicate"
         busy={duplicate.isPending}
@@ -179,7 +181,7 @@ export function useScenarioActions({
       />
       <NameDialog
         open={ask?.kind === 'insert'}
-        title="Add a parent above"
+        title="Add a scenario above"
         description={`A new scenario between “${ask?.s.name}” and “${byId(ask?.s.parent)?.name}”. It starts as a copy of “${byId(ask?.s.parent)?.name}”; changes made in it reach “${ask?.s.name}”.`}
         initial={ask ? `${byId(ask.s.parent)?.name ?? 'Base'} – shared` : ''}
         action="Add"
@@ -196,6 +198,17 @@ export function useScenarioActions({
         busy={rename.isPending}
         onCancel={() => setAsk(null)}
         onSubmit={(name) => ask && rename.mutate({ id: ask.s.id, name })}
+      />
+      <NameDialog
+        open={ask?.kind === 'note'}
+        title={`Note for “${ask?.s.name}”`}
+        description="One line on what this scenario tries. It shows under the name."
+        initial={ask?.s.description ?? ''}
+        action="Save"
+        optional
+        busy={note.isPending}
+        onCancel={() => setAsk(null)}
+        onSubmit={(description) => ask && note.mutate({ id: ask.s.id, description })}
       />
       <AlertDialog
         open={Boolean(confirm)}
@@ -218,5 +231,5 @@ export function useScenarioActions({
     </>
   )
 
-  return { actions, dialogs, activate, reparent, setAsk }
+  return { actions, dialogs, activate, create, reparent }
 }

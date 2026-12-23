@@ -5,6 +5,14 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Scenarios in one place**
+- One Scenarios panel at the right of every page, like the EPANET viewer's. Click the scenario button at the top to open it. It lists every scenario with its flooding under the picked storm. Click one to open it.
+- New scenario asks only for a name and copies the open one. A Run button runs just the ones that need it.
+- Pick another scenario under Compare and the numbers for both show side by side, with the change on the map. Opening the one you compare with swaps the two. Switching storms now moves both to the new storm.
+- The button at the top says which scenario is open and what it is compared with. The project has its own menu beside it.
+- This replaces the long menu at the top, the Scenarios page and the Manage scenarios window. What they did (what a scenario changes, taking or keeping a parent's values, duplicate, rename, lock, make it the Base, delete) is under ⋯ beside each scenario, along with a new one-line note. The full grid is now Model setup → Scenarios and storms.
+- Fixed: in the examples with storm runs, the alternatives' storm runs said "Out of date" when they were not.
+
 **Have your AI build a model (Online)**
 - A model request form: draw the area on a map, pick 1D, 2D or both, choose Find online, My file or Skip for each layer, check the NOAA Atlas 14 design storms, and add comments. Then hand it to Claude Code, Codex or an AI chat. Saturday-SWMM doesn't run an AI and never receives the files.
 - Download starter folder packs the request, your files, a rain file for each storm, and the public data the page can fetch: terrain, land cover, soils, and streets, creeks, culverts and buildings from OpenStreetMap. Anything that didn't download is listed for the AI to look for.
