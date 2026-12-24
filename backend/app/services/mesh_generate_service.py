@@ -22,6 +22,7 @@ from typing import Any, Optional, Sequence
 from fastapi import HTTPException
 
 from app.services import meshkit_adapter as mk
+from app.services import channel_joins as cj
 from app.services import river_channels as rc
 from app.services import roads as rd
 
@@ -606,6 +607,7 @@ def prepare_channels(
 ) -> tuple[
     list[rc.Channel],
     list[dict[str, Any]],
+    list[dict[str, Any]],
     list[list[tuple[float, float]]],
     dict[str, tuple[float, float]],
     dict[str, tuple[float, float]],
@@ -613,14 +615,15 @@ def prepare_channels(
 ]:
     """Fit river channels into the area and keep everything else out of them.
 
-    Returns (channels as meshed, MeshKit quad regions, break lines, fixed points, junctions
-    inside a channel, warnings). Each channel is cut back to the area (half a smallest cell
+    Returns (channels as meshed, MeshKit quad regions, quads made here as MeshKit fixed patches,
+    break lines, fixed points, junctions inside a channel, warnings). Each channel is cut back to the area (half a smallest cell
     inside its edge); break lines lose the parts inside a channel (a creek link drawn down
     the river would otherwise cross its quads); junctions inside a channel are coupled to the
-    nearest channel vertex after meshing instead of being fixed points.
+    nearest channel vertex after meshing instead of being fixed points. Where one channel runs
+    into another, its quads end on the other's (:mod:`app.services.channel_joins`).
     """
     if not channels:
-        return [], [], lines, pins, {}, []
+        return [], [], [], lines, pins, {}, []
     import shapely
     from shapely.geometry import LineString, Point, Polygon
 
@@ -648,9 +651,8 @@ def prepare_channels(
             j += step
         return []
 
-    kept: list[rc.Channel] = []
-    regions: list[dict[str, Any]] = []
-    polys: list[Any] = []
+    reaches: list[cj.Reach] = []
+    plans: list[dict[str, Any]] = []
     for i, ch in enumerate(channels):
         label = ch.name or f"Channel {i + 1}"
         try:
@@ -686,17 +688,32 @@ def prepare_channels(
                 detail=f"{label}'s banks cross each other (a bend tighter than the channel is wide?). "
                 "Draw the banks further apart there or narrow the channel.",
             )
-        for other_label, other in polys:
-            if poly.intersects(other) and poly.intersection(other).area > 1e-6 * poly.area:
-                raise HTTPException(status_code=400, detail=f"{label} overlaps {other_label}. Channels can't overlap.")
-        polys.append((label, poly))
-        kept.append(rc.Channel(**{**clipped.__dict__, "left": plan["left"], "right": plan["right"]}))
+        fitted = rc.Channel(**{**clipped.__dict__, "left": plan["left"], "right": plan["right"]})
+        reaches.append(cj.Reach(fitted, plan["across"], plan["h_along"], label))
+        plans.append(plan)
+    if not reaches:
+        return [], [], [], lines, pins, {}, warnings
+    try:
+        joined = cj.join(reaches, min_size=min_size, max_size=max_size, gap=CLEARANCE * min_size)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    warnings.extend(joined.warnings)
+    kept: list[rc.Channel] = []
+    regions: list[dict[str, Any]] = []
+    patches: list[dict[str, Any]] = []
+    for m in joined.channels:
+        if m.rows:
+            patches.append(m.patch())
+            kept.append(m.channel)
+            continue
+        plan = plans[m.source]
+        if m.changed:
+            plan = rc.quad_regions(rc.Channel(**{**m.channel.__dict__, "across": m.across}), min_size=min_size, max_size=max_size)
+        kept.append(rc.Channel(**{**m.channel.__dict__, "left": plan["left"], "right": plan["right"]}))
         for r in plan["regions"]:
-            regions.append({**r, "h_along": plan["h_along"], "h_across": plan["h_across"], "tag": label})
-    if not kept:
-        return [], [], lines, pins, {}, warnings
+            regions.append({**r, "h_along": plan["h_along"], "h_across": plan["h_across"], "tag": m.label})
 
-    union = shapely.unary_union([p for _, p in polys])
+    union = shapely.unary_union([Polygon(rc.ring(c.left, c.right)) for c in kept])
     keep_out = union.buffer(CLEARANCE * min_size, quad_segs=2)
     out_lines: list[list[tuple[float, float]]] = []
     for coords in lines:
@@ -715,7 +732,7 @@ def prepare_channels(
         warnings.append(
             f"{len(in_channel)} junctions sit in a river channel; each is coupled to the channel vertex nearest it."
         )
-    return kept, regions, out_lines, out_pins, in_channel, warnings
+    return kept, regions, patches, out_lines, out_pins, in_channel, warnings
 
 
 def road_grade(road: rd.Road, raster: Optional[mk.Raster], step: float) -> float:
@@ -745,6 +762,11 @@ def longest_cell(strips: Sequence[rd.Strip]) -> float:
     return 1.05 * max((math.dist(a, b) for s in strips for r, q in zip(s.rows, s.rows[1:]) for a, b in zip(r, q)), default=0.0)
 
 
+def longest_side(patches: Sequence[dict[str, Any]]) -> float:
+    """As :func:`longest_cell`, for channel quads made here."""
+    return 1.05 * max((math.dist(p["xy"][a], p["xy"][b]) for p in patches for q in p["quads"] for a, b in zip(q, q[1:] + q[:1])), default=0.0)
+
+
 def road_rings(laid: rd.Layout) -> list[list[tuple[float, float]]]:
     """The outlines of the strips and the corners."""
     return [s.outline() for s in laid.strips] + [r for c in laid.corners for r in c.outlines()]
@@ -758,13 +780,14 @@ def corner_points(laid: rd.Layout) -> list[tuple[float, float]]:
     return [p for c in laid.corners for p in c.seeds]
 
 
-def road_surrounds(laid: rd.Layout, min_size: float) -> list[list[tuple[float, float]]]:
-    """Rings round the roads that the fine corridors along break lines keep out of: their small
-    cells grade up at 0.25 a unit, and would ask for smaller cells than a road has."""
+def patch_surrounds(rings: Sequence[Sequence[tuple[float, float]]], longest: float, min_size: float) -> list[list[tuple[float, float]]]:
+    """Rings round the roads (and channel quads made here) that the fine corridors along break
+    lines keep out of: their small cells grade up at 0.25 a unit, and would ask for smaller
+    cells than a road has."""
     from shapely.geometry import Polygon
 
-    grow = max(CLEARANCE * min_size, (longest_cell(laid.strips) - min_size) / 0.25)
-    return [[(x, y) for x, y in Polygon(r).buffer(grow, quad_segs=2).exterior.coords][:-1] for r in road_rings(laid)]
+    grow = max(CLEARANCE * min_size, (longest - min_size) / 0.25)
+    return [[(x, y) for x, y in Polygon(r).buffer(grow, quad_segs=2).exterior.coords][:-1] for r in rings]
 
 
 def keep_out_of_roads(
@@ -977,6 +1000,7 @@ class MeshGenerateService:
         ``node_vertices``. ``terrain_tolerance`` is in Z units (default 0.1 m).
         ``channels`` are river channels meshed with bank-following quads, given their own
         Manning's n and a bed cut below the DEM (see :mod:`app.services.river_channels`).
+        Where one runs into another, its quads end on the other's (see :mod:`app.services.channel_joins`).
         ``roads`` (the API's ``MeshRoad`` rows) are meshed with rows of quads along the
         pavement, with a crown and curbs (see :mod:`app.services.roads`).
         """
@@ -991,11 +1015,11 @@ class MeshGenerateService:
             polygon, breaklines, dict(fixed_points or {}), min_size, holes=holes
         )
         source = (outer, lines, pins)
-        chans, regions, lines, pins, inside_pins, ch_warn = prepare_channels(
+        chans, regions, joined, lines, pins, inside_pins, ch_warn = prepare_channels(
             channels, outer, holes, lines, pins, min_size, max_size
         )
         warnings.extend(ch_warn)
-        outer = with_channel_ends(outer, chans, min_size, extra=[p for r in regions for p in r["ring"]])
+        outer = with_channel_ends(outer, chans, min_size, extra=[p for r in regions for p in r["ring"]] + [p for q in joined for p in q["xy"]])
         outer, regions = split_channel_ends(outer, regions)
         ends_on_edge = len(outer) > len(source[0])
 
@@ -1039,7 +1063,8 @@ class MeshGenerateService:
             )
 
         def corridors() -> list[tuple[list[tuple[float, float]], float]]:
-            clear = [rc.ring(c.left, c.right) for c in chans] + road_surrounds(laid, min_size)
+            clear = [rc.ring(c.left, c.right) for c in chans] + patch_surrounds(road_rings(laid), longest_cell(laid.strips), min_size)
+            clear += patch_surrounds([rc.ring(c.left, c.right) for c in chans] if joined else [], longest_side(joined), min_size)
             return [(ring, min_size) for ring in breakline_corridors(lines, outer, 2.0 * min_size, keep_out=clear)]
 
         laid = lay_roads()
@@ -1052,7 +1077,7 @@ class MeshGenerateService:
             breaklines=lines,
             fixed_points=[*pins.values(), *corner_points(laid)],
             size_regions=corridors(),
-            near_size=max(0.5 * max_size, longest_cell(laid.strips)) if laid.strips else 0.0,
+            near_size=max(0.5 * max_size, longest_cell(laid.strips), longest_side(joined)) if laid.strips or joined else 0.0,
             max_size=float(max_size),
             min_size=min_size,
             raster=level_channels(raster, chans) if raster is not None and chans else raster,
@@ -1066,7 +1091,7 @@ class MeshGenerateService:
             crs=crs,
             max_cells=int(max_cells),
             quad_regions=regions,
-            fixed_patches=road_patches(laid),
+            fixed_patches=joined + road_patches(laid),
         )
         try:
             try:
@@ -1077,7 +1102,7 @@ class MeshGenerateService:
                 # MeshKit can read a channel's end on a slanted edge of the area as crossing it;
                 # then stop the channels half a smallest cell inside the edge instead.
                 outer, lines, pins = source
-                chans, regions, lines, pins, inside_pins, _ = prepare_channels(
+                chans, regions, joined, lines, pins, inside_pins, _ = prepare_channels(
                     channels, outer, holes, lines, pins, min_size, max_size, to_edge=False
                 )
                 laid = lay_roads()
@@ -1090,7 +1115,7 @@ class MeshGenerateService:
                     size_regions=corridors(),
                     raster=level_channels(raster, chans) if raster is not None and chans else raster,
                     quad_regions=regions,
-                    fixed_patches=road_patches(laid),
+                    fixed_patches=joined + road_patches(laid),
                 )
                 out = mk.run(job)
                 warnings.append("The river channels stop just inside the 2D area's edge: MeshKit couldn't end them on it there.")

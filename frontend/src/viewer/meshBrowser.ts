@@ -7,7 +7,8 @@
  * Python code running in the page (POST /api/model/2d-mesh), which gives river channels
  * their n, cut-in bed and starting water exactly as the desktop does. Roads are laid out as
  * strips of quads by that same Python (POST /api/model/road-strips), meshed here as fixed
- * patches, and given their crown, curbs and n when the mesh is written.
+ * patches, and given their crown, curbs and n when the mesh is written. So are the joins where
+ * one river channel runs into another (POST /api/model/channel-joins).
  */
 import type { FeatureCollection } from 'geojson'
 import type { MeshGenerateRequest, MeshPreviewResponse } from '../api/client'
@@ -331,6 +332,28 @@ export function roadGrade(road: RoadSpec, g: Grid, ft: number): number {
   return slopes[Math.floor(0.75 * (slopes.length - 1))] ?? 0
 }
 
+type FittedChannel = { spec: RiverChannelSpec; left: XY[]; right: XY[]; across: number; hAlong: number; hAcross: number; ring: XY[]; label: string; patch?: Patch }
+
+/** Where channels meet, the side one's quads end on the main one's: laid out by the desktop's Python. */
+async function joinChannels(fitted: FittedChannel[], minSize: number, maxSize: number): Promise<{ fitted: FittedChannel[]; warnings: string[] }> {
+  if (fitted.length < 2) return { fitted, warnings: [] }
+  const r = await callBackend('POST', '/api/model/channel-joins', '', {
+    channels: fitted.map((f) => ({ ...f.spec, name: f.label, width: null, across: f.across, h_along: f.hAlong })),
+    min_size: minSize,
+    max_size: maxSize,
+    gap: CLEARANCE * minSize,
+  })
+  if (r.status >= 400) throw new MeshError(r.status, String((r.json as { detail?: unknown })?.detail ?? "The river channels couldn't be laid out."))
+  const out = r.json as { channels: { source: number; left: XY[]; right: XY[]; mouths: { row: XY[]; ring: XY[] }[]; patch: Patch | null }[]; warnings: string[] }
+  return {
+    fitted: out.channels.map(({ source, left, right, mouths, patch }) => {
+      const f = fitted[source]!
+      return { ...f, left, right, ring: ring(left, right), spec: { ...f.spec, left, right, mouths }, patch: patch ?? undefined }
+    }),
+    warnings: out.warnings,
+  }
+}
+
 async function layRoads(roads: RoadSpec[], area: XY[], avoid: XY[][], grid: Grid | null, maxSize: number, gap: number, hM: number, vM: number) {
   const ft = 0.3048 / hM
   const r = await callBackend('POST', '/api/model/road-strips', '', {
@@ -394,8 +417,8 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
   const warnings: string[] = []
   const { hM, vM } = units()
 
-  // River channels: fitted into the area, kept apart, each one a bank-pair patch of quads.
-  const fitted: { spec: RiverChannelSpec; left: XY[]; right: XY[]; across: number; hAlong: number; hAcross: number; ring: XY[]; label: string }[] = []
+  // River channels: fitted into the area, joined where they meet, each one a bank-pair patch of quads.
+  let fitted: FittedChannel[] = []
   ;(req.channels ?? []).forEach((ch, i) => {
     const label = ch.name || `Channel ${i + 1}`
     let f
@@ -412,9 +435,11 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
     const r = ring(f.left, f.right)
     if (!ringIsSimple(r))
       throw new MeshError(400, `${label}'s banks cross each other (a bend tighter than the channel is wide?). Draw the banks further apart there or narrow the channel.`)
-    for (const o of fitted) if (ringsOverlap(r, o.ring)) throw new MeshError(400, `${label} overlaps ${o.label}. Channels can't overlap.`)
     fitted.push({ spec: { ...ch, left: f.left, right: f.right, centerline: [], width: null }, left: f.left, right: f.right, across: f.across, hAlong: f.hAlong, hAcross: f.hAcross, ring: r, label })
   })
+  const joined = await joinChannels(fitted, minSize, maxSize)
+  fitted = joined.fitted
+  warnings.push(...joined.warnings)
   const reach = CLEARANCE * minSize
   const inChannel = (x: number, y: number) => fitted.some((f) => pointInRing(x, y, f.ring) || distToRing(x, y, f.ring) < reach)
 
@@ -503,12 +528,16 @@ export async function buildMesh(req: MeshGenerateRequest, progress?: (s: string)
   const fixedStart = points.length / 2
   add([...pins.map((q) => q.xy), ...corners.flatMap((c) => c.seeds)])
   const patches: QuadPatch[] = []
+  const lay = (q: Patch, tag: string) => patches.push({ xy: q.xy.flat(), quads: q.quads.flat(), boundary: q.boundary.flat(), tag })
   for (const f of fitted) {
+    if (f.patch) {
+      lay(f.patch, f.label)
+      continue
+    }
     const patch = mk.makeBankPairPatch({ bankA: Float64Array.from(f.left.flat()), bankB: Float64Array.from(f.right.flat()), across: f.across, along: 0, tag: f.label })
     if (!patch.ok) throw new MeshError(400, `${f.label}: MeshKit couldn't fill it with quads (${patch.message}).`)
     patches.push(patch)
   }
-  const lay = (q: Patch, tag: string) => patches.push({ xy: q.xy.flat(), quads: q.quads.flat(), boundary: q.boundary.flat(), tag })
   for (const s of roads) lay(s.patch, s.name)
   for (const c of corners) for (const q of c.patches) lay(q, c.name)
   // A channel that runs out of the area ends on its edge: put those patch corners in the edge

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -366,3 +367,163 @@ def test_channel_meshes_on_rough_sloping_lidar_with_terrain_sizing():
     on = MeshGenerateService().build(polygon=AREA, max_size=25.0, min_size=5.0, raster=raster, terrain_tolerance=0.1, channels=[ch])
     off = MeshGenerateService().build(polygon=AREA, max_size=25.0, min_size=5.0, raster=raster, terrain_tolerance=0.0, channels=[ch])
     assert len(on.quads) == len(off.quads) > 0
+
+
+# ---------------------------------------------------------------- channels that meet
+SQUARE = [(0.0, 0.0), (1000.0, 0.0), (1000.0, 1000.0), (0.0, 1000.0)]
+
+
+def _line(points, width, name, **k):
+    return rc.from_dict({"centerline": points, "width": width, "name": name, "depth": 3, "across": 2, **k})
+
+
+def _canal(**k):
+    return _line([(520, -10), (480, 1010)], 40, "Canal", **{"across": 4, **k})
+
+
+def _slanted(degrees: float, stops: float = 0.0, width: float = 30.0, **k):
+    """A ditch from the west that meets the canal ``degrees`` off square, ending ``stops`` short of its middle."""
+    t = math.radians(degrees)
+    return _line([(500 - d * math.cos(t), 500 + d * math.sin(t)) for d in (450.0, stops)], width, "Ditch", **k)
+
+
+def _joined(*channels, **k):
+    return MeshGenerateService().build(polygon=SQUARE, channels=channels, **{"max_size": 140.0, "min_size": 65.0, "constant_z": 10.0, **k})
+
+
+@pytest.mark.parametrize("ditch", [
+    _slanted(0, 150),  # stops well short of the bank, like a mapped line that ends early
+    _slanted(0, 0),  # drawn to the canal's middle
+    _slanted(45),
+    _slanted(65),
+    _slanted(65, 90),
+    rc.from_dict({"centerline": [(500, 500), (100, 480)], "width": 30, "name": "Ditch", "across": 2}),  # drawn away from it
+], ids=["short", "to the middle", "45 degrees", "65 degrees", "65 degrees, short", "starts there"])
+def test_side_channel_runs_its_quads_into_the_main_one(ditch):
+    canal = _canal()
+    mesh = _joined(canal, ditch)
+    v = mesh.vertices
+    apart = _joined(canal, replace(ditch, join_start=False, join_end=False))
+    canal_ring = rc.ring(canal.left, canal.right)
+
+    def beside(m):
+        """Edges shared by a quad in the canal and one outside it."""
+        kinds: dict = {}
+        for q in m.quads:
+            inside = rc.point_in_ring(sum(m.vertices[i][0] for i in q[:4]) / 4, sum(m.vertices[i][1] for i in q[:4]) / 4, canal_ring)
+            for a, b in zip(q[:4], q[1:4] + q[:1]):
+                kinds.setdefault(frozenset((a, b)), set()).add(inside)
+        return sum(len(k) == 2 for k in kinds.values())
+
+    assert beside(mesh) == 2  # as many as the ditch is cells across
+    assert beside(apart) == 0
+    assert len({(round(p[0], 3), round(p[1], 3)) for p in v}) == len(v)
+
+
+def test_main_channel_runs_through_and_a_crossing_joins_on_both_banks():
+    from app.services import channel_joins as cj
+
+    def reach(ch):
+        plan = rc.quad_regions(ch, min_size=65.0, max_size=140.0)
+        return cj.Reach(replace(ch, left=plan["left"], right=plan["right"]), plan["across"], plan["h_along"], ch.name)
+
+    out = cj.join([reach(_canal()), reach(_line([(50, 450), (950, 560)], 25, "Cross"))], min_size=65.0, max_size=140.0, gap=48.0)
+    assert out.joins == 2 and [m.source for m in out.channels] == [0, 1, 1]
+    canal, west, east = out.channels
+    assert canal.rows[0][0] == pytest.approx(reach(_canal()).channel.left[0])
+    # Both end on the same rows of the canal's points, one on each bank.
+    left, right = {r[0] for r in canal.rows}, {r[-1] for r in canal.rows}
+    ends = [set(west.rows[-1]), set(east.rows[0])]
+    assert (ends[0] <= left and ends[1] <= right) or (ends[0] <= right and ends[1] <= left)
+
+
+def test_side_channels_almost_opposite_leave_one_to_triangles():
+    mesh = _joined(_canal(), _slanted(0, width=40), _line([(500, 530), (900, 520)], 40, "East"))
+    assert any("triangles fill the gap" in w for w in mesh.warnings)
+
+
+def test_a_join_turned_off_keeps_a_channel_apart_and_a_far_one_isnt_joined():
+    off = _joined(_canal(), _slanted(0, join_end=False))
+    assert not any("Ditch" in w for w in off.warnings)
+    far = _joined(_canal(), _slanted(0, 330))
+    assert not any("run on" in w for w in far.warnings)
+
+
+def test_channels_along_one_another_are_refused():
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException, match="overlaps"):
+        _joined(_canal(), _line([(530, 0), (490, 1000)], 40, "Twin"))
+
+
+def _berm_raster():
+    """Ground at 10 with a berm 1 high along a canal's bank at x = 140."""
+    from app.services import meshkit_adapter as mk
+
+    x = np.arange(-10.0, 311.0, 2.0)
+    X, _ = np.meshgrid(x, x)
+    return mk.Raster(heights=np.where((X > 120) & (X < 138), 11.0, 10.0), origin=(-10.0, -10.0), spacing=(2.0, 2.0), identity="berm")
+
+
+def _ditch_through_berm(**k):
+    return MeshGenerateService().build(
+        polygon=[(0.0, 0.0), (300.0, 0.0), (300.0, 300.0), (0.0, 300.0)], max_size=40.0, min_size=20.0, raster=_berm_raster(), terrain_tolerance=0.0,
+        channels=[
+            _line([(150, 20), (150, 280)], 20, "Canal", across=4),
+            _line([(20, 150), (110, 150)], 12, "Ditch", depth=2, **k),
+        ],
+    )
+
+
+def test_a_joined_channels_bed_runs_level_to_the_main_one():
+    mesh = _ditch_through_berm()
+    middle = [p for p in mesh.vertices if abs(p[1] - 150) < 0.1 and 30 < p[0] < 141]
+    assert len(middle) >= 5
+    assert max(p[2] for p in middle) == pytest.approx(8.0, abs=1e-6)  # its own bed, above the canal's 7
+    assert min(p[2] for p in mesh.vertices) == pytest.approx(7.0, abs=1e-6)
+    # Water that starts over the berm would run off it: it starts at the ditch's level.
+    assert max(mesh.initial_hgl.values()) <= 10.0 + 1e-6
+
+
+def test_water_in_a_joined_ditch_reaches_the_canal(river_project):
+    """430 cells, a fraction of a second: apart, the berm holds the ditch's water back."""
+    pytest.importorskip("openswmm.engine")
+    h5py = pytest.importorskip("h5py")
+    from openswmm.engine import Solver
+
+    from app.services.inp_model_service import inp_model_service
+    from app.services.twod_mesh_service import twod_mesh_service
+
+    inp = river_project / "r.inp"
+    share = {}
+    for joins in (False, True):
+        inp.write_text(BASE_INP, encoding="utf-8")
+        mesh = _ditch_through_berm(join_end=joins)
+        nt = len(mesh.triangles)
+        at = np.array([np.mean([mesh.vertices[i][:2] for i in q[:4]], axis=0) for q in mesh.quads])
+        ditch, canal = at[:, 0] < 100, np.abs(at[:, 0] - 150) < 10
+        inp_model_service.write_2d_mesh(
+            inp, vertices=mesh.vertices, triangles=mesh.triangles, quads=mesh.quads,
+            initial_hgl={nt + int(i): 9.5 for i in np.flatnonzero(ditch)},
+        )
+        Solver(str(inp), str(inp.with_suffix(".rpt")), str(inp.with_suffix(".out"))).run()
+        with h5py.File(twod_mesh_service.resolve_h5_path(inp)) as h:
+            names: list[str] = []
+            h.visit(names.append)
+            depth = np.array(h[next(n for n in names if "depth" in n.lower())])[:, nt:]
+        share[joins] = float(depth[-1][canal].sum()) / float(depth[0][ditch].sum())
+    assert share[False] < 0.01 < 0.1 < share[True]
+
+
+def test_channel_joins_endpoint_matches_what_the_mesh_writer_takes():
+    from app.api.model import channel_joins
+    from app.models.schemas import ChannelJoinsRequest, RiverChannel
+
+    def row(ch):
+        plan = rc.quad_regions(ch, min_size=65.0, max_size=140.0)
+        return {"name": ch.name, "left": plan["left"], "right": plan["right"], "across": plan["across"], "h_along": plan["h_along"]}
+
+    out = channel_joins(ChannelJoinsRequest(channels=[row(_canal()), row(_slanted(45))], min_size=65, max_size=140, gap=48))
+    assert out["joins"] == 1 and all(c["patch"] for c in out["channels"])
+    side = rc.from_dict(RiverChannel(**{k: out["channels"][1][k] for k in ("left", "right", "mouths")}).model_dump())
+    assert len(side.mouths) == 1 and len(side.mouths[0].row) == 3
