@@ -103,11 +103,28 @@ export function oriented(left0: XY[], right0: XY[]): [XY[], XY[]] {
   return [left, right]
 }
 
+/** `center` without a short last leg that turns sharply at either end: mapped lines snapped to
+ *  one another often end in one, and it folds the banks over (as river_channels.without_hooks). */
+export function withoutHooks(center: XY[], width: number): XY[] {
+  const c = pts(center)
+  for (let end = 0; end < 2; end++) {
+    while (c.length > 2) {
+      const [d, b, a] = c.slice(-3) as [XY, XY, XY]
+      const leg = dist(a, b)
+      const along = ((a[0] - b[0]) * (b[0] - d[0]) + (a[1] - b[1]) * (b[1] - d[1])) / (leg * dist(b, d))
+      if (leg >= width || along > 0.5) break
+      c.pop()
+    }
+    c.reverse()
+  }
+  return c
+}
+
 /** A channel's two banks (from its banks, or its centerline and width), running the same way. */
 export function banksOf(ch: RiverChannelSpec): [XY[], XY[]] {
   if (ch.left && ch.right && ch.left.length >= 2 && ch.right.length >= 2) return oriented(pts(ch.left), pts(ch.right))
-  const c = pts(ch.centerline ?? [])
   const w = Number(ch.width ?? 0)
+  const c = withoutHooks(pts(ch.centerline ?? []), w)
   if (c.length < 2) throw new Error(`${ch.name || 'A channel'} needs two banks, or a centerline and a width.`)
   if (!(w > 0)) throw new Error(`${ch.name || 'A channel'} needs a width.`)
   return [offset(c, w / 2), offset(c, -w / 2)]
