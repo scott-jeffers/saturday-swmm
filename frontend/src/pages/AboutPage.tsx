@@ -4,6 +4,7 @@ import { ExternalLink } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { Panel } from '../components/ui'
+import { DisclaimerText } from '../components/FirstOpenNotice'
 import { VersionPanelBody } from '../components/AppLifecycle'
 
 function ExtLink({ href, children }: { href: string; children: ReactNode }) {
@@ -110,7 +111,6 @@ export function AboutPage() {
                 .
               </p>
               <ViewerBuild />
-              <p className="m-0 text-xs text-muted">License: GPL-3.0-or-later — Copyright (C) 2026 Scott Jeffers.</p>
             </div>
           </Panel>
         )}
@@ -130,9 +130,6 @@ export function AboutPage() {
               <ExtLink href="https://pypi.org/project/openswmm/">OpenSWMM</ExtLink> engine or EPA
               SWMM 5 via <ExtLink href="https://github.com/pyswmm/pyswmm">PySWMM</ExtLink>. That
               keeps large models and binaries on disk while the UI stays in your browser.
-            </p>
-            <p className="m-0 text-xs text-muted">
-              License: GPL-3.0-or-later — Copyright (C) 2026 Scott Jeffers.
             </p>
           </div>
         </Panel>
@@ -187,6 +184,10 @@ export function AboutPage() {
           </p>
         </Panel>
         </>)}
+
+        <Panel title="License and disclaimer">
+          <DisclaimerText />
+        </Panel>
 
         <Panel title="Core resources &amp; citations">
           <ul className="m-0 list-none space-y-0 p-0">

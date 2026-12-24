@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**License and disclaimer**
+- The first time Saturday-SWMM or its EPANET viewer opens in a browser, it shows the license (GPL-3.0 or later) and a disclaimer: no warranty, use at your own risk, have an engineer check the results. One click closes it for good. Share links open their model behind it, and models embedded in other pages don't show it. The same text is on the About page.
+
 **Scenarios in one place**
 - One Scenarios panel at the right of every page, like the EPANET viewer's. Click the scenario button at the top to open it. It lists every scenario with its flooding under the picked storm. Click one to open it.
 - New scenario asks only for a name and copies the open one. A Run button runs just the ones that need it.
