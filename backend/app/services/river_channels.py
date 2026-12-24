@@ -17,7 +17,7 @@ Pure Python, no NumPy or Shapely: the browser's in-page backend (Pyodide) uses t
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Callable, Iterable, Optional, Sequence
 
 XY = tuple[float, float]
@@ -28,6 +28,19 @@ SHAPES = ("parabolic", "trapezoid", "flat")
 TRAPEZOID_SIDE = 0.25
 #: Default Manning's n for a natural channel (Chow: clean, winding, some pools).
 DEFAULT_CHANNEL_N = 0.035
+
+
+@dataclass
+class Mouth:
+    """Where a channel's cells turn to end on the bank of the channel it joins (see
+    :mod:`app.services.channel_joins`): its last row of points of its own, and the outline of
+    the cells from there to the other channel."""
+
+    row: list[XY]
+    ring: list[XY]
+
+    def to_dict(self) -> dict:
+        return {"row": [list(p) for p in self.row], "ring": [list(p) for p in self.ring]}
 
 
 @dataclass
@@ -45,6 +58,10 @@ class Channel:
     #: Start the channel's cells with water up to the DEM (the water surface lidar saw).
     start_full: bool = True
     name: str = ""
+    #: Run its quads into those of the channel its first / last point ends at (or a little short of).
+    join_start: bool = True
+    join_end: bool = True
+    mouths: list[Mouth] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------- polyline helpers
@@ -260,7 +277,9 @@ def apply(
 
     A cell belongs to a channel when its centroid is inside the channel's outline. A vertex
     on a bank stays at the DEM; one inside is lowered by ``depth`` times :func:`profile` of
-    where it sits across the channel (its distance to each bank).
+    where it sits across the channel (its distance to each bank). Where a channel runs on to
+    another's bank (:class:`Mouth`), its bed and banks are no higher than at its last row of its
+    own: the DEM there may show a bank, a berm or a track that would dam it.
     """
     verts = [(float(v[0]), float(v[1]), float(v[2])) for v in vertices]
     tris = [(int(t[0]), int(t[1]), int(t[2]), float(t[3])) for t in triangles]
@@ -312,6 +331,20 @@ def apply(
             if ch.start_full and ch.depth > 0:
                 # The lowest corner: lidar flattens water, and a bank corner can sit above it.
                 hgl[i] = min(z0[v] for v in cells[i])
+        for m in ch.mouths:
+            turn = [i for i in mine if point_in_ring(cx[i], cy[i], m.ring)]
+            at = [min(vset, key=lambda v: math.dist(verts[v][:2], p)) for p in m.row]
+            water = min(z0[v] for v in at)
+            for v in {v for i in turn for v in cells[i]}:
+                dl = dist_to_line(verts[v][0], verts[v][1], left)
+                dr = dist_to_line(verts[v][0], verts[v][1], right)
+                f = dl / ((dl + dr) or 1.0) * (len(at) - 1)
+                j = min(int(f), len(at) - 2)
+                bed = new_z[at[j]] + (f - j) * (new_z[at[j + 1]] - new_z[at[j]])
+                new_z[v] = min(new_z[v], bed)
+            for i in turn:
+                if i in hgl:
+                    hgl[i] = min(hgl[i], water)
     for v in range(len(verts)):
         if new_z[v] != z0[v]:
             lowered += 1
@@ -354,6 +387,9 @@ def from_dict(d: dict) -> Channel:
         across=int(d.get("across") or 0),
         start_full=bool(d.get("start_full", True)),
         name=str(d.get("name") or ""),
+        join_start=bool(d.get("join_start", True)),
+        join_end=bool(d.get("join_end", True)),
+        mouths=[Mouth(_pts(m["row"]), _pts(m["ring"])) for m in d.get("mouths") or [] if len(m.get("row") or []) >= 2],
     )
 
 
@@ -376,13 +412,4 @@ def clip_to(ch: Channel, inside: Callable[[float, float], bool], *, along: float
     a, b = best
     if b - a < 1:
         return None
-    return Channel(
-        left=left[a : b + 1],
-        right=right[a : b + 1],
-        mannings_n=ch.mannings_n,
-        depth=ch.depth,
-        shape=ch.shape,
-        across=ch.across,
-        start_full=ch.start_full,
-        name=ch.name,
-    )
+    return replace(ch, left=left[a : b + 1], right=right[a : b + 1])

@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.models.schemas import (
     MeshWriteRequest,
+    ChannelJoinsRequest,
     RoadStripsRequest,
     TwoDBoundariesWriteRequest,
     SaveRaingageRequest,
@@ -396,6 +397,36 @@ def road_strips(body: RoadStripsRequest) -> dict:
         "strips": [{**s.to_dict(), "patch": s.patch(), "outline": s.outline()} for s in laid.strips],
         "corners": [{**c.to_dict(), "patches": c.patches(), "outlines": c.outlines(), "seeds": c.seeds} for c in laid.corners],
         "warnings": laid.warnings,
+    }
+
+
+@router.post("/channel-joins")
+def channel_joins(body: ChannelJoinsRequest) -> dict:
+    """River channels run into one another where they meet, for the browser's mesher: each with
+    its banks (to send back with the mesh) and, where its quads are made here, its MeshKit patch."""
+    from app.services import channel_joins as cj
+    from app.services import river_channels as rc
+
+    try:
+        reaches = [
+            cj.Reach(rc.from_dict(c.model_dump()), c.across, c.h_along, c.name or f"Channel {i + 1}") for i, c in enumerate(body.channels)
+        ]
+        joined = cj.join(reaches, min_size=body.min_size, max_size=body.max_size, gap=body.gap)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "channels": [
+            {
+                "source": m.source,
+                "left": m.channel.left,
+                "right": m.channel.right,
+                "mouths": [o.to_dict() for o in m.channel.mouths],
+                "patch": m.patch() if m.rows else None,
+            }
+            for m in joined.channels
+        ],
+        "joins": joined.joins,
+        "warnings": joined.warnings,
     }
 
 

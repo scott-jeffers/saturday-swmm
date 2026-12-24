@@ -54,7 +54,7 @@ describe('river channels', () => {
     expect(s[0]!.name).toBe('Creek')
   })
 
-  it('stops a tributary short of the river it joins', () => {
+  it('ends a tributary in the river it joins', () => {
     const kept = separateStreams(
       [
         { name: 'River', line: [[0, 0], [1000, 0]], width: 40 },
@@ -65,7 +65,21 @@ describe('river channels', () => {
     )
     expect(kept.map((k) => k.name)).toEqual(['River', 'Trib'])
     const end = kept[1]!.line[kept[1]!.line.length - 1]!
-    expect(end[1]).toBeGreaterThan(20 + 5 + 5 - 1e-6)
+    expect(end[1]).toBeLessThan(20)
+    expect(end[1]).toBeGreaterThan(10)
+  })
+
+  it('stops a stream short of one it only runs beside', () => {
+    const kept = separateStreams(
+      [
+        { name: 'River', line: [[0, 0], [1000, 0]], width: 40 },
+        { name: 'Side', line: [[500, 400], [500, 26], [900, 26]], width: 10 },
+      ],
+      30,
+      5,
+    )
+    const line = kept[1]!.line
+    expect(line[line.length - 1]![1]).toBeGreaterThan(20 + 5 + 5 - 1e-6)
   })
 
   it('reads the width of a hydro-flattened river off a DEM', () => {

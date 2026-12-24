@@ -949,6 +949,13 @@ class MeshBBox(BaseModel):
     maxy: float
 
 
+class ChannelMouth(BaseModel):
+    """Where a channel's quads turn to end on another channel's bank."""
+
+    row: list[list[float]] = Field(..., min_length=2, description="Its last row of points of its own, bank to bank")
+    ring: list[list[float]] = Field(..., min_length=3, description="Outline of its cells from there to the other channel")
+
+
 class RiverChannel(BaseModel):
     """A river channel meshed with bank-following quads. Give both banks, or a centerline and
     a width. XY in the project CRS, drawn upstream to downstream."""
@@ -963,6 +970,11 @@ class RiverChannel(BaseModel):
     shape: str = Field("parabolic", description="parabolic, trapezoid or flat")
     across: int = Field(0, ge=0, le=50, description="Cells across the channel; 0 picks from the smallest cell")
     start_full: bool = Field(True, description="Start the channel full to the DEM's water surface")
+    join_start: bool = Field(
+        True, description="Where the first point ends in or near another channel, run the quads into its quads; false keeps them apart (a levee, a gate)"
+    )
+    join_end: bool = Field(True, description="As join_start, for the last point")
+    mouths: list[ChannelMouth] = Field(default_factory=list, description="Set by the mesher where the channel joins another")
 
     @field_validator("left", "right", "centerline", mode="before")
     @classmethod
@@ -1025,6 +1037,24 @@ class RoadStripsRequest(BaseModel):
     max_size: float = Field(..., gt=0)
     unit_ft: float = Field(1.0, gt=0, description="Project CRS units per foot")
     z_unit_ft: float = Field(1.0, gt=0, description="Model length units per foot")
+
+
+class ChannelReach(RiverChannel):
+    """A channel fitted into the 2D area: both banks as the same number of stations."""
+
+    left: list[list[float]] = Field(..., min_length=2)
+    right: list[list[float]] = Field(..., min_length=2)
+    across: int = Field(..., ge=1, le=50)
+    h_along: float = Field(..., gt=0)
+
+
+class ChannelJoinsRequest(BaseModel):
+    """Join river channels where they meet (Saturday-SWMM Online, before it meshes in the page)."""
+
+    channels: list[ChannelReach]
+    min_size: float = Field(..., gt=0)
+    max_size: float = Field(..., gt=0)
+    gap: float = Field(..., gt=0)
 
 
 class MeshGenerateRequest(BaseModel):

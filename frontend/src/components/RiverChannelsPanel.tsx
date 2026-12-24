@@ -142,12 +142,20 @@ export function RiverChannelsPanel({ crs, lengthUnit, mPerUnit }: { crs: string;
               <input type="checkbox" checked={c.start_full !== false} onChange={(e) => patchChannel(i, { start_full: e.target.checked })} />
               Start full
             </label>
+            {mesh.channels.length > 1 &&
+              ([['join_start', 'Join at start'], ['join_end', 'Join at end']] as const).map(([k, text]) => (
+                <label key={k} className="flex items-end gap-1.5 pb-1 text-fg" title="Where this end meets another channel, run its cells into the other's. Turn off where a levee, gate or culvert keeps them apart.">
+                  <input type="checkbox" checked={c[k] !== false} onChange={(e) => patchChannel(i, { [k]: e.target.checked })} />
+                  {text}
+                </label>
+              ))}
           </div>
         </div>
       ))}
       {mesh.channels.length > 0 && (
         <p className="text-[10px]">
           Bed depth is the cut below the DEM at the middle of the channel. Start full fills the channel to the DEM&apos;s water surface ([2D_INITIAL_HGL]).
+          {mesh.channels.length > 1 && ' Where a channel ends at another, its cells run into the other channel’s; the start is the first point you drew. Turn a join off where a levee, gate or culvert keeps the two apart.'}
         </p>
       )}
     </fieldset>

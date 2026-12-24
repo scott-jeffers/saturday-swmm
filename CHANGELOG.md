@@ -36,6 +36,13 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Add them from map layers (road centerlines, with the pavement edges when a layer has them, otherwise a width) or draw a centerline on the map with the new Road tool (W). Width, cells across, curb height, crown and pavement roughness can be changed for each road.
 - Where a side street meets a bigger one, the bigger street's quads run straight through and the side street's quads run into them. Where they can't (a Y, a crossing at a slant), small triangles fill the pavement, with the curbs carried around each corner. Streets read from pavement outlines run on through the wider pavement at an intersection. Corners with no room, very wide intersections with turn lanes, cul-de-sac bulbs and tight bends stay ordinary mesh. Junctions that sit in a road connect to the nearest gutter. Works in Desktop and Online, along with river channels.
 
+**River channels that meet**
+- Where one river channel runs into another, the bigger one's quads now run straight through and the side channel's quads end on its bank, as streets do at a corner. Before, the side channel had to stop short, and large triangles filled the gap and could dam it. It works for channels that meet square, at a slant, from both sides, or straight across, in Desktop and Online.
+- Draw the side channel up to the other one, into it or right across it: that used to be refused as an overlap. One that stops a little short (up to three of the smallest cells) is run on to the bank, with a note in the mesh's warnings.
+- The side channel's bed and banks carry on level to the main channel, through any berm or track the DEM shows between them. A side channel with a higher bed keeps its drop.
+- Each channel has Join at start and Join at end. Turn one off where a levee, gate or culvert keeps the two apart.
+- Two side channels almost opposite one another, and channels that meet at a very sharp angle, still leave triangles in the gap, and the mesh's warnings name them. Find USGS streams now brings each stream right into the one it joins.
+
 **The map stays as you left it**
 - Fixed: going from the map to Model setup and back rebuilt the whole map each time. That also left "Draw on the map" for river channels on the Select tool, so clicks drew nothing. On Desktop the button did not go to the map at all.
 

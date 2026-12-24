@@ -33,6 +33,12 @@ export interface RiverChannelSpec {
   shape?: ChannelShape
   across?: number
   start_full?: boolean
+  /** Run its quads into those of the channel its first / last point ends in or near (default
+   *  yes); false keeps the two apart (a levee, a gate between them). */
+  join_start?: boolean
+  join_end?: boolean
+  /** Set by the mesher where it joins another channel: its last own row, and its cells from there. */
+  mouths?: { row: number[][]; ring: number[][] }[]
 }
 
 // ------------------------------------------------------------------ polylines
@@ -381,9 +387,10 @@ export function chainFlowlines(pieces: Flowline[], tol: number): Flowline[] {
 }
 
 /**
- * Streams as channels that don't overlap: the longest first; each later stream loses the
- * part within `gap(kept, this)` of a kept one (a tributary stops short of the river it
- * joins), and pieces shorter than `minLength` go.
+ * Streams as channels that don't run along one another: the longest first; each later stream
+ * loses the part within `gap(kept, this)` of a kept one, except where it runs on into that
+ * one's bank (a tributary ends at the river it joins, for the mesher to join their quads),
+ * and pieces shorter than `minLength` go.
  */
 export function separateStreams(streams: (Flowline & { width: number })[], minLength: number, minSize: number): (Flowline & { width: number })[] {
   const sorted = [...streams].sort((a, b) => length(b.line) - length(a.line))
@@ -392,13 +399,27 @@ export function separateStreams(streams: (Flowline & { width: number })[], minLe
     const step = Math.max(minSize / 2, s.width / 4)
     const dense = resample(s.line, Math.max(2, Math.ceil(length(s.line) / step) + 1))
     const clear = dense.map((p) => kept.every((k) => distToLine(p[0], p[1], k.line) > k.width / 2 + s.width / 2 + minSize))
-    let run: XY[] = []
-    const flush = () => {
-      if (run.length >= 2 && length(run) >= minLength) kept.push({ ...s, line: run })
-      run = []
+    // From the last clear point `i`, on (`way` 1 or -1) to just inside the stream it comes up to;
+    // nothing when it runs along it, or ends first.
+    const others = [...kept]
+    const runOn = (i: number, way: 1 | -1): XY[] => {
+      const out: XY[] = []
+      for (let j = i + way; j >= 0 && j < dense.length; j += way) {
+        const p = dense[j]!
+        out.push(p)
+        if (length([dense[i]!, ...out]) > 3 * (minSize + s.width)) break
+        if (others.some((k) => distToLine(p[0], p[1], k.line) < k.width / 2)) return out
+      }
+      return []
     }
-    dense.forEach((p, i) => (clear[i] ? run.push(p) : flush()))
-    flush()
+    for (let a = 0; a < dense.length; a++) {
+      if (!clear[a]) continue
+      let b = a
+      while (b + 1 < dense.length && clear[b + 1]) b++
+      const run = dense.slice(a, b + 1)
+      if (run.length >= 2 && length(run) >= minLength) kept.push({ ...s, line: [...runOn(a, -1).reverse(), ...run, ...runOn(b, 1)] })
+      a = b
+    }
   }
   return kept
 }
