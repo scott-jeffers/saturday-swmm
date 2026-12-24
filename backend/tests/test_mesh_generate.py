@@ -327,6 +327,62 @@ J1               0.0      0.0
         assert n_v == mesh.vertex_count
 
 
+@pytest.mark.parametrize("action", ["save settings", "rebuild mesh"])
+def test_2d_options_the_app_does_not_show_are_kept(tmp_path, action):
+    inp = tmp_path / "m.inp"
+    inp.write_text(
+        """\
+[OPTIONS]
+FLOW_UNITS           CFS
+
+[2D_OPTIONS]
+;;Parameter            Value
+REPORT_2D              YES
+OUTPUT_FILE            "my run.2d.h5"
+RAINFALL_MODE          NONE
+INFILTRATION           YES
+DRY_DEPTH              0.004  ; checked
+MAX_TIMESTEP           10
+MIN_TIMESTEP           0.05
+REL_TOLERANCE          0.005
+ABS_TOLERANCE          0.0001
+coupling_equalize      NO
+REPORT_2D_VARIABLES    DEFAULT COUPLING
+
+[2D_VERTICES]
+0 0 1
+10 0 1
+0 10 1
+
+[2D_TRIANGLES]
+0 1 2 0.03
+
+[END]
+""",
+        encoding="utf-8",
+    )
+    svc = InpModelService()
+    for _ in range(2):  # doing it again must not add rows
+        if action == "save settings":
+            svc.set_2d_options_settings(inp, max_timestep=5)
+        else:
+            svc.write_2d_mesh(inp, vertices=[(0, 0, 1), (9, 0, 1), (0, 9, 1)], triangles=[(0, 1, 2, 0.05)])
+    text = inp.read_text(encoding="utf-8")
+    assert text.count("[2D_OPTIONS]") == 1
+    rows = text.split("[2D_OPTIONS]\n")[1].split("\n\n")[0].splitlines()
+    assert rows == [
+        ";;Parameter            Value",
+        "REPORT_2D              YES",
+        'OUTPUT_FILE            "my run.2d.h5"',
+        "RAINFALL_MODE          NONE",
+        "INFILTRATION           YES",
+        "DRY_DEPTH              0.004  ; checked",
+        f"MAX_TIMESTEP              {'5.0' if action == 'save settings' else '10.0'}",
+        "coupling_equalize      NO",
+        "REPORT_2D_VARIABLES    DEFAULT COUPLING",
+    ]
+
+
 def test_dem_sample_endpoint(project):
     from app.api.gis import DemSampleRequest, sample_dem
 

@@ -46,6 +46,11 @@ def fast_2d_solver_defaults(length_unit: str = "m") -> dict[str, Any]:
     }
 
 
+# Retired in OpenSWMM 6 (the explicit local-inertial marcher is the only 2D integrator),
+# so they are dropped whenever [2D_OPTIONS] is written.
+RETIRED_2D_OPTIONS = frozenset({"MIN_TIMESTEP", "REL_TOLERANCE", "ABS_TOLERANCE"})
+
+
 def length_unit_from_flow_units(flow_units: Optional[str]) -> Optional[str]:
     if not flow_units:
         return None
@@ -3071,6 +3076,29 @@ class InpModelService:
             pass
         return "m"
 
+    def _two_d_options_body(self, model: ParsedModel, managed: dict[str, Any]) -> list[str]:
+        """[2D_OPTIONS] rows with the ``managed`` keys set and every other row kept as written.
+
+        The app only shows a few of the options. The rest (RAINFALL_MODE, INFILTRATION,
+        COUPLING_EQUALIZE, CELL_CLOSURE, ...) change results, so they must survive a save.
+        """
+        pending = {key: f"{key:<25} {value}\n" for key, value in managed.items()}
+        body: list[str] = []
+        for _, raw in model.sections.get("2D_OPTIONS", []):
+            if not raw.strip():
+                continue
+            toks = [] if _is_comment(raw) else _tokenize(raw)
+            key = toks[0].upper() if toks else ""
+            if key in RETIRED_2D_OPTIONS:
+                continue
+            if key not in managed:
+                body.append(raw.rstrip("\r\n") + "\n")
+            elif key in pending:  # a repeated managed key is written once
+                row = pending.pop(key)
+                # An unchanged value keeps its row, with any quotes and trailing comment.
+                body.append(raw.rstrip("\r\n") + "\n" if toks[1:] == [str(managed[key])] else row)
+        return body + list(pending.values())
+
     def write_2d_mesh(
         self,
         inp_path: Path,
@@ -3085,7 +3113,7 @@ class InpModelService:
         quads: Optional[list[tuple[int, int, int, int, float]]] = None,
         initial_hgl: Optional[dict[int, float]] = None,
     ) -> dict[str, Any]:
-        """Write/replace [2D_OPTIONS], [2D_VERTICES], [2D_TRIANGLES] and, when given,
+        """Update [2D_OPTIONS] (options the app doesn't show are kept) and write/replace [2D_VERTICES], [2D_TRIANGLES] and, when given,
         [2D_QUADS] (river channel cells, numbered after every triangle), [2D_INITIAL_HGL]
         (cell, starting water surface) and [2D_VERTEX_NODE_MAP] rows (vertex, node,
         discharge coefficient)."""
@@ -3119,14 +3147,15 @@ class InpModelService:
         max_ts = float(prior.get("max_timestep") if prior.get("max_timestep") is not None else defaults["max_timestep"])
         report = bool(prior.get("report_2d")) if prior.get("has_mesh") else report_2d
 
-        options_body = [
-            f"REPORT_2D                 {'YES' if report else 'NO'}\n",
-            f"OUTPUT_FILE               {out_name}\n",
-            f"DRY_DEPTH                 {dry}\n",
-            f"MAX_TIMESTEP              {max_ts}\n",
-            # MIN_TIMESTEP / REL_TOLERANCE / ABS_TOLERANCE are retired in OpenSWMM 6
-            # (the explicit local-inertial marcher is the only 2D integrator).
-        ]
+        options_body = self._two_d_options_body(
+            model,
+            {
+                "REPORT_2D": "YES" if report else "NO",
+                "OUTPUT_FILE": out_name,
+                "DRY_DEPTH": dry,
+                "MAX_TIMESTEP": max_ts,
+            },
+        )
         vert_body = [";;  X            Y            Z\n"]
         for x, y, z in vertices:
             vert_body.append(f"{x:12.3f}  {y:12.3f}  {z:10.4f}\n")
@@ -3228,7 +3257,7 @@ class InpModelService:
         rel_tolerance: Optional[float] = None,
         abs_tolerance: Optional[float] = None,
     ) -> dict[str, Any]:
-        """Update [2D_OPTIONS] keys in place (preserves mesh vertices/triangles)."""
+        """Update the [2D_OPTIONS] keys the app shows. Other options and the mesh are kept."""
         from app.services.twod_mesh_service import twod_mesh_service
 
         current = self.get_2d_options_settings(inp_path)
@@ -3246,14 +3275,16 @@ class InpModelService:
             current["abs_tolerance"] = float(abs_tolerance)
 
         out_name = current.get("output_file") or f"{inp_path.stem}.2d.h5"
-        body = [
-            f"REPORT_2D                 {'YES' if current['report_2d'] else 'NO'}\n",
-            f"OUTPUT_FILE               {out_name}\n",
-            f"DRY_DEPTH                 {current['dry_depth']}\n",
-            f"MAX_TIMESTEP              {current['max_timestep']}\n",
-        ]
-
         model = self.load(inp_path)
+        body = self._two_d_options_body(
+            model,
+            {
+                "REPORT_2D": "YES" if current["report_2d"] else "NO",
+                "OUTPUT_FILE": out_name,
+                "DRY_DEPTH": current["dry_depth"],
+                "MAX_TIMESTEP": current["max_timestep"],
+            },
+        )
         lines = list(model.lines)
         if any(
             not _is_comment(raw)

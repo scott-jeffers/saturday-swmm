@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**2D options are kept**
+- Fixed: saving the 2D solver settings or rebuilding the mesh erased the 2D options the app doesn't show, such as rain on the mesh, infiltration, cell closure and `COUPLING_EQUALIZE`. That could change results without a warning. They now stay as written. If you did either on a model with those options, compare its `[2D_OPTIONS]` section with an earlier copy.
+
 **License and disclaimer**
 - The first time Saturday-SWMM or its EPANET viewer opens in a browser, it shows the license (GPL-3.0 or later) and a disclaimer: no warranty, use at your own risk, have an engineer check the results. One click closes it for good. Share links open their model behind it, and models embedded in other pages don't show it. The same text is on the About page.
 
