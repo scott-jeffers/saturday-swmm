@@ -9,6 +9,7 @@ import { NewModelDialog } from './components/NewModelDialog'
 import { MapPage } from './pages/MapPage'
 import { ShareLinkOpener } from './components/ShareLinkOpener'
 import { LockedModelOpener } from './components/LockedModelOpener'
+import { FirstOpenNotice } from './components/FirstOpenNotice'
 import { EPANET_PATH } from './epanet/entry'
 
 // Secondary pages load on first visit so the app starts faster
@@ -260,6 +261,7 @@ export default function App() {
   return (
     <ToastProvider>
       <AppRoot />
+      <FirstOpenNotice />
       {EditorStatus && (
         <Suspense fallback={null}>
           <EditorStatus />
