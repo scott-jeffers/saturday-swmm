@@ -334,9 +334,9 @@ export function roadGrade(road: RoadSpec, g: Grid, ft: number): number {
 
 type FittedChannel = { spec: RiverChannelSpec; left: XY[]; right: XY[]; across: number; hAlong: number; hAcross: number; ring: XY[]; label: string; patch?: Patch }
 
-/** Where channels meet, the side one's quads end on the main one's: laid out by the desktop's Python. */
+/** Where channels meet, the side one's quads end on the main one's, and bends too sharp for quads are eased: laid out by the desktop's Python. */
 async function joinChannels(fitted: FittedChannel[], minSize: number, maxSize: number): Promise<{ fitted: FittedChannel[]; warnings: string[] }> {
-  if (fitted.length < 2) return { fitted, warnings: [] }
+  if (!fitted.length) return { fitted, warnings: [] }
   const r = await callBackend('POST', '/api/model/channel-joins', '', {
     channels: fitted.map((f) => ({ ...f.spec, name: f.label, width: null, across: f.across, h_along: f.hAlong })),
     min_size: minSize,

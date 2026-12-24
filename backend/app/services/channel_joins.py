@@ -122,6 +122,42 @@ def _sound(rows: Sequence[Sequence[XY]], sharpest: float) -> bool:
     return True
 
 
+def _eased(r: Reach) -> Optional[Reach]:
+    """The channel with the bends that are too sharp for its cells rounded off a little, as little
+    as makes them fit; None if it needs nothing (or nothing helps)."""
+    left, right = list(r.channel.left), list(r.channel.right)
+    n = min(len(left), len(right))
+
+    def sharp() -> set[int]:
+        rows = [[_lerp(a, b, j / r.across) for j in range(r.across + 1)] for a, b in zip(left, right)]
+        # The way the cells wind, for one that folds over.
+        way = 1.0 if _area(rc.ring(left, right)) > 0 else -1.0
+        return {
+            k
+            for k in range(n - 1)
+            if not _sound(rows[k : k + 2], SHARPEST) or _area([left[k], left[k + 1], right[k + 1], right[k]]) * way <= 0
+        }
+
+    bad = sharp()
+    if not bad:
+        return None
+    for _ in range(100):
+        middle = [_lerp(a, b, 0.5) for a, b in zip(left, right)]
+        near = {i for k in bad for i in range(k - 2, k + 4) if 0 < i < n - 1}
+        moved = [_lerp(p, _lerp(middle[i - 1], middle[i + 1], 0.5), 0.5) if i in near else p for i, p in enumerate(middle)]
+        for i in near:
+            u = _unit(moved[i - 1], moved[i + 1])
+            # Square across it: a row that lies at a slant is longer than the channel is wide.
+            half = abs(_cross(u, (left[i][0] - right[i][0], left[i][1] - right[i][1]))) / 2
+            side = 1.0 if _cross(u, (left[i][0] - middle[i][0], left[i][1] - middle[i][1])) >= 0 else -1.0
+            p, d = moved[i], half * side
+            left[i], right[i] = (p[0] - d * u[1], p[1] + d * u[0]), (p[0] + d * u[1], p[1] - d * u[0])
+        bad = sharp()
+        if not bad:
+            return replace(r, channel=replace(r.channel, left=left, right=right))
+    return None
+
+
 class _Line:
     """A channel's stations with places along it as decimals: 2.5 is halfway from the third to the fourth."""
 
@@ -323,7 +359,12 @@ def _turn(
         square = abs(_cross(_unit(p, m.at(at, bank)), t))
         half = 0.5 * w / max(square, WIDEST_MOUTH) / max(math.dist(line[k], line[k + 1]), 1e-9)
         a, b = at - half, at + half
-        if a < lo + 0.25 or b > hi - 0.25:
+        # Beside the main channel's end (a bend drawn as two channels): flush with it.
+        if lo - 2 * half <= a < lo + 0.25:
+            a, b = lo, lo + 2 * half
+        elif hi - 0.25 < b <= hi + 2 * half:
+            a, b = hi - 2 * half, hi
+        if (a < lo + 0.25 and a != lo) or (b > hi - 0.25 and b != hi):
             continue
         left_first = _cross(u, t) < 0
         found = _Mouth(piece, end, main, bank, a, b, left_first, f, max(0.0, d - abs(tip - f) * s.step))
@@ -396,7 +437,7 @@ def _settle(mouths: list[_Mouth]) -> list[_Mouth]:
     kept: list[_Mouth] = []
     for m in sorted(mouths, key=lambda m: -m.side.line.width):
         lo, hi = m.main.span()
-        ok = m.a >= lo + 0.2 and m.b <= hi - 0.2
+        ok = (m.a >= lo + 0.2 or m.a == lo) and (m.b <= hi - 0.2 or m.b == hi)
         twin = None
         for k in kept:
             if not ok:
@@ -431,6 +472,8 @@ def _rows(piece: _Piece, mouths: Sequence[_Mouth]) -> list[list[XY]]:
 
     def fill(to: float) -> None:
         a = stops[-1]
+        if to - a < 1e-9:
+            return
         cells = max(1, math.ceil((to - a) * line.step / line.r.h_along - 0.05))
         stops.extend(a + (to - a) * i / cells for i in range(1, cells))
         stops.append(to)
@@ -606,7 +649,8 @@ def join(reaches: Sequence[Reach], *, min_size: float, max_size: float, gap: flo
     """
     # MeshKit refuses quads made here that are larger than the largest cell.
     longest = 0.9 * max_size
-    lines = [_Line(replace(r, h_along=min(r.h_along, longest)), i) for i, r in enumerate(reaches)]
+    eased = [_eased(r) for r in reaches]
+    lines = [_Line(replace(e or r, h_along=min(r.h_along, longest)), i) for i, (r, e) in enumerate(zip(reaches, eased))]
     pieces = _pieces(lines, REACH * min_size)
     # The ends to keep apart: a channel's own, not those where another cuts through it.
     apart = {
@@ -640,6 +684,9 @@ def join(reaches: Sequence[Reach], *, min_size: float, max_size: float, gap: flo
                 continue
             cut = _cut_line(p)
             out.append(Meshed(replace(r.channel, left=cut.left, right=cut.right), r.across, r.h_along, r.label, p.line.source, None, True))
+        elif eased[p.line.source]:
+            rows_ = [_across(p.line, float(k), r.across) for k in range(p.line.n + 1)]
+            out.append(Meshed(r.channel, r.across, r.h_along, r.label, p.line.source, rows_, True))
         else:
             out.append(Meshed(r.channel, r.across, r.h_along, r.label, p.line.source))
     _touching(out)
@@ -656,6 +703,9 @@ def join(reaches: Sequence[Reach], *, min_size: float, max_size: float, gap: flo
     if short:
         names = ", ".join(dict.fromkeys(short))
         warnings.append(f"Couldn't join by quads where it meets another channel, so triangles fill the gap: {names}.")
+    coarse = list(dict.fromkeys(p.label for p in pieces if short and p.line.width / p.line.r.across > longest))
+    if coarse:
+        warnings.append(f"Cells across these channels are wider than nine tenths of the largest cell, so none can join them by quads: {', '.join(coarse)}. Use more cells across, or a larger largest cell.")
     return Joined(out, warnings, len(made))
 
 

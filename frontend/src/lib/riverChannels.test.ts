@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { banksOf, chainFlowlines, estimateWidth, fitChannel, meanWidth, ring, ringIsSimple, separateStreams, spacing, type XY } from './riverChannels'
+import { banksOf, chainFlowlines, estimateWidth, fitChannel, meanWidth, ring, ringIsSimple, separateStreams, spacing, withoutHooks, type XY } from './riverChannels'
 
 const meander = (n = 200): XY[] => Array.from({ length: n }, (_, i) => {
   const t = i / (n - 1)
@@ -52,6 +52,12 @@ describe('river channels', () => {
     expect(s).toHaveLength(2)
     expect(s[0]!.line).toEqual([[0, 0], [10, 0], [20, 0], [30, 5]])
     expect(s[0]!.name).toBe('Creek')
+  })
+
+  it('drops a hook at the end of a mapped line', () => {
+    expect(withoutHooks([[0, 0], [400, 0], [380, 1]], 50)).toEqual([[0, 0], [400, 0]])
+    expect(withoutHooks([[380, 1], [400, 0], [0, 0]], 50)).toEqual([[400, 0], [0, 0]])
+    expect(withoutHooks([[0, 0], [400, 0], [440, 10]], 50)).toHaveLength(3)
   })
 
   it('ends a tributary in the river it joins', () => {

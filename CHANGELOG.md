@@ -41,6 +41,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Draw the side channel up to the other one, into it or right across it: that used to be refused as an overlap. One that stops a little short (up to three of the smallest cells) is run on to the bank, with a note in the mesh's warnings.
 - The side channel's bed and banks carry on level to the main channel, through any berm or track the DEM shows between them. A side channel with a higher bed keeps its drop.
 - Each channel has Join at start and Join at end. Turn one off where a levee, gate or culvert keeps the two apart.
+- Two channels that make a corner end to end join too. A short hook at the end of a mapped centerline, which used to stop the mesh ("banks cross each other"), is dropped, and a bend too sharp for the channel's cells is rounded just enough to fit them.
 - Two side channels almost opposite one another, and channels that meet at a very sharp angle, still leave triangles in the gap, and the mesh's warnings name them. Find USGS streams now brings each stream right into the one it joins.
 
 **The map stays as you left it**

@@ -115,11 +115,29 @@ def offset(center: Sequence[XY], d: float) -> list[XY]:
     return out
 
 
+def without_hooks(center: Sequence[XY], width: float) -> list[XY]:
+    """``center`` without a short last leg that turns sharply (or doubles back) at either end.
+
+    Mapped lines snapped to one another often end in one; shorter than the channel is wide, it
+    can only fold the banks over."""
+    c = _pts(center)
+    for _ in range(2):
+        while len(c) > 2:
+            a, b, d = c[-1], c[-2], c[-3]
+            leg = math.dist(a, b)
+            along = ((a[0] - b[0]) * (b[0] - d[0]) + (a[1] - b[1]) * (b[1] - d[1])) / (leg * math.dist(b, d))
+            if leg >= width or along > 0.5:
+                break
+            c.pop()
+        c.reverse()
+    return c
+
+
 def banks_from_centerline(center: Sequence[Sequence[float]], width: float) -> tuple[list[XY], list[XY]]:
     """(left bank, right bank) ``width`` apart, centred on ``center`` (looking downstream)."""
     if width <= 0:
         raise ValueError("The channel width must be positive.")
-    c = _pts(center)
+    c = without_hooks(center, width)
     return offset(c, width / 2.0), offset(c, -width / 2.0)
 
 

@@ -527,3 +527,32 @@ def test_channel_joins_endpoint_matches_what_the_mesh_writer_takes():
     assert out["joins"] == 1 and all(c["patch"] for c in out["channels"])
     side = rc.from_dict(RiverChannel(**{k: out["channels"][1][k] for k in ("left", "right", "mouths")}).model_dump())
     assert len(side.mouths) == 1 and len(side.mouths[0].row) == 3
+
+
+def test_a_hook_at_the_end_of_a_mapped_line_is_dropped():
+    line = [(0, 0), (400, 0), (380, 1)]  # doubles back for less than the channel's width
+    assert rc.without_hooks(line, 50) == [(0, 0), (400, 0)]
+    assert rc.without_hooks(line[::-1], 50) == [(400, 0), (0, 0)]
+    assert rc.without_hooks([(0, 0), (400, 0), (440, 10)], 50) == [(0, 0), (400, 0), (440, 10)]  # a gentle bend stays
+    mesh = _joined(_canal(), _line([(50, 500), (510, 500), (492, 500)], 50, "Ditch"))
+    assert not any("triangles fill the gap" in w for w in mesh.warnings)
+
+
+@pytest.mark.parametrize("sizes", [(150.0, 45.0), (300.0, 75.0)])
+def test_a_bend_too_sharp_for_the_cells_is_rounded(sizes):
+    bend = _line([(480, 980), (700, 480), (400, 60)], 80, "Bend", across=3)
+    mesh = _joined(bend, max_size=sizes[0], min_size=sizes[1])
+    assert len(mesh.quads) > 20
+    # Only near the bend: well away from it the channel is where it was drawn.
+    v = mesh.vertices
+    assert min(math.dist(p[:2], (480, 980)) for p in v) < 45 and min(math.dist(p[:2], (400, 60)) for p in v) < 45
+
+
+def test_two_channels_that_make_a_corner_join():
+    mesh = _joined(_line([(100, 500), (510, 500)], 60, "West", across=3), _line([(500, 510), (500, 950)], 40, "North"))
+    assert not any("triangles fill the gap" in w for w in mesh.warnings)
+
+
+def test_cells_too_wide_to_join_are_explained():
+    mesh = _joined(_line([(500, 0), (500, 1000)], 320, "Wide", across=3), _slanted(0), max_size=100.0, min_size=45.0)
+    assert any("more cells across" in w and "Wide" in w for w in mesh.warnings)
