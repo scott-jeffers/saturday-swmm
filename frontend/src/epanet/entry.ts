@@ -5,6 +5,9 @@
  */
 export const EPANET_PATH = '/epanet'
 
+/** An address that opens the "Save Downingtown" game (#/epanet?mission=alien) instead of the viewer. */
+export const isMission = (search: string): boolean => new URLSearchParams(search).get('mission') === 'alien'
+
 /** Sections only EPANET files have; a file with any SWMM-only section is SWMM. */
 export function looksLikeEpanet(text: string): boolean {
   const s = new Set([...text.matchAll(/^[ \t]*\[([A-Za-z_]+)\]/gm)].map((m) => m[1].toUpperCase()))
@@ -43,8 +46,8 @@ export const EPANET_EXAMPLES: EpanetExampleCard[] = [
   },
   {
     key: 'downingtown', thumb: 'epanet-downingtown', title: 'Downingtown water system', place: 'Downingtown, Chester County, Pennsylvania', size: 'Under 1 MB', real: true,
-    about: 'As close to the real Downingtown Municipal Water Authority system as public data allows: its PA DEP service area, all 228 of its fire hydrants on the county map as junctions, parcels and addresses for demand scaled to the 1.6 MGD it reports, lidar ground, the plant on Water Plant Way and the Norwood Road and Boot Road tanks. Pipe sizes and pumps are a best guess. Opens with 7 scenarios: fire flow, a plant outage, tank painting, a main break and more.',
-    tags: ['717 junctions', '228 real hydrants', '7 scenarios'],
+    about: 'As close to the real Downingtown Municipal Water Authority system as public data allows: its PA DEP service area, all 228 of its fire hydrants on the county map as junctions, parcels and addresses for demand scaled to the 1.6 MGD it reports, lidar ground, the plant on Water Plant Way and the Norwood Road and Boot Road tanks. Pipe sizes and pumps are a best guess. Opens with 8 scenarios: fire flow, a plant outage, tank painting, a main break, a thirsty alien and more.',
+    tags: ['717 junctions', '228 real hydrants', '8 scenarios'],
   },
   {
     key: 'philly', thumb: 'epanet-philly', title: 'Philadelphia showcase', place: 'Manayunk and Roxborough, Philadelphia, Pennsylvania', size: 'Under 1 MB', real: true,

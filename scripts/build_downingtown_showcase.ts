@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { parseEpanet } from '../frontend/src/epanet/inp'
 import { setOption } from '../frontend/src/epanet/edit'
 import { patchOf } from '../frontend/src/epanet/scenarioTree'
+import { GOOD_PSI, HOURS, START_HOUR, STOPS, thirst } from '../frontend/src/epanet/mission/alien'
 import type { ShareExtras } from '../frontend/src/epanet/share'
 
 const dir = join(process.cwd(), 'src/epanet/examples')
@@ -149,6 +150,14 @@ let renew = mapSection(base, 'PIPES', (x) => {
 renew = filterSection(renew, 'REACTIONS', (x) => !/^\s*Wall\s/i.test(x) || !oldSet.has(x.trim().split(/\s+/)[1]))
 renew = mapSection(renew, 'TAGS', (x) => (oldSet.has(x.trim().split(/\s+/)[1]) ? x.replace(/\bCI-\d+\b/, 'DI-2030') : x))
 
+// 7. The alien from the "Save Downingtown" game (epanet/mission/alien.ts), over the whole model day: it lands at Kerr Park at 8 am on day 2 and leaves at 10 pm.
+const ufo = STOPS[0]
+let alien = ok(setOption(base, 'OPTIONS', 'Demand Model', 'PDA'))
+alien = ok(setOption(alien, 'OPTIONS', 'Required Pressure', String(GOOD_PSI)))
+const pull = Array.from({ length: 72 }, (_, h) => (h >= START_HOUR && h < START_HOUR + HOURS ? thirst(ufo, h - START_HOUR).toFixed(3) : '0'))
+for (let i = 0; i < 72; i += 12) alien = addTo(alien, 'PATTERNS', `${'UFO'.padEnd(16)} ${pull.slice(i, i + 12).join('  ')}`)
+alien = addTo(alien, 'DEMANDS', `${ufo.hydrant.padEnd(16)} ${ufo.peak}          UFO         ;The alien`)
+
 const scen: [string, string, string][] = [
   ['Average day', base, 'The system as best public data can make it, on an average 1.6 MGD day.'],
   ['Hot summer day (1.5x)', summer, 'Demand multiplier 1.5, about 2.4 MGD: right at the plant’s 2.5 MGD. Watch both plant pumps run and the tanks draw down.'],
@@ -157,6 +166,7 @@ const scen: [string, string, string][] = [
   ['Norwood Road tank out for painting', paint, 'The Norwood Road standpipe is drained and valved off. The plant pumps follow the Boot Road tank instead, and the streets up by Norwood Road lose pressure at the evening peak.'],
   ['Break on the 16 inch main from the plant', breakT, `Pipe ${trunk} on the main from the plant to Norwood Road shut for the repair: the town is fed round through the street mains.`],
   ['Finish replacing the old cast iron', renew, `${oldCi.length} borough mains laid before 1950 relined or replaced: C 80-90 to 130, 6 inch to 8 inch, slower chlorine loss at the wall.`],
+  ['Thirsty alien at a hydrant', alien, `Just for fun: a UFO parks over the ${ufo.place} hydrant (${ufo.hydrant}) from 8 am to 10 pm on day 2 and pulls up to ${ufo.peak} cfs, more than three times a real fire flow. Both towers run dry. Try shutting the pipes on each side of the hydrant to trap it.`],
 ]
 
 const byElev = (zone: RegExp, dir: 1 | -1) =>

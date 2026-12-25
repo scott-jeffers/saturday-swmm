@@ -1,0 +1,106 @@
+/** The mission's sounds, made on the spot (no audio files), and a voice that reads the few lines aloud. */
+let ctx: AudioContext | null = null
+let slurpGain: GainNode | null = null
+let muted = false
+
+const KEY = 'epanet-mission-muted'
+try {
+  muted = localStorage.getItem(KEY) === '1'
+} catch {
+  /* storage blocked: sound on */
+}
+
+export const isMuted = () => muted
+export function setMuted(m: boolean) {
+  muted = m
+  try {
+    localStorage.setItem(KEY, m ? '1' : '0')
+  } catch {
+    /* not kept */
+  }
+  if (m) {
+    slurp(0)
+    window.speechSynthesis?.cancel()
+  }
+}
+
+/** Browsers allow sound only after a tap: call this from one. */
+export function wakeSound() {
+  try {
+    ctx ??= new AudioContext()
+    void ctx.resume()
+  } catch {
+    ctx = null
+  }
+}
+
+function note(freq: number, at: number, len: number, type: OscillatorType = 'triangle', vol = 0.18, to?: number) {
+  if (!ctx || muted || ctx.state !== 'running') return
+  const t = ctx.currentTime + at
+  const o = ctx.createOscillator()
+  const g = ctx.createGain()
+  o.type = type
+  o.frequency.setValueAtTime(freq, t)
+  if (to) o.frequency.exponentialRampToValueAtTime(to, t + len)
+  g.gain.setValueAtTime(0, t)
+  g.gain.linearRampToValueAtTime(vol, t + 0.01)
+  g.gain.exponentialRampToValueAtTime(0.001, t + len)
+  o.connect(g).connect(ctx.destination)
+  o.start(t)
+  o.stop(t + len + 0.05)
+}
+
+export const sounds = {
+  valve: () => [0, 0.09, 0.18].forEach((t, i) => note(220 - i * 30, t, 0.09, 'square', 0.07)),
+  arrive: () => note(900, 0, 1.2, 'sine', 0.12, 180),
+  trapped: () => [523, 659, 784, 1047].forEach((f, i) => note(f, i * 0.11, 0.3)),
+  lost: () => [392, 330, 262].forEach((f, i) => note(f, i * 0.25, 0.4, 'triangle', 0.15)),
+  won: () => [523, 523, 523, 698, 880, 1047].forEach((f, i) => note(f, i * 0.14, 0.4)),
+}
+
+/** The straw's slurp: filtered noise that wobbles; `level` 0 to 1. */
+export function slurp(level: number) {
+  if (!ctx || ctx.state !== 'running') return
+  if (!slurpGain) {
+    if (!level) return
+    const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
+    const d = buf.getChannelData(0)
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
+    const src = ctx.createBufferSource()
+    src.buffer = buf
+    src.loop = true
+    const f = ctx.createBiquadFilter()
+    f.type = 'bandpass'
+    f.frequency.value = 700
+    f.Q.value = 6
+    const wob = ctx.createOscillator()
+    wob.frequency.value = 7
+    const depth = ctx.createGain()
+    depth.gain.value = 350
+    wob.connect(depth).connect(f.frequency)
+    slurpGain = ctx.createGain()
+    slurpGain.gain.value = 0
+    src.connect(f).connect(slurpGain).connect(ctx.destination)
+    src.start()
+    wob.start()
+  }
+  slurpGain.gain.setTargetAtTime(muted ? 0 : level * 0.35, ctx.currentTime, 0.15)
+}
+
+export function say(text: string) {
+  const s = window.speechSynthesis
+  if (!s || muted) return
+  s.cancel()
+  const u = new SpeechSynthesisUtterance(text)
+  u.lang = 'en-US'
+  u.rate = 1.05
+  s.speak(u)
+}
+
+export function stopSounds() {
+  slurp(0)
+  window.speechSynthesis?.cancel()
+  void ctx?.close().catch(() => {})
+  ctx = null
+  slurpGain = null
+}

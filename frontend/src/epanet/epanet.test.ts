@@ -169,7 +169,7 @@ describe('EPANET 2.3 compiled to WebAssembly', () => {
     expect(lo).toBeGreaterThan(20)
     expect(hi).toBeLessThan(130)
     const tour = JSON.parse(readFileSync(join(__dirname, 'examples', 'Downingtown.showcase.json'), 'utf8')) as ShareExtras
-    expect(tour.scenarios!.items.length).toBe(7)
+    expect(tour.scenarios!.items.length).toBe(8)
     expect(tour.layers!.layers.length).toBe(2)
     for (const it of tour.scenarios!.items.slice(1)) {
       const s = await runEpanetModule(mod0, applyPatch(text, it.patch))

@@ -5,6 +5,11 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Save Downingtown: a water game for all ages**
+- `#/epanet?mission=alien` opens a short game on the Downingtown EPANET example. A UFO drinks from a fire hydrant until both water towers run dry, the water crew calls, and you shut the valves around the hydrant to trap it. Three stops, stars, hardly any reading, sound and a voice after the first tap. Every result is a real EPANET run in the browser.
+- The Downingtown example has an eighth scenario, Thirsty alien at a hydrant.
+- A link can open one scenario of an example by name: `#/epanet?ex=downingtown&open=thirsty-alien-at-a-hydrant`. Scenarios you already saved for that example are kept.
+
 **2D options are kept**
 - Fixed: saving the 2D solver settings or rebuilding the mesh erased the 2D options the app doesn't show, such as rain on the mesh, infiltration, cell closure and `COUPLING_EQUALIZE`. That could change results without a warning. They now stay as written. If you did either on a model with those options, compare its `[2D_OPTIONS]` section with an earlier copy.
 

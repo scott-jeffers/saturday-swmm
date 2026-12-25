@@ -103,6 +103,10 @@ const STORIES: Record<string, ExampleStory> = {
         look: 'Pressure barely moves on an average day. Chlorine at the far ends holds a little better, about 0.1 mg/L on average.',
         show: { p: 63, n: 'quality', l: 'flow', vsBase: true },
       },
+      'Thirsty alien at a hydrant': {
+        look: 'Just for fun: a UFO drinks up to 12 cfs by Kerr Park. Nobody notices until both towers run dry, then by 6 pm only about 4% of homes have 20 psi. Shut the pipe on each side of the hydrant to trap it.',
+        show: { p: 42, n: 'pressure', l: 'flow', at: 'HDNGTWN_62' },
+      },
     },
   },
   'Philly.inp': {

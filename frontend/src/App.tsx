@@ -10,7 +10,7 @@ import { MapPage } from './pages/MapPage'
 import { ShareLinkOpener } from './components/ShareLinkOpener'
 import { LockedModelOpener } from './components/LockedModelOpener'
 import { FirstOpenNotice } from './components/FirstOpenNotice'
-import { EPANET_PATH } from './epanet/entry'
+import { EPANET_PATH, isMission } from './epanet/entry'
 
 // Secondary pages load on first visit so the app starts faster
 // (the code editor, charts and storm tools are large).
@@ -257,11 +257,17 @@ function AppRoot() {
   return <AppInner />
 }
 
+/** The license notice, except over the kids' game, which has its own line at the end; it shows on leaving the game. */
+function Notice() {
+  const { pathname, search } = useLocation()
+  return pathname === EPANET_PATH && isMission(search) ? null : <FirstOpenNotice />
+}
+
 export default function App() {
   return (
     <ToastProvider>
       <AppRoot />
-      <FirstOpenNotice />
+      <Notice />
       {EditorStatus && (
         <Suspense fallback={null}>
           <EditorStatus />
