@@ -543,7 +543,7 @@ export default function Mission() {
       )}
       {caption && out && <Banner key={caption}>{caption}</Banner>}
       {phase === 'demo' && out && (
-        <button type="button" onClick={toCall} className="absolute bottom-10 right-4 z-20 rounded-full bg-white/15 px-5 py-2.5 font-semibold backdrop-blur hover:bg-white/25">
+        <button type="button" onClick={toCall} className="absolute left-3 top-[72px] z-20 sm:bottom-10 sm:left-auto sm:right-4 sm:top-auto rounded-full bg-white/15 px-5 py-2.5 font-semibold backdrop-blur hover:bg-white/25">
           Skip ⏭
         </button>
       )}
@@ -653,7 +653,7 @@ function Pill({ children, label, bad }: { children: React.ReactNode; label: stri
 
 function Banner({ children }: { children: React.ReactNode }) {
   return (
-    <div className={cn('pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4', 'bottom-[7%] sm:bottom-[12%]')} role="status">
+    <div className={cn('pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4', 'bottom-[7%] sm:bottom-[7%]')} role="status">
       <span className="am-pop flex items-center gap-3 rounded-3xl bg-slate-950/85 px-7 py-3 text-center text-3xl font-black sm:text-5xl">{children}</span>
     </div>
   )
