@@ -1,11 +1,11 @@
 // @vitest-environment node
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseEpanet } from './inp'
-import { EPANET_EXAMPLES } from './entry'
-import { decodeInp, encodeInp, layersForLink, mergeLayers, readShare, readShareExtras, shareHash, shareHashWith } from './share'
-import { applyPatch, patchOf } from './scenarioTree'
+import { EPANET_EXAMPLES, isMission } from './entry'
+import { decodeInp, encodeInp, layersForLink, mergeLayers, readShare, readShareExtras, shareHash, shareHashWith, type ShareExtras } from './share'
+import { applyPatch, patchOf, withTourScenario } from './scenarioTree'
 
 /**
  * Frozen EPANET share links. People have these in mail and chat: they must keep
@@ -76,6 +76,28 @@ describe('EPANET share links', () => {
     for (const f of FROZEN) expect(await readShareExtras(f.hash.split('?')[1])).toEqual({ view: undefined, scenarios: undefined, kv: undefined, readOnly: false, embed: false })
     // A damaged extra is dropped, the link still opens.
     expect((await readShareExtras('ex=exton&v=1zbroken')).view).toBeUndefined()
+  })
+})
+
+describe('Links to the game and to one scenario', () => {
+  // Sent to people: these must keep working, like the links above.
+  it('the alien mission', () => {
+    expect(isMission('?mission=alien')).toBe(true)
+    for (const f of FROZEN) expect(isMission(f.hash.slice(f.hash.indexOf('?')))).toBe(false)
+  })
+  it('a scenario of an example by name', async () => {
+    const q = 'ex=downingtown&open=thirsty-alien-at-a-hydrant'
+    expect((await readShare(q))!.example).toBe('downingtown')
+    const base = readFileSync(join(__dirname, 'examples/Downingtown.inp'), 'utf8')
+    const tour = (JSON.parse(readFileSync(join(__dirname, 'examples/Downingtown.showcase.json'), 'utf8')) as ShareExtras).scenarios!
+    const slug = new URLSearchParams(q).get('open')!
+    // Someone with their own scenarios keeps them and gets this one.
+    const mine = { items: [{ id: 'base', name: 'Average day', text: base }, { id: 's1', name: 'Mine', text: `${base}\n;x` }], active: 'base', compare: null }
+    const r = withTourScenario(mine, tour, slug, base)!
+    expect(r.set.items.map((i) => i.name)).toEqual(['Average day', 'Mine', 'Thirsty alien at a hydrant'])
+    expect(parseEpanet(r.set.items[2].text).options['DEMAND MODEL']).toBe('PDA')
+    expect(withTourScenario(r.set, tour, slug, base)!.set).toBe(r.set)
+    expect(withTourScenario(mine, tour, 'no-such-thing', base)).toBeNull()
   })
 })
 

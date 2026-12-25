@@ -6,6 +6,7 @@
 import { parseEpanet, tokens, type EpModel } from './inp'
 import type { EpanetOut } from './out'
 import { inputChanges, type Scenario, type ScenarioSet } from './scenarios'
+import type { ShareScenarios } from './share'
 
 /** A scenario with its tree fields (all optional, so older saved sets still load). */
 export type TreeScenario = Scenario & {
@@ -224,6 +225,32 @@ export function updateFromParent(set: ScenarioSet, id: string, activeText?: stri
   const pText = p.id === set.active && activeText != null ? activeText : p.text
   const r = rebase(s.base, s.id === set.active && activeText != null ? activeText : s.text, pText)
   return { ...set, items: items.map((x) => (x.id === id ? { ...x, text: r.text, base: pText } : x)) }
+}
+
+/** A scenario's name as links write it: "Plant down for 12 hours" is plant-down-for-12-hours. */
+export const slugOf = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+
+/**
+ * The scenario a link names by `slug`, from an example's tour. A set that doesn't have
+ * it (kept from before the tour did) gets it added under the base; the same set comes
+ * back when nothing was needed. Null when the tour has no such scenario.
+ */
+export function withTourScenario(set: ScenarioSet, tour: ShareScenarios, slug: string, baseText: string): { set: ScenarioSet; id: string; name: string } | null {
+  const t = tour.items.find((x) => slugOf(x.name) === slug)
+  if (!t) return null
+  const text = applyPatch(baseText, t.patch)
+  const have = set.items.find((x) => x.name === t.name && x.text === text)
+  if (have) return { set, id: have.id, name: t.name }
+  const ids = new Set(set.items.map((x) => x.id))
+  let id = `tour-${slug}`
+  for (let n = 2; ids.has(id); n++) id = `tour-${slug}-${n}`
+  const root = set.items[0]
+  const added: TreeScenario = { id, name: t.name, text, parent: root.id, base: root.text, ...(t.notes ? { notes: t.notes } : {}) }
+  return { set: { ...set, items: [...set.items, added] }, id, name: t.name }
 }
 
 /** Make `id` the base: it moves to the top with no parent, and the old base becomes its child. */

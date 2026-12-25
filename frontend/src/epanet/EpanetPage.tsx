@@ -4,7 +4,7 @@
  * map, in tables and in graphs. Lives apart from the SWMM app: see entry.ts and
  * isolation.test.ts.
  */
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, FileText, GitBranch, Pencil, Settings2, Share2, FolderOpen, Layers, LineChart as LineChartIcon, Map as MapIcon, Pause, Pin, Play, Spline, Table2, Upload, Waypoints, X, Zap, ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -50,7 +50,7 @@ import { ComparePanel, CompareManyCard, ScenarioPicker, type ScenarioResult } fr
 import { storyFor, type StoryShow } from './stories'
 import { ReportView } from './reportView'
 import { loadKv, loadScenarios, saveKv, saveScenarios } from './store'
-import { applyPatch, compareRows, descendants, makeBase, patchOf, scenarioNumbers, updateFromParent, type TreeScenario } from './scenarioTree'
+import { applyPatch, compareRows, descendants, makeBase, patchOf, scenarioNumbers, updateFromParent, type TreeScenario, withTourScenario } from './scenarioTree'
 import { limitsKey, type SavedLimits } from './problems'
 import { DEFAULT_LIMITS } from './analysis'
 import { elementVerdict } from './verdict'
@@ -73,7 +73,7 @@ import { DemandDialog } from './demandDialog'
 import { readValves, valveMarkers } from './valves'
 import type { CalVar } from './calibration'
 import type { EditClick } from './EpanetMap'
-import { EPANET_EXAMPLES, looksLikeEpanet, takeEpanetExample, takeHandedOff } from './entry'
+import { EPANET_EXAMPLES, isMission, looksLikeEpanet, takeEpanetExample, takeHandedOff } from './entry'
 import net1 from './examples/Net1.inp?raw'
 import net2 from './examples/Net2.inp?raw'
 import net3 from './examples/Net3.inp?raw'
@@ -140,7 +140,20 @@ const BASEMAP_CREDIT: Record<Basemap, string> = {
 }
 type Pick = 'from' | 'to' | 'trace' | null
 
+const Mission = lazy(() => import('./mission/Mission'))
+
+/** The viewer, or the "Save Downingtown" game when the address asks for it (#/epanet?mission=alien). */
 export default function EpanetPage() {
+  const { search } = useLocation()
+  if (!isMission(search)) return <EpanetViewer />
+  return (
+    <Suspense fallback={<div className="h-full bg-slate-950" />}>
+      <Mission />
+    </Suspense>
+  )
+}
+
+function EpanetViewer() {
   const theme = useResolvedTheme()
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [out, setOut] = useState<EpanetOut | null>(null)
@@ -392,6 +405,7 @@ export default function EpanetPage() {
         .then(async (sh) => {
           if (!sh) return
           navigate('/epanet', { replace: true })
+          const wanted = new URLSearchParams(search).get('open')
           const e = EXAMPLES.find((x) => x.key === sh.example)
           const lx = await readShareExtras(search)
           const x = (e && (await showcaseFor(e, lx))) || lx
@@ -402,6 +416,7 @@ export default function EpanetPage() {
           if (e) await openModel(e.name, text, null, sh.crs, e.key)
           else await openModel(name, text, null, sh.crs)
           applyShared(x)
+          if (e?.showcase?.scenarios && wanted) setOpenWanted({ model: e.name, slug: wanted, base: text, tour: e.showcase.scenarios })
         })
         .catch(() => setNotice('This share link is damaged: it may have been cut short when it was sent.'))
       return
@@ -551,6 +566,27 @@ export default function EpanetPage() {
       if (at.c && mapObj) mapObj.easeTo({ center: at.c, zoom: at.z, duration: 600 })
     } else pendingView.current = { p: show.p, ...at }
   }
+  // A link that names one of an example's scenarios (&open=<its name in small letters with dashes>):
+  // open it as its "Show me" does. Someone who has their own scenarios for the example keeps them, and gets this one added.
+  const [openWanted, setOpenWanted] = useState<{ model: string; slug: string; base: string; tour: ShareScenarios } | null>(null)
+  useEffect(() => {
+    if (!openWanted || !scen || !out || scenFor !== openWanted.model || loaded?.name !== openWanted.model) return
+    const r = withTourScenario(scen, openWanted.tour, openWanted.slug, openWanted.base)
+    if (!r) {
+      setOpenWanted(null)
+      return
+    }
+    if (r.set !== scen) {
+      setScen(r.set)
+      return
+    }
+    setOpenWanted(null)
+    setScenOpen(true)
+    const show = storyFor(openWanted.model, openWanted.tour.items[0].name)?.lines[r.name]?.show
+    if (show) showMe(r.id, show)
+    else switchScenario(r.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openWanted, scen, scenFor, loaded, out])
   const newScenario = (name: string) => {
     const l = loadedRef.current
     if (!scen || !l) return
