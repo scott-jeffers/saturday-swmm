@@ -1,4 +1,9 @@
-/** The mission's sounds, made on the spot (no audio files), and a voice that reads the few lines aloud. */
+/** The mission's sounds, made on the spot, and the voice: a recording of each line in ./voice, or the device's own voice where there is none. */
+import { LINES, type Line } from './lines'
+
+const RECORDED = import.meta.glob<string>('./voice/*.mp3', { eager: true, query: '?url', import: 'default' })
+let voice: HTMLAudioElement | null = null
+
 let ctx: AudioContext | null = null
 let slurpGain: GainNode | null = null
 let muted = false
@@ -20,7 +25,7 @@ export function setMuted(m: boolean) {
   }
   if (m) {
     slurp(0)
-    window.speechSynthesis?.cancel()
+    hush()
   }
 }
 
@@ -52,6 +57,7 @@ function note(freq: number, at: number, len: number, type: OscillatorType = 'tri
 
 export const sounds = {
   valve: () => [0, 0.09, 0.18].forEach((t, i) => note(220 - i * 30, t, 0.09, 'square', 0.07)),
+  stuck: () => [0, 0.12].forEach((t) => note(95, t, 0.12, 'sawtooth', 0.12)),
   arrive: () => note(900, 0, 1.2, 'sine', 0.12, 180),
   trapped: () => [523, 659, 784, 1047].forEach((f, i) => note(f, i * 0.11, 0.3)),
   lost: () => [392, 330, 262].forEach((f, i) => note(f, i * 0.25, 0.4, 'triangle', 0.15)),
@@ -87,19 +93,40 @@ export function slurp(level: number) {
   slurpGain.gain.setTargetAtTime(muted ? 0 : level * 0.35, ctx.currentTime, 0.15)
 }
 
-export function say(text: string) {
+function hush() {
+  voice?.pause()
+  voice = null
+  window.speechSynthesis?.cancel()
+}
+
+function speak(text: string) {
   const s = window.speechSynthesis
-  if (!s || muted) return
-  s.cancel()
+  if (!s) return
   const u = new SpeechSynthesisUtterance(text)
   u.lang = 'en-US'
   u.rate = 1.05
   s.speak(u)
 }
 
+/** Fetch the recordings ahead of time, so each plays the moment it's needed. */
+export function loadVoice() {
+  for (const url of Object.values(RECORDED)) void fetch(url).catch(() => {})
+}
+
+export function say(line: Line) {
+  hush()
+  if (muted) return
+  const url = RECORDED[`./voice/${line}.mp3`]
+  if (!url) return speak(LINES[line])
+  const a = (voice = new Audio(url))
+  a.play().catch(() => {
+    if (voice === a) speak(LINES[line])
+  })
+}
+
 export function stopSounds() {
   slurp(0)
-  window.speechSynthesis?.cancel()
+  hush()
   void ctx?.close().catch(() => {})
   ctx = null
   slurpGain = null
