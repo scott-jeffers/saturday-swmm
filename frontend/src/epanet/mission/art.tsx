@@ -67,7 +67,13 @@ export function Wheel({ shut, rusty }: { shut: boolean; rusty?: boolean }) {
         <path d="M30 12v36M12 30h36" stroke={c} strokeWidth="5" />
         <circle cx="30" cy="30" r="6" fill="#fff" />
       </g>
-      {rusty && <path d="M12 12l36 36M48 12L12 48" stroke="#fff" strokeWidth="5" strokeLinecap="round" />}
+      {/* Rust, and the water that still runs through */}
+      {rusty && (
+        <>
+          <circle cx="30" cy="30" r="18" fill="none" stroke="#fdba74" strokeWidth="6" strokeDasharray="3 11" />
+          <path className="am-flow" d="M2 30h56" stroke="#7dd3fc" strokeWidth="7" strokeLinecap="round" />
+        </>
+      )}
       {shut && <rect x="4" y="25" width="52" height="10" rx="3" fill="#fff" stroke="#991b1b" strokeWidth="3" />}
     </svg>
   )
@@ -199,9 +205,9 @@ export function Geyser() {
 }
 
 /** Kylie, the hero of every level: a hard hat, a cape and a wrench. `flying`: fist first. */
-export function Kylie({ flying }: { flying?: boolean }) {
+export function Kylie({ flying, face }: { flying?: boolean; /** Just her head. */ face?: boolean }) {
   return (
-    <svg viewBox="0 0 160 180" className="h-full w-full overflow-visible" role="img" aria-label="Kylie, the hero">
+    <svg viewBox={face ? '36 12 88 88' : '0 0 160 180'} className={face ? 'h-full w-full' : 'h-full w-full overflow-visible'} role="img" aria-label="Kylie, the hero">
       <g transform={flying ? 'rotate(38 80 90)' : undefined}>
         <path className="am-cape" d="M56 84C30 104 18 138 22 172c14-8 24-4 34 2 12-8 34-8 48 0 10-6 20-10 34-2 4-34-8-68-34-88Z" fill="#db2777" stroke="#0f172a" strokeWidth="3" strokeLinejoin="round" />
         <path d="M66 134h11v30H64zM83 134h11l2 30H83z" fill="#1d4ed8" stroke="#0f172a" strokeWidth="2.5" />

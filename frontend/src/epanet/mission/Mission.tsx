@@ -19,11 +19,11 @@ import { attack, BATHTUB_FT3, firstDrinks, GOOD_PSI, homesOk, HOURS, houseNodes,
 import { House, Hydrant, Kylie, Operator, School, Tower, Ufo, Wheel } from './art'
 import { frameSpots } from './camera'
 import { HeroPass } from './LevelGame'
-import { Banner, BIG, calm, Confetti, Corner, downingtown, Homes, model, PHONE, Pill, pipePressures, Sheet, SMALL_PRINT, solve, Stars, townBox, TownMap, weights } from './kit'
+import { Banner, BIG, calm, Coach, Confetti, Corner, downingtown, foldCredits, Homes, model, PHONE, Pill, pipePressures, Sheet, SMALL_PRINT, solve, Stars, townBox, TownMap, weights } from './kit'
 import { MAP_AT, STAGE_NAMES, STAGE_SCENES } from './levels'
 import type { Line } from './lines'
 import { keepStars, nextScene, readStars, withStars } from './progress'
-import { loadVoice, say, slurp, sounds, stopSounds, wakeSound } from './sound'
+import { loadVoice, say, slurp, soundReady, sounds, stopSounds, wakeSound } from './sound'
 
 type Phase = 'demo' | 'call' | 'brief' | 'play' | 'trapped' | 'lost' | 'won'
 
@@ -101,14 +101,15 @@ export default function Mission({ only }: { only?: number }) {
   }
 
   // The clock and the numbers the frame loop reads.
-  const live = useRef({ hour: 0, demo: 0, demoOn: !only, phase, busy, data, scene, at, baths: 0, since: 0 })
-  Object.assign(live.current, { phase, busy, data, scene, at })
+  const live = useRef({ hour: 0, demo: 0, demoOn: !only, phase, busy, data, scene, at, baths: 0, since: 0, stuck: false })
+  Object.assign(live.current, { phase, busy, data, scene, at, stuck: stuck.length > 0 })
   const drinks = useRef<Drink[]>([])
   const seq = useRef(0)
 
   // Read the morning once, then the first attack (the demo's).
   useEffect(() => {
     let on = true
+    if (soundReady()) wakeSound()
     void (async () => {
       try {
         const text = withoutQuality(downingtown)
@@ -129,6 +130,7 @@ export default function Mission({ only }: { only?: number }) {
   }, [])
 
   // ---- Camera ----
+  useEffect(() => (map ? foldCredits(map) : undefined), [map])
   const flyTown = useCallback(
     (ms: number) => {
       if (!map) return
@@ -140,7 +142,7 @@ export default function Mission({ only }: { only?: number }) {
     (s: Scene, ms: number) => {
       if (!map) return
       const { clientWidth: width, clientHeight: height } = map.getContainer()
-      // Everything to tap in view, clear of the words at the bottom, with sky for each UFO above its hydrant.
+      // Everything to tap in view, clear of Kylie's advice at the top, with sky for each UFO above its hydrant.
       const sky = hover(s, height) + 40
       const spots = [
         ...valvesOf(model, s).map((v) => ({ at: v.at, up: 0 })),
@@ -148,14 +150,12 @@ export default function Mission({ only }: { only?: number }) {
         ...(s.keep ? [{ at: model.coords.get(s.keep)!, up: 0 }] : []),
       ]
       const pitch = 30
-      const pad = width < 640 ? { top: 80, bottom: 150, left: 34, right: 34 } : { top: 20, bottom: 0.07 * height + 100, left: 60, right: 100 }
+      const pad = width < 640 ? { top: 155, bottom: 90, left: 34, right: 34 } : { top: 130, bottom: 0.07 * height + 100, left: 60, right: 100 }
       map.flyTo({ ...frameSpots(spots, { width, height, pitch, pad, maxZoom: Math.min(width, height * 0.75) < 520 ? 16.7 : 17.2 }), pitch, duration: calm() ? 0 : ms, essential: true })
     },
     [map],
   )
   useEffect(() => {
-    // On a phone the map's credits start folded behind their (i) button, clear of the valves.
-    if (map && PHONE) map.getContainer().querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show')
     if (map) flyTown(0)
   }, [map, flyTown])
 
@@ -211,7 +211,7 @@ export default function Mission({ only }: { only?: number }) {
     if (scene.rusty?.includes(pipe)) {
       if (!stuck.includes(pipe)) setStuck([...stuck, pipe])
       sounds.stuck()
-      return shout('Stuck!', 'stuck')
+      return shout('Stuck open!', 'stuck')
     }
     const h = Math.min(HOURS, Math.ceil(live.current.hour * PER_HOUR) / PER_HOUR)
     const next = [...shuts, { pipe, hour: h, ...(isShut(pipe) ? { open: true } : {}) }]
@@ -347,7 +347,7 @@ export default function Mission({ only }: { only?: number }) {
           }
         } else if (L.phase === 'play' && !L.busy) {
           L.hour = Math.min(end, L.hour + dt / PLAY_S)
-          if (now - L.since > L.scene.hint * 1000) setHint(true)
+          if (now - L.since > (L.stuck ? Math.min(5, L.scene.hint) : L.scene.hint) * 1000) setHint(true)
           if (L.hour >= end) {
             setPhase('lost')
             sounds.lost()
@@ -433,8 +433,14 @@ export default function Mission({ only }: { only?: number }) {
   const nodeAt = useMemo(() => new Map(out?.nodeIds.map((id, i) => [id, i])), [out])
   const pipePressure = useMemo(() => {
     if (!out || !pressure) return null
-    return pipePressures(out.linkIds, (n) => pressure[nodeAt.get(n)!])
-  }, [out, pressure, nodeAt])
+    const x = pipePressures(out.linkIds, (n) => pressure[nodeAt.get(n)!])
+    // The alien pulls the pressure down in the pipe that feeds it. That pipe still carries water, so it isn't drawn dry like a shut one.
+    if (flows) for (const v of valves) {
+      const i = out.linkIds.indexOf(v.pipe)
+      if (Math.abs(flows[i]) > 0.5) x[i] = Math.max(x[i], WEAK_PSI)
+    }
+    return x
+  }, [out, pressure, flows, nodeAt, valves])
   const level = (id: string): 0 | 1 | 2 => {
     const x = pressure?.[nodeAt.get(id) ?? -1] ?? 100
     return x < GOOD_PSI ? 2 : x < WEAK_PSI ? 1 : 0
@@ -456,6 +462,12 @@ export default function Mission({ only }: { only?: number }) {
             : homes > 60
               ? 'The towers are running dry!'
               : 'No water!'
+
+  // The demo's words are read out too.
+  const told = caption && out ? DEMO_LINES[caption] : undefined
+  useEffect(() => {
+    if (told) say(told)
+  }, [told])
 
   const answer = () => {
     wakeSound()
@@ -540,6 +552,7 @@ export default function Mission({ only }: { only?: number }) {
               <span className={cn('block h-full w-full rounded-full', show && 'am-pulse', rusty && 'am-stuck')}>
                 <Wheel shut={shut} rusty={rusty} />
               </span>
+              {rusty && <span className="pointer-events-none absolute right-1/4 top-full z-10 mt-1 whitespace-nowrap rounded-full border-2 border-sky-300 bg-slate-950 px-2 py-0.5 text-xs font-black">STUCK OPEN 💧</span>}
               {show && <span className="am-hand pointer-events-none absolute -bottom-7 left-1/2 -ml-3 text-3xl">👆</span>}
             </button>
           )
@@ -547,7 +560,7 @@ export default function Mission({ only }: { only?: number }) {
 
       {/* The numbers: time, homes, towers */}
       {out && phase !== 'won' && (
-        <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start gap-2 p-3">
+        <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start gap-1.5 p-2 sm:gap-2 sm:p-3">
           <Pill label={`Time ${clockText(clock)}`}>
             <span aria-hidden>{night > 0.7 ? '🌙' : '☀️'}</span> {clockText(clock)}
           </Pill>
@@ -564,6 +577,13 @@ export default function Mission({ only }: { only?: number }) {
               <Tower key={t.id} id={t.id} f={lerp(data!.towers[i], hour * PER_HOUR)} />
             ))}
           </span>
+        </div>
+      )}
+      {phase === 'play' && (
+        <div className="pointer-events-none absolute left-0 right-0 top-[84px] z-10 px-2 sm:top-[72px] sm:px-3">
+          <Coach key={stuck.length} onShow={() => setHint(true)}>
+            {stuck.length ? 'That valve is stuck open! Shut the next ones along the pipe.' : scene.keep ? 'Shut the valves around the aliens, but keep the school’s water on!' : 'The alien is drinking our water! Shut the valves around it.'}
+          </Coach>
         </div>
       )}
       <Corner onLeave={() => (only == null ? explore() : navigate(MAP_AT))} leave={only == null ? 'Leave the game and open the real model' : 'Back to the level map'} />
@@ -680,6 +700,13 @@ export default function Mission({ only }: { only?: number }) {
   )
 }
 
+const DEMO_LINES: Record<string, Line> = {
+  Downingtown: 'demo1',
+  'Uh-oh…': 'demo2',
+  'SLUUURP!': 'demo3',
+  'The towers are running dry!': 'demo4',
+  'No water!': 'demo5',
+}
 /** Drops in each beam. */
 const DROPS = 12
 const clockText = (h: number) => `${Math.floor(h) % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`

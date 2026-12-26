@@ -10,7 +10,7 @@ import { appendLine } from '../edit'
 import type { EpModel, XY } from '../inp'
 import type { EpanetOut } from '../out'
 import { homeWeights, WEAK_PSI } from './alien'
-import { closed, ENOUGH, heldAt, PUMPS, type Meter, type Rules, type Run } from './rules'
+import { closed, ENOUGH, heldAt, homeMeter, PUMPS, type Meter, type Rules, type Run } from './rules'
 
 /** A place a tower can stand: the ground (ft) and the junction its pipe joins. */
 export type Site = { id: string; name: string; node: string; ground: number }
@@ -159,7 +159,7 @@ const moveOf = (key: string): Move => {
 export const keyOf = (m: Move) => (m.do === 'valve' ? 'valve' : m.do === 'hill' ? `hill:${m.site}` : `${m.do}:${m.tower}`)
 
 let groups: Map<string, number>[][] = []
-const HILL_HOMES: Omit<Meter, 'share'> = { icon: '⛰️', what: 'hill homes' }
+const HOMES: Omit<Meter, 'share'>[] = [{ icon: '🏠', label: 'Town homes', what: 'town homes' }, { icon: '⛰️', label: 'Hill homes', what: 'hill homes' }]
 export const verdictOf = (stage: number, r: Run) => judge(r, groups[stage])
 export const towers: Rules<Play> = {
   id: 'towers',
@@ -174,7 +174,7 @@ export const towers: Rules<Play> = {
   status(n, s, [r]) {
     const v = verdictOf(n, r)
     return {
-      meters: v.homes.map((share, i) => ({ ...(i ? HILL_HOMES : { icon: '🏠', what: 'homes' }), share })),
+      meters: v.homes.map((share, i) => (v.homes.length > 1 ? { ...HOMES[i], share } : homeMeter(share))),
       won: v.won,
       lost: v.burst.length ? 'burst' : !v.won && spent(STAGES[n], s) ? 'spent' : undefined,
     }
@@ -183,6 +183,16 @@ export const towers: Rules<Play> = {
   hint(n, s) {
     const m = hintFor(STAGES[n], s)
     return m && keyOf(m)
+  },
+  tell(n, s, [r]) {
+    const { towers: [town, hill], shut } = s.build
+    if (n === 0) return 'towers1'
+    if (n === 1) return town.site === STAGES[1].best.towers[0].site ? 'towers2best' : s.taps ? 'towers2more' : 'towers2'
+    if (!s.taps) return 'towers3'
+    const [inTown, onHill] = verdictOf(n, r).homes
+    if (inTown < ENOUGH) return s.left > 0 ? 'towers3town' : hill.legs ? 'towers3takeHill' : 'towers3town'
+    if (!shut) return 'towers3shut'
+    return onHill < ENOUGH && s.left < 1 ? 'towers3takeTown' : 'towers3hill'
   },
   stars: (n, s) => towerStars(STAGES[n], s),
   zaps: (n) => STAGES[n].start.towers.map((t) => SITES[t.site].node),

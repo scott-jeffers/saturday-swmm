@@ -60,7 +60,7 @@ export const fire: Rules<Fighting> = {
     const end = fire.stages[n].clock?.hours
     return {
       // 98% on the bar is everyone, as in the other levels.
-      meters: [homeMeter(Math.min(1, share - (ENOUGH - 0.98))), ...hoses.map((x, i) => ({ icon: '🚒', what: `the water needed at ${FIRES[c.fires[i]].name}`, share: x }))],
+      meters: [homeMeter(Math.min(1, share - (ENOUGH - 0.98))), ...hoses.map((x, i) => ({ icon: '🚒', label: c.fires[i] === 'school' ? 'School hose' : 'House hose', what: `the water needed at ${FIRES[c.fires[i]].name}`, share: x }))],
       won,
       lost: !won && end != null && hour >= end - 1e-6 ? 'late' : undefined,
     }
@@ -76,6 +76,13 @@ export const fire: Rules<Fighting> = {
     return f && s.trucks[f] !== key ? { ...s, trucks: { ...s.trucks, [f]: key } } : null
   },
   hint: (n, s) => CALLS[n].best.find((k) => (k.startsWith('pump:') ? !s.on.includes(Number(k.slice(5))) : !Object.values(s.trucks).includes(k))) ?? null,
+  tell(n, s, [r]) {
+    const { fires } = CALLS[n]
+    if (fires.some((f) => s.trucks[f] && flowAt(s, f, r) < NEEDS)) return 'fireweak'
+    const sent = fires.filter((f) => s.trucks[f]).length
+    if (sent < fires.length) return sent ? 'fireother' : `fire${(n + 1) as 1 | 2 | 3}`
+    return CALLS[n].pumps ? 'firepump' : 'fireweak'
+  },
   stars: (_, _s, tries) => byTries(tries),
   zaps: (n) => CALLS[n].fires.map((f) => FIRES[f].node),
 }

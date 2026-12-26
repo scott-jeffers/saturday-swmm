@@ -58,6 +58,7 @@ export const loops: Rules<Picks> = {
   },
   tap: (n, s, key) => pick(TOWNS[n].links, TOWNS[n].coins, s, key),
   hint: (n, s) => nextPick(TOWNS[n].best, s),
+  tell: (n, s) => (n === 0 ? 'loops1' : n === 1 ? 'loops2' : s.picked.length ? 'loops3more' : 'loops3'),
   stars: (_, _s, tries) => byTries(tries),
   /** The map shows the first break the town can't ride out. */
   shown: (_, runs) => Math.max(0, holds(runs).indexOf(false)),

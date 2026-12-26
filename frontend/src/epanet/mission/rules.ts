@@ -7,6 +7,7 @@ import { appendLine, setAttr, setOption, setSectionBody } from '../edit'
 import { FIRE_PATTERN, freezeAt } from '../fireflow'
 import type { EpModel, XY } from '../inp'
 import type { EpanetOut } from '../out'
+import type { Line } from './lines'
 import { GOOD_PSI, homeWeights, START_HOUR, WEAK_PSI, withoutQuality } from './alien'
 
 /** A run's values by name, at any of its report periods. */
@@ -41,7 +42,8 @@ export class Run {
 
 /** Why a try ended. Each has a line the crew says. */
 export type Loss = 'burst' | 'spent' | 'low' | 'over' | 'coins' | 'late' | 'dug'
-export type Meter = { icon: string; what: string; /** 0 to 1. */ share: number }
+/** `label`: two words at most, shown over the bar. */
+export type Meter = { icon: string; label: string; what: string; /** 0 to 1. */ share: number }
 export type Status = { meters: Meter[]; won: boolean; lost?: Loss }
 
 export type StageRules<S> = {
@@ -71,6 +73,8 @@ export type Rules<S> = {
   tap(stage: number, s: S, key: string, hour: number): S | null
   /** What the hand points to. */
   hint(stage: number, s: S, runs: Run[], hour: number): string | null
+  /** What to do now, in one short line: the goal at first, then what's wrong and how to fix it. */
+  tell(stage: number, s: S, runs: Run[], hour: number): Line
   /** 1 to 3 for a win, given how many tries it took. */
   stars(stage: number, s: S, tries: number): number
   /** Which run the map shows (the first when left out). */
@@ -121,7 +125,7 @@ export function homesShare(w: Map<string, number>, r: Run, period = 0): number {
 }
 /** This share of homes with good pressure counts as everyone. */
 export const ENOUGH = 0.98
-export const homeMeter = (share: number): Meter => ({ icon: '🏠', what: 'homes', share })
+export const homeMeter = (share: number): Meter => ({ icon: '🏠', label: 'Homes', what: 'homes', share })
 
 let kept: { text: string; w: Map<string, number> } | null = null
 /** Homes' weights, worked out once. */

@@ -30,7 +30,9 @@ export type Screen<S> = {
   look?: (stage: number) => string[]
   /** Junctions with no house, to keep the drawings clear. */
   clear?: string[]
-  left?: (stage: number, s: S, hour: number) => { icon: ReactNode; what: string; n: number }[]
+  /** Junctions that always get a house, so the homes in trouble are seen. */
+  show?: (stage: number) => string[]
+  left?: (stage: number, s: S, hour: number) => { icon: ReactNode; name: string; what: string; n: number }[]
   sound: (key: string, s: S) => void
   /** Where the alien zaps, when not at the level's junctions. */
   targets?: (stage: number, s: S, spot: View) => Point[]

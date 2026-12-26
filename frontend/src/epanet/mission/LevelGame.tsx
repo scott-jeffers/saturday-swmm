@@ -14,13 +14,14 @@ import type { Coloring } from '../colors'
 import type { XY } from '../inp'
 import { GOOD_PSI, houseNodes, SCENES, WEAK_PSI, withoutQuality } from './alien'
 import { Geyser, House, Kylie, Operator, Ufo } from './art'
-import { Banner, BIG, calm, Confetti, Corner, downingtown, Homes, model, PHONE, Pill, pipePressures, Sheet, SMALL_PRINT, solve, Stars, townBox, TownMap, weights } from './kit'
+import { cn } from '../../lib/cn'
+import { Banner, BIG, calm, Coach, Confetti, Corner, downingtown, foldCredits, Homes, model, PHONE, Pill, pipePressures, Sheet, Small, SMALL_PRINT, solve, Stars, townBox, TownMap, weights } from './kit'
 import { allWon, LEVELS, MAP_AT, STAGE_NAMES, stageAt, starsByLevel } from './levels'
-import type { Line } from './lines'
+import { LINES, type Line } from './lines'
 import { keepStars, readStars, starsKey, withStars } from './progress'
 import { Run, type Loss, type Status } from './rules'
 import type { Screen, View } from './screen'
-import { loadVoice, say, sounds, stopSounds, wakeSound } from './sound'
+import { loadVoice, say, soundReady, sounds, stopSounds, wakeSound } from './sound'
 import { PER_HOUR } from './pumps'
 
 /** `scene`: the alien at work before a stage. `ending`: a last look at what went wrong. */
@@ -70,8 +71,6 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
   const [hint, setHint] = useState(false)
   const [why, setWhy] = useState<Loss>('spent')
   const [tries, setTries] = useState(1)
-  /** The stage's name is up for its first few seconds. */
-  const [titled, setTitled] = useState(false)
   /** The last tap was the one the hand showed, so it shows the next one sooner. */
   const [led, setLed] = useState(false)
   const [stars, setStars] = useState(() => readStars(3, starsKey(rules.id)))
@@ -98,6 +97,8 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
   )
   useEffect(() => {
     let on = true
+    // The start button's tap, or the level map's, unlocked it.
+    if (soundReady()) wakeSound()
     void (async () => {
       try {
         const b = rules.prepare(downingtown, model, await solve(withoutQuality(downingtown)))
@@ -113,14 +114,14 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
   }, [rules])
 
   // ---- Where things are on the screen: the whole town, or the part a stage needs ----
+  useEffect(() => (map ? foldCredits(map) : undefined), [map])
   const [view, setView] = useState<View | null>(null)
   useEffect(() => {
     if (!map) return
-    if (PHONE) map.getContainer().querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show')
     const fit = () => {
       const { clientHeight: h, clientWidth: w } = map.getContainer()
       const { top, bottom } = screen.room(stageNo)
-      map.fitBounds(boxOf(screen.look?.(stageNo)), { padding: { top: Math.min(top, h * 0.32), bottom: Math.min(bottom, h * 0.34), left: 34, right: w < 640 ? 60 : 90 }, pitch: 20, bearing: 0, maxZoom: 16, duration: 0 })
+      map.fitBounds(boxOf(screen.look?.(stageNo)), { padding: { top: Math.min(Math.max(top, 190), h * 0.44), bottom: Math.min(bottom, h * 0.34), left: 34, right: w < 640 ? 60 : 90 }, pitch: 20, bearing: 0, maxZoom: 16, duration: 0 })
     }
     const read = () => {
       const { clientHeight: h, clientWidth: w } = map.getContainer()
@@ -164,7 +165,6 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
         setRuns(r)
         setBusy(false)
         setPhase(call ? 'call' : 'play')
-        if (!call) say(`${rules.id}${n + 1}` as Line)
       } catch (e) {
         setError((e as Error).message)
       }
@@ -190,10 +190,11 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
         const [was, now] = await Promise.all([runsOf(base, n, s.before), runsOf(base, n, s.start)])
         if (mine !== seq.current) return
         setRuns(was)
-        later(VISIT.ufo, () => (setUfo('over'), sounds.arrive()))
+        later(VISIT.ufo, () => (setUfo('over'), sounds.arrive(), say('back')))
         later(VISIT.zap, () => {
           setUfo('zap')
           sounds.zap()
+          say(`${rules.id}Zap` as Line)
           setState(s.start)
           setRuns(now)
         })
@@ -270,12 +271,6 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
     const t = window.setTimeout(() => setHint(true), (led ? Math.min(3, stage.hint) : stage.hint) * 1000)
     return () => window.clearTimeout(t)
   }, [phase, busy, state, stage, led])
-  useEffect(() => {
-    if (phase !== 'play') return
-    setTitled(true)
-    const t = window.setTimeout(() => setTitled(false), 3500)
-    return () => window.clearTimeout(t)
-  }, [phase, stageNo, tries])
   // The clock, where a stage has one. It waits while a tap is worked out.
   const tick = useRef<(dt: number) => void>(() => {})
   tick.current = (dt) => {
@@ -310,12 +305,20 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
       flows: Float32Array.from(linkIds, (id) => run.flow(screen.flowOf?.(stageNo, id) ?? id, period)),
     }
   }, [run, period, rules, screen, stageNo])
-  const houses = useMemo(() => houseNodes(model, weights, PHONE ? 26 : 55).filter((id) => !screen.clear?.includes(id)), [screen])
+  const houses = useMemo(() => [...new Set(houseNodes(model, weights, PHONE ? 26 : 55).filter((id) => !screen.clear?.includes(id)).concat(screen.show?.(stageNo) ?? []))], [screen, stageNo])
   const level = (id: string): 0 | 1 | 2 => {
     const x = shown?.at(id) ?? 60
     if (rules.shows === 'age') return x > 48 ? 1 : 0
     return x < GOOD_PSI ? 2 : x < WEAK_PSI ? 1 : 0
   }
+  // Kylie's advice, worked out again after each tap's run and as the clock goes. It's also said aloud.
+  const now = phase === 'play' && !busy && runs ? rules.tell(stageNo, state, runs, hour) : null
+  const [advice, setAdvice] = useState<Line | null>(null)
+  if (now && now !== advice) setAdvice(now)
+  if (phase !== 'play' && advice) setAdvice(null)
+  useEffect(() => {
+    if (advice) say(advice)
+  }, [advice])
   const status = runs && rules.status(stageNo, state, runs, hour)
   const point = hint && phase === 'play' && runs ? rules.hint(stageNo, state, runs, hour) : null
   const playing = phase === 'play' || phase === 'ending' || phase === 'lost' || phase === 'solved'
@@ -336,7 +339,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
   const drawn = spot && runs && run ? { spot, stage: stageNo, state, runs, run, period, hour, playing, open: phase === 'play', act: (k: string) => void act(k), point } : null
 
   return (
-    <div className="relative h-full min-h-0 select-none overflow-clip bg-slate-950 text-white" data-testid="level" data-level={rules.id} data-phase={phase} data-stage={stageNo + 1} data-busy={busy || undefined} data-hour={hour.toFixed(1)}>
+    <div className={cn('relative h-full min-h-0 select-none overflow-clip bg-slate-950 text-white', /* the map's credits, clear of the buttons */ screen.panel?.(stageNo) && 'max-sm:[&_.maplibregl-ctrl-bottom-right]:!bottom-28')} data-testid="level" data-level={rules.id} data-phase={phase} data-stage={stageNo + 1} data-busy={busy || undefined} data-hour={hour.toFixed(1)}>
       {shown && <TownMap nodeIds={nodeIds} linkIds={linkIds} colours={rules.shows === 'age' ? AGE : PRESSURE} pressure={shown.nodes} pipePressure={shown.pipes} flows={shown.flows} tanks={screen.tanks} onMap={setMap} />}
 
       {spot && (
@@ -368,17 +371,17 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
       {status && drawn && phase !== 'done' && (
         <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start gap-2 p-3">
           {status.meters.map((m) => (
-            <Homes key={m.what} icon={m.icon} what={m.what} percent={Math.floor(100 * m.share + 1e-6)} />
+            <Homes key={m.what} icon={m.icon} name={m.label} what={m.what} percent={Math.floor(100 * m.share + 1e-6)} />
           ))}
           {playing && screen.left?.(stageNo, state, hour).map((x) => (
             <Pill key={x.what} label={`${x.n} ${x.what} left`} bad={x.n < 1}>
-              {x.icon} × {x.n}
+              {x.icon} <Small>{x.name}</Small> {x.n}
             </Pill>
           ))}
+          {phase === 'play' && advice && <Coach key={advice} onShow={() => setHint(true)}>{LINES[advice]}</Coach>}
         </div>
       )}
       <Corner onLeave={() => navigate(MAP_AT)} leave="Back to the level map" />
-      {phase === 'play' && titled && <Banner key={`${stageNo} ${tries}`} up={screen.panel?.(stageNo)}>{stage.title}</Banner>}
       {caption && runs && <Banner key={caption}>{caption}</Banner>}
       {phase === 'scene' && runs && (
         <button type="button" onClick={() => void handOver(stageNo, first === 0 && stageNo === 0)} className="absolute left-3 top-[72px] z-20 rounded-full bg-white/15 px-5 py-2.5 font-semibold backdrop-blur hover:bg-white/25 sm:bottom-10 sm:left-auto sm:right-4 sm:top-auto">
@@ -412,7 +415,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
               </div>
               <h1 className="m-0 text-3xl font-black sm:text-4xl">“{screen.ask}”</h1>
               <screen.Lesson />
-              <button type="button" autoFocus onClick={() => (setPhase('play'), say(`${rules.id}1` as Line))} className={BIG}>
+              <button type="button" autoFocus onClick={() => setPhase('play')} className={BIG}>
                 GO, KYLIE!
               </button>
             </>

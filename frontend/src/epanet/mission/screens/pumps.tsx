@@ -78,6 +78,6 @@ export const pumps: Screen<Pumping> = {
   room: () => ({ top: 90, bottom: 240 }),
   panel: () => true,
   tanks: true,
-  left: (n, s, hour) => (DAYS[n].coins == null ? [] : [{ icon: '🪙', what: 'coins', n: Math.max(0, Math.floor(DAYS[n].coins! - spentBy(n, s, hour))) }]),
+  left: (n, s, hour) => (DAYS[n].coins == null ? [] : [{ icon: '🪙', name: 'Coins left', what: 'coins', n: Math.max(0, Math.floor(DAYS[n].coins! - spentBy(n, s, hour))) }]),
   sound: () => sounds.valve(),
 }

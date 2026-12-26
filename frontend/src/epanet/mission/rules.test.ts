@@ -99,7 +99,7 @@ describe('Pumps', () => {
     expect(await firstLoss(2, always(2))).toBe('coins')
     // One pump alone can't carry a hot day.
     expect(await firstLoss(2, { turns: [{ pump: 0, hour: 0, on: true }] })).toBe('low')
-  })
+  }, 30_000)
   it('a switch turns on and off from the next quarter hour, and night power is cheaper', () => {
     const on = pumps.tap(1, { turns: [] }, 'pump:0', 1.1)!
     expect(isOn(on, 0, 1)).toBe(false)

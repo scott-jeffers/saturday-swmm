@@ -10,6 +10,7 @@ import downingtown from '../examples/Downingtown.inp?raw'
 import { parseEpanet, type XY } from '../inp'
 import { EpanetOut } from '../out'
 import { homeWeights } from './alien'
+import { Kylie } from './art'
 import { isMuted, setMuted, wakeSound } from './sound'
 
 export { downingtown }
@@ -18,6 +19,19 @@ export const weights = homeWeights(downingtown)
 export const PHONE = window.innerWidth < 640
 export const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 export const noop = () => {}
+
+/** On a phone the map's credits stay folded behind their (i) button until it's tapped. The map opens them again as it loads, so once isn't enough. */
+export function foldCredits(map: MapLibreMap): () => void {
+  if (!PHONE) return noop
+  const box = map.getContainer()
+  const fold = () => box.querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show')
+  const stop = () => void map.off('data', fold).off('idle', fold)
+  fold()
+  map.on('data', fold).on('idle', fold)
+  const tapped = (e: Event) => (e.target as Element).closest('.maplibregl-ctrl-attrib') && stop()
+  box.addEventListener('click', tapped, true)
+  return () => (stop(), box.removeEventListener('click', tapped, true))
+}
 
 export async function solve(text: string): Promise<EpanetOut> {
   const r = await runEpanet(text)
@@ -120,23 +134,42 @@ export function Corner({ onLeave, leave }: { onLeave: () => void; leave: string 
   )
 }
 
+/** A pill's name, small and over two lines at most. */
+export const Small = ({ children }: { children: React.ReactNode }) => <span className="w-min text-left text-[11px] font-bold leading-[1.1] text-slate-200 sm:text-xs">{children}</span>
+
+/** Kylie says what to do now. The button shows it with the hand. */
+export function Coach({ children, onShow }: { children: string; onShow?: () => void }) {
+  return (
+    <div className="am-pop pointer-events-auto flex w-[calc(100%-56px)] max-w-lg items-center gap-2 rounded-3xl border-2 border-pink-400 bg-slate-950/90 py-1.5 pl-2 pr-2 shadow-lg" data-coach>
+      <span className="h-12 w-12 shrink-0 overflow-hidden rounded-full bg-sky-700 sm:h-14 sm:w-14"><Kylie face /></span>
+      <span className="min-w-0 flex-1 text-[15px] font-bold leading-tight sm:text-lg" role="status">{children}</span>
+      {onShow && (
+        <button type="button" onClick={onShow} aria-label="Show me what to tap" className="flex h-11 shrink-0 touch-manipulation flex-col items-center justify-center rounded-2xl bg-yellow-300 px-2 text-[11px] font-black leading-none text-slate-900 hover:bg-yellow-200">
+          <span className="text-lg leading-none">👆</span>Show me
+        </button>
+      )}
+    </div>
+  )
+}
+
 export function Pill({ children, label, bad }: { children: React.ReactNode; label: string; bad?: boolean }) {
   return (
-    <span role="img" aria-label={label} className={cn('flex h-11 items-center gap-2 whitespace-nowrap rounded-full bg-slate-950/70 px-3 text-base font-bold tabular-nums sm:px-4 sm:text-lg', bad && 'bg-red-950/90')}>
+    <span role="img" aria-label={label} className={cn('flex h-11 items-center gap-1.5 whitespace-nowrap rounded-full bg-slate-950/70 px-3 sm:gap-2 text-base font-bold tabular-nums sm:px-4 sm:text-lg', bad && 'bg-red-950/90')}>
       {children}
     </span>
   )
 }
 
 /** Homes with good water, as a bar. */
-export function Homes({ icon, what, percent }: { icon: string; what: string; percent: number }) {
+export function Homes({ icon, what, percent, name }: { icon: string; what: string; percent: number; /** Shown over the bar. */ name?: string }) {
   return (
     <Pill label={`${percent}% of ${what}`} bad={percent < 98}>
       <span aria-hidden>{icon}</span>
-      <span className="h-3 w-14 overflow-hidden rounded-full bg-white/20 sm:w-28">
+      {name && <Small>{name}</Small>}
+      <span className="h-3 w-8 overflow-hidden rounded-full bg-white/20 max-[380px]:hidden sm:w-28">
         <span className={cn('block h-full rounded-full transition-[width]', percent < 50 ? 'bg-red-500' : percent < 98 ? 'bg-amber-400' : 'bg-sky-400')} style={{ width: `${percent}%` }} />
       </span>
-      {percent}%
+      {percent >= 98 && name ? '✅' : `${percent}%`}
     </Pill>
   )
 }
