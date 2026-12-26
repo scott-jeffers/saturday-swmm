@@ -1,11 +1,12 @@
 /** The level map (#/epanet?mission=water): each level is one part of a water system, with an easy, a medium and a hard stage. */
 import { Fan, Lock } from 'lucide-react'
+import { useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { cn } from '../../lib/cn'
 import { SCENES } from './alien'
 import { BigTower, Dial, Fire, Glass, Kylie, PipeEnd, Ufo, Wheel } from './art'
 import { SMALL_PRINT, Stars } from './kit'
-import { allWon, isOpen, LEVELS, STAGE_NAMES, stageAt, starsByLevel, type LevelId } from './levels'
+import { allWon, isOpen, last, LEVELS, STAGE_NAMES, stageAt, starsByLevel, type LevelId } from './levels'
 import { readStars, starsKey } from './progress'
 import { loadVoice, wakeSound } from './sound'
 
@@ -26,6 +27,8 @@ export default function LevelMap() {
   const stars = starsByLevel(readStars(SCENES.length), (id) => readStars(STAGE_NAMES.length, starsKey(id)))
   const total = Object.values(stars).flat().reduce((a, b) => a + b, 0)
   const all = allWon(stars)
+  // Back from a level, the map opens at it.
+  const here = useCallback((el: HTMLLIElement | null) => el?.scrollIntoView({ block: 'center' }), [])
   // A tap here unlocks the sound for the level it opens.
   const go = (to: string) => {
     wakeSound()
@@ -48,7 +51,7 @@ export default function LevelMap() {
           {LEVELS.map((l, i) => {
             const ready = isOpen(stars, i, 0)
             return (
-              <li key={l.id} data-level={l.id} className={cn('flex flex-col items-center gap-2 rounded-3xl border-4 p-3 text-center', ready ? 'border-sky-400 bg-slate-900' : 'border-white/10 bg-white/5')}>
+              <li key={l.id} ref={i > 0 && l.id === last.level ? here : undefined} data-level={l.id} className={cn('flex flex-col items-center gap-2 rounded-3xl border-4 p-3 text-center', ready ? 'border-sky-400 bg-slate-900' : 'border-white/10 bg-white/5')}>
                 <div className="flex items-center gap-3 sm:flex-col sm:gap-1">
                   <span className={cn('flex h-16 w-16 items-center justify-center', !ready && 'opacity-40 grayscale')} aria-hidden>{PICTURE[l.id]}</span>
                   <h2 className="m-0 text-xl font-black">{i + 1}. {l.name}</h2>

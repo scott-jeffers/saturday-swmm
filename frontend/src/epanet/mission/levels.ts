@@ -25,6 +25,9 @@ export function stageIn(search: string): number | undefined {
   return n === 1 || n === 2 || n === 3 ? n - 1 : undefined
 }
 
+/** The level played last, so the map opens at it. */
+export const last: { level: string | null } = { level: null }
+
 export type StarsByLevel = Record<LevelId, number[]>
 /** Stars by level and stage, from what each game kept. */
 export const starsByLevel = (alien: number[], of: (level: LevelId) => number[]) =>

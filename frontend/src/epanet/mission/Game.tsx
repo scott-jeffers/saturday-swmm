@@ -1,12 +1,12 @@
 /** Picks the game screen: the alien game (level 1), the level map, or one of levels 2 to 8. */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Play } from 'lucide-react'
 import type { MissionName } from '../entry'
 import { Kylie, Ufo } from './art'
-import { BIG } from './kit'
+import { BIG, ToLevels } from './kit'
 import LevelGame from './LevelGame'
 import LevelMap from './LevelMap'
-import { STAGE_SCENES, stageIn } from './levels'
+import { last, STAGE_SCENES, stageIn } from './levels'
 import './mission.css'
 import Mission from './Mission'
 import type { Screen } from './screen'
@@ -24,6 +24,9 @@ const SCREENS = { towers, pumps, pipes, loops, fire, leaks, fresh }
 export default function Game({ mission, search }: { mission: MissionName; search: string }) {
   const stage = stageIn(search)
   const [started, setStarted] = useState(soundReady)
+  useEffect(() => {
+    if (mission !== 'water') last.level = mission === 'alien' ? 'valves' : mission
+  }, [mission])
   if (mission === 'water') return <LevelMap />
   if (!started && !soundReady()) return <Start onStart={() => (wakeSound(), loadVoice(), setStarted(true))} />
   if (mission === 'alien') return <Mission key={stage} only={stage == null ? undefined : STAGE_SCENES[stage]} />
@@ -34,7 +37,8 @@ export default function Game({ mission, search }: { mission: MissionName; search
 /** Browsers stay silent until the first tap, so a game opened from a link waits for one before its story starts. */
 function Start({ onStart }: { onStart: () => void }) {
   return (
-    <div className="flex h-full min-h-0 select-none flex-col items-center justify-center gap-6 overflow-auto bg-gradient-to-b from-indigo-950 via-slate-900 to-sky-950 p-4 text-center text-white" data-testid="start">
+    <div className="relative flex h-full min-h-0 select-none flex-col items-center justify-center gap-6 overflow-auto bg-gradient-to-b from-indigo-950 via-slate-900 to-sky-950 p-4 text-center text-white" data-testid="start">
+      <div className="absolute right-3 top-3"><ToLevels /></div>
       <div className="flex items-end gap-4">
         <span className="h-40 w-36 sm:h-56 sm:w-52"><Kylie /></span>
         <span className="w-32 self-start sm:w-48" aria-hidden><Ufo mood="drinking" /></span>
