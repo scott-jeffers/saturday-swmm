@@ -19,7 +19,7 @@ import { attack, BATHTUB_FT3, firstDrinks, GOOD_PSI, homesOk, HOURS, houseNodes,
 import { House, Hydrant, Kylie, Operator, School, Tower, Ufo, Wheel } from './art'
 import { frameSpots } from './camera'
 import { HeroPass } from './LevelGame'
-import { Banner, BIG, calm, Confetti, Corner, downingtown, foldCredits, Homes, model, PHONE, Pill, pipePressures, Sheet, SMALL_PRINT, solve, Stars, townBox, TownMap, weights } from './kit'
+import { Banner, BIG, calm, Coach, Confetti, Corner, downingtown, foldCredits, Homes, model, PHONE, Pill, pipePressures, Sheet, SMALL_PRINT, solve, Stars, townBox, TownMap, weights } from './kit'
 import { MAP_AT, STAGE_NAMES, STAGE_SCENES } from './levels'
 import type { Line } from './lines'
 import { keepStars, nextScene, readStars, withStars } from './progress'
@@ -142,7 +142,7 @@ export default function Mission({ only }: { only?: number }) {
     (s: Scene, ms: number) => {
       if (!map) return
       const { clientWidth: width, clientHeight: height } = map.getContainer()
-      // Everything to tap in view, clear of the words at the bottom, with sky for each UFO above its hydrant.
+      // Everything to tap in view, clear of Kylie's advice at the top, with sky for each UFO above its hydrant.
       const sky = hover(s, height) + 40
       const spots = [
         ...valvesOf(model, s).map((v) => ({ at: v.at, up: 0 })),
@@ -150,7 +150,7 @@ export default function Mission({ only }: { only?: number }) {
         ...(s.keep ? [{ at: model.coords.get(s.keep)!, up: 0 }] : []),
       ]
       const pitch = 30
-      const pad = width < 640 ? { top: 80, bottom: 150, left: 34, right: 34 } : { top: 20, bottom: 0.07 * height + 100, left: 60, right: 100 }
+      const pad = width < 640 ? { top: 155, bottom: 90, left: 34, right: 34 } : { top: 130, bottom: 0.07 * height + 100, left: 60, right: 100 }
       map.flyTo({ ...frameSpots(spots, { width, height, pitch, pad, maxZoom: Math.min(width, height * 0.75) < 520 ? 16.7 : 17.2 }), pitch, duration: calm() ? 0 : ms, essential: true })
     },
     [map],
@@ -577,6 +577,13 @@ export default function Mission({ only }: { only?: number }) {
               <Tower key={t.id} id={t.id} f={lerp(data!.towers[i], hour * PER_HOUR)} />
             ))}
           </span>
+        </div>
+      )}
+      {phase === 'play' && (
+        <div className="pointer-events-none absolute left-0 right-0 top-[84px] z-10 px-2 sm:top-[72px] sm:px-3">
+          <Coach key={stuck.length} onShow={() => setHint(true)}>
+            {stuck.length ? 'That valve is stuck open! Shut the next ones along the pipe.' : scene.keep ? 'Shut the valves around the aliens, but keep the school’s water on!' : 'The alien is drinking our water! Shut the valves around it.'}
+          </Coach>
         </div>
       )}
       <Corner onLeave={() => (only == null ? explore() : navigate(MAP_AT))} leave={only == null ? 'Leave the game and open the real model' : 'Back to the level map'} />

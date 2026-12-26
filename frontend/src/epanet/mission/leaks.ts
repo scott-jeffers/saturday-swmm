@@ -54,7 +54,7 @@ export const leaks: Rules<Hunt> = {
     const h = HUNTS[n]
     const got = found(n, s).length
     const won = s.leaking && got === h.leaks.length
-    return { meters: [{ icon: '💧', what: 'leaks fixed', share: s.leaking ? got / h.leaks.length : 1 }], won, lost: !won && s.dug.length >= h.digs ? 'dug' : undefined }
+    return { meters: [{ icon: '💧', label: 'Leaks fixed', what: 'leaks fixed', share: s.leaking ? got / h.leaks.length : 1 }], won, lost: !won && s.dug.length >= h.digs ? 'dug' : undefined }
   },
   tap(n, s, key) {
     const h = HUNTS[n]
@@ -68,6 +68,14 @@ export const leaks: Rules<Hunt> = {
     if (h.clock && !s.night) return 'night'
     if (h.gauges && s.gauges.length < h.gauges) return ['J416', 'J261', 'J137'].find((x) => !s.gauges.includes(x)) ?? null
     return h.leaks.find((x) => !s.dug.includes(x)) ?? null
+  },
+  tell(n, s) {
+    const h = HUNTS[n]
+    if (h.clock && !s.night) return 'leaks3'
+    if (h.gauges && s.gauges.length < h.gauges) return 'leaks2'
+    const last = s.dug.at(-1)
+    if (last && !h.leaks.includes(last)) return 'leaksmiss'
+    return n === 0 ? 'leaks1' : n === 1 ? 'leaks2dig' : last ? 'leaks3one' : 'leaks3dig'
   },
   stars: (n, s, tries) => Math.max(1, byTries(tries) - (s.dug.length - HUNTS[n].leaks.length)),
   /** It drills where nobody sees. */

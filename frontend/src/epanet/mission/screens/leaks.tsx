@@ -59,8 +59,8 @@ export const leaks: Screen<Hunt> = {
   panel: (n) => Boolean(HUNTS[n].clock),
   tanks: true,
   left: (n, s) => [
-    ...(HUNTS[n].gauges && s.gauges.length < HUNTS[n].gauges! ? [{ icon: <span className="h-8 w-8"><Dial f={0.8} /></span>, what: 'gauges', n: HUNTS[n].gauges! - s.gauges.length }] : []),
-    { icon: '⛏️', what: 'digs', n: HUNTS[n].digs - s.dug.length },
+    ...(HUNTS[n].gauges && s.gauges.length < HUNTS[n].gauges! ? [{ icon: <span className="h-8 w-8"><Dial f={0.8} /></span>, name: 'Gauges left', what: 'gauges', n: HUNTS[n].gauges! - s.gauges.length }] : []),
+    { icon: '⛏️', name: 'Digs left', what: 'digs', n: HUNTS[n].digs - s.dug.length },
   ],
   sound: (key) => (key === 'night' ? sounds.valve() : sounds.move()),
 }

@@ -67,12 +67,13 @@ export const pipes: Rules<Picks> = {
     const share = homesShare(w, r)
     const fine = r.node(NEW_HOMES) >= WEAK_PSI
     const meters = [homeMeter(share)]
-    if (JOBS[n].grow) meters.push({ icon: '🏘️', what: 'new homes', share: Math.min(1, r.node(NEW_HOMES) / WEAK_PSI) })
+    if (JOBS[n].grow) meters.push({ icon: '🏘️', label: 'New homes', what: 'new homes', share: Math.min(1, r.node(NEW_HOMES) / WEAK_PSI) })
     const won = share >= ENOUGH && (!JOBS[n].grow || fine)
     return { meters, won, lost: !won && s.picked.length >= JOBS[n].coins ? 'spent' : undefined }
   },
   tap: (n, s, key) => pick(JOBS[n].mains, JOBS[n].coins, s, key),
   hint: (n, s) => nextPick(JOBS[n].best, s),
+  tell: (n, s) => (n === 0 ? 'pipes1' : n === 1 ? (s.picked.length ? 'pipes2more' : 'pipes2') : s.picked.length ? 'pipes3more' : 'pipes3'),
   stars: (_, _s, tries) => byTries(tries),
   zaps: (n) => (n === 2 ? [NEW_HOMES] : ['J59']),
 }

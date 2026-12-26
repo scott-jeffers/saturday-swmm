@@ -98,6 +98,14 @@ export const pumps: Rules<Pumping> = {
     const second = night ? level < 94 : level < (on(1) ? 77 : 74)
     return second !== on(1) ? 'pump:1' : null
   },
+  tell(n, s, [r], hour) {
+    const on = day(n).gangs.filter((_, k) => isOn(s, k, hour + 1 / PER_HOUR)).length
+    const level = levelAt(r, hour)
+    if (n === 0) return on ? 'pumps1on' : 'pumps1'
+    if (n === 1) return !s.turns.length ? 'pumps2' : on ? (level > 88 ? 'pumps2high' : 'pumps2up') : level < 78 ? 'pumps2low' : 'pumps2down'
+    if (price(hour) === 1) return on < 2 && level < 92 ? 'pumps3' : 'pumps3ok'
+    return on < 2 && level < 75 ? 'pumps3low' : on === 2 && level > 77 ? 'pumps3day' : 'pumps3ok'
+  },
   stars(n, s, tries) {
     const d = day(n)
     if (n === 0) return 3

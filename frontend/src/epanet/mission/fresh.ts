@@ -53,10 +53,14 @@ export const fresh: Rules<Picks> = {
   status(n, s, [r]) {
     const good = ends(n).filter((id) => ageAt(r, id) < STALE).length
     const all = ends(n).length
-    return { meters: [{ icon: '🚰', what: 'streets', share: good / all }], won: good === all, lost: good < all && s.picked.length >= all ? 'spent' : undefined }
+    return { meters: [{ icon: '🚰', label: 'Fresh streets', what: 'streets with fresh water', share: good / all }], won: good === all, lost: good < all && s.picked.length >= all ? 'spent' : undefined }
   },
   tap: (n, s, key) => pick(hydrants(n), ends(n).length, s, key),
   hint: (n, s) => nextPick(ends(n), s),
+  tell(n, s) {
+    const last = s.picked.at(-1)
+    return !last ? `fresh${(n + 1) as 1 | 2 | 3}` : ends(n).includes(last) ? 'freshmore' : 'freshmiddle'
+  },
   stars: (_, _s, tries) => byTries(tries),
   zaps: (n) => ends(n),
 }

@@ -67,6 +67,6 @@ export const fresh: Screen<Picks> = {
   Under,
   room: () => ({ top: 170, bottom: 190 }),
   tanks: true,
-  left: (n, s) => [{ icon: '💦', what: 'hydrants to open', n: WEEKS[n].streets.length - s.picked.length }],
+  left: (n, s) => [{ icon: '💦', name: 'Hydrants left', what: 'hydrants to open', n: WEEKS[n].streets.length - s.picked.length }],
   sound: () => sounds.move(),
 }
