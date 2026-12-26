@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**MeshKit 0.4.2**
+- 2D meshing now uses HydroCouple MeshKit 0.4.2 (was 0.4.1). Meshes are unchanged. The release fixes only MeshKit's own replace-a-mesh check for `[2D_SUBCATCHMENT_CELL_MAP]` rows, which Saturday-SWMM doesn't use.
+
 **Save Downingtown: a water game for all ages**
 - `#/epanet?mission=alien` opens a short game on the Downingtown EPANET example. A UFO drinks from a fire hydrant until both water towers run dry, the water crew calls, and you shut the valves around the hydrant to trap it. Three stops, stars, hardly any reading, sound and a voice after the first tap. Every result is a real EPANET run in the browser.
 - The Downingtown example has an eighth scenario, Thirsty alien at a hydrant.
