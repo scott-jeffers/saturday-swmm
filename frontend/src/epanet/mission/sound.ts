@@ -8,6 +8,8 @@ let voice: AudioBufferSourceNode | null = null
 let turn = 0
 
 let ctx: AudioContext | null = null
+/** A game is on the screen. */
+let live = false
 let slurpGain: GainNode | null = null
 let muted = false
 
@@ -34,6 +36,7 @@ export function setMuted(m: boolean) {
 
 /** Browsers allow sound only after a tap: call this from one. */
 export function wakeSound() {
+  live = true
   try {
     ctx ??= new AudioContext()
     void ctx.resume()
@@ -41,6 +44,11 @@ export function wakeSound() {
     ctx = null
   }
 }
+
+// A call, another app or a locked screen can pause the sound for good on a phone: any tap wakes it.
+window.addEventListener('pointerup', () => {
+  if (ctx && ctx.state !== 'running' && live) void ctx.resume().catch(() => {})
+})
 
 function note(freq: number, at: number, len: number, type: OscillatorType = 'triangle', vol = 0.18, to?: number) {
   if (!ctx || muted || ctx.state !== 'running') return
@@ -158,9 +166,11 @@ export function say(line: Line) {
 }
 
 export function stopSounds() {
+  live = false
   slurp(0)
   hush()
-  void ctx?.close().catch(() => {})
-  ctx = null
-  slurpGain = null
+  // Kept, not closed: a tap unlocked it, and the next level may start without another.
+  void ctx?.suspend().catch(() => {})
 }
+/** A tap has unlocked the sound on this visit. */
+export const soundReady = () => ctx != null

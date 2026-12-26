@@ -14,13 +14,13 @@ import type { Coloring } from '../colors'
 import type { XY } from '../inp'
 import { GOOD_PSI, houseNodes, SCENES, WEAK_PSI, withoutQuality } from './alien'
 import { Geyser, House, Kylie, Operator, Ufo } from './art'
-import { Banner, BIG, calm, Confetti, Corner, downingtown, Homes, model, PHONE, Pill, pipePressures, Sheet, SMALL_PRINT, solve, Stars, townBox, TownMap, weights } from './kit'
+import { Banner, BIG, calm, Confetti, Corner, downingtown, foldCredits, Homes, model, PHONE, Pill, pipePressures, Sheet, SMALL_PRINT, solve, Stars, townBox, TownMap, weights } from './kit'
 import { allWon, LEVELS, MAP_AT, STAGE_NAMES, stageAt, starsByLevel } from './levels'
 import type { Line } from './lines'
 import { keepStars, readStars, starsKey, withStars } from './progress'
 import { Run, type Loss, type Status } from './rules'
 import type { Screen, View } from './screen'
-import { loadVoice, say, sounds, stopSounds, wakeSound } from './sound'
+import { loadVoice, say, soundReady, sounds, stopSounds, wakeSound } from './sound'
 import { PER_HOUR } from './pumps'
 
 /** `scene`: the alien at work before a stage. `ending`: a last look at what went wrong. */
@@ -98,6 +98,8 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
   )
   useEffect(() => {
     let on = true
+    // The start button's tap, or the level map's, unlocked it.
+    if (soundReady()) wakeSound()
     void (async () => {
       try {
         const b = rules.prepare(downingtown, model, await solve(withoutQuality(downingtown)))
@@ -113,10 +115,10 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
   }, [rules])
 
   // ---- Where things are on the screen: the whole town, or the part a stage needs ----
+  useEffect(() => (map ? foldCredits(map) : undefined), [map])
   const [view, setView] = useState<View | null>(null)
   useEffect(() => {
     if (!map) return
-    if (PHONE) map.getContainer().querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show')
     const fit = () => {
       const { clientHeight: h, clientWidth: w } = map.getContainer()
       const { top, bottom } = screen.room(stageNo)
@@ -190,10 +192,11 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
         const [was, now] = await Promise.all([runsOf(base, n, s.before), runsOf(base, n, s.start)])
         if (mine !== seq.current) return
         setRuns(was)
-        later(VISIT.ufo, () => (setUfo('over'), sounds.arrive()))
+        later(VISIT.ufo, () => (setUfo('over'), sounds.arrive(), say('back')))
         later(VISIT.zap, () => {
           setUfo('zap')
           sounds.zap()
+          say(`${rules.id}Zap` as Line)
           setState(s.start)
           setRuns(now)
         })

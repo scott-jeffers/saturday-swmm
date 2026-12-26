@@ -67,7 +67,13 @@ export function Wheel({ shut, rusty }: { shut: boolean; rusty?: boolean }) {
         <path d="M30 12v36M12 30h36" stroke={c} strokeWidth="5" />
         <circle cx="30" cy="30" r="6" fill="#fff" />
       </g>
-      {rusty && <path d="M12 12l36 36M48 12L12 48" stroke="#fff" strokeWidth="5" strokeLinecap="round" />}
+      {/* Rust, and the water that still runs through */}
+      {rusty && (
+        <>
+          <circle cx="30" cy="30" r="18" fill="none" stroke="#fdba74" strokeWidth="6" strokeDasharray="3 11" />
+          <path className="am-flow" d="M2 30h56" stroke="#7dd3fc" strokeWidth="7" strokeLinecap="round" />
+        </>
+      )}
       {shut && <rect x="4" y="25" width="52" height="10" rx="3" fill="#fff" stroke="#991b1b" strokeWidth="3" />}
     </svg>
   )

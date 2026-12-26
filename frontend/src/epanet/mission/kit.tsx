@@ -19,6 +19,19 @@ export const PHONE = window.innerWidth < 640
 export const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 export const noop = () => {}
 
+/** On a phone the map's credits stay folded behind their (i) button until it's tapped. The map opens them again as it loads, so once isn't enough. */
+export function foldCredits(map: MapLibreMap): () => void {
+  if (!PHONE) return noop
+  const box = map.getContainer()
+  const fold = () => box.querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show')
+  const stop = () => void map.off('data', fold).off('idle', fold)
+  fold()
+  map.on('data', fold).on('idle', fold)
+  const tapped = (e: Event) => (e.target as Element).closest('.maplibregl-ctrl-attrib') && stop()
+  box.addEventListener('click', tapped, true)
+  return () => (stop(), box.removeEventListener('click', tapped, true))
+}
+
 export async function solve(text: string): Promise<EpanetOut> {
   const r = await runEpanet(text)
   if (!r.ok) throw new Error(r.error)
@@ -122,7 +135,7 @@ export function Corner({ onLeave, leave }: { onLeave: () => void; leave: string 
 
 export function Pill({ children, label, bad }: { children: React.ReactNode; label: string; bad?: boolean }) {
   return (
-    <span role="img" aria-label={label} className={cn('flex h-11 items-center gap-2 whitespace-nowrap rounded-full bg-slate-950/70 px-3 text-base font-bold tabular-nums sm:px-4 sm:text-lg', bad && 'bg-red-950/90')}>
+    <span role="img" aria-label={label} className={cn('flex h-11 items-center gap-1.5 whitespace-nowrap rounded-full bg-slate-950/70 px-3 sm:gap-2 text-base font-bold tabular-nums sm:px-4 sm:text-lg', bad && 'bg-red-950/90')}>
       {children}
     </span>
   )
@@ -133,7 +146,7 @@ export function Homes({ icon, what, percent }: { icon: string; what: string; per
   return (
     <Pill label={`${percent}% of ${what}`} bad={percent < 98}>
       <span aria-hidden>{icon}</span>
-      <span className="h-3 w-14 overflow-hidden rounded-full bg-white/20 sm:w-28">
+      <span className="h-3 w-8 overflow-hidden rounded-full bg-white/20 max-[380px]:hidden sm:w-28">
         <span className={cn('block h-full rounded-full transition-[width]', percent < 50 ? 'bg-red-500' : percent < 98 ? 'bg-amber-400' : 'bg-sky-400')} style={{ width: `${percent}%` }} />
       </span>
       {percent}%

@@ -43,7 +43,7 @@ export const SCENES: Scene[] = [
   { place: 'Kerr Park', ufos: [['HDNGTWN_62']], peak: 12, ramp: 8, extra: 0, quick: 5, hint: 3.5 },
   { place: 'Borough Hall', ufos: [['HDNGTWN_61']], peak: 13, ramp: 7, extra: 2, quick: 5, hint: 8 },
   { place: 'Washington Ave', ufos: [['HDNGTWN_89']], peak: 14, ramp: 6, extra: 3, quick: 5, hint: 10 },
-  { place: 'Boot Road', ufos: [['HDNGTWN_74']], peak: 14, ramp: 6, extra: 1, rusty: ['P825'], towers: 0.55, quick: 5, hint: 12 },
+  { place: 'Boot Road', ufos: [['HDNGTWN_74']], peak: 14, ramp: 6, extra: 1, rusty: ['P825'], towers: 0.55, quick: 7, hint: 12 },
   { place: 'Saint Joseph School', ufos: [['HDNGTWN_29'], ['HDNGTWN_23']], peak: 8, ramp: 5, extra: 3, keep: 'J193', towers: 0.5, quick: 4, hint: 12 },
   { place: 'Downing Ave', ufos: [['HDNGTWN_53', 'HDNGTWN_52']], peak: 15, ramp: 6, extra: 1, reach: 95, towers: 0.5, quick: 5, hint: 14 },
   { place: 'Beech Street', ufos: [['HDNGTWN_73'], ['HDNGTWN_75']], peak: 8, ramp: 5, extra: 2, towers: 0.5, quick: 5, hint: 16 },

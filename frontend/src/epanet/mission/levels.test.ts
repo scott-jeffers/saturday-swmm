@@ -35,3 +35,9 @@ describe('The level map', () => {
     for (const { id } of LEVELS) if (id !== 'valves') expect(LINES[id]).toMatch(/^Kylie!/)
   })
 })
+
+describe('The voice', () => {
+  it('speaks when the alien strikes in every level', () => {
+    for (const { id } of LEVELS) if (id !== 'valves') expect(LINES).toHaveProperty(`${id}Zap`)
+  })
+})
