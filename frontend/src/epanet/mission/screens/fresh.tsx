@@ -3,8 +3,7 @@ import { Glass, House, Hydrant } from '../art'
 import { ageAt, fresh as rules, STALE, STREETS, WEEKS } from '../fresh'
 import { model } from '../kit'
 import { pipesAlong } from '../streets'
-import type { Picks } from '../rules'
-import { lineOf } from '../rules'
+import { lineOf, type Picks } from '../rules'
 import { Marks, path, Pin, type Drawn, type Mark, type Screen } from '../screen'
 import { sounds } from '../sound'
 
@@ -34,7 +33,6 @@ function Draw({ spot, stage, state, run, playing, open, act, point }: Drawn<Pick
   })
   return (
     <>
-      {playing && <Marks spot={spot} open={open} act={act} point={point} marks={marks} gap={64} bottom={70} />}
       {week.streets.map((k) => {
         const p = spot.at(at(STREETS[k].end))
         const stale = ageAt(run, STREETS[k].end) > STALE
@@ -44,6 +42,7 @@ function Draw({ spot, stage, state, run, playing, open, act, point }: Drawn<Pick
           </Pin>
         )
       })}
+      {playing && <Marks spot={spot} open={open} act={act} point={point} marks={marks} gap={64} bottom={70} />}
     </>
   )
 }
@@ -66,7 +65,7 @@ export const fresh: Screen<Picks> = {
   ),
   Draw,
   Under,
-  room: { top: 170, bottom: 110 },
+  room: () => ({ top: 170, bottom: 190 }),
   tanks: true,
   left: (n, s) => [{ icon: '💦', what: 'hydrants to open', n: WEEKS[n].streets.length - s.picked.length }],
   sound: () => sounds.move(),

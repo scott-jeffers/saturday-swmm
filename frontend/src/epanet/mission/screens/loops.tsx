@@ -74,7 +74,7 @@ export const loops: Screen<Picks> = {
   ),
   Draw,
   Under,
-  room: { top: 140, bottom: 110 },
+  room: () => ({ top: 140, bottom: 120 }),
   tanks: true,
   left: (n, s) => [{ icon: '🔧', what: 'new pipes', n: TOWNS[n].coins - s.picked.length }],
   sound: () => sounds.move(),

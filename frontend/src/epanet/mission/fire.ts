@@ -33,7 +33,7 @@ export const fire: Rules<Fighting> = {
   stages: [
     { title: 'Find the strongest hydrant!', before: calm, start: lit, hint: 4 },
     { title: 'Save the school!', before: calm, start: lit, hint: 9, clock: { hours: 40, sec: 1 } },
-    { title: 'Two fires!', before: calm, start: lit, hint: 11, clock: { hours: 50, sec: 1 } },
+    { title: 'Two fires!', before: calm, start: lit, hint: 11, clock: { hours: 60, sec: 1 } },
   ],
   prepare(text, m, day) {
     model = m
@@ -59,7 +59,8 @@ export const fire: Rules<Fighting> = {
     const won = s.lit && share >= ENOUGH && hoses.every((x) => x >= 1)
     const end = fire.stages[n].clock?.hours
     return {
-      meters: [homeMeter(share), ...hoses.map((x, i) => ({ icon: '🚒', what: `the water needed at ${FIRES[c.fires[i]].name}`, share: x }))],
+      // 98% on the bar is everyone, as in the other levels.
+      meters: [homeMeter(Math.min(1, share - (ENOUGH - 0.98))), ...hoses.map((x, i) => ({ icon: '🚒', what: `the water needed at ${FIRES[c.fires[i]].name}`, share: x }))],
       won,
       lost: !won && end != null && hour >= end - 1e-6 ? 'late' : undefined,
     }

@@ -92,8 +92,8 @@ export const fire: Screen<Fighting> = {
     </div>
   ),
   Draw,
-  room: { top: 170, bottom: 190 },
-  panel: true,
+  room: (n) => ({ top: 170, bottom: n ? 270 : 160 }),
+  panel: (n) => n > 0,
   tanks: true,
   look: (n) => CALLS[n].fires.flatMap((f) => [FIRES[f].node, ...FIRES[f].hydrants]),
   clear: Object.values(FIRES).flatMap((f) => [f.node, ...f.hydrants]),

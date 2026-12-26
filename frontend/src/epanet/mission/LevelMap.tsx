@@ -1,5 +1,4 @@
 /** The level map (#/epanet?mission=water): each level is one part of a water system, with an easy, a medium and a hard stage. */
-import { useEffect } from 'react'
 import { Fan, Lock } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { cn } from '../../lib/cn'
@@ -8,7 +7,7 @@ import { BigTower, Dial, Fire, Glass, Kylie, PipeEnd, Ufo, Wheel } from './art'
 import { SMALL_PRINT, Stars } from './kit'
 import { allWon, isOpen, LEVELS, STAGE_NAMES, stageAt, starsByLevel, type LevelId } from './levels'
 import { readStars, starsKey } from './progress'
-import { loadVoice, say, wakeSound } from './sound'
+import { loadVoice, wakeSound } from './sound'
 
 const PICTURE: Record<LevelId, React.ReactNode> = {
   valves: <span className="h-14 w-14"><Wheel shut={false} /></span>,
@@ -27,9 +26,6 @@ export default function LevelMap() {
   const stars = starsByLevel(readStars(SCENES.length), (id) => readStars(STAGE_NAMES.length, starsKey(id)))
   const total = Object.values(stars).flat().reduce((a, b) => a + b, 0)
   const all = allWon(stars)
-  useEffect(() => {
-    if (all) say('heroWon')
-  }, [all])
   // A tap here unlocks the sound for the level it opens.
   const go = (to: string) => {
     wakeSound()
@@ -43,7 +39,7 @@ export default function LevelMap() {
           <span className="h-28 w-24 shrink-0 sm:h-32 sm:w-28"><Kylie /></span>
           <div className="text-center">
             <h1 className="m-0 text-3xl font-black sm:text-5xl">Save Downingtown</h1>
-            <p className="m-0 mt-1 text-sm font-bold text-pink-300 sm:text-lg">{all ? 'Kylie did it! ' : 'Kylie: '}the hero we didn’t know, but the hero we need</p>
+            <p className="m-0 mt-1 text-sm font-bold text-pink-300 sm:text-lg">{all && 'You saved the whole town! '}Kylie: the hero we didn’t know, but the hero we need</p>
             <p className="m-0 mt-1 text-xl font-bold text-yellow-300" aria-label={`${total} of ${LEVELS.length * 9} stars`}>⭐ {total} / {LEVELS.length * 9}</p>
           </div>
           <span className="hidden w-32 shrink-0 sm:block" aria-hidden><Ufo mood={all ? 'angry' : 'drinking'} /></span>

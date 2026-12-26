@@ -12,10 +12,10 @@ import { Phone, RotateCcw } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import type { Coloring } from '../colors'
 import type { XY } from '../inp'
-import { GOOD_PSI, houseNodes, WEAK_PSI, withoutQuality } from './alien'
+import { GOOD_PSI, houseNodes, SCENES, WEAK_PSI, withoutQuality } from './alien'
 import { Geyser, House, Kylie, Operator, Ufo } from './art'
 import { Banner, BIG, calm, Confetti, Corner, downingtown, Homes, model, PHONE, Pill, pipePressures, Sheet, SMALL_PRINT, solve, Stars, townBox, TownMap, weights } from './kit'
-import { LEVELS, MAP_AT, STAGE_NAMES, stageAt } from './levels'
+import { allWon, LEVELS, MAP_AT, STAGE_NAMES, stageAt, starsByLevel } from './levels'
 import type { Line } from './lines'
 import { keepStars, readStars, starsKey, withStars } from './progress'
 import { Run, type Loss, type Status } from './rules'
@@ -70,7 +70,10 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
   const [hint, setHint] = useState(false)
   const [why, setWhy] = useState<Loss>('spent')
   const [tries, setTries] = useState(1)
-  const [taps, setTaps] = useState(0)
+  /** The stage's name is up for its first few seconds. */
+  const [titled, setTitled] = useState(false)
+  /** The last tap was the one the hand showed, so it shows the next one sooner. */
+  const [led, setLed] = useState(false)
   const [stars, setStars] = useState(() => readStars(3, starsKey(rules.id)))
   const [got, setGot] = useState(3)
   const [busy, setBusy] = useState(true)
@@ -116,7 +119,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
     if (PHONE) map.getContainer().querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show')
     const fit = () => {
       const { clientHeight: h, clientWidth: w } = map.getContainer()
-      const { top, bottom } = screen.room
+      const { top, bottom } = screen.room(stageNo)
       map.fitBounds(boxOf(screen.look?.(stageNo)), { padding: { top: Math.min(top, h * 0.32), bottom: Math.min(bottom, h * 0.34), left: 34, right: w < 640 ? 60 : 90 }, pitch: 20, bearing: 0, maxZoom: 16, duration: 0 })
     }
     const read = () => {
@@ -152,7 +155,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
       const s = rules.stages[n].start
       setState(s)
       setHour(0)
-      setTaps(0)
+      setLed(false)
       setHint(false)
       setUfo('away')
       try {
@@ -235,6 +238,8 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
           setPhase('done')
           sounds.won()
           say(`${rules.id}Won` as Line)
+          // The whole town saved: once more, for the hero.
+          if (allWon(starsByLevel(readStars(SCENES.length), (id) => readStars(3, starsKey(id))))) later(6, () => say('heroWon'))
         }
       })
     }
@@ -244,7 +249,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
     const next = rules.tap(stageNo, state, key, hour)
     if (!next) return sounds.stuck()
     setState(next)
-    setTaps((t) => t + 1)
+    setLed(point === key)
     setHint(false)
     setBusy(true)
     screen.sound(key, next)
@@ -262,9 +267,15 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
   // The hand helps after a wait, counted again from each tap.
   useEffect(() => {
     if (phase !== 'play' || busy) return
-    const t = window.setTimeout(() => setHint(true), stage.hint * 1000)
+    const t = window.setTimeout(() => setHint(true), (led ? Math.min(3, stage.hint) : stage.hint) * 1000)
     return () => window.clearTimeout(t)
-  }, [phase, busy, state, stage])
+  }, [phase, busy, state, stage, led])
+  useEffect(() => {
+    if (phase !== 'play') return
+    setTitled(true)
+    const t = window.setTimeout(() => setTitled(false), 3500)
+    return () => window.clearTimeout(t)
+  }, [phase, stageNo, tries])
   // The clock, where a stage has one. It waits while a tap is worked out.
   const tick = useRef<(dt: number) => void>(() => {})
   tick.current = (dt) => {
@@ -367,7 +378,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
         </div>
       )}
       <Corner onLeave={() => navigate(MAP_AT)} leave="Back to the level map" />
-      {phase === 'play' && taps === 0 && hour * (stage.clock?.sec ?? 0) < 4 && <Banner key={`${stageNo} ${tries}`} up={screen.panel}>{stage.title}</Banner>}
+      {phase === 'play' && titled && <Banner key={`${stageNo} ${tries}`} up={screen.panel?.(stageNo)}>{stage.title}</Banner>}
       {caption && runs && <Banner key={caption}>{caption}</Banner>}
       {phase === 'scene' && runs && (
         <button type="button" onClick={() => void handOver(stageNo, first === 0 && stageNo === 0)} className="absolute left-3 top-[72px] z-20 rounded-full bg-white/15 px-5 py-2.5 font-semibold backdrop-blur hover:bg-white/25 sm:bottom-10 sm:left-auto sm:right-4 sm:top-auto">
@@ -377,7 +388,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
       {phase === 'solved' && (
         <>
           <HeroPass />
-          <Banner up={screen.panel}>
+          <Banner up={screen.panel?.(stageNo)}>
             Go, Kylie! <Stars n={got} />
           </Banner>
         </>

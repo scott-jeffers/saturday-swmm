@@ -98,7 +98,7 @@ export const towers: Screen<Play> = {
     </div>
   ),
   Draw,
-  room: { top: 230, bottom: 110 },
+  room: () => ({ top: 230, bottom: 110 }),
   tanks: false,
   clear: Object.values(SITES).map((s) => s.node),
   left: (n, s) => (STAGES[n].pieces == null ? [] : [{ icon: <LegPiece />, what: 'pieces', n: s.left }]),

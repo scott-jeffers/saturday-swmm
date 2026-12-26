@@ -21,13 +21,13 @@ export const price = (h: number) => (h % 24 < 6 || h % 24 >= 21 ? 1 : 3)
  * real one, so its level moves fast enough to play.
  */
 export const DAYS: { gangs: string[][]; level: number; low: number; high: number; demand: number; hours: number; coins?: number }[] = [
-  { gangs: [['HSP1', 'HSP2']], level: 71, low: FLOOR + 0.5, high: BRIM + 1, demand: 1, hours: 7 },
+  { gangs: [['HSP1', 'HSP2']], level: 74, low: FLOOR + 0.5, high: BRIM + 1, demand: 1, hours: 8 },
   { gangs: [['HSP1', 'HSP2']], level: 82, low: 71, high: 93, demand: 1, hours: 24 },
-  { gangs: [['HSP1'], ['HSP2']], level: 78, low: 69, high: BRIM + 1, demand: 1.25, hours: 24, coins: 85 },
+  { gangs: [['HSP1'], ['HSP2']], level: 78, low: 69, high: BRIM + 1, demand: 1.25, hours: 24, coins: 90 },
 ]
 const DIAMETER = 60
 /** Easy: this full by breakfast. */
-export const BREAKFAST = 90
+export const BREAKFAST = 88
 
 const day = (n: number) => DAYS[n]
 export const isOn = (s: Pumping, pump: number, h: number) => s.turns.filter((t) => t.pump === pump && t.hour <= h + 1e-6).at(-1)?.on ?? false
@@ -51,7 +51,7 @@ export const pumps: Rules<Pumping> = {
   id: 'pumps',
   shows: 'pressure',
   stages: [
-    { title: 'Fill the tower!', before: { turns: [{ pump: 0, hour: 0, on: true }] }, start: { turns: [] }, hint: 2, clock: { hours: 7, sec: 2.2 } },
+    { title: 'Fill the tower!', before: { turns: [{ pump: 0, hour: 0, on: true }] }, start: { turns: [] }, hint: 2, clock: { hours: 8, sec: 2.4 } },
     { title: 'Between the lines!', before: { turns: [{ pump: 0, hour: 0, on: true }] }, start: { turns: [] }, hint: 5, clock: { hours: 24, sec: 1.7 } },
     { title: 'Hot day! Night power is cheap!', before: { turns: [{ pump: 0, hour: 0, on: true }, { pump: 1, hour: 0, on: true }] }, start: { turns: [] }, hint: 5, clock: { hours: 24, sec: 1.9 } },
   ],

@@ -74,7 +74,7 @@ export const pipes: Screen<Picks> = {
   ),
   Draw,
   Under,
-  room: { top: 130, bottom: 110 },
+  room: () => ({ top: 130, bottom: 120 }),
   tanks: true,
   left: (n, s) => [{ icon: '🔧', what: 'pipes', n: JOBS[n].coins - s.picked.length }],
   sound: () => sounds.move(),

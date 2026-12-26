@@ -22,9 +22,9 @@ export type Screen<S> = {
   Draw: (d: Drawn<S>) => ReactNode
   Under?: (d: Drawn<S>) => ReactNode
   /** Sky above the town, and space under it for buttons (px). */
-  room: { top: number; bottom: number }
+  room: (stage: number) => { top: number; bottom: number }
   /** There are buttons along the bottom, so words go above them. */
-  panel?: boolean
+  panel?: (stage: number) => boolean
   tanks: boolean
   /** Junctions to fill the screen with, or the whole town. */
   look?: (stage: number) => string[]

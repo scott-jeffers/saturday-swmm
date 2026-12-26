@@ -1,8 +1,9 @@
 /** Level 7: pressure dials, holes where the player dug, and day or night. */
-import { Dial, Geyser, House } from '../art'
+import { Plus } from 'lucide-react'
+import { Dial, House } from '../art'
 import { model } from '../kit'
 import { dropAt, HUNTS, leaks as rules, SPOTS, type Hunt } from '../leaks'
-import { Marks, Panel, Pin, type Drawn, type Mark, type Screen } from '../screen'
+import { Marks, Panel, type Drawn, type Mark, type Screen } from '../screen'
 import { cn } from '../../../lib/cn'
 import { sounds } from '../sound'
 
@@ -19,14 +20,13 @@ function Draw({ spot, stage: n, state, run, playing, open, act, point }: Drawn<H
       const hit = hunt.leaks.includes(k)
       return { key: k, at, label: `${street}, ${hit ? 'leak fixed' : 'no leak here'}`, done: true, ring: hit ? 'border-green-400' : 'border-slate-500', face: <span className="text-2xl">{hit ? '✅' : '🕳️'}</span> }
     }
-    if (!state.gauges.includes(k)) return { key: k, at, label: placing ? `Put a gauge on ${street}` : `Dig on ${street}`, face: <span className="text-2xl">{placing ? '➕' : '⛏️'}</span>, ring: 'border-dashed border-yellow-300' }
+    if (!state.gauges.includes(k)) return { key: k, at, label: placing ? `Put a gauge on ${street}` : `Dig on ${street}`, face: placing ? <Plus className="h-8 w-8 text-yellow-300" strokeWidth={4} /> : <span className="text-2xl">⛏️</span>, ring: 'border-dashed border-yellow-300' }
     const drop = dropAt(run, k)
     return { key: k, at, label: `Gauge on ${street}, down ${Math.round(drop)} psi. Dig here`, face: <Dial f={1 - drop / LOWEST(n, state.night)} />, tag: `▼ ${Math.round(drop)} psi` }
   })
   return (
     <>
       <div className="absolute inset-0 bg-indigo-950 transition-opacity duration-700" style={{ opacity: hunt.clock && state.night ? 0.45 : 0 }} />
-      {state.dug.filter((k) => hunt.leaks.includes(k)).map((k) => <Pin key={k} at={spot.at(model.coords.get(k)!)}><Geyser /></Pin>)}
       {playing && <Marks spot={spot} open={open} act={act} point={point} marks={marks} gap={68} bottom={hunt.clock ? 160 : 70} />}
       {playing && hunt.clock && (
         <Panel>
@@ -55,7 +55,8 @@ export const leaks: Screen<Hunt> = {
     </div>
   ),
   Draw,
-  room: { top: 130, bottom: 130 },
+  room: (n) => ({ top: 130, bottom: HUNTS[n].clock ? 230 : 170 }),
+  panel: (n) => Boolean(HUNTS[n].clock),
   tanks: true,
   left: (n, s) => [
     ...(HUNTS[n].gauges && s.gauges.length < HUNTS[n].gauges! ? [{ icon: <span className="h-8 w-8"><Dial f={0.8} /></span>, what: 'gauges', n: HUNTS[n].gauges! - s.gauges.length }] : []),
