@@ -7,7 +7,7 @@ import { parseEpanet } from '../inp'
 import { EpanetOut } from '../out'
 import { withoutQuality } from './alien'
 import { Run } from './rules'
-import { groupsOf, hintFor, judge, play, spent, STAGES, startOf, towerless, towerStars, withBuild, type Build, type Move, type Stage } from './towers'
+import { groupsOf, hintFor, judge, play, SITES, spent, STAGES, startOf, towerless, towerStars, withBuild, type Build, type Move, type Stage } from './towers'
 
 const text = readFileSync(join(__dirname, '../examples/Downingtown.inp'), 'utf8')
 const m = parseEpanet(text)
@@ -58,26 +58,36 @@ describe('Water towers', () => {
     }
   })
 
+  it('each stage starts with the towers where the last one left them', () => {
+    const [town, hill] = hard.start.towers
+    expect(medium.start.towers).toEqual(easy.best.towers)
+    expect(medium.best.towers.map((t) => t.site)).toEqual([town.site, hill.site])
+    // The town's tower stands on flat ground, so only the hill's is drawn on a hill.
+    expect(SITES[town.site].ground).toBeLessThan(250)
+  })
+
   it('medium: only the high hill works, even with every piece', async () => {
     for (const site of medium.hills!) {
-      const v = await look(medium, { towers: [{ site, legs: medium.pieces! }], shut: false })
-      expect(v.won, site).toBe(site === 'norwood')
+      const v = await look(medium, { towers: [...medium.start.towers, { site, legs: medium.pieces! }], shut: false })
+      expect(v.won, site).toBe(site === 'southwind')
+      expect(v.burst).toEqual([])
     }
     // Pieces left behind on wrong hills run out.
     let p = startOf(medium)
-    for (const mv of [...Array<Move>(3).fill({ do: 'up', tower: 0 }), { do: 'hill', site: 'norwood' }, { do: 'up', tower: 0 }, { do: 'up', tower: 0 }] as Move[]) p = play(medium, p, mv)!
+    for (const mv of [{ do: 'hill', site: 'west' }, ...Array<Move>(3).fill({ do: 'up', tower: 1 }), { do: 'hill', site: 'southwind' }, ...Array<Move>(4).fill({ do: 'up', tower: 1 })] as Move[]) p = play(medium, p, mv)!
     expect(spent(medium, p)).toBe(true)
     expect((await look(medium, p.build)).won).toBe(false)
-    expect(play(medium, p, { do: 'up', tower: 0 })).toBeNull()
+    expect(play(medium, p, { do: 'up', tower: 1 })).toBeNull()
   })
 
   it('hard: only two towers with the valve shut win; one very tall tower bursts pipes', async () => {
     let wins = 0
     let bursts = 0
+    const all = hard.pieces! + hard.start.towers.reduce((a, t) => a + t.legs, 0)
     for (const shut of [true, false])
-      for (let town = 0; town <= hard.pieces!; town++)
-        for (let hill = 0; town + hill <= hard.pieces!; hill++) {
-          const v = await look(hard, { towers: [{ site: 'norwood', legs: town }, { site: 'southwind', legs: hill }], shut })
+      for (let town = 5; town <= hard.tallest; town++)
+        for (let hill = 0; town + hill <= all; hill++) {
+          const v = await look(hard, { towers: [{ site: 'park', legs: town }, { site: 'southwind', legs: hill }], shut })
           if (v.won) {
             wins++
             expect(shut).toBe(true)

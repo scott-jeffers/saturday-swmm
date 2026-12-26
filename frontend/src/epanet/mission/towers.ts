@@ -17,7 +17,7 @@ export type Site = { id: string; name: string; node: string; ground: number }
 export const SITES = {
   park: { id: 'park', name: 'Kerr Park', node: 'HDNGTWN_62', ground: 239 },
   uwchlan: { id: 'uwchlan', name: 'Uwchlan Ave', node: 'J27', ground: 319 },
-  norwood: { id: 'norwood', name: 'Norwood Road', node: 'J15', ground: 385 },
+  west: { id: 'west', name: 'West Hill', node: 'J468', ground: 367 },
   southwind: { id: 'southwind', name: 'Southwind Hill', node: 'J429', ground: 500 },
 } satisfies Record<string, Site>
 export type SiteId = keyof typeof SITES
@@ -30,7 +30,7 @@ export const BURST_PSI = 120
 export const HILL_PIPE = 'HILL_PIPE'
 export const HILL_VALVE_AT = 'SOUTHWIND_S'
 
-/** The game so far: where each tower stands, its legs, and the valve on the hill's pipe. */
+/** The game so far: the town tower, then the hill tower once it has a place, their legs, and the valve on the hill's pipe. */
 export type Build = { towers: { site: SiteId; legs: number }[]; shut: boolean }
 export type Stage = {
   title: string
@@ -40,10 +40,10 @@ export type Stage = {
   /** The most legs a tower can have, and the pieces the player has (no limit when left out). */
   tallest: number
   pieces?: number
-  /** Hills the tower can move to. Its legs stay behind, so a wrong hill costs pieces. */
-  hills?: SiteId[]
-  /** The hill has its own tower, and a valve on the pipe between. */
+  /** The hill homes have their own tower, and only an open valve or a one-way pipe joins them to the town. */
   hill?: boolean
+  /** Hills to choose from for the hill tower. Its legs stay behind when it moves, so a wrong hill costs pieces. */
+  hills?: SiteId[]
   /** A way to win with the fewest pieces: what the hand points to. */
   best: Build
   /** Seconds before the hand points. */
@@ -51,12 +51,13 @@ export type Stage = {
 }
 
 const one = (site: SiteId, legs: number): Build => ({ towers: [{ site, legs }], shut: false })
-const two = (town: number, hill: number, shut: boolean): Build => ({ towers: [{ site: 'norwood', legs: town }, { site: 'southwind', legs: hill }], shut })
+const two = (town: number, hill: number, shut: boolean): Build => ({ towers: [{ site: 'park', legs: town }, { site: 'southwind', legs: hill }], shut })
 
+// Each stage picks up the towers where the last one left them: the town's in the park, then the one on the hill.
 export const STAGES: Stage[] = [
   { title: 'Make it tall!', before: one('park', 10), start: one('park', 3), tallest: 11, best: one('park', 10), hint: 3 },
-  { title: 'Find the best hill!', before: one('norwood', 4), start: one('park', 0), tallest: 5, pieces: 5, hills: ['park', 'uwchlan', 'norwood'], best: one('norwood', 3), hint: 12 },
-  { title: 'Two towers!', before: two(3, 5, true), start: two(0, 0, false), tallest: 9, pieces: 9, hill: true, best: two(3, 5, true), hint: 14 },
+  { title: 'Find the best hill!', before: two(10, 5, false), start: one('park', 10), tallest: 7, pieces: 7, hill: true, hills: ['uwchlan', 'west', 'southwind'], best: two(10, 5, false), hint: 12 },
+  { title: 'Two towers!', before: two(10, 5, true), start: two(7, 2, false), tallest: 14, pieces: 7, hill: true, best: two(10, 5, true), hint: 14 },
 ]
 
 /** Junctions pumped up to Southwind Hill in the real system. */
@@ -72,9 +73,9 @@ export const towerless = (text: string, model: EpModel, day: EpanetOut) =>
 export function withBuild(base: string, stage: Stage, b: Build): string {
   let lines = base.split('\n')
   if (stage.hill) {
-    // A plain pipe with a valve in place of the hill's booster pumps.
+    // A plain pipe in place of the hill's booster pumps: one-way up the hill while the player looks for a hill, then with a valve.
     lines = lines.filter((l) => !/^\s*(Pump\s+)?SOUTHWIND_(PUMP|FIRE)\s/i.test(l))
-    appendLine(lines, 'PIPES', `${HILL_PIPE} J258 J294 240 8 120 0 ${b.shut ? 'Closed' : 'Open'}`)
+    appendLine(lines, 'PIPES', `${HILL_PIPE} J258 J294 240 8 120 0 ${stage.hills ? 'CV' : b.shut ? 'Closed' : 'Open'}`)
   }
   b.towers.forEach((t, i) => {
     const s = SITES[t.site]
@@ -114,14 +115,18 @@ export type Move = { do: 'up' | 'down'; tower: number } | { do: 'hill'; site: Si
 export type Play = { build: Build; /** Pieces left. */ left: number; taps: number; /** Hills the tower left. */ moved: number }
 export const startOf = (s: Stage): Play => ({ build: s.start, left: s.pieces ?? Infinity, taps: 0, moved: 0 })
 
+/** The player works the valve once both towers stand. */
+export const hasValve = (s: Stage) => Boolean(s.hill && !s.hills)
+
 /** The game after a tap, or null when it can't be done. */
 export function play(s: Stage, p: Play, m: Move): Play | null {
   const { towers, shut } = p.build
   const next = (build: Build, left = p.left, moved = p.moved): Play => ({ build, left, moved, taps: p.taps + 1 })
-  if (m.do === 'valve') return s.hill ? next({ towers, shut: !shut }) : null
-  if (m.do === 'hill') return s.hills?.includes(m.site) && towers[0].site !== m.site ? next({ towers: [{ site: m.site, legs: 0 }], shut }, p.left, p.moved + 1) : null
+  if (m.do === 'valve') return hasValve(s) ? next({ towers, shut: !shut }) : null
+  if (m.do === 'hill') return s.hills?.includes(m.site) && towers[1]?.site !== m.site ? next({ towers: [towers[0], { site: m.site, legs: 0 }], shut }, p.left, p.moved + (towers[1] ? 1 : 0)) : null
   const t = towers[m.tower]
-  if (!t || (m.do === 'up' ? t.legs >= s.tallest || p.left < 1 : t.legs < 1 || Boolean(s.hills))) return null
+  if (!t || (s.hills && m.tower < 1)) return null
+  if (m.do === 'up' ? t.legs >= s.tallest || p.left < 1 : t.legs < 1 || s.hills) return null
   const by = m.do === 'up' ? 1 : -1
   return next({ towers: towers.map((x, i) => (i === m.tower ? { ...x, legs: x.legs + by } : x)), shut }, p.left - by)
 }
@@ -133,7 +138,7 @@ export const spent = (s: Stage, p: Play) => Boolean(s.hills) && p.left < 1
 export function hintFor(s: Stage, p: Play): Move | null {
   const { towers, shut } = p.build
   for (const [i, goal] of s.best.towers.entries()) {
-    if (towers[i].site !== goal.site) return { do: 'hill', site: goal.site }
+    if (towers[i]?.site !== goal.site) return { do: 'hill', site: goal.site }
     if (i > 0 && shut !== s.best.shut) return { do: 'valve' }
     if (towers[i].legs < goal.legs) return { do: 'up', tower: i }
     if (towers[i].legs > goal.legs) return { do: 'down', tower: i }
@@ -144,7 +149,7 @@ export function hintFor(s: Stage, p: Play): Move | null {
 /** 3 stars for going almost straight there, 2 for a detour, 1 for getting there. */
 export function towerStars(s: Stage, p: Play): number {
   if (s.pieces == null) return 3
-  if (s.hills) return Math.max(1, 4 - p.moved)
+  if (s.hills) return Math.max(1, 3 - p.moved)
   let q = startOf(s)
   for (let m = hintFor(s, q); m; m = hintFor(s, q)) q = play(s, q, m)!
   return p.taps <= q.taps + 2 ? 3 : p.taps <= q.taps + 8 ? 2 : 1
@@ -185,9 +190,9 @@ export const towers: Rules<Play> = {
     return m && keyOf(m)
   },
   tell(n, s, [r]) {
-    const { towers: [town, hill], shut } = s.build
+    const { towers: [, hill], shut } = s.build
     if (n === 0) return 'towers1'
-    if (n === 1) return town.site === STAGES[1].best.towers[0].site ? 'towers2best' : s.taps ? 'towers2more' : 'towers2'
+    if (n === 1) return !hill ? 'towers2' : hill.site === STAGES[1].best.towers[1].site ? 'towers2best' : 'towers2more'
     if (!s.taps) return 'towers3'
     const [inTown, onHill] = verdictOf(n, r).homes
     if (inTown < ENOUGH) return s.left > 0 ? 'towers3town' : hill.legs ? 'towers3takeHill' : 'towers3town'
@@ -195,5 +200,6 @@ export const towers: Rules<Play> = {
     return onHill < ENOUGH && s.left < 1 ? 'towers3takeTown' : 'towers3hill'
   },
   stars: (n, s) => towerStars(STAGES[n], s),
-  zaps: (n) => STAGES[n].start.towers.map((t) => SITES[t.site].node),
+  // In stage 2 the town's tower is left alone.
+  zaps: (n) => STAGES[n].before.towers.slice(n === 1 ? 1 : 0).map((t) => SITES[t.site].node),
 }
