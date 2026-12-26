@@ -57,8 +57,8 @@ export function Hydrant() {
 }
 
 /** A valve wheel. Shut, it turns red with a bar across. */
-export function Wheel({ shut, rusty }: { shut: boolean; rusty?: boolean }) {
-  const c = rusty ? '#b45309' : shut ? '#ef4444' : '#38bdf8'
+export function Wheel({ shut }: { shut: boolean }) {
+  const c = shut ? '#ef4444' : '#38bdf8'
   return (
     <svg viewBox="0 0 60 60" className="h-full w-full" aria-hidden>
       <circle cx="30" cy="30" r="28" fill="#0f172a" stroke="#fff" strokeWidth="2.5" />
@@ -67,13 +67,6 @@ export function Wheel({ shut, rusty }: { shut: boolean; rusty?: boolean }) {
         <path d="M30 12v36M12 30h36" stroke={c} strokeWidth="5" />
         <circle cx="30" cy="30" r="6" fill="#fff" />
       </g>
-      {/* Rust, and the water that still runs through */}
-      {rusty && (
-        <>
-          <circle cx="30" cy="30" r="18" fill="none" stroke="#fdba74" strokeWidth="6" strokeDasharray="3 11" />
-          <path className="am-flow" d="M2 30h56" stroke="#7dd3fc" strokeWidth="7" strokeLinecap="round" />
-        </>
-      )}
       {shut && <rect x="4" y="25" width="52" height="10" rx="3" fill="#fff" stroke="#991b1b" strokeWidth="3" />}
     </svg>
   )

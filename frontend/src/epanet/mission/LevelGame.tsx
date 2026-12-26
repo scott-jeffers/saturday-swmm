@@ -248,7 +248,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
   const act = async (key: string) => {
     if (phase !== 'play' || busy || !base) return
     const next = rules.tap(stageNo, state, key, hour)
-    if (!next) return sounds.stuck()
+    if (!next) return sounds.no()
     setState(next)
     setLed(point === key)
     setHint(false)

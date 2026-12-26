@@ -10,8 +10,8 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 **Kylie Saves Downingtown: a water game for all ages**
 - `#/epanet?mission=water` opens a level map with eight levels on the Downingtown EPANET example, each about one part of a water system, with an easy, a medium and a hard stage: valves, water towers, pumps, pipe size, loops, firefighting, hidden leaks and fresh water. Before each stage an alien breaks something and the water crew calls Kylie, the hero. Every tap is a real EPANET run in the browser. Hardly any reading, recorded voices, and stars kept in the browser.
-- `#/epanet?mission=alien` opens level 1 by itself. A UFO drinks from a fire hydrant until both water towers run dry, and you shut the valves around the hydrant to trap it. Eight scenes that get harder: more valves, emptier towers, rusty valves that won't turn, two UFOs, a school that has to keep its water, a UFO that moves.
-- The voice now speaks from the first moment: the intro and each alien visit have recorded lines, and a game opened from a link starts with a Play button, because browsers keep a page silent until the first tap. A valve that is rusted open says so and shows the water still running through it.
+- `#/epanet?mission=alien` opens level 1 by itself. A UFO drinks from a fire hydrant until both water towers run dry, and you shut the valves around the hydrant to trap it. Eight scenes that get harder: more valves, emptier towers, two UFOs, a school that has to keep its water, a UFO that moves.
+- The voice now speaks from the first moment: the intro and each alien visit have recorded lines, and a game opened from a link starts with a Play button, because browsers keep a page silent until the first tap.
 - Kylie now tells you what to do next in one short line that changes as you play, with a Show me button that points to it. The counters and buttons have names.
 - The three water tower stages now tell one story: a tower on flat ground in the park, then the same tower on higher ground, then homes too high for that tower, which need a pump at the foot of their hill.
 - The Downingtown example has an eighth scenario, Thirsty alien at a hydrant.

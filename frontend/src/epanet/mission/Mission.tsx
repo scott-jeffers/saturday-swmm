@@ -78,8 +78,6 @@ export default function Mission({ only }: { only?: number }) {
   const [demoAt, setDemoAt] = useState(0)
   const [shuts, setShuts] = useState<Shut[]>([])
   const [busy, setBusy] = useState(Boolean(only))
-  /** Rusty valves the player has found. */
-  const [stuck, setStuck] = useState<string[]>([])
   /** Where each UFO is now. */
   const [at, setAt] = useState<string[]>(() => SCENES[only ?? 0].ufos.map((u) => u[0]))
   const [alert, setAlert] = useState<string | null>(null)
@@ -101,8 +99,8 @@ export default function Mission({ only }: { only?: number }) {
   }
 
   // The clock and the numbers the frame loop reads.
-  const live = useRef({ hour: 0, demo: 0, demoOn: !only, phase, busy, data, scene, at, baths: 0, since: 0, stuck: false })
-  Object.assign(live.current, { phase, busy, data, scene, at, stuck: stuck.length > 0 })
+  const live = useRef({ hour: 0, demo: 0, demoOn: !only, phase, busy, data, scene, at, baths: 0, since: 0 })
+  Object.assign(live.current, { phase, busy, data, scene, at })
   const drinks = useRef<Drink[]>([])
   const seq = useRef(0)
 
@@ -177,7 +175,6 @@ export default function Mission({ only }: { only?: number }) {
       setSceneAt(i)
       setAt(s.ufos.map((u) => u[0]))
       setShuts([])
-      setStuck([])
       setAlert(null)
       setHint(false)
       setBusy(true)
@@ -208,11 +205,6 @@ export default function Mission({ only }: { only?: number }) {
     if (phase !== 'play' || !start || !data || (busy && !shuts.length)) return
     live.current.since = performance.now()
     setHint(false)
-    if (scene.rusty?.includes(pipe)) {
-      if (!stuck.includes(pipe)) setStuck([...stuck, pipe])
-      sounds.stuck()
-      return shout('Stuck open!', 'stuck')
-    }
     const h = Math.min(HOURS, Math.ceil(live.current.hour * PER_HOUR) / PER_HOUR)
     const next = [...shuts, { pipe, hour: h, ...(isShut(pipe) ? { open: true } : {}) }]
     setShuts(next)
@@ -347,7 +339,7 @@ export default function Mission({ only }: { only?: number }) {
           }
         } else if (L.phase === 'play' && !L.busy) {
           L.hour = Math.min(end, L.hour + dt / PLAY_S)
-          if (now - L.since > (L.stuck ? Math.min(5, L.scene.hint) : L.scene.hint) * 1000) setHint(true)
+          if (now - L.since > L.scene.hint * 1000) setHint(true)
           if (L.hour >= end) {
             setPhase('lost')
             sounds.lost()
@@ -534,7 +526,6 @@ export default function Mission({ only }: { only?: number }) {
         valves.map((v, i) => {
           const shut = isShut(v.pipe)
           const key = trap.includes(v.pipe)
-          const rusty = stuck.includes(v.pipe)
           const show = hint && key && !shut
           return (
             <button
@@ -544,15 +535,13 @@ export default function Mission({ only }: { only?: number }) {
               onClick={() => void turn(v.pipe)}
               data-pipe={v.pipe}
               data-key={key || undefined}
-              data-rusty={v.rusty || undefined}
-              aria-label={`Valve ${i + 1}, ${rusty ? 'stuck open' : shut ? 'shut' : 'open'}`}
+              aria-label={`Valve ${i + 1}, ${shut ? 'shut' : 'open'}`}
               aria-pressed={shut}
               className="absolute left-0 top-0 h-12 w-12 touch-manipulation rounded-full outline-none sm:h-14 sm:w-14 focus-visible:ring-4 focus-visible:ring-yellow-300"
             >
-              <span className={cn('block h-full w-full rounded-full', show && 'am-pulse', rusty && 'am-stuck')}>
-                <Wheel shut={shut} rusty={rusty} />
+              <span className={cn('block h-full w-full rounded-full', show && 'am-pulse')}>
+                <Wheel shut={shut} />
               </span>
-              {rusty && <span className="pointer-events-none absolute right-1/4 top-full z-10 mt-1 whitespace-nowrap rounded-full border-2 border-sky-300 bg-slate-950 px-2 py-0.5 text-xs font-black">STUCK OPEN 💧</span>}
               {show && <span className="am-hand pointer-events-none absolute -bottom-7 left-1/2 -ml-3 text-3xl">👆</span>}
             </button>
           )
@@ -581,8 +570,8 @@ export default function Mission({ only }: { only?: number }) {
       )}
       {phase === 'play' && (
         <div className="pointer-events-none absolute left-0 right-0 top-[84px] z-10 px-2 sm:top-[72px] sm:px-3">
-          <Coach key={stuck.length} onShow={() => setHint(true)}>
-            {stuck.length ? 'That valve is stuck open! Shut the next ones along the pipe.' : scene.keep ? 'Shut the valves around the aliens, but keep the school’s water on!' : 'The alien is drinking our water! Shut the valves around it.'}
+          <Coach onShow={() => setHint(true)}>
+            {scene.keep ? 'Shut the valves around the aliens, but keep the school’s water on!' : 'The alien is drinking our water! Shut the valves around it.'}
           </Coach>
         </div>
       )}

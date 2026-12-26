@@ -48,7 +48,6 @@ describe('Kylie Saves Downingtown', () => {
     expect(Math.min(...[10, 11, 12, 13, 14].map((h) => homes(alone, h)))).toBeLessThan(0.5)
 
     const trap = trapFor(m, valves, first.map((d) => d.hydrant))!
-    expect(trap.some((p) => s.rusty?.includes(p))).toBe(false)
     const shut = trap.map((pipe) => ({ pipe, hour: 3 }))
     const caught = await run(first, shut)
     expect(drink(caught, first, 4)).toBeLessThan(0.05)
