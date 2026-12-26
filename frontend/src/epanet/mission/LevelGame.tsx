@@ -237,7 +237,6 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
       setPhase('solved')
       setUfo('angry')
       sounds.trapped()
-      say('hero')
       later(3.6, () => {
         if (stageNo + 1 < rules.stages.length) void visit(stageNo + 1, false)
         else {

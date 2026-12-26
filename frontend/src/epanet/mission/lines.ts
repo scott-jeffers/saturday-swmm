@@ -21,7 +21,6 @@ export const LINES = {
   got3: 'Trapped!',
   lost: 'Oh no! Try again!',
   won: 'Kylie, you saved Downingtown!',
-  hero: 'Kylie to the rescue!',
   heroWon: 'Kylie! The hero we didn’t know, but the hero we need!',
   back: 'Uh-oh! It’s back!',
   towersZap: 'Zap! Our water tower!',
