@@ -83,6 +83,7 @@ describe('Links to the game and to one scenario', () => {
   // Sent to people: these must keep working, like the links above.
   it('the alien mission', () => {
     expect(missionIn('?mission=alien')).toBe('alien')
+    expect(missionIn('?mission=nothing')).toBeNull()
     for (const f of FROZEN) expect(missionIn(f.hash.slice(f.hash.indexOf('?')))).toBeNull()
   })
   it('a scenario of an example by name', async () => {

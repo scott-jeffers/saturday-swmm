@@ -131,7 +131,7 @@ export function Pill({ children, label, bad }: { children: React.ReactNode; labe
 /** Homes with good water, as a bar. */
 export function Homes({ icon, what, percent }: { icon: string; what: string; percent: number }) {
   return (
-    <Pill label={`${percent}% of ${what} have water`} bad={percent < 98}>
+    <Pill label={`${percent}% of ${what}`} bad={percent < 98}>
       <span aria-hidden>{icon}</span>
       <span className="h-3 w-14 overflow-hidden rounded-full bg-white/20 sm:w-28">
         <span className={cn('block h-full rounded-full transition-[width]', percent < 50 ? 'bg-red-500' : percent < 98 ? 'bg-amber-400' : 'bg-sky-400')} style={{ width: `${percent}%` }} />
@@ -141,9 +141,10 @@ export function Homes({ icon, what, percent }: { icon: string; what: string; per
   )
 }
 
-export function Banner({ children }: { children: React.ReactNode }) {
+/** Big words near the bottom; `up` clears a row of buttons there. */
+export function Banner({ children, up }: { children: React.ReactNode; up?: boolean }) {
   return (
-    <div className={cn('pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4', 'bottom-[7%] sm:bottom-[7%]')} role="status">
+    <div className={cn('pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4', up ? 'bottom-[210px]' : 'bottom-[7%]')} role="status">
       <span className="am-pop flex items-center gap-3 rounded-3xl bg-slate-950/85 px-7 py-3 text-center text-3xl font-black sm:text-5xl">{children}</span>
     </div>
   )

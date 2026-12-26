@@ -6,11 +6,11 @@
  *
  * To change a stage, edit STAGES: towers.test.ts plays every way through each one.
  */
-import { appendLine, setOption, setSectionBody } from '../edit'
-import { freezeAt } from '../fireflow'
+import { appendLine } from '../edit'
 import type { EpModel, XY } from '../inp'
 import type { EpanetOut } from '../out'
-import { GOOD_PSI, homeWeights, START_HOUR, WEAK_PSI, withoutQuality } from './alien'
+import { homeWeights, WEAK_PSI } from './alien'
+import { closed, ENOUGH, heldAt, PUMPS, type Meter, type Rules, type Run } from './rules'
 
 /** A place a tower can stand: the ground (ft) and the junction its pipe joins. */
 export type Site = { id: string; name: string; node: string; ground: number }
@@ -33,7 +33,6 @@ export const HILL_VALVE_AT = 'SOUTHWIND_S'
 /** The game so far: where each tower stands, its legs, and the valve on the hill's pipe. */
 export type Build = { towers: { site: SiteId; legs: number }[]; shut: boolean }
 export type Stage = {
-  name: 'Easy' | 'Medium' | 'Hard'
   title: string
   /** Before the alien, and after. */
   before: Build
@@ -55,15 +54,10 @@ const one = (site: SiteId, legs: number): Build => ({ towers: [{ site, legs }], 
 const two = (town: number, hill: number, shut: boolean): Build => ({ towers: [{ site: 'norwood', legs: town }, { site: 'southwind', legs: hill }], shut })
 
 export const STAGES: Stage[] = [
-  { name: 'Easy', title: 'Make it tall!', before: one('park', 10), start: one('park', 3), tallest: 11, best: one('park', 10), hint: 3 },
-  { name: 'Medium', title: 'Find the best hill!', before: one('norwood', 4), start: one('park', 0), tallest: 5, pieces: 5, hills: ['park', 'uwchlan', 'norwood'], best: one('norwood', 3), hint: 12 },
-  { name: 'Hard', title: 'Two towers!', before: two(3, 5, true), start: two(0, 0, false), tallest: 9, pieces: 9, hill: true, best: two(3, 5, true), hint: 14 },
+  { title: 'Make it tall!', before: one('park', 10), start: one('park', 3), tallest: 11, best: one('park', 10), hint: 3 },
+  { title: 'Find the best hill!', before: one('norwood', 4), start: one('park', 0), tallest: 5, pieces: 5, hills: ['park', 'uwchlan', 'norwood'], best: one('norwood', 3), hint: 12 },
+  { title: 'Two towers!', before: two(3, 5, true), start: two(0, 0, false), tallest: 9, pieces: 9, hill: true, best: two(3, 5, true), hint: 14 },
 ]
-
-const ok = (r: { text: string } | { error: string }) => {
-  if ('error' in r) throw new Error(r.error)
-  return r.text
-}
 
 /** Junctions pumped up to Southwind Hill in the real system. */
 export function hillNodes(text: string): Set<string> {
@@ -71,16 +65,8 @@ export function hillNodes(text: string): Set<string> {
 }
 
 /** The town at 8 am with its own tanks and plant shut off, ready for the game's towers. */
-export function towerless(text: string, model: EpModel, day: EpanetOut): string {
-  let t = freezeAt(withoutQuality(text), model, day, START_HOUR)
-  t = ok(setOption(t, 'OPTIONS', 'Demand Model', 'PDA'))
-  t = ok(setOption(t, 'OPTIONS', 'Required Pressure', String(GOOD_PSI)))
-  t = ok(setSectionBody(t, 'CONTROLS', ''))
-  t = ok(setSectionBody(t, 'RULES', ''))
-  const lines = t.split(/\r?\n/)
-  for (const id of ['HSP1', 'HSP2', 'HSP3', 'NORWOOD_TANK_RISER', 'BOOT_RD_TANK_RISER']) appendLine(lines, 'STATUS', `${id} CLOSED`)
-  return lines.join('\n')
-}
+export const towerless = (text: string, model: EpModel, day: EpanetOut) =>
+  closed(heldAt(text, model, day), ...PUMPS, 'NORWOOD_TANK_RISER', 'BOOT_RD_TANK_RISER')
 
 /** The town fed by the towers as built. */
 export function withBuild(base: string, stage: Stage, b: Build): string {
@@ -108,19 +94,17 @@ export function groupsOf(text: string, stage: Stage): Map<string, number>[] {
 
 /** What a run means: the share of homes with good pressure in each group, and the homes where a pipe bursts. */
 export type Verdict = { homes: number[]; burst: string[]; won: boolean }
-export const ENOUGH = 0.98
-export function judge(ids: string[], pressure: ArrayLike<number>, groups: Map<string, number>[]): Verdict {
-  const at = new Map(ids.map((id, i) => [id, pressure[i]]))
+export function judge(r: Run, groups: Map<string, number>[]): Verdict {
   const homes = groups.map((g) => {
     let good = 0
     let all = 0
     for (const [id, w] of g) {
       all += w
-      if (at.get(id)! >= WEAK_PSI) good += w
+      if (r.node(id) >= WEAK_PSI) good += w
     }
     return good / all
   })
-  const burst = groups.flatMap((g) => [...g.keys()]).filter((id) => at.get(id)! > BURST_PSI)
+  const burst = groups.flatMap((g) => [...g.keys()]).filter((id) => r.node(id) > BURST_PSI)
   return { homes, burst, won: !burst.length && homes.every((x) => x >= ENOUGH) }
 }
 
@@ -159,7 +143,7 @@ export function hintFor(s: Stage, p: Play): Move | null {
 
 /** 3 stars for going almost straight there, 2 for a detour, 1 for getting there. */
 export function towerStars(s: Stage, p: Play): number {
-  if (s.name === 'Easy') return 3
+  if (s.pieces == null) return 3
   if (s.hills) return Math.max(1, 4 - p.moved)
   let q = startOf(s)
   for (let m = hintFor(s, q); m; m = hintFor(s, q)) q = play(s, q, m)!
@@ -167,3 +151,39 @@ export function towerStars(s: Stage, p: Play): number {
 }
 
 export const siteAt = (m: EpModel, id: SiteId): XY => m.coords.get(SITES[id].node)!
+
+const moveOf = (key: string): Move => {
+  const [what, x] = key.split(':')
+  return what === 'valve' ? { do: 'valve' } : what === 'hill' ? { do: 'hill', site: x as SiteId } : { do: what as 'up' | 'down', tower: Number(x) }
+}
+export const keyOf = (m: Move) => (m.do === 'valve' ? 'valve' : m.do === 'hill' ? `hill:${m.site}` : `${m.do}:${m.tower}`)
+
+let groups: Map<string, number>[][] = []
+const HILL_HOMES: Omit<Meter, 'share'> = { icon: '⛰️', what: 'hill homes' }
+export const verdictOf = (stage: number, r: Run) => judge(r, groups[stage])
+export const towers: Rules<Play> = {
+  id: 'towers',
+  shows: 'pressure',
+  stages: STAGES.map((s) => ({ title: s.title, before: { ...startOf(s), build: s.before }, start: startOf(s), hint: s.hint })),
+  prepare(text, model, day) {
+    groups = STAGES.map((s) => groupsOf(text, s))
+    return towerless(text, model, day)
+  },
+  runs: (base, n, s) => [withBuild(base, STAGES[n], s.build)],
+  key: (_, s) => s.build,
+  status(n, s, [r]) {
+    const v = verdictOf(n, r)
+    return {
+      meters: v.homes.map((share, i) => ({ ...(i ? HILL_HOMES : { icon: '🏠', what: 'homes' }), share })),
+      won: v.won,
+      lost: v.burst.length ? 'burst' : !v.won && spent(STAGES[n], s) ? 'spent' : undefined,
+    }
+  },
+  tap: (n, s, key) => play(STAGES[n], s, moveOf(key)),
+  hint(n, s) {
+    const m = hintFor(STAGES[n], s)
+    return m && keyOf(m)
+  },
+  stars: (n, s) => towerStars(STAGES[n], s),
+  zaps: (n) => STAGES[n].start.towers.map((t) => SITES[t.site].node),
+}

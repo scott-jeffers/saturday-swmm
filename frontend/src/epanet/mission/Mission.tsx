@@ -1,7 +1,7 @@
 /**
  * "Save Downingtown": a game for all ages on the Downingtown example. A UFO
  * drinks from a fire hydrant until the water towers run dry (the demo), the
- * water operator calls, and the player shuts the valves round the hydrant.
+ * water crew calls Kylie, the hero, and the player shuts the valves round the hydrant.
  * Eight scenes, each harder than the last (see SCENES in alien.ts).
  *
  * Opens from #/epanet?mission=alien. It keeps only the stars won, and never
@@ -16,14 +16,14 @@ import { cn } from '../../lib/cn'
 import type { Coloring } from '../colors'
 import type { EpanetOut } from '../out'
 import { attack, BATHTUB_FT3, firstDrinks, GOOD_PSI, homesOk, HOURS, houseNodes, morning, PER_HOUR, SCENES, START_HOUR, starsFor, trapFor, valvesOf, WEAK_PSI, withoutQuality, withTowers, type Drink, type Scene, type Shut } from './alien'
-import { House, Hydrant, Operator, School, Tower, Ufo, Wheel } from './art'
+import { House, Hydrant, Kylie, Operator, School, Tower, Ufo, Wheel } from './art'
 import { frameSpots } from './camera'
+import { HeroPass } from './LevelGame'
 import { Banner, BIG, calm, Confetti, Corner, downingtown, Homes, model, PHONE, Pill, pipePressures, Sheet, SMALL_PRINT, solve, Stars, townBox, TownMap, weights } from './kit'
 import { MAP_AT, STAGE_NAMES, STAGE_SCENES } from './levels'
 import type { Line } from './lines'
 import { keepStars, nextScene, readStars, withStars } from './progress'
 import { loadVoice, say, slurp, sounds, stopSounds, wakeSound } from './sound'
-
 
 type Phase = 'demo' | 'call' | 'brief' | 'play' | 'trapped' | 'lost' | 'won'
 
@@ -585,19 +585,23 @@ export default function Mission({ only }: { only?: number }) {
         </button>
       )}
       {phase === 'trapped' && (
-        <Banner>
-          Trapped! <Stars n={got} />
-        </Banner>
+        <>
+          <HeroPass />
+          <Banner>
+            Trapped! <Stars n={got} />
+          </Banner>
+        </>
       )}
 
       {(phase === 'call' || phase === 'brief') && (
         <Sheet>
-          <div className={cn('h-36 w-36 sm:h-44 sm:w-44', phase === 'call' && 'am-ring')}>
-            <Operator />
+          <div className="flex items-end gap-2">
+            <div className={phase === 'call' ? 'am-ring h-36 w-36 sm:h-44 sm:w-44' : 'h-24 w-24 sm:h-32 sm:w-32'}><Operator /></div>
+            {phase === 'brief' && <div className="h-36 w-32 sm:h-44 sm:w-40"><Kylie /></div>}
           </div>
           {phase === 'call' ? (
             <>
-              <h1 className="m-0 text-3xl font-black sm:text-4xl">The water crew is calling!</h1>
+              <h1 className="m-0 text-3xl font-black sm:text-4xl">Kylie! The water crew is calling!</h1>
               <button type="button" autoFocus onClick={answer} aria-label="Answer the phone" className="am-pulse flex h-24 w-24 items-center justify-center rounded-full bg-green-500 text-white hover:bg-green-400">
                 <Phone className="am-shake h-11 w-11" fill="currentColor" />
               </button>
@@ -612,7 +616,7 @@ export default function Mission({ only }: { only?: number }) {
                 <span className="h-16 w-16"><Wheel shut /></span>
               </div>
               <button type="button" autoFocus onClick={() => playFrom(only ?? upTo % SCENES.length)} disabled={!start} className={BIG}>
-                GO!
+                GO, KYLIE!
               </button>
               {only == null && upTo > 0 && <Levels stars={stars} upTo={upTo} onPick={playFrom} />}
             </>
@@ -634,7 +638,8 @@ export default function Mission({ only }: { only?: number }) {
         <>
           <Confetti />
           <Sheet>
-            <h1 className="m-0 text-3xl font-black sm:text-5xl">You saved Downingtown!</h1>
+            <div className="h-28 w-24"><Kylie /></div>
+            <h1 className="m-0 text-3xl font-black sm:text-5xl">Kylie, you saved Downingtown!</h1>
             <div className="flex items-center gap-3 text-3xl font-black">
               ⭐ {total} / {SCENES.length * 3}
             </div>

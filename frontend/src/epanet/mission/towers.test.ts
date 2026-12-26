@@ -6,6 +6,7 @@ import { runEpanetModule } from '../engine/core'
 import { parseEpanet } from '../inp'
 import { EpanetOut } from '../out'
 import { withoutQuality } from './alien'
+import { Run } from './rules'
 import { groupsOf, hintFor, judge, play, spent, STAGES, startOf, towerless, towerStars, withBuild, type Build, type Move, type Stage } from './towers'
 
 const text = readFileSync(join(__dirname, '../examples/Downingtown.inp'), 'utf8')
@@ -20,7 +21,7 @@ const solve = async (t: string) => {
 const [easy, medium, hard] = STAGES
 const look = async (s: Stage, b: Build) => {
   const o = await solve(withBuild(base, s, b))
-  return judge(o.nodeIds, o.values('node', 'pressure', 0), groupsOf(text, s))
+  return judge(new Run(o), groupsOf(text, s))
 }
 
 beforeAll(async () => {
@@ -29,7 +30,7 @@ beforeAll(async () => {
 })
 
 describe('Water towers', () => {
-  it.each(STAGES)('$name: fine before the alien, dry after it, and following the hand wins without a burst', async (s) => {
+  it.each(STAGES)('$title fine before the alien, dry after it, and following the hand wins without a burst', async (s) => {
     expect((await look(s, s.before)).won).toBe(true)
     const hit = await look(s, s.start)
     expect(hit.won).toBe(false)

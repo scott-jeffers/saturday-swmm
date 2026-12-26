@@ -197,3 +197,98 @@ export function Geyser() {
     </svg>
   )
 }
+
+/** Kylie, the hero of every level: a hard hat, a cape and a wrench. `flying`: fist first. */
+export function Kylie({ flying }: { flying?: boolean }) {
+  return (
+    <svg viewBox="0 0 160 180" className="h-full w-full overflow-visible" role="img" aria-label="Kylie, the hero">
+      <g transform={flying ? 'rotate(38 80 90)' : undefined}>
+        <path className="am-cape" d="M56 84C30 104 18 138 22 172c14-8 24-4 34 2 12-8 34-8 48 0 10-6 20-10 34-2 4-34-8-68-34-88Z" fill="#db2777" stroke="#0f172a" strokeWidth="3" strokeLinejoin="round" />
+        <path d="M66 134h11v30H64zM83 134h11l2 30H83z" fill="#1d4ed8" stroke="#0f172a" strokeWidth="2.5" />
+        <path d="M58 162h20v11H54q0-8 4-11zM82 162h20q4 3 4 11H82z" fill="#fde047" stroke="#0f172a" strokeWidth="2.5" strokeLinejoin="round" />
+        <path d="M58 90q22-10 44 0l-4 48H62Z" fill="#38bdf8" stroke="#0f172a" strokeWidth="3" strokeLinejoin="round" />
+        <path d="M80 100c6 8 10 12 10 18a10 10 0 0 1-20 0c0-6 4-10 10-18Z" fill="#fff" />
+        <path d="M61 130h38v7H61z" fill="#fde047" />
+        {flying ? (
+          <path d="M98 94 112 60" stroke="#e8b48c" strokeWidth="11" strokeLinecap="round" />
+        ) : (
+          <path d="M99 95 118 78" stroke="#e8b48c" strokeWidth="11" strokeLinecap="round" />
+        )}
+        <g transform={flying ? 'translate(-6 -20)' : undefined}>
+          <path d="m116 82 16-26" stroke="#cbd5e1" strokeWidth="7" strokeLinecap="round" />
+          <path d="M126 54a10 10 0 1 1 14 8" fill="none" stroke="#cbd5e1" strokeWidth="6" strokeLinecap="round" />
+        </g>
+        <path d="M61 95 46 112l14 10" fill="none" stroke="#e8b48c" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M46 52c-10 14-12 34-6 46 8-2 14-6 16-12h48c2 6 8 10 16 12 6-12 4-32-6-46Z" fill="#7c3f1d" />
+        <path d="M58 84q22 14 44 0l-6 10q-16 8-32 0z" fill="#be185d" />
+        <ellipse cx="80" cy="60" rx="28" ry="29" fill="#f2c39c" />
+        <path d="M44 48a36 34 0 0 1 72 0Z" fill="#fde047" stroke="#0f172a" strokeWidth="2.5" />
+        <rect x="38" y="44" width="84" height="8" rx="4" fill="#eab308" stroke="#0f172a" strokeWidth="2" />
+        <path d="M80 26c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11Z" fill="#0ea5e9" />
+        <circle cx="70" cy="63" r="4" fill="#1e293b" />
+        <circle cx="90" cy="63" r="4" fill="#1e293b" />
+        <circle cx="71.4" cy="61.6" r="1.3" fill="#fff" />
+        <circle cx="91.4" cy="61.6" r="1.3" fill="#fff" />
+        <circle cx="62" cy="72" r="4.5" fill="#f9a8a8" opacity=".7" />
+        <circle cx="98" cy="72" r="4.5" fill="#f9a8a8" opacity=".7" />
+        <path d="M70 73q10 10 20 0" fill="#fff" stroke="#7f1d1d" strokeWidth="2.6" strokeLinejoin="round" />
+      </g>
+    </svg>
+  )
+}
+
+export function Fire({ size }: { size: number }) {
+  return (
+    <svg viewBox="0 0 60 72" width={60 * size} height={72 * size} className="am-flame" aria-hidden>
+      <path d="M30 2c4 16 24 24 24 46a24 22 0 0 1-48 0C6 34 14 32 16 20c6 4 8 8 8 14 6-8 8-20 6-32Z" fill="#f97316" stroke="#7c2d12" strokeWidth="2" />
+      <path d="M31 30c3 9 11 13 11 24a12 13 0 0 1-24 0c0-8 5-10 6-16 3 2 4 4 4 7 3-4 4-9 3-15Z" fill="#fde047" />
+    </svg>
+  )
+}
+
+export function Truck() {
+  return (
+    <svg viewBox="0 0 64 40" width="58" height="36" aria-hidden>
+      <path d="M2 10h38v20H2zM40 14h12l9 9v7H40z" fill="#dc2626" stroke="#fff" strokeWidth="2" strokeLinejoin="round" />
+      <path d="M44 17h7l6 6H44z" fill="#bae6fd" />
+      <path d="M4 7h34" stroke="#e2e8f0" strokeWidth="4" strokeDasharray="4 2" />
+      <circle cx="14" cy="31" r="6" fill="#0f172a" stroke="#fff" strokeWidth="2" />
+      <circle cx="49" cy="31" r="6" fill="#0f172a" stroke="#fff" strokeWidth="2" />
+    </svg>
+  )
+}
+
+/** A pressure dial: `f` 1 is full pressure, 0 the lowest. */
+export function Dial({ f }: { f: number }) {
+  const a = -120 + 240 * Math.max(0, Math.min(1, f))
+  return (
+    <svg viewBox="0 0 60 60" className="h-full w-full" aria-hidden>
+      <circle cx="30" cy="30" r="27" fill="#f8fafc" stroke="#0f172a" strokeWidth="3" />
+      <path d="M13 40A20 20 0 0 1 17 15" fill="none" stroke="#ef4444" strokeWidth="6" />
+      <path d="M17 15A20 20 0 0 1 43 15" fill="none" stroke="#fbbf24" strokeWidth="6" />
+      <path d="M43 15A20 20 0 0 1 47 40" fill="none" stroke="#38bdf8" strokeWidth="6" />
+      <path className="am-needle" d="M30 33 27.6 30 30 10l2.4 20Z" fill="#0f172a" stroke="#0f172a" strokeWidth="2" style={{ transform: `rotate(${a}deg)` }} />
+      <circle cx="30" cy="30" r="4" fill="#0f172a" />
+    </svg>
+  )
+}
+
+/** A glass of water, clear when fresh. */
+export function Glass({ stale }: { stale: boolean }) {
+  return (
+    <svg viewBox="0 0 40 48" className="h-full w-full" aria-hidden>
+      <path d="M7 16h26l-3 28H10z" fill={stale ? '#a16207' : '#38bdf8'} />
+      <path d="M4 4h32l-4 41H8z" fill="none" stroke="#fff" strokeWidth="3" strokeLinejoin="round" />
+      {stale ? <path d="M14 24h.1M24 30h.1M17 37h.1M27 21h.1" stroke="#422006" strokeWidth="4" strokeLinecap="round" /> : <path d="m26 20 2-4M15 30l3-8" stroke="#e0f2fe" strokeWidth="3" strokeLinecap="round" />}
+    </svg>
+  )
+}
+
+/** A slice of pipe seen end on, so its size shows. */
+export function PipeEnd({ size, bad }: { size: number; bad?: boolean }) {
+  return (
+    <svg viewBox="0 0 60 60" className="h-full w-full" aria-hidden>
+      <circle cx="30" cy="30" r={size * 28} fill={bad ? '#ef4444' : '#38bdf8'} stroke="#e2e8f0" strokeWidth={4 + size * 4} />
+    </svg>
+  )
+}

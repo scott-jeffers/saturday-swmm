@@ -1,7 +1,7 @@
 /** The best stars for each scene, kept in this browser so a player can pick up where they stopped. */
 const KEY = 'epanet-mission-stars'
-/** Level 2's stars. The alien game keeps the first key, so stars won before there were levels still count. */
-export const TOWER_STARS = 'epanet-mission-stars-towers'
+/** Where a level's stars are kept. The alien game keeps the first key, so stars won before there were levels still count. */
+export const starsKey = (level: string) => `${KEY}-${level}`
 
 export function readStars(scenes: number, key = KEY): number[] {
   try {
