@@ -552,7 +552,7 @@ export default function Mission({ only }: { only?: number }) {
               <span className={cn('block h-full w-full rounded-full', show && 'am-pulse', rusty && 'am-stuck')}>
                 <Wheel shut={shut} rusty={rusty} />
               </span>
-              {rusty && <span className="pointer-events-none absolute bottom-full right-1/3 z-10 mb-1 whitespace-nowrap rounded-full border-2 border-sky-300 bg-slate-950 px-2 py-0.5 text-xs font-black">STUCK OPEN 💧</span>}
+              {rusty && <span className="pointer-events-none absolute right-1/4 top-full z-10 mt-1 whitespace-nowrap rounded-full border-2 border-sky-300 bg-slate-950 px-2 py-0.5 text-xs font-black">STUCK OPEN 💧</span>}
               {show && <span className="am-hand pointer-events-none absolute -bottom-7 left-1/2 -ml-3 text-3xl">👆</span>}
             </button>
           )
