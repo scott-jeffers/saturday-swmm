@@ -31,8 +31,9 @@ describe('The level map', () => {
     expect(stageIn('?mission=alien')).toBeUndefined()
     expect(stageIn('?mission=towers&stage=9')).toBeUndefined()
   })
-  it('the crew calls Kylie, the hero, in every level', () => {
-    for (const { id } of LEVELS) if (id !== 'valves') expect(LINES[id]).toMatch(/^Kylie!/)
+  it('the crew calls in every level, and nobody says the hero’s name aloud', () => {
+    for (const { id } of LEVELS) if (id !== 'valves') expect(LINES[id], id).toBeTruthy()
+    for (const line of Object.values(LINES)) expect(line).not.toMatch(/Kylie/i)
   })
 })
 

@@ -188,7 +188,7 @@ export function Geyser() {
 /** Kylie, the hero of every level: a hard hat, a cape and a wrench. `flying`: fist first. */
 export function Kylie({ flying, face }: { flying?: boolean; /** Just her head. */ face?: boolean }) {
   return (
-    <svg viewBox={face ? '36 12 88 88' : '0 0 160 180'} className={face ? 'h-full w-full' : 'h-full w-full overflow-visible'} role="img" aria-label="Kylie, the hero">
+    <svg viewBox={face ? '36 12 88 88' : '0 0 160 180'} className={face ? 'h-full w-full' : 'h-full w-full overflow-visible'} role="img" aria-label="Our hero">
       <g transform={flying ? 'rotate(38 80 90)' : undefined}>
         <path className="am-cape" d="M56 84C30 104 18 138 22 172c14-8 24-4 34 2 12-8 34-8 48 0 10-6 20-10 34-2 4-34-8-68-34-88Z" fill="#db2777" stroke="#0f172a" strokeWidth="3" strokeLinejoin="round" />
         <path d="M66 134h11v30H64zM83 134h11l2 30H83z" fill="#1d4ed8" stroke="#0f172a" strokeWidth="2.5" />

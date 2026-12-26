@@ -237,7 +237,6 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
       setPhase('solved')
       setUfo('angry')
       sounds.trapped()
-      say('hero')
       later(3.6, () => {
         if (stageNo + 1 < rules.stages.length) void visit(stageNo + 1, false)
         else {
@@ -397,7 +396,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
         <>
           <HeroPass />
           <Banner up={screen.panel?.(stageNo)}>
-            Go, Kylie! <Stars n={got} />
+            You did it! <Stars n={got} />
           </Banner>
         </>
       )}
@@ -407,7 +406,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
           {phase === 'call' ? (
             <>
               <div className="am-ring h-36 w-36 sm:h-44 sm:w-44"><Operator /></div>
-              <h1 className="m-0 text-3xl font-black sm:text-4xl">Kylie! The water crew is calling!</h1>
+              <h1 className="m-0 text-3xl font-black sm:text-4xl">The water crew is calling!</h1>
               <button type="button" autoFocus onClick={() => (wakeSound(), loadVoice(), setPhase('brief'), say(rules.id as Line))} aria-label="Answer the phone" className="am-pulse flex h-24 w-24 items-center justify-center rounded-full bg-green-500 text-white hover:bg-green-400">
                 <Phone className="am-shake h-11 w-11" fill="currentColor" />
               </button>
@@ -421,7 +420,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
               <h1 className="m-0 text-3xl font-black sm:text-4xl">“{screen.ask}”</h1>
               <screen.Lesson />
               <button type="button" autoFocus onClick={() => setPhase('play')} className={BIG}>
-                GO, KYLIE!
+                LET’S GO!
               </button>
             </>
           )}
