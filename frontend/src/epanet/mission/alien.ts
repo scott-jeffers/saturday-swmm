@@ -13,7 +13,7 @@ import { tokens, type EpLink, type EpModel, type XY } from '../inp'
 import type { EpanetOut } from '../out'
 
 /**
- * A scene. They get harder: more valves, a thirstier UFO, emptier towers, then rust,
+ * A scene. They get harder: more valves, a thirstier UFO, emptier towers, then
  * two UFOs, one that moves, and a place that has to keep its water.
  */
 export type Scene = {
@@ -27,8 +27,6 @@ export type Scene = {
   extra: number
   /** How far from the hydrant its valves are drawn (ft), 130 when left out. */
   reach?: number
-  /** Valves rusted open: they won't turn, so the next ones out have to be shut. */
-  rusty?: string[]
   /** A junction that must keep good pressure for the catch to count. */
   keep?: string
   /** How full the towers are at 8 am, 0 to 1 (as the model has them when left out). */
@@ -43,11 +41,11 @@ export const SCENES: Scene[] = [
   { place: 'Kerr Park', ufos: [['HDNGTWN_62']], peak: 12, ramp: 8, extra: 0, quick: 5, hint: 3.5 },
   { place: 'Borough Hall', ufos: [['HDNGTWN_61']], peak: 13, ramp: 7, extra: 2, quick: 5, hint: 8 },
   { place: 'Washington Ave', ufos: [['HDNGTWN_89']], peak: 14, ramp: 6, extra: 3, quick: 5, hint: 10 },
-  { place: 'Boot Road', ufos: [['HDNGTWN_74']], peak: 14, ramp: 6, extra: 1, rusty: ['P825'], towers: 0.55, quick: 7, hint: 12 },
+  { place: 'Boot Road', ufos: [['HDNGTWN_74']], peak: 14, ramp: 6, extra: 3, towers: 0.55, quick: 5, hint: 12 },
   { place: 'Saint Joseph School', ufos: [['HDNGTWN_29'], ['HDNGTWN_23']], peak: 8, ramp: 5, extra: 3, keep: 'J193', towers: 0.5, quick: 4, hint: 12 },
   { place: 'Downing Ave', ufos: [['HDNGTWN_53', 'HDNGTWN_52']], peak: 15, ramp: 6, extra: 1, reach: 95, towers: 0.5, quick: 5, hint: 14 },
   { place: 'Beech Street', ufos: [['HDNGTWN_73'], ['HDNGTWN_75']], peak: 8, ramp: 5, extra: 2, towers: 0.5, quick: 5, hint: 16 },
-  { place: 'Green Street', ufos: [['HDNGTWN_89'], ['HDNGTWN_92']], peak: 9, ramp: 5, extra: 1, rusty: ['P135'], towers: 0.45, quick: 5, hint: 18 },
+  { place: 'Green Street', ufos: [['HDNGTWN_89'], ['HDNGTWN_92']], peak: 9, ramp: 5, extra: 3, towers: 0.45, quick: 5, hint: 18 },
 ]
 
 /** The attack starts at 8 am on day 2 of the model and lasts this many hours. */
@@ -170,7 +168,7 @@ function along(m: EpModel, pipe: string, from: string, feet: number): XY {
 }
 export const feetBetween = (a: XY, b: XY) => Math.hypot((b[0] - a[0]) * 365220 * Math.cos((a[1] * Math.PI) / 180), (b[1] - a[1]) * 364320)
 
-export type Valve = { pipe: string; at: XY; rusty: boolean }
+export type Valve = { pipe: string; at: XY }
 
 function touching(m: EpModel): (n: string) => EpLink[] {
   const t = new Map<string, EpLink[]>()
@@ -180,8 +178,7 @@ function touching(m: EpModel): (n: string) => EpLink[] {
 const other = (l: EpLink, n: string) => (l.from === n ? l.to : l.from)
 
 /**
- * The valves of a scene: one on every pipe that meets a UFO's hydrant, one on every pipe past
- * a rusty valve, and `extra` more on the next pipes out, far enough apart to tap.
+ * The valves of a scene: one on every pipe that meets a UFO's hydrant, and `extra` more on the next pipes out, far enough apart to tap.
  */
 export function valvesOf(m: EpModel, s: Scene): Valve[] {
   const links = touching(m)
@@ -191,16 +188,11 @@ export function valvesOf(m: EpModel, s: Scene): Valve[] {
     if (out.some((v) => v.pipe === l.id)) return false
     const at = along(m, l.id, from, Math.min(feet, (Number(l.attrs.Length) || 0) * share))
     if (roomy && [...hydrants.map((h) => m.coords.get(h)!), ...(s.keep ? [m.coords.get(s.keep)!] : []), ...out.map((v) => v.at)].some((p) => feetBetween(p, at) < 125)) return false
-    out.push({ pipe: l.id, at, rusty: Boolean(s.rusty?.includes(l.id)) })
+    out.push({ pipe: l.id, at })
     return true
   }
   const hydrants = s.ufos.flat()
   for (const h of hydrants) for (const l of pipesAt(h)) add(l, h, s.reach ?? 130, hydrants.includes(other(l, h)) ? 0.5 : 0.85)
-  for (const r of s.rusty ?? []) {
-    const l = m.links.get(r)!
-    const far = hydrants.includes(l.from) ? l.to : l.from
-    for (const n of pipesAt(far)) add(n, far, 120, 0.6)
-  }
   const shown = out.map((v) => m.links.get(v.pipe)!)
   let left = s.extra
   for (const l of shown)
@@ -215,7 +207,7 @@ export function valvesOf(m: EpModel, s: Scene): Valve[] {
  */
 export function trapFor(m: EpModel, valves: Valve[], hydrants: string[]): string[] | null {
   const links = touching(m)
-  const can = new Set(valves.filter((v) => !v.rusty).map((v) => v.pipe))
+  const can = new Set(valves.map((v) => v.pipe))
   const inside = new Set(hydrants)
   const todo = [...hydrants]
   const edge = new Set<string>()

@@ -7,7 +7,7 @@ import { parseEpanet } from '../inp'
 import { EpanetOut } from '../out'
 import { withoutQuality } from './alien'
 import { Run } from './rules'
-import { groupsOf, hintFor, judge, play, spent, STAGES, startOf, towerless, towerStars, withBuild, type Build, type Move, type Stage } from './towers'
+import { groupsOf, hintFor, judge, MOST_POWER, play, SITES, SPOT_IDS, spent, STAGES, startOf, towerless, towerStars, withBuild, type Build, type Move, type Stage } from './towers'
 
 const text = readFileSync(join(__dirname, '../examples/Downingtown.inp'), 'utf8')
 const m = parseEpanet(text)
@@ -51,42 +51,45 @@ describe('Water towers', () => {
   it('easy: every leg helps, and no height bursts a pipe', async () => {
     let was = -1
     for (let legs = 0; legs <= easy.tallest; legs++) {
-      const v = await look(easy, { towers: [{ site: 'park', legs }], shut: false })
+      const v = await look(easy, { site: 'park', legs })
       expect(v.homes[0]).toBeGreaterThanOrEqual(was)
       expect(v.burst).toEqual([])
       was = v.homes[0]
     }
   })
 
-  it('medium: only the high hill works, even with every piece', async () => {
-    for (const site of medium.hills!) {
-      const v = await look(medium, { towers: [{ site, legs: medium.pieces! }], shut: false })
-      expect(v.won, site).toBe(site === 'norwood')
-    }
-    // Pieces left behind on wrong hills run out.
-    let p = startOf(medium)
-    for (const mv of [...Array<Move>(3).fill({ do: 'up', tower: 0 }), { do: 'hill', site: 'norwood' }, { do: 'up', tower: 0 }, { do: 'up', tower: 0 }] as Move[]) p = play(medium, p, mv)!
-    expect(spent(medium, p)).toBe(true)
-    expect((await look(medium, p.build)).won).toBe(false)
-    expect(play(medium, p, { do: 'up', tower: 0 })).toBeNull()
+  it('stage 3 starts where stage 2 was won', () => {
+    expect(hard.start).toEqual(medium.best)
+    // The first tower stands on flat ground.
+    expect(SITES[easy.start.site].ground).toBeLessThan(250)
   })
 
-  it('hard: only two towers with the valve shut win; one very tall tower bursts pipes', async () => {
-    let wins = 0
-    let bursts = 0
-    for (const shut of [true, false])
-      for (let town = 0; town <= hard.pieces!; town++)
-        for (let hill = 0; town + hill <= hard.pieces!; hill++) {
-          const v = await look(hard, { towers: [{ site: 'norwood', legs: town }, { site: 'southwind', legs: hill }], shut })
-          if (v.won) {
-            wins++
-            expect(shut).toBe(true)
-            expect(town + hill).toBeGreaterThanOrEqual(hard.best.towers[0].legs + hard.best.towers[1].legs)
-          }
-          if (v.burst.length) bursts++
-        }
-    expect(wins).toBeGreaterThan(0)
-    expect(wins).toBeLessThan(8)
-    expect(bursts).toBeGreaterThan(3)
-  }, 30_000)
+  it('medium: only the high hill works, even with every piece', async () => {
+    for (const site of medium.hills!) expect((await look(medium, { site, legs: medium.pieces! })).won, site).toBe(site === 'norwood')
+    // Pieces left behind on wrong hills run out.
+    let p = startOf(medium)
+    for (const mv of [...Array<Move>(3).fill({ do: 'up' }), { do: 'hill', site: 'norwood' }, { do: 'up' }, { do: 'up' }] as Move[]) p = play(medium, p, mv)!
+    expect(spent(medium, p)).toBe(true)
+    expect((await look(medium, p.build)).won).toBe(false)
+    expect(play(medium, p, { do: 'up' })).toBeNull()
+  })
+
+  it('hard: no tower reaches the hill homes without bursting pipes, and only a pump at the hill does', async () => {
+    let burst = false
+    for (let legs = hard.start.legs; legs <= hard.tallest; legs++) {
+      const v = await look(hard, { site: 'norwood', legs })
+      expect(v.won).toBe(false)
+      if (v.burst.length) burst = true
+    }
+    expect(burst).toBe(true)
+    const wins: string[] = []
+    for (const at of SPOT_IDS)
+      for (let power = 1; power <= MOST_POWER; power++) {
+        const v = await look(hard, { ...hard.start, pump: { at, power } })
+        if (v.won) wins.push(`${at} ${power}`)
+        // Too weak leaves the hill dry; too strong bursts a pipe.
+        if (at === 'hill') expect(v.burst.length > 0).toBe(power === MOST_POWER)
+      }
+    expect(wins).toEqual(['hill 3', 'hill 4'])
+  })
 })

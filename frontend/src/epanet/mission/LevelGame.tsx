@@ -248,7 +248,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
   const act = async (key: string) => {
     if (phase !== 'play' || busy || !base) return
     const next = rules.tap(stageNo, state, key, hour)
-    if (!next) return sounds.stuck()
+    if (!next) return sounds.no()
     setState(next)
     setLed(point === key)
     setHint(false)
@@ -384,7 +384,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
       <Corner onLeave={() => navigate(MAP_AT)} leave="Back to the level map" />
       {caption && runs && <Banner key={caption}>{caption}</Banner>}
       {phase === 'scene' && runs && (
-        <button type="button" onClick={() => void handOver(stageNo, first === 0 && stageNo === 0)} className="absolute left-3 top-[72px] z-20 rounded-full bg-white/15 px-5 py-2.5 font-semibold backdrop-blur hover:bg-white/25 sm:bottom-10 sm:left-auto sm:right-4 sm:top-auto">
+        <button type="button" onClick={() => void handOver(stageNo, first === 0 && stageNo === 0)} className="absolute left-3 top-[116px] z-20 rounded-full bg-white/15 px-5 py-2.5 font-semibold backdrop-blur hover:bg-white/25 sm:bottom-10 sm:left-auto sm:right-4 sm:top-auto">
           Skip ⏭
         </button>
       )}
@@ -439,7 +439,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
           <Sheet>
             <div className="h-36 w-32"><Kylie /></div>
             <h1 className="m-0 text-3xl font-black sm:text-4xl">{screen.lesson}</h1>
-            <screen.Lesson />
+            {screen.Learned ? <screen.Learned /> : <screen.Lesson />}
             <div className="text-3xl font-black">⭐ {total} / {rules.stages.length * 3}</div>
             <div className="flex flex-wrap justify-center gap-3">
               <button type="button" autoFocus onClick={() => navigate(next ? stageAt(next.id, 0) : MAP_AT)} className={BIG}>

@@ -1,8 +1,11 @@
 /**
- * Level 2, water towers: the model work, with no screen code. The town is fed only by the
- * game's own towers, at 8 am on the Downingtown example's second day. A tower is a fixed
+ * Level 2, the water tower: the model work, with no screen code. The town is fed only by the
+ * game's own tower, at 8 am on the Downingtown example's second day. A tower is a fixed
  * water level: the ground it stands on plus its legs. Every colour on the screen is a real
  * EPANET run, and a taller tower gives more pressure (about 1 psi for each 2.3 ft).
+ *
+ * The three stages are one story: a tower on flat ground, the tower on a hill, and then
+ * homes too high for that tower, which need a pump.
  *
  * To change a stage, edit STAGES: towers.test.ts plays every way through each one.
  */
@@ -18,20 +21,28 @@ export const SITES = {
   park: { id: 'park', name: 'Kerr Park', node: 'HDNGTWN_62', ground: 239 },
   uwchlan: { id: 'uwchlan', name: 'Uwchlan Ave', node: 'J27', ground: 319 },
   norwood: { id: 'norwood', name: 'Norwood Road', node: 'J15', ground: 385 },
-  southwind: { id: 'southwind', name: 'Southwind Hill', node: 'J429', ground: 500 },
 } satisfies Record<string, Site>
 export type SiteId = keyof typeof SITES
 
-/** One piece of a tower's legs (ft). */
+/** Places a pump can go: on the pipe up to Southwind Hill, where the real one is, or on the tower's own pipe, where it pushes the whole town. */
+export const SPOTS = {
+  hill: { name: 'the foot of Southwind Hill', node: 'SOUTHWIND_S', design: 1.2 },
+  tower: { name: 'the tower', node: 'J15', design: 12 },
+} as const
+export type SpotId = keyof typeof SPOTS
+export const SPOT_IDS = Object.keys(SPOTS) as SpotId[]
+
+/** One piece of a tower's legs, and one step of the pump's power: how much higher it lifts the water (ft). */
 export const LEG_FT = 20
+export const LIFT_FT = 40
+export const MOST_POWER = 5
 /** Too much push: a pipe bursts above this (psi). Real mains take more; this is the game's line. */
 export const BURST_PSI = 120
-/** The pipe up to Southwind Hill. In the game it has a valve where the real booster pump is. */
-export const HILL_PIPE = 'HILL_PIPE'
-export const HILL_VALVE_AT = 'SOUTHWIND_S'
+/** The game's pump, or a plain pipe in its place, at the foot of Southwind Hill. */
+export const HILL_LINK = 'HILL_LINK'
 
-/** The game so far: where each tower stands, its legs, and the valve on the hill's pipe. */
-export type Build = { towers: { site: SiteId; legs: number }[]; shut: boolean }
+/** The game so far: where the tower stands, its legs, and the pump. */
+export type Build = { site: SiteId; legs: number; pump?: { at: SpotId; power: number } }
 export type Stage = {
   title: string
   /** Before the alien, and after. */
@@ -42,21 +53,21 @@ export type Stage = {
   pieces?: number
   /** Hills the tower can move to. Its legs stay behind, so a wrong hill costs pieces. */
   hills?: SiteId[]
-  /** The hill has its own tower, and a valve on the pipe between. */
-  hill?: boolean
-  /** A way to win with the fewest pieces: what the hand points to. */
+  /** The homes on Southwind Hill count on their own, and the player has a pump for them. */
+  pump?: boolean
+  /** A way to win with the fewest taps: what the hand points to. */
   best: Build
   /** Seconds before the hand points. */
   hint: number
 }
 
-const one = (site: SiteId, legs: number): Build => ({ towers: [{ site, legs }], shut: false })
-const two = (town: number, hill: number, shut: boolean): Build => ({ towers: [{ site: 'norwood', legs: town }, { site: 'southwind', legs: hill }], shut })
+const at = (site: SiteId, legs: number, power?: number): Build => ({ site, legs, ...(power ? { pump: { at: 'hill', power } } : {}) })
 
 export const STAGES: Stage[] = [
-  { title: 'Make it tall!', before: one('park', 10), start: one('park', 3), tallest: 11, best: one('park', 10), hint: 3 },
-  { title: 'Find the best hill!', before: one('norwood', 4), start: one('park', 0), tallest: 5, pieces: 5, hills: ['park', 'uwchlan', 'norwood'], best: one('norwood', 3), hint: 12 },
-  { title: 'Two towers!', before: two(3, 5, true), start: two(0, 0, false), tallest: 9, pieces: 9, hill: true, best: two(3, 5, true), hint: 14 },
+  { title: 'Make it tall!', before: at('park', 10), start: at('park', 3), tallest: 11, best: at('park', 10), hint: 3 },
+  { title: 'Find the best hill!', before: at('norwood', 4), start: at('park', 0), tallest: 5, pieces: 5, hills: ['park', 'uwchlan', 'norwood'], best: at('norwood', 3), hint: 12 },
+  // The tower stands where stage 2 left it.
+  { title: 'Pump it up!', before: at('norwood', 3, 3), start: at('norwood', 3), tallest: 8, pump: true, best: at('norwood', 3, 3), hint: 12 },
 ]
 
 /** Junctions pumped up to Southwind Hill in the real system. */
@@ -64,30 +75,37 @@ export function hillNodes(text: string): Set<string> {
   return new Set([...text.matchAll(/^(\S+)\s.*;SOUTHWIND booster zone/gm)].map((x) => x[1]))
 }
 
-/** The town at 8 am with its own tanks and plant shut off, ready for the game's towers. */
+/** The town at 8 am with its own tanks and plant shut off, ready for the game's tower. */
 export const towerless = (text: string, model: EpModel, day: EpanetOut) =>
   closed(heldAt(text, model, day), ...PUMPS, 'NORWOOD_TANK_RISER', 'BOOT_RD_TANK_RISER')
 
-/** The town fed by the towers as built. */
+/** The town fed by the tower as built. */
 export function withBuild(base: string, stage: Stage, b: Build): string {
   let lines = base.split('\n')
-  if (stage.hill) {
-    // A plain pipe with a valve in place of the hill's booster pumps.
-    lines = lines.filter((l) => !/^\s*(Pump\s+)?SOUTHWIND_(PUMP|FIRE)\s/i.test(l))
-    appendLine(lines, 'PIPES', `${HILL_PIPE} J258 J294 240 8 120 0 ${b.shut ? 'Closed' : 'Open'}`)
+  const pump = (id: string, from: string, to: string) => {
+    appendLine(lines, 'PUMPS', `${id} ${from} ${to} HEAD GAME_CURVE`)
+    appendLine(lines, 'CURVES', `GAME_CURVE ${SPOTS[b.pump!.at].design} ${b.pump!.power * LIFT_FT}`)
   }
-  b.towers.forEach((t, i) => {
-    const s = SITES[t.site]
-    appendLine(lines, 'RESERVOIRS', `TOWER${i} ${s.ground + t.legs * LEG_FT}`)
-    appendLine(lines, 'PIPES', `TOWER${i}_PIPE TOWER${i} ${s.node} 100 24 130 0 Open`)
-  })
+  if (stage.pump) {
+    // The player's pump, or nothing but pipe, in place of the hill's own booster pumps.
+    lines = lines.filter((l) => !/^\s*(Pump\s+)?SOUTHWIND_(PUMP|FIRE)\s/i.test(l))
+    if (b.pump?.at === 'hill') pump(HILL_LINK, 'SOUTHWIND_S', 'SOUTHWIND_D')
+    else appendLine(lines, 'PIPES', `${HILL_LINK} SOUTHWIND_S SOUTHWIND_D 40 8 120 0 Open`)
+  }
+  const { ground, node } = SITES[b.site]
+  appendLine(lines, 'RESERVOIRS', `TOWER ${ground + b.legs * LEG_FT}`)
+  if (b.pump?.at === 'tower') {
+    appendLine(lines, 'JUNCTIONS', `TOWER_FOOT ${ground} 0`)
+    pump('TOWER_PUMP', 'TOWER_FOOT', node)
+  }
+  appendLine(lines, 'PIPES', `TOWER_PIPE TOWER ${b.pump?.at === 'tower' ? 'TOWER_FOOT' : node} 100 24 130 0 Open`)
   return lines.join('\n')
 }
 
 /** Homes' weights in the town and on the hill. */
 export function groupsOf(text: string, stage: Stage): Map<string, number>[] {
   const all = homeWeights(text)
-  if (!stage.hill) return [all]
+  if (!stage.pump) return [all]
   const hill = hillNodes(text)
   return [new Map([...all].filter(([id]) => !hill.has(id))), new Map([...all].filter(([id]) => hill.has(id)))]
 }
@@ -108,55 +126,62 @@ export function judge(r: Run, groups: Map<string, number>[]): Verdict {
   return { homes, burst, won: !burst.length && homes.every((x) => x >= ENOUGH) }
 }
 
-/** Something the player can tap: a leg more or less on a tower, a hill to move to, or the valve. */
-export type Move = { do: 'up' | 'down'; tower: number } | { do: 'hill'; site: SiteId } | { do: 'valve' }
+/** Something the player can tap: a leg more or less on the tower, a hill to move it to, a place for the pump, or its power. */
+export type Move = { do: 'up' | 'down' | 'more' | 'less' } | { do: 'hill'; site: SiteId } | { do: 'pump'; at: SpotId }
 
 export type Play = { build: Build; /** Pieces left. */ left: number; taps: number; /** Hills the tower left. */ moved: number }
 export const startOf = (s: Stage): Play => ({ build: s.start, left: s.pieces ?? Infinity, taps: 0, moved: 0 })
 
 /** The game after a tap, or null when it can't be done. */
 export function play(s: Stage, p: Play, m: Move): Play | null {
-  const { towers, shut } = p.build
-  const next = (build: Build, left = p.left, moved = p.moved): Play => ({ build, left, moved, taps: p.taps + 1 })
-  if (m.do === 'valve') return s.hill ? next({ towers, shut: !shut }) : null
-  if (m.do === 'hill') return s.hills?.includes(m.site) && towers[0].site !== m.site ? next({ towers: [{ site: m.site, legs: 0 }], shut }, p.left, p.moved + 1) : null
-  const t = towers[m.tower]
-  if (!t || (m.do === 'up' ? t.legs >= s.tallest || p.left < 1 : t.legs < 1 || Boolean(s.hills))) return null
-  const by = m.do === 'up' ? 1 : -1
-  return next({ towers: towers.map((x, i) => (i === m.tower ? { ...x, legs: x.legs + by } : x)), shut }, p.left - by)
+  const { build: b, left, moved } = p
+  const next = (build: Build, more: Partial<Play> = {}): Play => ({ build, left, moved, taps: p.taps + 1, ...more })
+  switch (m.do) {
+    case 'hill':
+      return s.hills?.includes(m.site) && b.site !== m.site ? next({ site: m.site, legs: 0 }, { moved: moved + 1 }) : null
+    case 'up':
+      return b.legs < s.tallest && left > 0 ? next({ ...b, legs: b.legs + 1 }, { left: left - 1 }) : null
+    case 'down':
+      // With a pump to find, the tower never goes lower than stage 2 left it: the town needs that.
+      return !s.hills && b.legs > (s.pump ? s.start.legs : 0) ? next({ ...b, legs: b.legs - 1 }, { left: left + 1 }) : null
+    case 'pump':
+      return s.pump && b.pump?.at !== m.at ? next({ ...b, pump: { at: m.at, power: 1 } }) : null
+    default: {
+      const power = (b.pump?.power ?? 0) + (m.do === 'more' ? 1 : -1)
+      return b.pump && power >= 1 && power <= MOST_POWER ? next({ ...b, pump: { ...b.pump, power } }) : null
+    }
+  }
 }
 
 /** Out of pieces with no way to get one back. */
 export const spent = (s: Stage, p: Play) => Boolean(s.hills) && p.left < 1
 
 /** What the hand points to: the next tap towards `best`. */
-export function hintFor(s: Stage, p: Play): Move | null {
-  const { towers, shut } = p.build
-  for (const [i, goal] of s.best.towers.entries()) {
-    if (towers[i].site !== goal.site) return { do: 'hill', site: goal.site }
-    if (i > 0 && shut !== s.best.shut) return { do: 'valve' }
-    if (towers[i].legs < goal.legs) return { do: 'up', tower: i }
-    if (towers[i].legs > goal.legs) return { do: 'down', tower: i }
-  }
-  return shut !== s.best.shut ? { do: 'valve' } : null
+export function hintFor(s: Stage, { build: b }: Play): Move | null {
+  const { site, legs, pump } = s.best
+  if (b.site !== site) return { do: 'hill', site }
+  if (b.legs !== legs) return { do: b.legs < legs ? 'up' : 'down' }
+  if (!pump) return null
+  if (b.pump?.at !== pump.at) return { do: 'pump', at: pump.at }
+  return b.pump.power === pump.power ? null : { do: b.pump.power < pump.power ? 'more' : 'less' }
 }
 
 /** 3 stars for going almost straight there, 2 for a detour, 1 for getting there. */
 export function towerStars(s: Stage, p: Play): number {
-  if (s.pieces == null) return 3
   if (s.hills) return Math.max(1, 4 - p.moved)
+  if (!s.pump) return 3
   let q = startOf(s)
   for (let m = hintFor(s, q); m; m = hintFor(s, q)) q = play(s, q, m)!
-  return p.taps <= q.taps + 2 ? 3 : p.taps <= q.taps + 8 ? 2 : 1
+  return p.taps <= q.taps + 1 ? 3 : p.taps <= q.taps + 4 ? 2 : 1
 }
 
 export const siteAt = (m: EpModel, id: SiteId): XY => m.coords.get(SITES[id].node)!
 
 const moveOf = (key: string): Move => {
   const [what, x] = key.split(':')
-  return what === 'valve' ? { do: 'valve' } : what === 'hill' ? { do: 'hill', site: x as SiteId } : { do: what as 'up' | 'down', tower: Number(x) }
+  return what === 'hill' ? { do: 'hill', site: x as SiteId } : what === 'pump' ? { do: 'pump', at: x as SpotId } : { do: what as 'up' | 'down' | 'more' | 'less' }
 }
-export const keyOf = (m: Move) => (m.do === 'valve' ? 'valve' : m.do === 'hill' ? `hill:${m.site}` : `${m.do}:${m.tower}`)
+export const keyOf = (m: Move) => (m.do === 'hill' ? `hill:${m.site}` : m.do === 'pump' ? `pump:${m.at}` : m.do)
 
 let groups: Map<string, number>[][] = []
 const HOMES: Omit<Meter, 'share'>[] = [{ icon: '🏠', label: 'Town homes', what: 'town homes' }, { icon: '⛰️', label: 'Hill homes', what: 'hill homes' }]
@@ -184,16 +209,14 @@ export const towers: Rules<Play> = {
     const m = hintFor(STAGES[n], s)
     return m && keyOf(m)
   },
-  tell(n, s, [r]) {
-    const { towers: [town, hill], shut } = s.build
+  tell(n, s) {
+    const { site, legs, pump } = s.build
     if (n === 0) return 'towers1'
-    if (n === 1) return town.site === STAGES[1].best.towers[0].site ? 'towers2best' : s.taps ? 'towers2more' : 'towers2'
-    if (!s.taps) return 'towers3'
-    const [inTown, onHill] = verdictOf(n, r).homes
-    if (inTown < ENOUGH) return s.left > 0 ? 'towers3town' : hill.legs ? 'towers3takeHill' : 'towers3town'
-    if (!shut) return 'towers3shut'
-    return onHill < ENOUGH && s.left < 1 ? 'towers3takeTown' : 'towers3hill'
+    if (n === 1) return site === STAGES[1].best.site ? 'towers2best' : s.taps ? 'towers2more' : 'towers2'
+    if (pump) return pump.at === 'hill' ? 'towers3more' : 'towers3move'
+    return legs > STAGES[2].start.legs ? 'towers3tall' : 'towers3'
   },
   stars: (n, s) => towerStars(STAGES[n], s),
-  zaps: (n) => STAGES[n].start.towers.map((t) => SITES[t.site].node),
+  // In the last stage only the pump goes.
+  zaps: (n) => [STAGES[n].pump ? SPOTS.hill.node : SITES[STAGES[n].start.site].node],
 }

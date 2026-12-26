@@ -68,7 +68,7 @@ function note(freq: number, at: number, len: number, type: OscillatorType = 'tri
 
 export const sounds = {
   valve: () => [0, 0.09, 0.18].forEach((t, i) => note(220 - i * 30, t, 0.09, 'square', 0.07)),
-  stuck: () => [0, 0.12].forEach((t) => note(95, t, 0.12, 'sawtooth', 0.12)),
+  no: () => [0, 0.12].forEach((t) => note(95, t, 0.12, 'sawtooth', 0.12)),
   arrive: () => note(900, 0, 1.2, 'sine', 0.12, 180),
   trapped: () => [523, 659, 784, 1047].forEach((f, i) => note(f, i * 0.11, 0.3)),
   /** A leg: higher towers ring higher. */
