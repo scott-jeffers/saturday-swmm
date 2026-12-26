@@ -57,8 +57,8 @@ export function Hydrant() {
 }
 
 /** A valve wheel. Shut, it turns red with a bar across. */
-export function Wheel({ shut }: { shut: boolean }) {
-  const c = shut ? '#ef4444' : '#38bdf8'
+export function Wheel({ shut, rusty }: { shut: boolean; rusty?: boolean }) {
+  const c = rusty ? '#b45309' : shut ? '#ef4444' : '#38bdf8'
   return (
     <svg viewBox="0 0 60 60" className="h-full w-full" aria-hidden>
       <circle cx="30" cy="30" r="28" fill="#0f172a" stroke="#fff" strokeWidth="2.5" />
@@ -67,6 +67,7 @@ export function Wheel({ shut }: { shut: boolean }) {
         <path d="M30 12v36M12 30h36" stroke={c} strokeWidth="5" />
         <circle cx="30" cy="30" r="6" fill="#fff" />
       </g>
+      {rusty && <path d="M12 12l36 36M48 12L12 48" stroke="#fff" strokeWidth="5" strokeLinecap="round" />}
       {shut && <rect x="4" y="25" width="52" height="10" rx="3" fill="#fff" stroke="#991b1b" strokeWidth="3" />}
     </svg>
   )
@@ -121,6 +122,22 @@ export function Operator() {
       <ellipse cx="80" cy="97" rx="8" ry="6" fill="#7f1d1d" className="am-talk" />
       <path d="M112 78c8 0 8 20-14 24" stroke="#1e293b" strokeWidth="4" fill="none" />
       <rect x="107" y="68" width="12" height="20" rx="5" fill="#1e293b" />
+    </svg>
+  )
+}
+
+/** The place that must keep its water. */
+export function School({ dry }: { dry: boolean }) {
+  return (
+    <svg viewBox="0 0 72 64" width="72" height="64" aria-hidden>
+      <path d="M36 4v14" stroke="#fff" strokeWidth="2.5" />
+      <path d="M37 4h13l-4 4 4 4H37z" fill="#fde047" />
+      <path d="M22 32l14-14 14 14z" fill="#b91c1c" stroke="#fff" strokeWidth="2" />
+      <path d="M3 34h66v27H3z" fill={dry ? '#fecaca' : '#fed7aa'} stroke="#fff" strokeWidth="2" />
+      <path d="M9 40h9v8H9zM54 40h9v8h-9zM22 40h7v8h-7zM43 40h7v8h-7z" fill={dry ? '#64748b' : '#38bdf8'} />
+      <path d="M31 46h10v15H31z" fill="#7c2d12" />
+      <circle cx="36" cy="27" r="3.5" fill="#fff" />
+      {dry && <path d="M56 6c5 7 7 9 7 13a7 7 0 01-14 0c0-4 2-6 7-13zM47 7l19 17" fill="#38bdf8" stroke="#ef4444" strokeWidth="3" />}
     </svg>
   )
 }

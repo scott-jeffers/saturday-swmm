@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import { parseEpanet } from '../frontend/src/epanet/inp'
 import { setOption } from '../frontend/src/epanet/edit'
 import { patchOf } from '../frontend/src/epanet/scenarioTree'
-import { GOOD_PSI, HOURS, START_HOUR, STOPS, thirst } from '../frontend/src/epanet/mission/alien'
+import { GOOD_PSI, HOURS, SCENES, START_HOUR, thirst } from '../frontend/src/epanet/mission/alien'
 import type { ShareExtras } from '../frontend/src/epanet/share'
 
 const dir = join(process.cwd(), 'src/epanet/examples')
@@ -151,7 +151,7 @@ renew = filterSection(renew, 'REACTIONS', (x) => !/^\s*Wall\s/i.test(x) || !oldS
 renew = mapSection(renew, 'TAGS', (x) => (oldSet.has(x.trim().split(/\s+/)[1]) ? x.replace(/\bCI-\d+\b/, 'DI-2030') : x))
 
 // 7. The alien from the "Save Downingtown" game (epanet/mission/alien.ts), over the whole model day: it lands at Kerr Park at 8 am on day 2 and leaves at 10 pm.
-const ufo = STOPS[0]
+const ufo = { ...SCENES[0], hydrant: SCENES[0].ufos[0][0] }
 let alien = ok(setOption(base, 'OPTIONS', 'Demand Model', 'PDA'))
 alien = ok(setOption(alien, 'OPTIONS', 'Required Pressure', String(GOOD_PSI)))
 const pull = Array.from({ length: 72 }, (_, h) => (h >= START_HOUR && h < START_HOUR + HOURS ? thirst(ufo, h - START_HOUR).toFixed(3) : '0'))

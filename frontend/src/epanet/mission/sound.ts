@@ -1,4 +1,12 @@
-/** The mission's sounds, made on the spot (no audio files), and a voice that reads the few lines aloud. */
+/** The mission's sounds, made on the spot, and the voice: a recording of each line in ./voice, or the device's own voice where there is none. */
+import { LINES, type Line } from './lines'
+
+const RECORDED = import.meta.glob<string>('./voice/*.mp3', { eager: true, query: '?url', import: 'default' })
+const clips = new Map<Line, Promise<AudioBuffer>>()
+let voice: AudioBufferSourceNode | null = null
+/** Counts the lines asked for, so one that loads late doesn't talk over the next. */
+let turn = 0
+
 let ctx: AudioContext | null = null
 let slurpGain: GainNode | null = null
 let muted = false
@@ -20,7 +28,7 @@ export function setMuted(m: boolean) {
   }
   if (m) {
     slurp(0)
-    window.speechSynthesis?.cancel()
+    hush()
   }
 }
 
@@ -52,6 +60,7 @@ function note(freq: number, at: number, len: number, type: OscillatorType = 'tri
 
 export const sounds = {
   valve: () => [0, 0.09, 0.18].forEach((t, i) => note(220 - i * 30, t, 0.09, 'square', 0.07)),
+  stuck: () => [0, 0.12].forEach((t) => note(95, t, 0.12, 'sawtooth', 0.12)),
   arrive: () => note(900, 0, 1.2, 'sine', 0.12, 180),
   trapped: () => [523, 659, 784, 1047].forEach((f, i) => note(f, i * 0.11, 0.3)),
   lost: () => [392, 330, 262].forEach((f, i) => note(f, i * 0.25, 0.4, 'triangle', 0.15)),
@@ -87,19 +96,65 @@ export function slurp(level: number) {
   slurpGain.gain.setTargetAtTime(muted ? 0 : level * 0.35, ctx.currentTime, 0.15)
 }
 
-export function say(text: string) {
+function hush() {
+  turn++
+  voice?.stop()
+  voice = null
+  window.speechSynthesis?.cancel()
+}
+
+function speak(text: string) {
   const s = window.speechSynthesis
-  if (!s || muted) return
-  s.cancel()
+  if (!s) return
   const u = new SpeechSynthesisUtterance(text)
   u.lang = 'en-US'
   u.rate = 1.05
   s.speak(u)
 }
 
+/** A line's recording, read once. */
+function clip(line: Line, on: AudioContext): Promise<AudioBuffer> {
+  const url = RECORDED[`./voice/${line}.mp3`]
+  if (!url) return Promise.reject(new Error(`no recording of ${line}`))
+  let c = clips.get(line)
+  if (!c) {
+    c = fetch(url)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      .then((data) => on.decodeAudioData(data))
+    clips.set(line, c)
+    // A failed download is tried again the next time.
+    c.catch(() => clips.delete(line))
+  }
+  return c
+}
+
+/** Read the recordings ahead of time, so each plays the moment it's needed. */
+export function loadVoice() {
+  if (ctx) for (const line of Object.keys(LINES) as Line[]) clip(line, ctx).catch(() => {})
+}
+
+/** Say a line. It plays through the same audio as the effects, which one tap unlocks for good (an <audio> element needs a tap each time on an iPhone). */
+export function say(line: Line) {
+  hush()
+  if (muted) return
+  const on = ctx
+  if (!on) return speak(LINES[line])
+  const mine = turn
+  clip(line, on).then(
+    (buffer) => {
+      if (mine !== turn || on !== ctx) return
+      voice = on.createBufferSource()
+      voice.buffer = buffer
+      voice.connect(on.destination)
+      voice.start()
+    },
+    () => mine === turn && speak(LINES[line]),
+  )
+}
+
 export function stopSounds() {
   slurp(0)
-  window.speechSynthesis?.cancel()
+  hush()
   void ctx?.close().catch(() => {})
   ctx = null
   slurpGain = null

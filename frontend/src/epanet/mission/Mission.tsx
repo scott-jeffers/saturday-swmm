@@ -2,9 +2,10 @@
  * "Save Downingtown": a game for all ages on the Downingtown example. A UFO
  * drinks from a fire hydrant until the water towers run dry (the demo), the
  * water operator calls, and the player shuts the valves round the hydrant.
+ * Eight scenes, each harder than the last (see SCENES in alien.ts).
  *
- * Opens from #/epanet?mission=alien. It keeps nothing and never touches the
- * model saved in the viewer. Each valve turned is a new EPANET run from that
+ * Opens from #/epanet?mission=alien. It keeps only the stars won, and never
+ * touches the model saved in the viewer. Each valve turned is a new EPANET run from that
  * moment on; the colours, faces, towers and counts are read from it.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -18,9 +19,12 @@ import { runEpanet } from '../engine/run'
 import downingtown from '../examples/Downingtown.inp?raw'
 import { parseEpanet } from '../inp'
 import { EpanetOut } from '../out'
-import { attack, BATHTUB_FT3, GOOD_PSI, homesOk, homeWeights, HOURS, houseNodes, morning, PER_HOUR, START_HOUR, starsFor, STOPS, valvesNear, WEAK_PSI, withoutQuality, type Shut, type Stop } from './alien'
-import { House, Hydrant, Operator, Tower, Ufo, Wheel, type Mood } from './art'
-import { isMuted, say, setMuted, slurp, sounds, stopSounds, wakeSound } from './sound'
+import { attack, BATHTUB_FT3, firstDrinks, GOOD_PSI, homesOk, homeWeights, HOURS, houseNodes, morning, PER_HOUR, SCENES, START_HOUR, starsFor, trapFor, valvesOf, WEAK_PSI, withoutQuality, withTowers, type Drink, type Scene, type Shut } from './alien'
+import { House, Hydrant, Operator, School, Tower, Ufo, Wheel } from './art'
+import { frameSpots } from './camera'
+import type { Line } from './lines'
+import { keepStars, nextScene, readStars, withStars } from './progress'
+import { isMuted, loadVoice, say, setMuted, slurp, sounds, stopSounds, wakeSound } from './sound'
 import './mission.css'
 
 type Phase = 'demo' | 'call' | 'brief' | 'play' | 'trapped' | 'lost' | 'won'
@@ -58,17 +62,21 @@ async function solve(text: string): Promise<EpanetOut> {
   return new EpanetOut(r.run.outBuf!)
 }
 
-/** What the screen needs from a run, read once. */
-type Attack = { out: EpanetOut; homes: number[]; towers: number[][]; flow: number[] }
-function read(out: EpanetOut, stop: Stop): Attack {
-  const at = out.nodeIds.indexOf(stop.hydrant)
+/** What the screen needs from a run, read once. `flow`: what each hydrant loses to a UFO. */
+type Attack = { out: EpanetOut; homes: number[]; towers: number[][]; flow: Map<string, number[]> }
+function read(out: EpanetOut, drinks: Drink[]): Attack {
   return {
     out,
     homes: Array.from({ length: out.periods }, (_, p) => homesOk(out.nodeIds, out.values('node', 'pressure', p), weights)),
     towers: TANKS.map((t) => out.series('node', 'head', out.nodeIds.indexOf(t.id)).map((h) => (h - t.floor) / t.depth)),
-    flow: out.series('node', 'demand', at).map((q) => (q > 0.05 ? q : 0)),
+    flow: new Map(drinks.map((d) => [d.hydrant, out.series('node', 'demand', out.nodeIds.indexOf(d.hydrant)).map((q) => (q > 0.05 ? q : 0))])),
   }
 }
+/** The most UFOs in any scene. */
+const UFOS = Math.max(...SCENES.map((s) => s.ufos.length))
+/** How far above its hydrant a UFO hangs (px), lower when the scene has more than one hydrant to fit in. */
+const hover = (s: Scene, height: number) => (s.ufos.flat().length > 1 ? Math.min(150, height * 0.2) : Math.min(250, height * 0.33))
+const GOT: Line[] = ['got1', 'got2', 'got3']
 const lerp = (xs: number[], at: number) => {
   const i = Math.min(xs.length - 1, Math.floor(at))
   const j = Math.min(xs.length - 1, i + 1)
@@ -78,22 +86,30 @@ const lerp = (xs: number[], at: number) => {
 export default function Mission() {
   const navigate = useNavigate()
   const [phase, setPhase] = useState<Phase>('demo')
-  const [stopAt, setStopAt] = useState(0)
+  const [sceneAt, setSceneAt] = useState(0)
   const [start, setStart] = useState<string | null>(null)
   const [data, setData] = useState<Attack | null>(null)
   const [hour, setHour] = useState(0)
   const [demoAt, setDemoAt] = useState(0)
   const [shuts, setShuts] = useState<Shut[]>([])
   const [busy, setBusy] = useState(false)
-  const [stars, setStars] = useState<number[]>([])
+  /** Rusty valves the player has found. */
+  const [stuck, setStuck] = useState<string[]>([])
+  /** Where each UFO is now. */
+  const [at, setAt] = useState<string[]>(() => SCENES[0].ufos.map((u) => u[0]))
+  const [alert, setAlert] = useState<string | null>(null)
+  const [stars, setStars] = useState<number[]>(() => readStars(SCENES.length))
+  const [got, setGot] = useState(1)
   const [baths, setBaths] = useState(0)
   const [hint, setHint] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [quiet, setQuiet] = useState(isMuted)
   const [map, setMap] = useState<MapLibreMap | null>(null)
 
-  const stop = STOPS[stopAt]
-  const valves = useMemo(() => valvesNear(model, stop.hydrant, stop.extra), [stop])
+  const scene = SCENES[sceneAt]
+  const valves = useMemo(() => valvesOf(model, scene), [scene])
+  /** The valves that would trap the UFOs where they are. */
+  const trap = useMemo(() => trapFor(model, valves, at) ?? [], [valves, at])
   const houses = useMemo(() => houseNodes(model, weights, PHONE ? 26 : 55), [])
   const isShut = (pipe: string) => {
     const last = shuts.filter((s) => s.pipe === pipe).at(-1)
@@ -101,8 +117,9 @@ export default function Mission() {
   }
 
   // The clock and the numbers the frame loop reads.
-  const live = useRef({ hour: 0, demo: 0, demoOn: true, phase, busy, data, stop, stopAt, baths: 0, trappedAt: 0, since: 0 })
-  Object.assign(live.current, { phase, busy, data, stop, stopAt })
+  const live = useRef({ hour: 0, demo: 0, demoOn: true, phase, busy, data, scene, at, baths: 0, since: 0 })
+  Object.assign(live.current, { phase, busy, data, scene, at })
+  const drinks = useRef<Drink[]>([])
   const seq = useRef(0)
 
   // Read the morning once, then the first attack (the demo's).
@@ -112,7 +129,8 @@ export default function Mission() {
       try {
         const text = withoutQuality(downingtown)
         const m = morning(text, model, await solve(text))
-        const first = read(await solve(attack(m, STOPS[0], [])), STOPS[0])
+        const d = firstDrinks(SCENES[0])
+        const first = read(await solve(attack(m, SCENES[0], d, [])), d)
         if (!on) return
         setStart(m)
         setData(first)
@@ -139,13 +157,20 @@ export default function Mission() {
     },
     [map],
   )
-  const flyStop = useCallback(
-    (s: Stop, ms: number) => {
+  const flyScene = useCallback(
+    (s: Scene, ms: number) => {
       if (!map) return
-      const box = map.getContainer()
-      const narrow = Math.min(box.clientWidth, box.clientHeight * 0.75)
-      // The hydrant sits below the middle, so the UFO has the sky above it.
-      map.flyTo({ center: model.coords.get(s.hydrant)!, zoom: narrow < 520 ? 16.7 : 17.2, pitch: 35, offset: [0, box.clientHeight * 0.16], duration: calm() ? 0 : ms, essential: true })
+      const { clientWidth: width, clientHeight: height } = map.getContainer()
+      // Everything to tap in view, clear of the words at the bottom, with sky for each UFO above its hydrant.
+      const sky = hover(s, height) + 40
+      const spots = [
+        ...valvesOf(model, s).map((v) => ({ at: v.at, up: 0 })),
+        ...s.ufos.flat().map((n) => ({ at: model.coords.get(n)!, up: sky })),
+        ...(s.keep ? [{ at: model.coords.get(s.keep)!, up: 0 }] : []),
+      ]
+      const pitch = 30
+      const pad = width < 640 ? { top: 80, bottom: 150, left: 34, right: 34 } : { top: 20, bottom: 0.07 * height + 100, left: 60, right: 100 }
+      map.flyTo({ ...frameSpots(spots, { width, height, pitch, pad, maxZoom: Math.min(width, height * 0.75) < 520 ? 16.7 : 17.2 }), pitch, duration: calm() ? 0 : ms, essential: true })
     },
     [map],
   )
@@ -156,23 +181,35 @@ export default function Mission() {
   }, [map, flyTown])
 
   // ---- Playing ----
+  const flash = useRef(0)
+  const shout = useCallback((words: string, line: Line) => {
+    setAlert(words)
+    say(line)
+    window.clearTimeout(flash.current)
+    flash.current = window.setTimeout(() => setAlert(null), 2200)
+  }, [])
+  const morningOf = useCallback((s: Scene) => withTowers(start!, model, s.towers), [start])
   const begin = useCallback(
     async (i: number) => {
       if (!start) return
-      const s = STOPS[i]
+      const s = SCENES[i]
       const mine = ++seq.current
-      setStopAt(i)
+      drinks.current = firstDrinks(s)
+      setSceneAt(i)
+      setAt(s.ufos.map((u) => u[0]))
       setShuts([])
+      setStuck([])
+      setAlert(null)
       setHint(false)
       setBusy(true)
       setPhase('play')
       live.current.hour = 0
       setHour(0)
       sounds.arrive()
-      say(i === 0 ? 'Shut the valves!' : `It's back! At ${s.place}!`)
-      flyStop(s, 2200)
+      say(`scene${i + 1}` as Line)
+      flyScene(s, 2200)
       try {
-        const r = read(await solve(attack(start, s, [])), s)
+        const r = read(await solve(attack(morningOf(s), s, drinks.current, [])), drinks.current)
         if (mine !== seq.current) return
         setData(r)
         // Let the UFO land before the clock starts.
@@ -185,33 +222,68 @@ export default function Mission() {
         setError((e as Error).message)
       }
     },
-    [start, flyStop],
+    [start, flyScene, morningOf],
   )
 
   const turn = async (pipe: string) => {
     if (phase !== 'play' || !start || !data || (busy && !shuts.length)) return
+    live.current.since = performance.now()
+    setHint(false)
+    if (scene.rusty?.includes(pipe)) {
+      if (!stuck.includes(pipe)) setStuck([...stuck, pipe])
+      sounds.stuck()
+      return shout('Stuck!', 'stuck')
+    }
     const h = Math.min(HOURS, Math.ceil(live.current.hour * PER_HOUR) / PER_HOUR)
     const next = [...shuts, { pipe, hour: h, ...(isShut(pipe) ? { open: true } : {}) }]
     setShuts(next)
-    setHint(false)
-    live.current.since = performance.now()
     sounds.valve()
     const mine = ++seq.current
     setBusy(true)
+    const run = async () => read(await solve(attack(morningOf(scene), scene, drinks.current, next)), drinks.current)
     try {
-      const [r] = await Promise.all([solve(attack(start, stop, next)).then((o) => read(o, stop)), new Promise((ok) => setTimeout(ok, 450))])
+      const [r] = await Promise.all([run(), new Promise((ok) => setTimeout(ok, 450))])
       if (mine !== seq.current) return
       setData(r)
       live.current.hour = h
-      const p = Math.min(r.flow.length - 1, Math.round(h * PER_HOUR) + 1)
-      if (r.flow[p] === 0) {
-        const shut = new Set<string>()
-        for (const s of next) s.open ? shut.delete(s.pipe) : shut.add(s.pipe)
-        const got = starsFor(h, Math.min(...r.homes.slice(0, p + 1)), valves.filter((v) => !v.key && shut.has(v.pipe)).length)
-        setStars((x) => [...x.slice(0, stopAt), got])
-        setPhase('trapped')
-        sounds.trapped()
-        say('Got it!')
+      const p = Math.min(r.out.periods - 1, Math.round(h * PER_HOUR) + 1)
+      const at = live.current.at
+      const dry = at.map((n) => r.flow.get(n)![p] === 0)
+      if (dry.every(Boolean)) {
+        const places = at.map((n, k) => scene.ufos[k][scene.ufos[k].indexOf(n) + 1] ?? n)
+        if (places.some((n, k) => n !== at[k])) {
+          // Caught here, so it hops to its next hydrant.
+          const from = Math.min(HOURS, h + 1 / PER_HOUR)
+          drinks.current = [
+            ...drinks.current.map((d) => (d.to == null && at.includes(d.hydrant) && !places.includes(d.hydrant) ? { ...d, to: from } : d)),
+            ...places.filter((n) => !at.includes(n)).map((hydrant) => ({ hydrant, from })),
+          ]
+          // Before the run, so a valve tapped while it's working counts at the new hydrant.
+          setAt(places)
+          live.current.at = places
+          sounds.arrive()
+          shout('It moved!', 'moved')
+          const moved = await run()
+          if (mine !== seq.current) return
+          setData(moved)
+        } else if (scene.keep && r.out.values('node', 'pressure', p)[r.out.nodeIds.indexOf(scene.keep)] < GOOD_PSI) shout('The school needs water!', 'school')
+        else {
+          const shut = new Set<string>()
+          for (const s of next) s.open ? shut.delete(s.pipe) : shut.add(s.pipe)
+          // Every valve that was needed at any hydrant along the way.
+          const needed = new Set(scene.ufos[0].flatMap((_, leg) => trapFor(model, valves, scene.ufos.map((u) => u[leg] ?? u.at(-1)!)) ?? []))
+          const n = starsFor(h, scene.quick, Math.min(...r.homes.slice(0, p + 1)), [...shut].filter((x) => !needed.has(x)).length)
+          setGot(n)
+          setStars((x) => {
+            const best = withStars(x, sceneAt, n)
+            keepStars(best)
+            return best
+          })
+          setAlert(null)
+          setPhase('trapped')
+          sounds.trapped()
+          say(GOT[sceneAt % GOT.length])
+        }
       }
       setBusy(false)
     } catch (e) {
@@ -219,20 +291,20 @@ export default function Mission() {
     }
   }
 
-  // After a catch: a moment to enjoy it, then the next stop or the end.
+  // After a catch: a moment to enjoy it, then the next scene or the end.
   useEffect(() => {
     if (phase !== 'trapped') return
     const t = window.setTimeout(() => {
-      if (stopAt + 1 < STOPS.length) void begin(stopAt + 1)
+      if (sceneAt + 1 < SCENES.length) void begin(sceneAt + 1)
       else {
         setPhase('won')
         flyTown(2500)
         sounds.won()
-        say('You saved Downingtown!')
+        say('won')
       }
     }, 3600)
     return () => window.clearTimeout(t)
-  }, [phase, stopAt, begin, flyTown])
+  }, [phase, sceneAt, begin, flyTown])
 
   const toCall = useCallback(() => {
     live.current.demoOn = false
@@ -240,26 +312,26 @@ export default function Mission() {
   }, [])
 
   // ---- Every frame: the clock, and the things drawn over the map ----
-  const ufo = useRef<HTMLDivElement>(null)
-  const beam = useRef<SVGPolygonElement>(null)
-  const drops = useRef<(SVGCircleElement | null)[]>([])
-  const hydrant = useRef<HTMLDivElement>(null)
+  const ufos = useRef<(HTMLDivElement | null)[]>([])
+  const beams = useRef<(SVGPolygonElement | null)[]>([])
+  const drops = useRef<(SVGCircleElement | null)[][]>(Array.from({ length: UFOS }, () => []))
+  const hydrants = useRef<(HTMLDivElement | null)[]>([])
   const pins = useRef(new Map<string, HTMLElement>())
   const pin = (key: string) => (el: HTMLElement | null) => void (el ? pins.current.set(key, el) : pins.current.delete(key))
   const pinAt = useMemo(() => {
     const at = new Map<string, [number, number]>()
     for (const id of houses) at.set(`h:${id}`, model.coords.get(id)!)
     for (const v of valves) at.set(`v:${v.pipe}`, v.at)
+    if (scene.keep) at.set('school', model.coords.get(scene.keep)!)
     return at
-  }, [houses, valves])
+  }, [houses, valves, scene])
   useEffect(() => {
     if (!map) return
     let raf = 0
     let last = performance.now()
     let shown = 0
     let moved: Partial<Record<'ufo' | 'drink' | 'town', boolean>> = {}
-    const spot = { x: 0, y: -400, s: 0.6 }
-    let first = true
+    const spots = Array.from({ length: UFOS }, () => ({ x: 0, y: -400, s: 0.6, first: true }))
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame)
       const dt = Math.min(0.1, (now - last) / 1000)
@@ -273,7 +345,7 @@ export default function Mission() {
           L.demo += dt
           if (L.demo > DEMO.ufo && !moved.ufo) {
             moved.ufo = true
-            flyStop(L.stop, 2600)
+            flyScene(L.scene, 2600)
           }
           if (L.demo > DEMO.town && !moved.town) {
             moved.town = true
@@ -286,61 +358,72 @@ export default function Mission() {
           }
         } else if (L.phase === 'play' && !L.busy) {
           L.hour = Math.min(end, L.hour + dt / PLAY_S)
-          if (now - L.since > (L.stopAt === 0 ? 3500 : 8000)) setHint(true)
+          if (now - L.since > L.scene.hint * 1000) setHint(true)
           if (L.hour >= end) {
             setPhase('lost')
             sounds.lost()
-            say('Oh no! Try again!')
+            say('lost')
           }
         } else if (L.phase === 'trapped') L.hour = Math.min(end, L.hour + dt / 1.2)
-        if (L.phase !== 'demo') L.baths += (lerp(d.flow, was * PER_HOUR) * (L.hour - was) * 3600) / BATHTUB_FT3
+        if (L.phase !== 'demo') for (const flow of d.flow.values()) L.baths += (lerp(flow, was * PER_HOUR) * (L.hour - was) * 3600) / BATHTUB_FT3
       }
       const here = L.phase !== 'won' && (L.phase !== 'demo' || L.demo > DEMO.ufo)
       const drinking = here && L.phase !== 'trapped' && (L.phase !== 'demo' || L.demo > DEMO.drink) && !(L.phase === 'play' && L.hour === 0)
-      const q = d && drinking ? lerp(d.flow, L.hour * PER_HOUR) / 14 : 0
-      slurp(L.phase === 'play' || L.phase === 'lost' ? Math.min(1, q) : 0)
-
-      // Over the map.
-      const h = map.project(model.coords.get(L.stop.hydrant)!)
       const near = Math.max(0, Math.min(1, (map.getZoom() - 14) / 3))
       const box = map.getContainer()
-      const lift = (0.5 + 0.5 * near) * Math.min(270, box.clientHeight * 0.36)
-      const bob = calm() ? 0 : Math.sin(now / 420) * 6
-      const mad = L.phase === 'trapped' && !calm() ? Math.sin(now / 35) * 5 : 0
-      const goal = here ? { x: h.x, y: h.y - lift, s: 0.5 + 0.5 * near } : { x: box.clientWidth * 0.8, y: -260, s: 0.5 }
-      if (first && here) Object.assign(spot, { x: box.clientWidth * 0.9, y: -200 })
-      if (here) first = false
-      const k = 1 - Math.exp(-dt * 4)
-      spot.x += (goal.x - spot.x) * k
-      spot.y += (goal.y - spot.y) * k
-      spot.s += (goal.s - spot.s) * k
-      if (ufo.current) ufo.current.style.transform = `translate(${spot.x + mad - 100}px, ${spot.y + bob - 60}px) scale(${spot.s})`
-      if (hydrant.current) {
-        const hs = 0.55 + 0.65 * near
-        hydrant.current.style.transform = `translate(${h.x - 20}px, ${h.y - 48}px) scale(${hs})`
-        hydrant.current.style.opacity = near > 0.05 || here ? '1' : '0'
+      let loud = 0
+      for (let u = 0; u < UFOS; u++) {
+        const spot = spots[u]
+        const node = L.at[u]
+        const on = here && node != null
+        const flow = d && node != null ? d.flow.get(node) : undefined
+        const q = flow && drinking ? lerp(flow, L.hour * PER_HOUR) / 14 : 0
+        loud += q
+        // A UFO this scene doesn't have waits above the screen.
+        const h = map.project(model.coords.get(node ?? L.at[0])!)
+        const lift = (0.5 + 0.5 * near) * hover(L.scene, box.clientHeight)
+        const bob = calm() ? 0 : Math.sin(now / 420 + u * 2) * 6
+        const caught = L.phase === 'trapped' || (L.phase === 'play' && L.hour > 0 && q === 0)
+        const mad = caught && !calm() ? Math.sin(now / 35) * 5 : 0
+        const size = (0.5 + 0.5 * near) * (L.scene.ufos.flat().length > 1 ? 0.75 : 1)
+        const goal = on ? { x: h.x, y: h.y - lift, s: size } : { x: box.clientWidth * (u ? 0.2 : 0.8), y: -260, s: 0.5 }
+        if (spot.first && on) Object.assign(spot, { x: box.clientWidth * (u ? 0.1 : 0.9), y: -200, first: false })
+        const k = 1 - Math.exp(-dt * 4)
+        spot.x += (goal.x - spot.x) * k
+        spot.y += (goal.y - spot.y) * k
+        spot.s += (goal.s - spot.s) * k
+        const ship = ufos.current[u]
+        if (ship) ship.style.transform = `translate(${spot.x + mad - 100}px, ${spot.y + bob - 60}px) scale(${spot.s})`
+        const tap = hydrants.current[u]
+        if (tap) {
+          tap.style.transform = `translate(${h.x - 20}px, ${h.y - 48}px) scale(${0.55 + 0.65 * near})`
+          tap.style.opacity = node != null && (near > 0.05 || here) ? '1' : '0'
+        }
+        const top = spot.y + bob + 48 * spot.s
+        const hy = h.y - 26 * (0.55 + 0.65 * near)
+        const beam = beams.current[u]
+        if (beam) {
+          beam.style.opacity = q > 0.01 ? '1' : '0'
+          const w = 20 * spot.s
+          const b = 34 * spot.s
+          beam.setAttribute('points', `${spot.x - w},${top} ${spot.x + w},${top} ${h.x + b},${hy + 10} ${h.x - b},${hy + 10}`)
+        }
+        drops.current[u].forEach((c, i) => {
+          if (!c) return
+          const f = (now / 900 + i / DROPS) % 1
+          c.style.opacity = q > 0.01 ? String(Math.min(1, 4 * f, 4 * (1 - f) + 0.2)) : '0'
+          c.setAttribute('cx', String(h.x + (spot.x - h.x) * f + Math.sin(i * 2.4 + f * 9) * 14 * spot.s * (1 - f * 0.6)))
+          c.setAttribute('cy', String(hy + (top - hy) * f))
+          c.setAttribute('r', String((3 + 6 * Math.min(1, q)) * spot.s))
+        })
       }
-      const top = spot.y + bob + 48 * spot.s
-      const hy = h.y - 26 * (0.55 + 0.65 * near)
-      if (beam.current) {
-        beam.current.style.opacity = q > 0.01 ? '1' : '0'
-        const w = 20 * spot.s
-        const b = 34 * spot.s
-        beam.current.setAttribute('points', `${spot.x - w},${top} ${spot.x + w},${top} ${h.x + b},${hy + 10} ${h.x - b},${hy + 10}`)
-      }
-      drops.current.forEach((c, i) => {
-        if (!c) return
-        const f = (now / 900 + i / drops.current.length) % 1
-        c.style.opacity = q > 0.01 ? String(Math.min(1, 4 * f, 4 * (1 - f) + 0.2)) : '0'
-        c.setAttribute('cx', String(h.x + (spot.x - h.x) * f + Math.sin(i * 2.4 + f * 9) * 14 * spot.s * (1 - f * 0.6)))
-        c.setAttribute('cy', String(hy + (top - hy) * f))
-        c.setAttribute('r', String((3 + 6 * Math.min(1, q)) * spot.s))
-      })
+      slurp(L.phase === 'play' || L.phase === 'lost' ? Math.min(1, loud) : 0)
       for (const [key, el] of pins.current) {
         const at = pinAt.get(key)
         if (!at) continue
         const p = map.project(at)
-        el.style.transform = key[0] === 'v' ? `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)` : `translate(${p.x}px, ${p.y}px) translate(-50%, -100%) scale(${0.62 + 0.5 * near})`
+        if (key === 'school') el.style.transform = `translate(${p.x}px, ${p.y + 6}px) translate(-50%, 0) scale(${0.45 + 0.5 * near})`
+        else el.style.transform = key[0] === 'v' ? `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)` : `translate(${p.x}px, ${p.y}px) translate(-50%, -100%) scale(${0.62 + 0.5 * near})`
       }
       if (now - shown > 90) {
         shown = now
@@ -351,7 +434,7 @@ export default function Mission() {
     }
     raf = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(raf)
-  }, [map, pinAt, flyStop, flyTown])
+  }, [map, pinAt, flyScene, flyTown])
 
   // ---- Values for the map, by quarter hour ----
   const out = data?.out ?? null
@@ -374,7 +457,7 @@ export default function Mission() {
 
   const homes = data ? Math.round(100 * data.homes[p]) : 100
   const clock = (START_HOUR + hour) % 24
-  const mood: Mood = phase === 'trapped' ? 'angry' : 'drinking'
+  const caught = (u: number) => phase === 'trapped' || (phase === 'play' && hour > 0 && at[u] != null && data?.flow.get(at[u])?.[p] === 0)
   const night = Math.max(0, Math.min(1, (clock - 16) / 4))
   const caption =
     phase !== 'demo'
@@ -392,19 +475,20 @@ export default function Mission() {
   const answer = () => {
     wakeSound()
     setPhase('brief')
-    say('Help! An alien is drinking our water! Shut the valves around it!')
+    loadVoice()
+    say('help')
   }
-  const again = () => {
+  const upTo = nextScene(stars, SCENES.length)
+  const playFrom = (i: number) => {
     wakeSound()
-    setStars([])
     live.current.baths = 0
-    void begin(0)
+    void begin(i)
   }
   const explore = () => navigate('/epanet?ex=downingtown&open=thirsty-alien-at-a-hydrant')
   const total = stars.reduce((a, b) => a + b, 0)
 
   return (
-    <div className="relative h-full min-h-0 select-none overflow-hidden bg-slate-950 text-white" data-testid="mission" data-phase={phase} data-hour={hour.toFixed(2)}>
+    <div className="relative h-full min-h-0 select-none overflow-clip bg-slate-950 text-white" data-testid="mission" data-phase={phase} data-hour={hour.toFixed(2)}>
       {out && (
         <div className="am-map pointer-events-none absolute inset-0 flex" aria-hidden>
           <EpanetMap
@@ -461,24 +545,39 @@ export default function Mission() {
               <stop offset="1" stopColor="#38bdf8" stopOpacity=".25" />
             </linearGradient>
           </defs>
-          <polygon ref={beam} fill="url(#am-beam)" style={{ opacity: 0 }} />
-          {Array.from({ length: 12 }, (_, i) => (
-            <circle key={i} ref={(el) => void (drops.current[i] = el)} fill="#7dd3fc" stroke="#e0f2fe" strokeWidth="1.5" style={{ opacity: 0 }} />
+          {Array.from({ length: UFOS }, (_, u) => (
+            <g key={u}>
+              <polygon ref={(el) => void (beams.current[u] = el)} fill="url(#am-beam)" style={{ opacity: 0 }} />
+              {Array.from({ length: DROPS }, (_, i) => (
+                <circle key={i} ref={(el) => void (drops.current[u][i] = el)} fill="#7dd3fc" stroke="#e0f2fe" strokeWidth="1.5" style={{ opacity: 0 }} />
+              ))}
+            </g>
           ))}
         </svg>
-        <div ref={hydrant} className="absolute left-0 top-0" style={{ opacity: 0, transformOrigin: '20px 48px' }}>
-          <Hydrant />
-        </div>
-        <div ref={ufo} className="absolute left-0 top-0" style={{ transform: 'translate(-400px, -400px)' }}>
-          <Ufo mood={mood} />
-        </div>
+        {scene.keep && (phase === 'play' || phase === 'trapped') && (
+          <div ref={pin('school')} className="absolute left-0 top-0 origin-top">
+            <School dry={level(scene.keep) === 2} />
+          </div>
+        )}
+        {Array.from({ length: UFOS }, (_, u) => (
+          <div key={u} ref={(el) => void (hydrants.current[u] = el)} className="absolute left-0 top-0" style={{ opacity: 0, transformOrigin: '20px 48px' }}>
+            <Hydrant />
+          </div>
+        ))}
+        {Array.from({ length: UFOS }, (_, u) => (
+          <div key={u} ref={(el) => void (ufos.current[u] = el)} className="absolute left-0 top-0" style={{ transform: 'translate(-400px, -400px)' }}>
+            <Ufo mood={caught(u) ? 'angry' : 'drinking'} />
+          </div>
+        ))}
       </div>
 
       {/* The valves */}
       {(phase === 'play' || phase === 'trapped') &&
         valves.map((v, i) => {
           const shut = isShut(v.pipe)
-          const show = hint && v.key && !shut
+          const key = trap.includes(v.pipe)
+          const rusty = stuck.includes(v.pipe)
+          const show = hint && key && !shut
           return (
             <button
               key={v.pipe}
@@ -486,13 +585,14 @@ export default function Mission() {
               type="button"
               onClick={() => void turn(v.pipe)}
               data-pipe={v.pipe}
-              data-key={v.key || undefined}
-              aria-label={`Valve ${i + 1}, ${shut ? 'shut' : 'open'}`}
+              data-key={key || undefined}
+              data-rusty={v.rusty || undefined}
+              aria-label={`Valve ${i + 1}, ${rusty ? 'stuck open' : shut ? 'shut' : 'open'}`}
               aria-pressed={shut}
-              className="absolute left-0 top-0 h-14 w-14 touch-manipulation rounded-full outline-none focus-visible:ring-4 focus-visible:ring-yellow-300"
+              className="absolute left-0 top-0 h-12 w-12 touch-manipulation rounded-full outline-none sm:h-14 sm:w-14 focus-visible:ring-4 focus-visible:ring-yellow-300"
             >
-              <span className={cn('block h-full w-full rounded-full', show && 'am-pulse')}>
-                <Wheel shut={shut} />
+              <span className={cn('block h-full w-full rounded-full', show && 'am-pulse', rusty && 'am-stuck')}>
+                <Wheel shut={shut} rusty={rusty} />
               </span>
               {show && <span className="am-hand pointer-events-none absolute -bottom-7 left-1/2 -ml-3 text-3xl">👆</span>}
             </button>
@@ -536,11 +636,15 @@ export default function Mission() {
       </div>
 
       {/* Words, as few as possible */}
-      {phase === 'play' && hour < 0.7 && !shuts.length && (
-        <Banner key={stopAt}>
-          {stop.place}!
+      {phase === 'play' && hour < 0.7 && !shuts.length && !alert && (
+        <Banner key={sceneAt}>
+          <span className="text-xl text-yellow-300 sm:text-3xl">
+            {sceneAt + 1}/{SCENES.length}
+          </span>
+          {scene.place}!
         </Banner>
       )}
+      {phase === 'play' && alert && <Banner key={alert}>{alert}</Banner>}
       {caption && out && <Banner key={caption}>{caption}</Banner>}
       {phase === 'demo' && out && (
         <button type="button" onClick={toCall} className="absolute left-3 top-[72px] z-20 sm:bottom-10 sm:left-auto sm:right-4 sm:top-auto rounded-full bg-white/15 px-5 py-2.5 font-semibold backdrop-blur hover:bg-white/25">
@@ -549,7 +653,7 @@ export default function Mission() {
       )}
       {phase === 'trapped' && (
         <Banner>
-          Trapped! <Stars n={stars[stopAt] ?? 1} />
+          Trapped! <Stars n={got} />
         </Banner>
       )}
 
@@ -574,9 +678,10 @@ export default function Mission() {
                 <span>➜</span>
                 <span className="h-16 w-16"><Wheel shut /></span>
               </div>
-              <button type="button" autoFocus onClick={again} disabled={!start} className={BIG}>
+              <button type="button" autoFocus onClick={() => playFrom(upTo % SCENES.length)} disabled={!start} className={BIG}>
                 GO!
               </button>
+              {upTo > 0 && <Levels stars={stars} upTo={upTo} onPick={playFrom} />}
             </>
           )}
         </Sheet>
@@ -586,7 +691,7 @@ export default function Mission() {
         <Sheet>
           <House level={2} />
           <h1 className="m-0 text-3xl font-black sm:text-4xl">All dried up!</h1>
-          <button type="button" autoFocus onClick={() => void begin(stopAt)} className={BIG}>
+          <button type="button" autoFocus onClick={() => void begin(sceneAt)} className={BIG}>
             <RotateCcw className="h-8 w-8" /> Try again
           </button>
         </Sheet>
@@ -602,15 +707,16 @@ export default function Mission() {
           <Sheet>
             <h1 className="m-0 text-3xl font-black sm:text-5xl">You saved Downingtown!</h1>
             <div className="flex items-center gap-3 text-3xl font-black">
-              ⭐ {total} / {STOPS.length * 3}
+              ⭐ {total} / {SCENES.length * 3}
             </div>
+            <Levels stars={stars} upTo={upTo} onPick={playFrom} />
             <ul className="m-0 grid list-none grid-cols-3 gap-3 p-0 text-sm font-semibold text-slate-200 sm:text-base">
               <li className="flex flex-col items-center gap-1"><span className="flex h-14 items-center"><Tower id="fact" f={0.6} /></span>Towers save water for later</li>
               <li className="flex flex-col items-center gap-1"><span className="h-14 w-14"><Wheel shut /></span>Valves stop a leak</li>
               <li className="flex flex-col items-center gap-1"><span className="flex h-14 items-center text-4xl" aria-hidden>🔁</span>Loops send water around</li>
             </ul>
             <div className="flex flex-wrap justify-center gap-3">
-              <button type="button" autoFocus onClick={again} className={BIG}>
+              <button type="button" autoFocus onClick={() => playFrom(0)} className={BIG}>
                 <RotateCcw className="h-7 w-7" /> Play again
               </button>
               <button type="button" onClick={explore} className="rounded-full bg-white/15 px-6 py-3 text-lg font-bold hover:bg-white/25">
@@ -638,6 +744,8 @@ export default function Mission() {
 }
 
 const NO_LAYERS: [] = []
+/** Drops in each beam. */
+const DROPS = 12
 const ROUND = 'flex h-11 w-11 items-center justify-center rounded-full bg-slate-950/70 text-white hover:bg-slate-800'
 const BIG = 'inline-flex items-center gap-3 rounded-full bg-yellow-300 px-9 py-4 text-2xl font-black text-slate-900 shadow-lg hover:bg-yellow-200 disabled:opacity-50'
 
@@ -668,10 +776,31 @@ function Stars({ n }: { n: number }) {
   )
 }
 
+/** The scenes as buttons: the stars won in each, and a lock on those not reached yet. */
+function Levels({ stars, upTo, onPick }: { stars: number[]; upTo: number; onPick: (i: number) => void }) {
+  return (
+    <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
+      {SCENES.map((s, i) => (
+        <button
+          key={s.place}
+          type="button"
+          disabled={i > upTo}
+          onClick={() => onPick(i)}
+          aria-label={`Scene ${i + 1}, ${s.place}${i > upTo ? ', locked' : stars[i] ? `, ${stars[i]} of 3 stars` : ''}`}
+          className={cn('flex h-14 w-14 flex-col items-center justify-center rounded-2xl text-xl font-black leading-tight', i > upTo ? 'bg-white/5 text-slate-500' : 'bg-sky-600 text-white hover:bg-sky-500')}
+        >
+          {i > upTo ? '🔒' : i + 1}
+          {i <= upTo && <span className="text-[10px] leading-none">{'⭐'.repeat(stars[i] ?? 0) || '·'}</span>}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 function Sheet({ children }: { children: React.ReactNode }) {
   return (
-    <div className="absolute inset-0 z-30 flex items-center justify-center overflow-auto bg-slate-950/60 p-4">
-      <div className="am-pop flex max-w-xl flex-col items-center gap-5 rounded-[32px] border-4 border-sky-400 bg-slate-900 px-6 py-7 text-center shadow-2xl sm:px-10">{children}</div>
+    <div className="absolute inset-0 z-30 flex overflow-auto bg-slate-950/60 p-4">
+      <div className="am-pop m-auto flex max-w-xl flex-col items-center gap-5 rounded-[32px] border-4 border-sky-400 bg-slate-900 px-6 py-7 text-center shadow-2xl sm:px-10">{children}</div>
     </div>
   )
 }
