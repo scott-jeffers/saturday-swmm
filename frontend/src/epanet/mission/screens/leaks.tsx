@@ -55,9 +55,12 @@ export const leaks: Screen<Hunt> = {
     </div>
   ),
   Draw,
-  room: (n) => ({ top: 130, bottom: HUNTS[n].clock ? 230 : 170 }),
+  room: (n) => ({ top: HUNTS[n].gauges ? 250 : 200, bottom: HUNTS[n].clock ? 230 : 170 }),
   panel: (n) => Boolean(HUNTS[n].clock),
-  tanks: true,
+  tanks: false,
+  look: (n) => ['J15', ...HUNTS[n].spots],
+  mains: () => [],
+  keep: (n, spot) => HUNTS[n].spots.map((k) => spot.at(model.coords.get(k)!)),
   left: (n, s) => [
     ...(HUNTS[n].gauges && s.gauges.length < HUNTS[n].gauges! ? [{ icon: <span className="h-8 w-8"><Dial f={0.8} /></span>, name: 'Gauges left', what: 'gauges', n: HUNTS[n].gauges! - s.gauges.length }] : []),
     { icon: '⛏️', name: 'Digs left', what: 'digs', n: HUNTS[n].digs - s.dug.length },

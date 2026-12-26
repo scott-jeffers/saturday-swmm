@@ -5,22 +5,20 @@ import { add, byTries, closed, ENOUGH, heldAt, homeMeter, homes, homesShare, nex
 
 /** A pipe that could be laid: the two junctions it joins, by key. */
 export const LINKS: Record<string, [string, string]> = {
-  boot: ['J239', 'J319'],
-  wallace: ['J89', 'J139'],
-  creek: ['J48', 'J63'],
-  sunset: ['J89', 'HDNGTWN_82'],
-  north: ['J23', 'J21'],
-  whiteland: ['J137', 'J132'],
+  boot: ['J239', 'J261'],
+  across: ['J89', 'J91'],
+  hill: ['J28', 'J59'],
+  valley: ['J139', 'J144'],
   manor: ['HDNGTWN_62', 'J199'],
-  east: ['J191', 'HDNGTWN_137'],
-  washington: ['J155', 'J178'],
+  west: ['J37', 'J34'],
   pennsylvania: ['J304', 'J193'],
 }
 /** `breaks`: mains the alien breaks, one at a time. `width`: the new pipes (in). */
 export const TOWNS: { links: string[]; coins: number; best: string[]; breaks: string[]; width: number }[] = [
   { links: ['boot'], coins: 1, best: ['boot'], breaks: ['P792'], width: 12 },
-  { links: ['wallace', 'creek', 'sunset', 'north'], coins: 1, best: ['wallace'], breaks: ['P651'], width: 16 },
-  { links: ['boot', 'whiteland', 'manor', 'east', 'washington', 'pennsylvania'], coins: 3, best: ['boot', 'whiteland', 'manor'], breaks: ['P792', 'P436', 'P326'], width: 12 },
+  // One joins full to empty. The others join full to full, and empty to empty.
+  { links: ['hill', 'across', 'valley'], coins: 1, best: ['across'], breaks: ['P651'], width: 16 },
+  { links: ['boot', 'west', 'manor', 'valley', 'pennsylvania'], coins: 3, best: ['boot', 'west', 'manor'], breaks: ['P792', 'P349', 'P326'], width: 12 },
 ]
 let model: EpModel
 let w = new Map<string, number>()

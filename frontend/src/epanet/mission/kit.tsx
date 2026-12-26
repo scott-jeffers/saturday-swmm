@@ -40,11 +40,13 @@ export async function solve(text: string): Promise<EpanetOut> {
 }
 
 const STYLE = PHONE ? { junction: { size: 0.9 }, pipe: { size: 1.3 }, tank: { size: 1.2 } } : { junction: { size: 1.5 }, pipe: { size: 1.5 }, tank: { size: 1.6 } }
+/** Under big drawn pipes: no dots, and the streets' small pipes thin and faint. */
+const QUIET = { junction: { size: 0.01, opacity: 0 }, pipe: { size: 0.7, opacity: 0.4 }, tank: { size: 0.01, opacity: 0 } }
 const same = (xy: XY) => xy
 const NO_LAYERS: [] = []
 
 /** The town's pipes and homes on the street map, coloured by a run. Taps go to what's drawn over it. */
-export function TownMap({ nodeIds, linkIds, colours, pressure, pipePressure, flows, tanks = true, ground = false, onMap }: {
+export function TownMap({ nodeIds, linkIds, colours, pressure, pipePressure, flows, tanks = true, ground = false, quiet = false, onMap }: {
   nodeIds: string[]
   linkIds: string[]
   colours: Coloring
@@ -54,6 +56,8 @@ export function TownMap({ nodeIds, linkIds, colours, pressure, pipePressure, flo
   tanks?: boolean
   /** The real hills, from the elevation tiles, stretched so they show on a small screen. */
   ground?: boolean
+  /** The level draws the big pipes itself. */
+  quiet?: boolean
   onMap: (m: MapLibreMap | null) => void
 }) {
   return (
@@ -88,14 +92,14 @@ export function TownMap({ nodeIds, linkIds, colours, pressure, pipePressure, flo
         picking={false}
         haze={false}
         bridges={false}
-        flowArrows
+        flowArrows={!quiet}
         linkFlows={flows}
         extraLayers={NO_LAYERS}
         onMap={onMap}
         fitKey="mission"
         editTool={null}
         draft={null}
-        kindStyle={STYLE}
+        kindStyle={quiet ? QUIET : STYLE}
       />
     </div>
   )
