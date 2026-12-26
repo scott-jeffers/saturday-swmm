@@ -121,7 +121,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
     const fit = () => {
       const { clientHeight: h, clientWidth: w } = map.getContainer()
       const { top, bottom } = screen.room(stageNo)
-      map.fitBounds(boxOf(screen.look?.(stageNo)), { padding: { top: Math.min(Math.max(top, 190), h * 0.44), bottom: Math.min(bottom, h * 0.34), left: 34, right: w < 640 ? 60 : 90 }, pitch: 20, bearing: 0, maxZoom: 16, duration: 0 })
+      map.fitBounds(boxOf(screen.look?.(stageNo)), { padding: { top: Math.min(Math.max(top, 190), h * 0.44), bottom: Math.min(bottom, h * 0.42), left: 34, right: w < 640 ? 60 : 90 }, pitch: screen.ground ? 50 : 20, bearing: 0, maxZoom: 16, duration: 0 })
     }
     const read = () => {
       const { clientHeight: h, clientWidth: w } = map.getContainer()
@@ -130,9 +130,14 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
     fit()
     read()
     map.on('move', read)
+    // The ground under things rises as its tiles load.
+    map.on('terrain', read)
+    map.on('idle', read)
     map.on('resize', fit)
     return () => {
       map.off('move', read)
+      map.off('terrain', read)
+      map.off('idle', read)
       map.off('resize', fit)
     }
   }, [map, screen, stageNo])
@@ -340,7 +345,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
 
   return (
     <div className={cn('relative h-full min-h-0 select-none overflow-clip bg-slate-950 text-white', /* the map's credits, clear of the buttons */ screen.panel?.(stageNo) && 'max-sm:[&_.maplibregl-ctrl-bottom-right]:!bottom-28')} data-testid="level" data-level={rules.id} data-phase={phase} data-stage={stageNo + 1} data-busy={busy || undefined} data-hour={hour.toFixed(1)}>
-      {shown && <TownMap nodeIds={nodeIds} linkIds={linkIds} colours={rules.shows === 'age' ? AGE : PRESSURE} pressure={shown.nodes} pipePressure={shown.pipes} flows={shown.flows} tanks={screen.tanks} onMap={setMap} />}
+      {shown && <TownMap nodeIds={nodeIds} linkIds={linkIds} colours={rules.shows === 'age' ? AGE : PRESSURE} pressure={shown.nodes} pipePressure={shown.pipes} flows={shown.flows} tanks={screen.tanks} ground={screen.ground} onMap={setMap} />}
 
       {spot && (
         <div className="pointer-events-none absolute inset-0">

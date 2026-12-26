@@ -174,18 +174,6 @@ export function BigTower({ legs, piece, id }: { legs: number; piece: number; id:
   )
 }
 
-/** A hill `height` px tall, standing on the point it's placed at. */
-export function Hill({ height }: { height: number }) {
-  if (height < 8) return null
-  const w = 70 + height * 1.1
-  return (
-    <svg viewBox="0 0 100 100" preserveAspectRatio="none" width={w} height={height} className="absolute bottom-0 max-w-none" style={{ left: -w / 2 }} aria-hidden>
-      <path d="M0 100C18 96 26 0 40 0H60C74 0 82 96 100 100Z" fill="#3f7d3a" opacity=".92" />
-      <path d="M40 0H60C74 0 82 96 100 100H70C66 70 62 20 40 0Z" fill="#2f6130" opacity=".9" />
-    </svg>
-  )
-}
-
 /** Water shooting from a burst pipe. */
 export function Geyser() {
   return (

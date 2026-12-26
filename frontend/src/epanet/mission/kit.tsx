@@ -44,7 +44,7 @@ const same = (xy: XY) => xy
 const NO_LAYERS: [] = []
 
 /** The town's pipes and homes on the street map, coloured by a run. Taps go to what's drawn over it. */
-export function TownMap({ nodeIds, linkIds, colours, pressure, pipePressure, flows, tanks = true, onMap }: {
+export function TownMap({ nodeIds, linkIds, colours, pressure, pipePressure, flows, tanks = true, ground = false, onMap }: {
   nodeIds: string[]
   linkIds: string[]
   colours: Coloring
@@ -52,6 +52,8 @@ export function TownMap({ nodeIds, linkIds, colours, pressure, pipePressure, flo
   pipePressure: Float32Array | null
   flows: Float32Array | null
   tanks?: boolean
+  /** The real hills, from the elevation tiles, stretched so they show on a small screen. */
+  ground?: boolean
   onMap: (m: MapLibreMap | null) => void
 }) {
   return (
@@ -73,8 +75,11 @@ export function TownMap({ nodeIds, linkIds, colours, pressure, pipePressure, flo
         linkOrder={linkIds}
         visible={tanks ? SHOWN : NO_TANKS}
         labels={false}
-        hillshade={false}
-        terrain3d={false}
+        hillshade={ground}
+        relief="earth"
+        reliefBox={townSquare}
+        terrain3d={ground}
+        exaggeration={GROUND_STRETCH}
         buildings
         highlight={null}
         focus={null}
@@ -95,6 +100,9 @@ export function TownMap({ nodeIds, linkIds, colours, pressure, pipePressure, flo
     </div>
   )
 }
+/** Southwind Hill is 260 ft above the river in a view three miles wide. */
+const GROUND_STRETCH = 7
+const townSquare = townBox().flat() as [number, number, number, number]
 const SHOWN: Record<Kind, boolean> = { junction: true, tank: true, reservoir: false, pipe: true, pump: false, valve: false }
 const NO_TANKS: Record<Kind, boolean> = { ...SHOWN, tank: false }
 

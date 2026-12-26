@@ -2,43 +2,31 @@
 import { ChevronDown, ChevronUp, Fan } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cn } from '../../../lib/cn'
-import { BigTower, Geyser, Hill, House, LegPiece } from '../art'
+import { BigTower, Geyser, House, LegPiece } from '../art'
 import { houseNodes } from '../alien'
 import { downingtown, model, weights } from '../kit'
 import { Hand, Panel, Pin, type Drawn, type Screen, type View } from '../screen'
+import { SideView } from '../SideView'
 import { sounds } from '../sound'
 import { HILL_LINK, hillNodes, keyOf, LEG_FT, MOST_POWER, play, siteAt, SITES, SPOT_IDS, SPOTS, STAGES, towers as rules, verdictOf, type Move, type Play, type SiteId } from '../towers'
 
-/** Screen px for each ft of tower. Hills are drawn at about half that, so they don't hide the homes. */
+/** Screen px for each ft of tower on the map. */
 const scale = (spot: View) => Math.max(0.3, Math.min(0.5, spot.h / 1700))
-const hillPx = (ground: number, spot: View) => (ground - 235) * scale(spot) * 0.55
-const rise = (id: SiteId, spot: View) => hillPx(SITES[id].ground, spot)
-/** The top of Southwind Hill, where the homes too high for the tower are. */
-const SOUTHWIND = { at: model.coords.get('J429')!, ground: 500 }
 const HERE = 'pointer-events-auto absolute left-0 h-14 w-14 -translate-x-1/2 touch-manipulation rounded-full border-4 border-dashed border-yellow-300 bg-slate-950/70 text-[11px] font-black leading-none outline-none hover:bg-slate-800 focus-visible:ring-4 focus-visible:ring-yellow-300'
 const STEP = 'pointer-events-auto relative flex h-14 w-14 touch-manipulation items-center justify-center rounded-2xl border-2 border-slate-950 shadow-lg outline-none focus-visible:ring-4 focus-visible:ring-white disabled:opacity-35'
 
 const sitesOf = (n: number, s: Play): SiteId[] => STAGES[n].hills ?? [s.build.site]
-
-/** The hills, behind the houses. */
-function Under({ spot, stage: n, state }: Drawn<Play>) {
-  const hills = sitesOf(n, state).map((id) => ({ at: siteAt(model, id), ground: SITES[id].ground }))
-  return (STAGES[n].pump ? [...hills, SOUTHWIND] : hills).map((h) => {
-    const p = spot.at(h.at)
-    return <div key={h.ground} className="absolute left-0 top-0" style={{ transform: `translate(${p.x}px, ${p.y}px)` }}><Hill height={hillPx(h.ground, spot)} /></div>
-  })
-}
 
 function Draw({ spot, stage: n, state, run, playing, open, act, point }: Drawn<Play>) {
   const stage = STAGES[n]
   const { site, legs, pump } = state.build
   const { burst } = verdictOf(n, run)
   /** A round place on the map to put something. */
-  const here = (m: Move, label: string, icon: ReactNode, where: string) => {
+  const here = (m: Move, label: string, icon: ReactNode, where: string, words = 'HERE?') => {
     const key = keyOf(m)
     return (
       <button type="button" onClick={() => act(key)} disabled={!open} aria-label={label} data-key={key} className={cn(HERE, where, point === key && 'am-pulse')}>
-        <span className="flex flex-col items-center">{icon}HERE?</span>
+        <span className="flex flex-col items-center">{icon}{words}</span>
         {point === key && <Hand />}
       </button>
     )
@@ -60,13 +48,13 @@ function Draw({ spot, stage: n, state, run, playing, open, act, point }: Drawn<P
       {sitesOf(n, state).map((id) => {
         const p = spot.at(siteAt(model, id))
         return (
-          <div key={id} className="absolute left-0 top-0" style={{ transform: `translate(${p.x}px, ${p.y - rise(id, spot)}px)` }}>
+          <div key={id} className="absolute left-0 top-0" style={{ transform: `translate(${p.x}px, ${p.y}px)` }}>
             {id === site ? (
               <div className="absolute bottom-[-3px] left-0 -translate-x-1/2" role="img" aria-label={`Tower at ${SITES[id].name}, ${legs * LEG_FT} feet tall`} data-legs={legs}>
                 <BigTower legs={legs} piece={LEG_FT * scale(spot)} id="0" />
               </div>
             ) : (
-              playing && here({ do: 'hill', site: id }, `Move the tower to ${SITES[id].name}`, <LegPiece />, 'bottom-1')
+              playing && here({ do: 'hill', site: id }, `Move the tower to ${SITES[id].name}`, <LegPiece />, 'bottom-1', `${SITES[id].ground} ft`)
             )}
           </div>
         )
@@ -89,6 +77,8 @@ function Draw({ spot, stage: n, state, run, playing, open, act, point }: Drawn<P
 
       {/* A few of the burst pipes, not one on every corner */}
       {burst.filter((_, i) => i % Math.ceil(burst.length / 7) === 0).map((id) => <Pin key={id} at={spot.at(model.coords.get(id)!)}><Geyser /></Pin>)}
+
+      <SideView build={state.build} run={run} hill={Boolean(stage.pump)} />
 
       {/* Everything to tap that isn't a place on the map */}
       {playing && (
@@ -147,18 +137,18 @@ export const towers: Screen<Play> = {
     </div>
   ),
   Draw,
-  Under,
-  room: (n) => ({ top: STAGES[n].pump ? 270 : 230, bottom: 170 }),
+  room: () => ({ top: 205, bottom: 235 }),
   panel: () => true,
   show: (n) => (STAGES[n].pump ? hillHouses : []),
   tanks: false,
+  ground: true,
   clear: [...Object.values(SITES), ...Object.values(SPOTS)].map((s) => s.node),
   left: (n, s) => (STAGES[n].pieces == null ? [] : [{ icon: <LegPiece />, name: 'Pieces left', what: 'pieces', n: s.left }]),
   sound: (key, s) => (key === 'more' || key === 'less' ? sounds.leg(2 * (s.build.pump?.power ?? 1)) : key === 'up' || key === 'down' ? sounds.leg(s.build.legs) : sounds.move()),
   targets: (n, s, spot) => {
     if (STAGES[n].pump) return [spot.at(model.coords.get(SPOTS.hill.node)!)]
     const p = spot.at(siteAt(model, s.build.site))
-    return [{ x: p.x, y: p.y - rise(s.build.site, spot) - s.build.legs * LEG_FT * scale(spot) - 10 }]
+    return [{ x: p.x, y: p.y - s.build.legs * LEG_FT * scale(spot) - 10 }]
   },
   // The hill's pipe carries what goes through the game's pump.
   flowOf: (n, id) => (STAGES[n].pump && (id === 'P741' || id === 'P741B') ? HILL_LINK : id),

@@ -15,12 +15,12 @@ import type { EpanetOut } from '../out'
 import { homeWeights, WEAK_PSI } from './alien'
 import { closed, ENOUGH, heldAt, homeMeter, PUMPS, type Meter, type Rules, type Run } from './rules'
 
-/** A place a tower can stand: the ground (ft) and the junction its pipe joins. */
-export type Site = { id: string; name: string; node: string; ground: number }
+/** A place a tower can stand: the ground (ft), the junction its pipe joins, and where it's drawn when that's not at the junction. */
+export type Site = { id: string; name: string; node: string; ground: number; at?: string }
 export const SITES = {
   park: { id: 'park', name: 'Kerr Park', node: 'HDNGTWN_62', ground: 239 },
   uwchlan: { id: 'uwchlan', name: 'Uwchlan Ave', node: 'J27', ground: 319 },
-  norwood: { id: 'norwood', name: 'Norwood Road', node: 'J15', ground: 385 },
+  norwood: { id: 'norwood', name: 'Norwood Road', node: 'J15', ground: 385, at: 'NORWOOD_TANK' },
 } satisfies Record<string, Site>
 export type SiteId = keyof typeof SITES
 
@@ -175,7 +175,7 @@ export function towerStars(s: Stage, p: Play): number {
   return p.taps <= q.taps + 1 ? 3 : p.taps <= q.taps + 4 ? 2 : 1
 }
 
-export const siteAt = (m: EpModel, id: SiteId): XY => m.coords.get(SITES[id].node)!
+export const siteAt = (m: EpModel, id: SiteId): XY => m.coords.get((SITES[id] as Site).at ?? SITES[id].node)!
 
 const moveOf = (key: string): Move => {
   const [what, x] = key.split(':')
