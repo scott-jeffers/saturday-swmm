@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { runEpanetModule } from '../engine/core'
@@ -118,7 +118,8 @@ describe('Save Downingtown', () => {
     expect(nextScene([1, 1, 1], 3)).toBe(3)
   })
 
-  it('there is a line for every scene', () => {
+  it('there is a line for every scene, and a recording of every line', () => {
     SCENES.forEach((_, i) => expect(LINES).toHaveProperty(`scene${i + 1}`))
+    expect(readdirSync(join(__dirname, 'voice')).sort()).toEqual(Object.keys(LINES).map((k) => `${k}.mp3`).sort())
   })
 })

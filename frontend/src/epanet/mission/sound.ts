@@ -2,7 +2,10 @@
 import { LINES, type Line } from './lines'
 
 const RECORDED = import.meta.glob<string>('./voice/*.mp3', { eager: true, query: '?url', import: 'default' })
-let voice: HTMLAudioElement | null = null
+const clips = new Map<Line, Promise<AudioBuffer>>()
+let voice: AudioBufferSourceNode | null = null
+/** Counts the lines asked for, so one that loads late doesn't talk over the next. */
+let turn = 0
 
 let ctx: AudioContext | null = null
 let slurpGain: GainNode | null = null
@@ -94,7 +97,8 @@ export function slurp(level: number) {
 }
 
 function hush() {
-  voice?.pause()
+  turn++
+  voice?.stop()
   voice = null
   window.speechSynthesis?.cancel()
 }
@@ -108,20 +112,44 @@ function speak(text: string) {
   s.speak(u)
 }
 
-/** Fetch the recordings ahead of time, so each plays the moment it's needed. */
-export function loadVoice() {
-  for (const url of Object.values(RECORDED)) void fetch(url).catch(() => {})
+/** A line's recording, read once. */
+function clip(line: Line, on: AudioContext): Promise<AudioBuffer> {
+  const url = RECORDED[`./voice/${line}.mp3`]
+  if (!url) return Promise.reject(new Error(`no recording of ${line}`))
+  let c = clips.get(line)
+  if (!c) {
+    c = fetch(url)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      .then((data) => on.decodeAudioData(data))
+    clips.set(line, c)
+    // A failed download is tried again the next time.
+    c.catch(() => clips.delete(line))
+  }
+  return c
 }
 
+/** Read the recordings ahead of time, so each plays the moment it's needed. */
+export function loadVoice() {
+  if (ctx) for (const line of Object.keys(LINES) as Line[]) clip(line, ctx).catch(() => {})
+}
+
+/** Say a line. It plays through the same audio as the effects, which one tap unlocks for good (an <audio> element needs a tap each time on an iPhone). */
 export function say(line: Line) {
   hush()
   if (muted) return
-  const url = RECORDED[`./voice/${line}.mp3`]
-  if (!url) return speak(LINES[line])
-  const a = (voice = new Audio(url))
-  a.play().catch(() => {
-    if (voice === a) speak(LINES[line])
-  })
+  const on = ctx
+  if (!on) return speak(LINES[line])
+  const mine = turn
+  clip(line, on).then(
+    (buffer) => {
+      if (mine !== turn || on !== ctx) return
+      voice = on.createBufferSource()
+      voice.buffer = buffer
+      voice.connect(on.destination)
+      voice.start()
+    },
+    () => mine === turn && speak(LINES[line]),
+  )
 }
 
 export function stopSounds() {

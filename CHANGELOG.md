@@ -6,7 +6,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 ## [Unreleased]
 
 **Save Downingtown: a water game for all ages**
-- `#/epanet?mission=alien` opens a short game on the Downingtown EPANET example. A UFO drinks from a fire hydrant until both water towers run dry, the water crew calls, and you shut the valves around the hydrant to trap it. Eight scenes that get harder (more valves, emptier towers, rusty valves that won't turn, two UFOs, a school that has to keep its water, a UFO that moves), stars kept in the browser so you can pick up where you stopped, hardly any reading, sound and a voice after the first tap. Every result is a real EPANET run in the browser.
+- `#/epanet?mission=alien` opens a short game on the Downingtown EPANET example. A UFO drinks from a fire hydrant until both water towers run dry, the water crew calls, and you shut the valves around the hydrant to trap it. Eight scenes that get harder (more valves, emptier towers, rusty valves that won't turn, two UFOs, a school that has to keep its water, a UFO that moves), stars kept in the browser so you can pick up where you stopped, hardly any reading, sound and a recorded voice after the first tap. Every result is a real EPANET run in the browser.
 - The Downingtown example has an eighth scenario, Thirsty alien at a hydrant.
 - A link can open one scenario of an example by name: `#/epanet?ex=downingtown&open=thirsty-alien-at-a-hydrant`. Scenarios you already saved for that example are kept.
 

@@ -1,4 +1,4 @@
-/** Every line the game says aloud. The keys name the recordings in ./voice. `scene<n>` opens scene n. */
+/** Every line the game says aloud. The keys name the recordings in ./voice (made by scripts/build_mission_voice.py). `scene<n>` opens scene n. */
 export const LINES = {
   help: 'Help! An alien is drinking our water! Shut the valves around it!',
   scene1: 'Shut the valves!',
