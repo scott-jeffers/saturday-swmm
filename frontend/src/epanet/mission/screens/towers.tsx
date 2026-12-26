@@ -5,6 +5,7 @@ import { cn } from '../../../lib/cn'
 import { BigTower, Geyser, House, LegPiece } from '../art'
 import { houseNodes } from '../alien'
 import { downingtown, model, weights } from '../kit'
+import { endsOf, fillOf, FILLS, flowing, Tube } from '../mains'
 import { Hand, Panel, Pin, type Drawn, type Screen, type View } from '../screen'
 import { SideView } from '../SideView'
 import { sounds } from '../sound'
@@ -15,6 +16,11 @@ const scale = (spot: View) => Math.max(0.3, Math.min(0.5, spot.h / 1700))
 const HERE = 'pointer-events-auto absolute left-0 h-14 w-14 -translate-x-1/2 touch-manipulation rounded-full border-4 border-dashed border-yellow-300 bg-slate-950/70 text-[11px] font-black leading-none outline-none hover:bg-slate-800 focus-visible:ring-4 focus-visible:ring-yellow-300'
 const STEP = 'pointer-events-auto relative flex h-14 w-14 touch-manipulation items-center justify-center rounded-2xl border-2 border-slate-950 shadow-lg outline-none focus-visible:ring-4 focus-visible:ring-white disabled:opacity-35'
 
+/** Where a pump's place is drawn. The tower's is beside its foot, clear of its legs. */
+const spotAt = (spot: View, id: (typeof SPOT_IDS)[number]) => {
+  const p = spot.at(model.coords.get(SPOTS[id].node)!)
+  return id === 'tower' ? { x: p.x + 48, y: p.y } : p
+}
 const sitesOf = (n: number, s: Play): SiteId[] => STAGES[n].hills ?? [s.build.site]
 
 function Draw({ spot, stage: n, state, run, playing, open, act, point }: Drawn<Play>) {
@@ -61,11 +67,9 @@ function Draw({ spot, stage: n, state, run, playing, open, act, point }: Drawn<P
       })}
 
       {stage.pump && SPOT_IDS.map((id) => {
-        const p = spot.at(model.coords.get(SPOTS[id].node)!)
-        // The tower's spot is beside its foot, clear of its legs.
-        const x = id === 'tower' ? 44 : 0
+        const p = spotAt(spot, id)
         return (
-          <div key={id} className="absolute left-0 top-0" style={{ transform: `translate(${p.x + x}px, ${p.y}px)` }}>
+          <div key={id} className="absolute left-0 top-0" style={{ transform: `translate(${p.x}px, ${p.y}px)` }}>
             {pump?.at === id ? (
               <span className="absolute left-0 top-0 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-xl border-2 border-white bg-slate-800" role="img" aria-label={`Pump at ${SPOTS[id].name}`} data-pump={id}><Fan className="am-spin h-9 w-9 text-green-400" /></span>
             ) : (
@@ -109,6 +113,21 @@ function Draw({ spot, stage: n, state, run, playing, open, act, point }: Drawn<P
 }
 
 const onHill = hillNodes(downingtown)
+/** The pipes up on the hill. They're too small to count as mains, but the last stage is about them. */
+const HILL_PIPES = ['P741', ...[...model.links].filter(([, l]) => l.kind === 'pipe' && onHill.has(l.from) && onHill.has(l.to)).map(([id]) => id)]
+
+function Under({ spot, stage: n, run }: Drawn<Play>) {
+  if (!STAGES[n].pump) return null
+  return (
+    <svg className="absolute inset-0 h-full w-full" aria-hidden>
+      {(['empty', 'weak', 'full'] as const).map((f) => {
+        const some = HILL_PIPES.filter((id) => fillOf(run, endsOf(id)) === f)
+        return some.length > 0 && <Tube key={f} spot={spot} lines={flowing(run, some)} width={5} fill={FILLS[f]} moving={f !== 'empty'} />
+      })}
+    </svg>
+  )
+}
+
 const hillHouses = houseNodes(model, new Map([...weights].filter(([id]) => onHill.has(id))), 5)
 
 export const towers: Screen<Play> = {
@@ -137,10 +156,22 @@ export const towers: Screen<Play> = {
     </div>
   ),
   Draw,
+  Under,
   room: () => ({ top: 205, bottom: 235 }),
   panel: () => true,
   show: (n) => (STAGES[n].pump ? hillHouses : []),
   tanks: false,
+  ownTower: true,
+  look: (n) => (STAGES[n].pump ? ['J1', 'J272', 'HECALN_40', 'J478'] : [n ? 'J3' : 'J15', 'J27', 'J193', 'HDNGTWN_71']),
+  // The real tower's pipe shows once the game's tower stands there.
+  mains: (_, s) => (s.build.site === 'norwood' ? [] : ['NORWOOD_TANK_RISER']),
+  keep: (n, spot) => [
+    ...(STAGES[n].hills ?? [STAGES[n].start.site]).flatMap((id) => {
+      const p = spot.at(siteAt(model, id))
+      return [0, 40, 80].map((up) => ({ x: p.x, y: p.y - up }))
+    }),
+    ...(STAGES[n].pump ? SPOT_IDS.map((id) => spotAt(spot, id)) : []),
+  ],
   ground: true,
   clear: [...Object.values(SITES), ...Object.values(SPOTS)].map((s) => s.node),
   left: (n, s) => (STAGES[n].pieces == null ? [] : [{ icon: <LegPiece />, name: 'Pieces left', what: 'pieces', n: s.left }]),
