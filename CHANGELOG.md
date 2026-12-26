@@ -15,6 +15,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - Kylie now tells you what to do next in one short line that changes as you play, with a Show me button that points to it. The counters and buttons have names.
 - The three water tower stages now tell one story: a tower on flat ground in the park, then the same tower on higher ground, then homes too high for that tower, which need a pump at the foot of their hill.
 - The tower stages show the real hills of Downingtown in 3D, from free elevation data, and a side view of the ground with the water level drawn across it: homes above the line go dry.
+- The town map is far easier to read. Big pipes are bold tubes, blue with moving water or dark when empty, small streets are faint, houses no longer pile up, and the water tower stands at the top. Each stage zooms in on its problem. In the loops level the pipes you can build are drawn from end to end, and in the pipe size level squeezed pipes are threads and new ones are fat. You can tap anywhere along a pipe.
 - The Downingtown example has an eighth scenario, Thirsty alien at a hydrant.
 - A link can open one scenario of an example by name: `#/epanet?ex=downingtown&open=thirsty-alien-at-a-hydrant`. Scenarios you already saved for that example are kept.
 

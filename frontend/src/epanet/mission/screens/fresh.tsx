@@ -1,10 +1,11 @@
 /** Level 8: a glass of water from each stale street, and the hydrants along it. */
 import { Glass, House, Hydrant } from '../art'
-import { ageAt, fresh as rules, STALE, STREETS, WEEKS } from '../fresh'
+import { ageAt, ends, fresh as rules, hydrants, STALE, STREETS, WEEKS } from '../fresh'
 import { model } from '../kit'
 import { pipesAlong } from '../streets'
-import { lineOf, type Picks } from '../rules'
-import { Marks, path, Pin, type Drawn, type Mark, type Screen } from '../screen'
+import { endsOf, flowing, OLD, Tube, WATER } from '../mains'
+import { type Picks } from '../rules'
+import { Marks, Pin, type Drawn, type Mark, type Screen } from '../screen'
 import { sounds } from '../sound'
 
 const at = (id: string) => model.coords.get(id)!
@@ -12,11 +13,14 @@ const at = (id: string) => model.coords.get(id)!
 function Under({ spot, stage, run }: Drawn<Picks>) {
   return (
     <svg className="absolute inset-0 h-full w-full" aria-hidden>
-      {WEEKS[stage].streets.flatMap((k) => pipesAlong(model, STREETS[k].end, STREETS[k].middle).map((id) => {
-        const l = model.links.get(id)!
-        const stale = Math.max(ageAt(run, l.from), ageAt(run, l.to)) > STALE
-        return <polyline key={id} points={path(spot, lineOf(model, id))} fill="none" stroke={stale ? '#b45309' : '#38bdf8'} strokeWidth="9" strokeLinecap="round" />
-      }))}
+      {WEEKS[stage].streets.map((k) => {
+        const pipes = pipesAlong(model, STREETS[k].end, STREETS[k].middle)
+        const stale = (id: string) => Math.max(...endsOf(id).map((n) => ageAt(run, n))) > STALE
+        return [true, false].map((s) => {
+          const some = pipes.filter((id) => stale(id) === s)
+          return some.length > 0 && <Tube key={`${k}${s}`} spot={spot} lines={flowing(run, some, run.last)} width={8} fill={s ? OLD : WATER} moving={!s} edge="#fde047" />
+        })
+      })}
     </svg>
   )
 }
@@ -65,8 +69,11 @@ export const fresh: Screen<Picks> = {
   ),
   Draw,
   Under,
-  room: () => ({ top: 170, bottom: 190 }),
-  tanks: true,
+  room: (n) => ({ top: n ? 260 : 200, bottom: 190 }),
+  tanks: false,
+  look: (n) => ['J15', ...ends(n)],
+  mains: () => [],
+  keep: (n, spot) => hydrants(n).flatMap((id) => [spot.at(at(id)), { ...spot.at(at(id)), y: spot.at(at(id)).y - 50 }]),
   left: (n, s) => [{ icon: '💦', name: 'Hydrants left', what: 'hydrants to open', n: WEEKS[n].streets.length - s.picked.length }],
   sound: () => sounds.move(),
 }

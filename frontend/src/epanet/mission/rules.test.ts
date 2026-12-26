@@ -129,10 +129,11 @@ describe('Levels where the player picks', () => {
     expect(w.length).toBeLessThan(5)
   }, 30_000)
   it('loops: one pipe saves the town; for three breaks some sets work and most do not', async () => {
-    expect(await wins(loops, 1, TOWNS[1].links, 1)).toEqual([['wallace']])
+    expect(await wins(loops, 1, TOWNS[1].links, 1)).toEqual([['across']])
     const w = await wins(loops, 2, TOWNS[2].links, 3)
-    expect(w.length).toBeGreaterThan(2)
-    expect(w.length).toBeLessThan(10)
+    expect(w).toContainEqual(['boot', 'west', 'manor'])
+    expect(w.length).toBeGreaterThan(1)
+    expect(w.length).toBeLessThan(5)
   }, 60_000)
   it('fresh water: a hydrant partway along leaves the end stale', async () => {
     for (const n of [1, 2]) {

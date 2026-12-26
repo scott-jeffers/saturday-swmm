@@ -28,6 +28,12 @@ export type Screen<S> = {
   /** There are buttons along the bottom, so words go above them. */
   panel?: (stage: number) => boolean
   tanks: boolean
+  /** Draws the big pipes as tubes, with a tower at the top of them. The pipes a stage draws itself are named here. */
+  mains?: (stage: number, s: S) => string[]
+  /** How full that tower is, 0 to 1. */
+  water?: (run: Run, hour: number) => number
+  /** Places houses stay off, such as buttons and the pipes to choose from. */
+  keep?: (stage: number, spot: View) => Point[]
   /** Shows the real hills. */
   ground?: boolean
   /** Junctions to fill the screen with, or the whole town. */
@@ -74,7 +80,7 @@ export function spread(at: Point[], gap: number, view: View, edge = { top: 80, b
   return p
 }
 
-export type Mark = { key: string; at: Point; label: string; face: ReactNode; /** Already chosen: shown, but no longer a button to press. */ done?: boolean; tag?: ReactNode; ring?: string }
+export type Mark = { key: string; at: Point; label: string; face: ReactNode; /** Already chosen: shown, but no longer a button to press. */ done?: boolean; tag?: ReactNode; ring?: string; /** Shown smaller, still easy to tap. */ small?: boolean }
 /** Round buttons on the map, moved apart where they'd overlap, each tied to its place by a line. */
 export function Marks({ marks, spot, open, act, point, gap = 60, bottom = 40 }: { marks: Mark[]; spot: View; open: boolean; act: (key: string) => void; point: string | null; gap?: number; bottom?: number }) {
   const at = spread(marks.map((m) => m.at), gap, spot, { top: 86, bottom, side: 34 })
@@ -100,7 +106,7 @@ export function Marks({ marks, spot, open, act, point, gap = 60, bottom = 40 }: 
           className="pointer-events-auto absolute left-0 top-0 h-12 w-12 touch-manipulation rounded-full outline-none focus-visible:ring-4 focus-visible:ring-yellow-300 sm:h-14 sm:w-14"
           style={{ transform: `translate(${at[i].x}px, ${at[i].y}px) translate(-50%, -50%)`, zIndex: point === m.key ? 5 : undefined }}
         >
-          <span className={cn('flex h-full w-full items-center justify-center rounded-full border-4 bg-slate-950/85 p-1', m.ring ?? 'border-yellow-300', point === m.key && 'am-pulse')}>{m.face}</span>
+          <span className={cn('flex h-full w-full items-center justify-center rounded-full border-4 bg-slate-950/85 p-1', m.small && 'scale-[.8]', m.ring ?? 'border-yellow-300', point === m.key && 'am-pulse')}>{m.face}</span>
           {m.tag && <span className="absolute left-1/2 top-full mt-0.5 -translate-x-1/2 whitespace-nowrap rounded-full bg-slate-950/85 px-2 text-xs font-bold tabular-nums">{m.tag}</span>}
           {point === m.key && <Hand />}
         </button>

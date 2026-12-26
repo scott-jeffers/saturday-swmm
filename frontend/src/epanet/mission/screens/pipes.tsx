@@ -2,28 +2,38 @@
 import { House, PipeEnd } from '../art'
 import { model } from '../kit'
 import { JOBS, MAINS, NEW_HOMES, pipes as rules, pipesOf, type Main } from '../pipes'
-import { lineOf, middleOf, type Picks } from '../rules'
-import { Marks, path, Pin, type Drawn, type Screen } from '../screen'
+import { along, endsOf, fillOf, FILLS, flowing, Tube, WATER } from '../mains'
+import { lineOf, type Picks } from '../rules'
+import { Marks, path, Pin, type Drawn, type Point, type Screen, type View } from '../screen'
 import { sounds } from '../sound'
 import { WEAK_PSI } from '../alien'
 
 /** A main as it is now: squeezed, as it was, or grown. */
 const now = (n: number, s: Picks, k: Main) => (s.picked.includes(k) ? 'new' : JOBS[n].grow ? 'plain' : 'skinny')
+/** How each is drawn: a pinched one is a thread, a new one is fat. */
+const LOOK = { skinny: { wide: 3, edge: '#ef4444' }, plain: { wide: 7, edge: '#f8fafc' }, new: { wide: 15, edge: '#fde047' } }
+/** The spot on a street nearest the middle of it, for its button. */
+function buttonAt(spot: View, k: Main): Point {
+  const all = pipesOf(k).flatMap((id) => along(lineOf(model, id).map(spot.at), 6))
+  const mid = (of: number[]) => (Math.min(...of) + Math.max(...of)) / 2
+  const [x, y] = [mid(all.map((p) => p.x)), mid(all.map((p) => p.y))]
+  const far = (p: Point) => Math.hypot(p.x - x, p.y - y)
+  return all.reduce((a, b) => (far(b) < far(a) ? b : a))
+}
 
-function Under({ spot, stage, state }: Drawn<Picks>) {
+function Under({ spot, stage, state, run, playing, open, act }: Drawn<Picks>) {
   return (
     <svg className="absolute inset-0 h-full w-full" aria-hidden>
       {JOBS[stage].mains.map((k) => {
         const is = now(stage, state, k)
-        return pipesOf(k).map((id) => {
-          const points = path(spot, lineOf(model, id))
-          return (
-            <g key={id} fill="none" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points={points} stroke="#0f172a" strokeWidth={is === 'new' ? 17 : is === 'plain' ? 11 : 7} />
-              <polyline points={points} stroke={is === 'new' ? '#38bdf8' : is === 'plain' ? '#94a3b8' : '#ef4444'} strokeWidth={is === 'new' ? 12 : is === 'plain' ? 7 : 3} />
-            </g>
-          )
-        })
+        const skinny = is === 'skinny'
+        return (
+          <g key={k}>
+            <Tube spot={spot} lines={flowing(run, pipesOf(k))} width={LOOK[is].wide} fill={skinny ? WATER : FILLS[fillOf(run, pipesOf(k).flatMap(endsOf))]} moving={!skinny} edge={LOOK[is].edge} />
+            {/* The whole street can be tapped, not only its button. */}
+            {playing && is !== 'new' && pipesOf(k).map((id) => <polyline key={id} points={path(spot, lineOf(model, id))} fill="none" stroke="transparent" strokeWidth="34" className="cursor-pointer" style={open ? { pointerEvents: 'stroke' } : undefined} onClick={() => act(k)} />)}
+          </g>
+        )
       })}
     </svg>
   )
@@ -35,7 +45,7 @@ function Draw({ spot, stage, state, run, playing, open, act, point }: Drawn<Pick
   return (
     <>
       {JOBS[stage].grow && state.picked[0] !== 'old' && (
-        <Pin at={homes}>
+        <Pin at={{ x: Math.min(homes.x, spot.w - 74), y: homes.y - 14 }}>
           <div className="flex rounded-2xl border-4 border-dashed border-pink-300 bg-slate-950/50 px-1" role="img" aria-label="The new homes">
             {[0, 1, 2].map((i) => <House key={i} level={dry ? 2 : 0} />)}
           </div>
@@ -47,10 +57,8 @@ function Draw({ spot, stage, state, run, playing, open, act, point }: Drawn<Pick
           open={open}
           act={act}
           point={point}
-          marks={JOBS[stage].mains.map((k) => {
-            const is = now(stage, state, k)
-            return { key: k, at: spot.at(middleOf(model, pipesOf(k))), label: `${MAINS[k].name}, ${is === 'new' ? 'wide pipe' : is === 'plain' ? 'make this pipe bigger' : 'skinny pipe, swap it'}`, done: is === 'new', ring: is === 'new' ? 'border-sky-300' : undefined, face: <PipeEnd size={is === 'new' ? 0.95 : is === 'plain' ? 0.6 : 0.25} bad={is === 'skinny'} /> }
-          })}
+          gap={48}
+          marks={JOBS[stage].mains.filter((k) => !state.picked.includes(k)).map((k) => ({ key: k, at: buttonAt(spot, k), label: `${MAINS[k].name}, ${JOBS[stage].grow ? 'make this pipe bigger' : 'skinny pipe, swap it'}`, small: true, face: <span className="text-xl">🔧</span> }))}
         />
       )}
     </>
@@ -74,8 +82,11 @@ export const pipes: Screen<Picks> = {
   ),
   Draw,
   Under,
-  room: () => ({ top: 130, bottom: 120 }),
-  tanks: true,
+  room: () => ({ top: 140, bottom: 60 }),
+  look: (n) => (n ? ['J15', 'J25', 'J272', 'HECALN_12', NEW_HOMES] : ['J15', 'J35', 'J272', 'J80']),
+  mains: (n) => JOBS[n].mains.flatMap(pipesOf),
+  keep: (n, spot) => JOBS[n].mains.map((k) => buttonAt(spot, k)).concat(JOBS[n].grow ? spot.at(model.coords.get(NEW_HOMES)!) : []),
+  tanks: false,
   left: (n, s) => [{ icon: '🔧', name: 'Pipes left', what: 'pipes', n: JOBS[n].coins - s.picked.length }],
   sound: () => sounds.move(),
 }

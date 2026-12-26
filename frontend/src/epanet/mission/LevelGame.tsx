@@ -13,14 +13,15 @@ import { useNavigate } from 'react-router-dom'
 import type { Coloring } from '../colors'
 import type { XY } from '../inp'
 import { GOOD_PSI, houseNodes, SCENES, WEAK_PSI, withoutQuality } from './alien'
-import { Geyser, House, Kylie, Operator, Ufo } from './art'
+import { Geyser, House, Kylie, Operator, Tower, Ufo } from './art'
 import { cn } from '../../lib/cn'
 import { Banner, BIG, calm, Coach, Confetti, Corner, downingtown, foldCredits, Homes, model, PHONE, Pill, pipePressures, Sheet, Small, SMALL_PRINT, solve, Stars, townBox, TownMap, weights } from './kit'
+import { along, MAIN_PIPES, Mains } from './mains'
 import { allWon, LEVELS, MAP_AT, STAGE_NAMES, stageAt, starsByLevel } from './levels'
 import { LINES, type Line } from './lines'
 import { keepStars, readStars, starsKey, withStars } from './progress'
-import { Run, type Loss, type Status } from './rules'
-import type { Screen, View } from './screen'
+import { lineOf, Run, type Loss, type Status } from './rules'
+import type { Point, Screen, View } from './screen'
 import { loadVoice, say, soundReady, sounds, stopSounds, wakeSound } from './sound'
 import { PER_HOUR } from './pumps'
 
@@ -55,6 +56,10 @@ const LOST: Record<Loss, { words: string; sad: React.ReactNode }> = {
   dug: { words: 'No more digs!', sad: <span className="text-6xl">🕳️</span> },
 }
 
+/** Homes to pick from, the most spread out first. */
+const MANY_HOMES = houseNodes(model, weights, 200)
+/** The one tower that feeds the town in most levels. */
+const tankAt = (view: View) => view.at(model.coords.get('NORWOOD_TANK')!)
 const nodeIds = [...model.nodes.keys()]
 const linkIds = [...model.links.keys()]
 
@@ -309,7 +314,22 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
       flows: Float32Array.from(linkIds, (id) => run.flow(screen.flowOf?.(stageNo, id) ?? id, period)),
     }
   }, [run, period, rules, screen, stageNo])
-  const houses = useMemo(() => [...new Set(houseNodes(model, weights, PHONE ? 26 : 55).filter((id) => !screen.clear?.includes(id)).concat(screen.show?.(stageNo) ?? []))], [screen, stageNo])
+  const houses = useMemo(() => {
+    if (!screen.mains) return [...new Set(houseNodes(model, weights, PHONE ? 26 : 55).filter((id) => !screen.clear?.includes(id)).concat(screen.show?.(stageNo) ?? []))]
+    // As many as fit with room between them, off the pipes and buttons.
+    if (!view) return []
+    const off = [...MAIN_PIPES.flatMap((id) => along(lineOf(model, id).map(view.at))).map((p) => ({ ...p, r: 25 })), ...(screen.keep?.(stageNo, view) ?? []).map((p) => ({ ...p, r: 40 })), { ...tankAt(view), r: 60 }]
+    const kept: Point[] = []
+    return [...new Set([...(screen.show?.(stageNo) ?? []), ...MANY_HOMES])].filter((id) => {
+      if (screen.clear?.includes(id)) return false
+      const p = view.at(model.coords.get(id)!)
+      const mid = { x: p.x, y: p.y - 16 }
+      if (p.x < 24 || p.x > view.w - 24 || p.y < 190 || p.y > view.h - 20) return false
+      if (off.some((o) => Math.hypot(o.x - mid.x, o.y - mid.y) < o.r) || kept.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < (PHONE ? 56 : 84))) return false
+      kept.push(p)
+      return true
+    })
+  }, [screen, stageNo, view])
   const level = (id: string): 0 | 1 | 2 => {
     const x = shown?.at(id) ?? 60
     if (rules.shows === 'age') return x > 48 ? 1 : 0
@@ -344,19 +364,21 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
 
   return (
     <div className={cn('relative h-full min-h-0 select-none overflow-clip bg-slate-950 text-white', /* the map's credits, clear of the buttons */ screen.panel?.(stageNo) && 'max-sm:[&_.maplibregl-ctrl-bottom-right]:!bottom-28')} data-testid="level" data-level={rules.id} data-phase={phase} data-stage={stageNo + 1} data-busy={busy || undefined} data-hour={hour.toFixed(1)}>
-      {shown && <TownMap nodeIds={nodeIds} linkIds={linkIds} colours={rules.shows === 'age' ? AGE : PRESSURE} pressure={shown.nodes} pipePressure={shown.pipes} flows={shown.flows} tanks={screen.tanks} ground={screen.ground} onMap={setMap} />}
+      {shown && <TownMap nodeIds={nodeIds} linkIds={linkIds} colours={rules.shows === 'age' ? AGE : PRESSURE} pressure={shown.nodes} pipePressure={shown.pipes} flows={shown.flows} tanks={screen.tanks} ground={screen.ground} quiet={Boolean(screen.mains)} onMap={setMap} />}
 
       {spot && (
         <div className="pointer-events-none absolute inset-0">
+          {screen.mains && run && <Mains spot={spot} run={run} period={period} skip={screen.mains(stageNo, state)} shows={rules.shows} />}
           {drawn && screen.Under && <screen.Under {...drawn} />}
           {houses.map((id) => {
             const p = spot.at(model.coords.get(id)!)
             return (
-              <div key={id} className="absolute left-0 top-0 origin-bottom" style={{ transform: `translate(${p.x}px, ${p.y}px) translate(-50%, -100%) scale(${PHONE ? 0.5 : 0.66})` }} aria-hidden>
+              <div key={id} className="absolute left-0 top-0 origin-bottom" style={{ transform: `translate(${p.x}px, ${p.y}px) translate(-50%, -100%) scale(${screen.mains ? (PHONE ? 0.8 : 1) : PHONE ? 0.5 : 0.66})` }} aria-hidden>
                 <House level={level(id)} />
               </div>
             )
           })}
+          {screen.mains && <div className="absolute left-0 top-0 origin-bottom" style={{ transform: `translate(${tankAt(spot).x}px, ${tankAt(spot).y}px) translate(-50%, -92%) scale(1.15)` }} role="img" aria-label="The water tower"><Tower f={screen.water && run ? screen.water(run, hour) : 0.85} id="town" /></div>}
           {drawn && <screen.Draw {...drawn} />}
           {ship && (
             <>

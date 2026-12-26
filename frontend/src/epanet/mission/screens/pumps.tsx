@@ -75,9 +75,13 @@ export const pumps: Screen<Pumping> = {
     </div>
   ),
   Draw,
-  room: () => ({ top: 90, bottom: 240 }),
+  room: () => ({ top: 215, bottom: 240 }),
   panel: () => true,
-  tanks: true,
+  tanks: false,
+  look: () => ['J15', 'J25', 'J185', 'HDNGTWN_71'],
+  mains: () => [],
+  water: (run, hour) => share(levelAt(run, hour)),
+  keep: (_, spot) => [spot.at(PLANT)],
   left: (n, s, hour) => (DAYS[n].coins == null ? [] : [{ icon: '🪙', name: 'Coins left', what: 'coins', n: Math.max(0, Math.floor(DAYS[n].coins! - spentBy(n, s, hour))) }]),
   sound: () => sounds.valve(),
 }
