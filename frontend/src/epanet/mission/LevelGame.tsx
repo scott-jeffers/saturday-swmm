@@ -407,7 +407,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
           {phase === 'play' && advice && <Coach key={advice} onShow={() => setHint(true)}>{LINES[advice]}</Coach>}
         </div>
       )}
-      <Corner onLeave={() => navigate(MAP_AT)} leave="Back to the level map" />
+      <Corner up={Boolean(error) || ['call', 'brief', 'lost', 'done'].includes(phase)} />
       {caption && runs && <Banner key={caption}>{caption}</Banner>}
       {phase === 'scene' && runs && (
         <button type="button" onClick={() => void handOver(stageNo, first === 0 && stageNo === 0)} className="absolute left-3 top-[116px] z-20 rounded-full bg-white/15 px-5 py-2.5 font-semibold backdrop-blur hover:bg-white/25 sm:bottom-10 sm:left-auto sm:right-4 sm:top-auto">

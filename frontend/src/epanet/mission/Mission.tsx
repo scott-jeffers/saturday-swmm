@@ -575,7 +575,7 @@ export default function Mission({ only }: { only?: number }) {
           </Coach>
         </div>
       )}
-      <Corner onLeave={() => (only == null ? explore() : navigate(MAP_AT))} leave={only == null ? 'Leave the game and open the real model' : 'Back to the level map'} />
+      <Corner up={Boolean(error) || ['call', 'brief', 'lost', 'won'].includes(phase)} />
 
       {/* Words, as few as possible */}
       {phase === 'play' && hour < 0.7 && !shuts.length && !alert && (

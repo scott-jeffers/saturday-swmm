@@ -1,6 +1,7 @@
 /** What every level shares: the town map, the solver, and the pieces of the screen. */
 import type { Map as MapLibreMap } from 'maplibre-gl'
-import { Volume2, VolumeX, X } from 'lucide-react'
+import { LayoutGrid, Volume2, VolumeX } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import { useState } from 'react'
 import { cn } from '../../lib/cn'
 import type { Coloring } from '../colors'
@@ -11,6 +12,7 @@ import { parseEpanet, type XY } from '../inp'
 import { EpanetOut } from '../out'
 import { homeWeights } from './alien'
 import { Kylie } from './art'
+import { MAP_AT } from './levels'
 import { isMuted, setMuted, wakeSound } from './sound'
 
 export { downingtown }
@@ -131,16 +133,25 @@ export function pipePressures(linkIds: string[], at: (node: string) => number | 
 export const ROUND = 'flex h-11 w-11 items-center justify-center rounded-full bg-slate-950/70 text-white hover:bg-slate-800'
 export const BIG = 'inline-flex items-center gap-3 rounded-full bg-yellow-300 px-9 py-4 text-2xl font-black text-slate-900 shadow-lg hover:bg-yellow-200 disabled:opacity-50'
 
-/** Sound on or off, and the way out. */
-export function Corner({ onLeave, leave }: { onLeave: () => void; leave: string }) {
+/** The way to the level map, from every screen of every level. */
+export function ToLevels() {
+  const navigate = useNavigate()
+  return (
+    <button type="button" aria-label="All levels" onClick={() => navigate(MAP_AT)} className="flex h-[54px] w-[54px] touch-manipulation flex-col items-center justify-center gap-0.5 rounded-2xl border-2 border-sky-300 bg-slate-950/90 text-[11px] font-bold leading-none text-white shadow-lg hover:bg-slate-800 focus-visible:ring-4 focus-visible:ring-yellow-300">
+      <LayoutGrid className="h-6 w-6 text-sky-300" aria-hidden />
+      Levels
+    </button>
+  )
+}
+
+/** The level map, and sound on or off. `up`: a card is open, so they move to the top edge, over it. */
+export function Corner({ up }: { up?: boolean }) {
   const [quiet, setQuiet] = useState(isMuted)
   return (
-    <div className="absolute right-3 top-[92px] z-20 flex flex-col gap-2">
+    <div className={cn('absolute right-3 flex gap-2', up ? 'top-3 z-40 flex-row-reverse items-center' : 'top-[84px] z-20 flex-col items-center')}>
+      <ToLevels />
       <button type="button" className={ROUND} aria-label={quiet ? 'Sound on' : 'Sound off'} onClick={() => (wakeSound(), setMuted(!quiet), setQuiet(!quiet))}>
         {quiet ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
-      </button>
-      <button type="button" className={ROUND} aria-label={leave} onClick={onLeave}>
-        <X className="h-5 w-5" />
       </button>
     </div>
   )
