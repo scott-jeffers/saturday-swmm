@@ -150,7 +150,7 @@ let renew = mapSection(base, 'PIPES', (x) => {
 renew = filterSection(renew, 'REACTIONS', (x) => !/^\s*Wall\s/i.test(x) || !oldSet.has(x.trim().split(/\s+/)[1]))
 renew = mapSection(renew, 'TAGS', (x) => (oldSet.has(x.trim().split(/\s+/)[1]) ? x.replace(/\bCI-\d+\b/, 'DI-2030') : x))
 
-// 7. The alien from the "Save Downingtown" game (epanet/mission/alien.ts), over the whole model day: it lands at Kerr Park at 8 am on day 2 and leaves at 10 pm.
+// 7. The alien from the "Kylie Saves Downingtown" game (epanet/mission/alien.ts), over the whole model day: it lands at Kerr Park at 8 am on day 2 and leaves at 10 pm.
 const ufo = { ...SCENES[0], hydrant: SCENES[0].ufos[0][0] }
 let alien = ok(setOption(base, 'OPTIONS', 'Demand Model', 'PDA'))
 alien = ok(setOption(alien, 'OPTIONS', 'Required Pressure', String(GOOD_PSI)))

@@ -1,5 +1,5 @@
 /**
- * "Save Downingtown": a game for all ages on the Downingtown example. A UFO
+ * "Kylie Saves Downingtown": a game for all ages on the Downingtown example. A UFO
  * drinks from a fire hydrant until the water towers run dry (the demo), the
  * water crew calls Kylie, the hero, and the player shuts the valves round the hydrant.
  * Eight scenes, each harder than the last (see SCENES in alien.ts).

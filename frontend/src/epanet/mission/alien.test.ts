@@ -31,7 +31,7 @@ beforeAll(async () => {
   start = morning(t, m, await solve(t))
 })
 
-describe('Save Downingtown', () => {
+describe('Kylie Saves Downingtown', () => {
   it('without the alien, every home has water all day, even with the towers as low as any scene starts them', async () => {
     const low = Math.min(...SCENES.map((s) => s.towers ?? 1))
     const o = await solve(attack(withTowers(start, m, low), null, [], []))

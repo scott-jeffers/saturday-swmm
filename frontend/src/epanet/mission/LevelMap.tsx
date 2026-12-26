@@ -38,8 +38,8 @@ export default function LevelMap() {
         <header className="flex items-center gap-3 sm:gap-6">
           <span className="h-28 w-24 shrink-0 sm:h-32 sm:w-28"><Kylie /></span>
           <div className="text-center">
-            <h1 className="m-0 text-3xl font-black sm:text-5xl">Save Downingtown</h1>
-            <p className="m-0 mt-1 text-sm font-bold text-pink-300 sm:text-lg">{all && 'You saved the whole town! '}Kylie: the hero we didn’t know, but the hero we need</p>
+            <h1 className="m-0 text-3xl font-black sm:text-5xl">Kylie Saves Downingtown</h1>
+            <p className="m-0 mt-1 text-sm font-bold text-pink-300 sm:text-lg">{all && 'You saved the whole town! '}The hero we didn’t know, but the hero we need</p>
             <p className="m-0 mt-1 text-xl font-bold text-yellow-300" aria-label={`${total} of ${LEVELS.length * 9} stars`}>⭐ {total} / {LEVELS.length * 9}</p>
           </div>
           <span className="hidden w-32 shrink-0 sm:block" aria-hidden><Ufo mood={all ? 'angry' : 'drinking'} /></span>

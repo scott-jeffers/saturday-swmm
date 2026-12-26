@@ -8,8 +8,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 **MeshKit 0.4.2**
 - 2D meshing now uses HydroCouple MeshKit 0.4.2 (was 0.4.1). Meshes are unchanged. The release fixes only MeshKit's own replace-a-mesh check for `[2D_SUBCATCHMENT_CELL_MAP]` rows, which Saturday-SWMM doesn't use.
 
-**Save Downingtown: a water game for all ages**
-- `#/epanet?mission=alien` opens a short game on the Downingtown EPANET example. A UFO drinks from a fire hydrant until both water towers run dry, the water crew calls, and you shut the valves around the hydrant to trap it. Eight scenes that get harder (more valves, emptier towers, rusty valves that won't turn, two UFOs, a school that has to keep its water, a UFO that moves), stars kept in the browser so you can pick up where you stopped, hardly any reading, sound and a recorded voice after the first tap. Every result is a real EPANET run in the browser.
+**Kylie Saves Downingtown: a water game for all ages**
+- `#/epanet?mission=water` opens a level map with eight levels on the Downingtown EPANET example, each about one part of a water system, with an easy, a medium and a hard stage: valves, water towers, pumps, pipe size, loops, firefighting, hidden leaks and fresh water. Before each stage an alien breaks something and the water crew calls Kylie, the hero. Every tap is a real EPANET run in the browser. Hardly any reading, recorded voices, and stars kept in the browser.
+- `#/epanet?mission=alien` opens level 1 by itself. A UFO drinks from a fire hydrant until both water towers run dry, and you shut the valves around the hydrant to trap it. Eight scenes that get harder: more valves, emptier towers, rusty valves that won't turn, two UFOs, a school that has to keep its water, a UFO that moves.
 - The Downingtown example has an eighth scenario, Thirsty alien at a hydrant.
 - A link can open one scenario of an example by name: `#/epanet?ex=downingtown&open=thirsty-alien-at-a-hydrant`. Scenarios you already saved for that example are kept.
 

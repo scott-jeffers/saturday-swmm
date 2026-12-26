@@ -5,7 +5,7 @@
  */
 export const EPANET_PATH = '/epanet'
 
-/** The game screens an address can open: the "Save Downingtown" alien game (level 1), the level map, and levels 2 to 8. */
+/** The game screens an address can open: the "Kylie Saves Downingtown" alien game (level 1), the level map, and levels 2 to 8. */
 export const MISSIONS = ['alien', 'water', 'towers', 'pumps', 'pipes', 'loops', 'fire', 'leaks', 'fresh'] as const
 export type MissionName = (typeof MISSIONS)[number]
 /** The game an address asks for (#/epanet?mission=alien), or null for the viewer. */

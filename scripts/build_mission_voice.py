@@ -1,4 +1,4 @@
-"""Record the "Save Downingtown" lines (frontend/src/epanet/mission/lines.ts) as MP3s.
+"""Record the "Kylie Saves Downingtown" lines (frontend/src/epanet/mission/lines.ts) as MP3s.
 
 The voice is Kokoro, an open-weight speech model (Apache 2.0), with its "Heart"
 voice. It runs on this computer: no account or key. Run it again after changing a
