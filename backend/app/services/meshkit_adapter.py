@@ -35,7 +35,7 @@ np = _LazyNumpy()
 
 
 #: The MeshKit release this adapter was written and tested against.
-TESTED_MESHKIT = "0.4.1"
+TESTED_MESHKIT = "0.4.2"
 
 #: Report statuses that carry a usable mesh.
 _OK = {"complete", "complete_with_exceptions"}
