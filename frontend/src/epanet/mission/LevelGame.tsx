@@ -439,7 +439,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
           <Sheet>
             <div className="h-36 w-32"><Kylie /></div>
             <h1 className="m-0 text-3xl font-black sm:text-4xl">{screen.lesson}</h1>
-            <screen.Lesson />
+            {screen.Learned ? <screen.Learned /> : <screen.Lesson />}
             <div className="text-3xl font-black">⭐ {total} / {rules.stages.length * 3}</div>
             <div className="flex flex-wrap justify-center gap-3">
               <button type="button" autoFocus onClick={() => navigate(next ? stageAt(next.id, 0) : MAP_AT)} className={BIG}>

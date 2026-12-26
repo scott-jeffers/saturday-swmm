@@ -18,6 +18,8 @@ export type Screen<S> = {
   ask: string
   lesson: string
   Lesson: () => ReactNode
+  /** The picture at the end, when it's not the same as the one at the start. */
+  Learned?: () => ReactNode
   /** Drawn over the map, over and under the houses. */
   Draw: (d: Drawn<S>) => ReactNode
   Under?: (d: Drawn<S>) => ReactNode
