@@ -28,6 +28,8 @@ export type Screen<S> = {
   /** There are buttons along the bottom, so words go above them. */
   panel?: (stage: number) => boolean
   tanks: boolean
+  /** Shows the real hills. */
+  ground?: boolean
   /** Junctions to fill the screen with, or the whole town. */
   look?: (stage: number) => string[]
   /** Junctions with no house, to keep the drawings clear. */

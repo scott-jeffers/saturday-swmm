@@ -108,6 +108,11 @@ type Props = {
   labels: boolean
   hillshade: boolean
   terrain3d: boolean
+  /** Ground coloured by height under the shading, and how much 3D terrain is stretched (1.5 when left out). */
+  relief?: Parameters<typeof syncHillshade>[4]
+  exaggeration?: number
+  /** The part the height colours are spread over; what's in view when left out. */
+  reliefBox?: [number, number, number, number]
   buildings: boolean
   highlight: Highlight
   focus: Focus
@@ -737,12 +742,12 @@ export function EpanetMap(p: Props) {
   function applyRefs() {
     const m = map.current
     if (!m || !ready.current) return
-    const { placed, hillshade, terrain3d, buildings, basemap, theme, us } = latest.current
+    const { placed, hillshade, terrain3d, relief, reliefBox, exaggeration, buildings, basemap, theme, us } = latest.current
     const bg = background(basemap, theme)
     const light = isLightBasemap(bg)
     syncTopo(m, placed && basemap === 'topo', 'ep-links-sel', us)
-    syncHillshade(m, placed && hillshade, light)
-    syncTerrain(m, placed && terrain3d, 1.5)
+    syncHillshade(m, placed && hillshade, light, undefined, relief, { fixedBox: reliefBox })
+    syncTerrain(m, placed && terrain3d, exaggeration ?? 1.5)
     const want3d = placed && (terrain3d || buildings || latest.current.bridges)
     if (placed && buildings) {
       if (!m.getSource('ofm')) m.addSource('ofm', { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors' })
@@ -798,7 +803,7 @@ export function EpanetMap(p: Props) {
   useEffect(applySelection, [p.selected, p.multi])
   useEffect(applyVisible, [p.visible])
   useEffect(applyHighlight, [p.highlight])
-  useEffect(applyRefs, [p.placed, p.hillshade, p.terrain3d, p.buildings, p.bridges, p.us])
+  useEffect(applyRefs, [p.placed, p.hillshade, p.terrain3d, p.relief, p.exaggeration, p.buildings, p.bridges, p.us])
   useEffect(applyLabels, [p.labels, p.valueText])
 
   // Contour bands of node values, under the pipes.
@@ -991,7 +996,7 @@ export function EpanetMap(p: Props) {
     let timer: ReturnType<typeof setTimeout> | null = null
     let lastKey = ''
     let built: GeoJSON.FeatureCollection<GeoJSON.Polygon, BridgeProps> | null = null
-    const exag = p.terrain3d ? 1.5 : 1
+    const exag = p.terrain3d ? (p.exaggeration ?? 1.5) : 1
     const push = () => {
       const src = m.getSource(BRIDGES_SOURCE) as maplibregl.GeoJSONSource | undefined
       if (!alive || !built || !src) return
