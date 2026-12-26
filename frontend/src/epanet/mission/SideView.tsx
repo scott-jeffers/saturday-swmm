@@ -32,7 +32,7 @@ export function SideView({ build, run, hill }: { build: Build; run: Run; hill: b
   const line = [...reach, { feet: end, head: last.head }].map((r) => `${x(r.feet).toFixed(1)},${y(Math.min(HIGH - 8, r.head)).toFixed(1)}`).join(' ')
   const dry = homes.filter((h) => run.node(h.id) < WEAK_PSI).length
   return (
-    <div className="pointer-events-none absolute bottom-[118px] left-2 right-14 overflow-hidden rounded-2xl border-2 border-slate-950 bg-sky-950/90 shadow-lg sm:bottom-[136px] sm:left-1/2 sm:right-auto sm:w-[600px] sm:-translate-x-1/2" role="img" aria-label={`The town from the side. The water reaches ${Math.round(top)} feet. ${dry ? 'Some homes are too high for it.' : 'Every home is below it.'}`} data-level={Math.round(top)}>
+    <div className="pointer-events-none absolute bottom-[118px] left-2 right-14 overflow-hidden rounded-2xl border-2 border-slate-950 bg-sky-950/90 shadow-lg sm:bottom-[136px] sm:left-1/2 sm:right-auto sm:w-[420px] sm:-translate-x-1/2 lg:bottom-3 lg:left-3 lg:translate-x-0" role="img" aria-label={`The town from the side. The water reaches ${Math.round(top)} feet. ${dry ? 'Some homes are too high for it.' : 'Every home is below it.'}`} data-level={Math.round(top)}>
       <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" aria-hidden>
         <polygon points={`0,${H} 0,${y(steps[0].ground)} ${ground} ${W},${y(steps[steps.length - 1].ground)} ${W},${H}`} fill="#4d7c42" />
         <polyline points={ground} fill="none" stroke="#a3c585" strokeWidth="3" />

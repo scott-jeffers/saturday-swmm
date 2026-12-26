@@ -30,6 +30,8 @@ export type Screen<S> = {
   tanks: boolean
   /** Draws the big pipes as tubes, with a tower at the top of them. The pipes a stage draws itself are named here. */
   mains?: (stage: number, s: S) => string[]
+  /** The level draws its own tower. */
+  ownTower?: boolean
   /** How full that tower is, 0 to 1. */
   water?: (run: Run, hour: number) => number
   /** Places houses stay off, such as buttons and the pipes to choose from. */

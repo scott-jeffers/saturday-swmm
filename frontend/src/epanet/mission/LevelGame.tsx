@@ -318,14 +318,17 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
     if (!screen.mains) return [...new Set(houseNodes(model, weights, PHONE ? 26 : 55).filter((id) => !screen.clear?.includes(id)).concat(screen.show?.(stageNo) ?? []))]
     // As many as fit with room between them, off the pipes and buttons.
     if (!view) return []
-    const off = [...MAIN_PIPES.flatMap((id) => along(lineOf(model, id).map(view.at))).map((p) => ({ ...p, r: 25 })), ...(screen.keep?.(stageNo, view) ?? []).map((p) => ({ ...p, r: 40 })), { ...tankAt(view), r: 60 }]
+    const buttons = screen.keep?.(stageNo, view) ?? []
+    const off = [...MAIN_PIPES.flatMap((id) => along(lineOf(model, id).map(view.at))).map((p) => ({ ...p, r: 25 })), ...buttons.map((p) => ({ ...p, r: 40 })), ...(screen.ownTower ? [] : [{ ...tankAt(view), r: 60 }])]
     const kept: Point[] = []
-    return [...new Set([...(screen.show?.(stageNo) ?? []), ...MANY_HOMES])].filter((id) => {
+    // The homes a stage is about only need to be clear of each other and of the buttons.
+    const must = new Set(screen.show?.(stageNo))
+    return [...new Set([...must, ...MANY_HOMES])].filter((id) => {
       if (screen.clear?.includes(id)) return false
       const p = view.at(model.coords.get(id)!)
       const mid = { x: p.x, y: p.y - 16 }
       if (p.x < 24 || p.x > view.w - 24 || p.y < 190 || p.y > view.h - 20) return false
-      if (off.some((o) => Math.hypot(o.x - mid.x, o.y - mid.y) < o.r) || kept.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < (PHONE ? 56 : 84))) return false
+      if (must.has(id) ? kept.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < 34) || buttons.some((o) => Math.hypot(o.x - mid.x, o.y - mid.y) < 40) : off.some((o) => Math.hypot(o.x - mid.x, o.y - mid.y) < o.r) || kept.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < (PHONE ? 56 : 84))) return false
       kept.push(p)
       return true
     })
@@ -378,7 +381,7 @@ export default function LevelGame<S>({ screen, first }: { screen: Screen<S>; fir
               </div>
             )
           })}
-          {screen.mains && <div className="absolute left-0 top-0 origin-bottom" style={{ transform: `translate(${tankAt(spot).x}px, ${tankAt(spot).y}px) translate(-50%, -92%) scale(1.15)` }} role="img" aria-label="The water tower"><Tower f={screen.water && run ? screen.water(run, hour) : 0.85} id="town" /></div>}
+          {screen.mains && !screen.ownTower && <div className="absolute left-0 top-0 origin-bottom" style={{ transform: `translate(${tankAt(spot).x}px, ${tankAt(spot).y}px) translate(-50%, -92%) scale(1.15)` }} role="img" aria-label="The water tower"><Tower f={screen.water && run ? screen.water(run, hour) : 0.85} id="town" /></div>}
           {drawn && <screen.Draw {...drawn} />}
           {ship && (
             <>
