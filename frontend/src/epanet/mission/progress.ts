@@ -1,18 +1,20 @@
 /** The best stars for each scene, kept in this browser so a player can pick up where they stopped. */
 const KEY = 'epanet-mission-stars'
+/** Where a level's stars are kept. The alien game keeps the first key, so stars won before there were levels still count. */
+export const starsKey = (level: string) => `${KEY}-${level}`
 
-export function readStars(scenes: number): number[] {
+export function readStars(scenes: number, key = KEY): number[] {
   try {
-    const x: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]')
+    const x: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
     return Array.isArray(x) ? x.slice(0, scenes).map((n) => Math.max(0, Math.min(3, Math.round(Number(n)) || 0))) : []
   } catch {
     return []
   }
 }
 
-export function keepStars(stars: number[]) {
+export function keepStars(stars: number[], key = KEY) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(stars))
+    localStorage.setItem(key, JSON.stringify(stars))
   } catch {
     /* storage blocked: this visit only */
   }

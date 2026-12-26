@@ -61,7 +61,7 @@ These are pulled in via `pip` / `npm` and are not re-licensed by this project. A
 | Radix UI, Tailwind CSS, Lucide, Monaco Editor, TanStack Query | MIT | UI |
 | Inter (`@fontsource/inter`) | OFL-1.1 | UI font |
 
-**Voice** — `frontend/src/epanet/mission/voice/*.mp3` (the Save Downingtown game) were made with Kokoro-82M (Apache-2.0), by `scripts/build_mission_voice.py`. The model itself is not distributed.
+**Voice** — `frontend/src/epanet/mission/voice/*.mp3` (the Kylie Saves Downingtown game) were made with Kokoro-82M (Apache-2.0), by `scripts/build_mission_voice.py`. The model itself is not distributed.
 
 **Audio** — `frontend/public/audio/coastal-starlight.mp3` (broadcast mode background track). *Source and license to be confirmed before redistribution.*
 

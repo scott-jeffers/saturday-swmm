@@ -5,8 +5,14 @@
  */
 export const EPANET_PATH = '/epanet'
 
-/** An address that opens the "Save Downingtown" game (#/epanet?mission=alien) instead of the viewer. */
-export const isMission = (search: string): boolean => new URLSearchParams(search).get('mission') === 'alien'
+/** The game screens an address can open: the "Kylie Saves Downingtown" alien game (level 1), the level map, and levels 2 to 8. */
+export const MISSIONS = ['alien', 'water', 'towers', 'pumps', 'pipes', 'loops', 'fire', 'leaks', 'fresh'] as const
+export type MissionName = (typeof MISSIONS)[number]
+/** The game an address asks for (#/epanet?mission=alien), or null for the viewer. */
+export function missionIn(search: string): MissionName | null {
+  const m = new URLSearchParams(search).get('mission')
+  return MISSIONS.find((x) => x === m) ?? null
+}
 
 /** Sections only EPANET files have; a file with any SWMM-only section is SWMM. */
 export function looksLikeEpanet(text: string): boolean {

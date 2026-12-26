@@ -8,17 +8,36 @@
 .am-pop { animation: am-pop 0.45s cubic-bezier(0.3, 1.6, 0.6, 1) both; }
 .am-ring { animation: am-shake 0.09s infinite alternate; }
 .am-fall { animation: am-fall 3.2s linear infinite; }
+.am-legs { transition: height 0.45s cubic-bezier(0.3, 1.5, 0.6, 1); }
+.am-zap { animation: am-blink 0.12s 14 alternate; }
+.am-geyser { transform-origin: 50% 100%; animation: am-gush 0.25s infinite alternate; }
 @keyframes am-blink { from { opacity: 0.35 } to { opacity: 1 } }
 @keyframes am-talk { from { transform: scaleY(0.35) } to { transform: scaleY(1.1) } }
+@keyframes am-gush { from { transform: scaleY(0.75) } to { transform: scaleY(1.1) } }
 @keyframes am-shake { from { transform: rotate(-5deg) } to { transform: rotate(5deg) } }
 @keyframes am-pulse { 0% { box-shadow: 0 0 0 0 rgb(253 224 71 / 0.9) } 100% { box-shadow: 0 0 0 22px rgb(253 224 71 / 0) } }
 @keyframes am-hand { from { transform: translateY(0) } to { transform: translateY(-9px) } }
 @keyframes am-pop { from { transform: scale(0.4); opacity: 0 } to { transform: none; opacity: 1 } }
 @keyframes am-fall { from { transform: translateY(-10vh) rotate(0) } to { transform: translateY(110vh) rotate(720deg) } }
 @media (prefers-reduced-motion: reduce) {
-  .am-light, .am-talk, .am-shake, .am-pulse, .am-hand, .am-ring, .am-stuck, .am-fall { animation: none; }
+  .am-light, .am-talk, .am-shake, .am-pulse, .am-hand, .am-ring, .am-stuck, .am-fall, .am-zap, .am-geyser { animation: none; }
   .am-pulse { box-shadow: 0 0 0 6px rgb(253 224 71 / 0.8); }
-  .am-wheel { transition: none; }
+  .am-wheel, .am-legs { transition: none; }
 }
 .am-map .maplibregl-ctrl-scale { display: none; }
 .am-map .maplibregl-ctrl-attrib { pointer-events: auto; }
+.am-cape { transform-origin: 80px 86px; animation: am-cape 0.7s infinite alternate ease-in-out; }
+.am-flame { transform-origin: 50% 100%; animation: am-gush 0.18s infinite alternate; }
+.am-needle { transform-origin: 30px 30px; transition: transform 0.7s cubic-bezier(0.3, 1.5, 0.6, 1); }
+.am-hero { animation: am-hero 2.6s cubic-bezier(0.4, 0.1, 0.5, 1) both; }
+.am-flow { stroke-dasharray: 2 12; animation: am-flow 0.5s linear infinite; }
+.am-spin { animation: am-spin 0.9s linear infinite; }
+@keyframes am-cape { from { transform: skewX(-4deg) scaleY(0.97) } to { transform: skewX(5deg) scaleY(1.03) } }
+@keyframes am-hero { from { transform: translate(-30vw, 30vh) } to { transform: translate(115vw, -25vh) } }
+@keyframes am-flow { to { stroke-dashoffset: -14 } }
+@keyframes am-spin { to { transform: rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) {
+  .am-cape, .am-flame, .am-flow, .am-spin { animation: none; }
+  .am-hero { animation: none; transform: translate(40vw, 10vh); }
+  .am-needle { transition: none; }
+}

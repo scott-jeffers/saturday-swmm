@@ -1,7 +1,7 @@
 /**
- * "Save Downingtown": a game for all ages on the Downingtown example. A UFO
+ * "Kylie Saves Downingtown": a game for all ages on the Downingtown example. A UFO
  * drinks from a fire hydrant until the water towers run dry (the demo), the
- * water operator calls, and the player shuts the valves round the hydrant.
+ * water crew calls Kylie, the hero, and the player shuts the valves round the hydrant.
  * Eight scenes, each harder than the last (see SCENES in alien.ts).
  *
  * Opens from #/epanet?mission=alien. It keeps only the stars won, and never
@@ -10,22 +10,20 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Map as MapLibreMap } from 'maplibre-gl'
-import { Phone, RotateCcw, Volume2, VolumeX, X } from 'lucide-react'
+import { Phone, RotateCcw } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { cn } from '../../lib/cn'
 import type { Coloring } from '../colors'
-import { EpanetMap, type Kind } from '../EpanetMap'
-import { runEpanet } from '../engine/run'
-import downingtown from '../examples/Downingtown.inp?raw'
-import { parseEpanet } from '../inp'
-import { EpanetOut } from '../out'
-import { attack, BATHTUB_FT3, firstDrinks, GOOD_PSI, homesOk, homeWeights, HOURS, houseNodes, morning, PER_HOUR, SCENES, START_HOUR, starsFor, trapFor, valvesOf, WEAK_PSI, withoutQuality, withTowers, type Drink, type Scene, type Shut } from './alien'
-import { House, Hydrant, Operator, School, Tower, Ufo, Wheel } from './art'
+import type { EpanetOut } from '../out'
+import { attack, BATHTUB_FT3, firstDrinks, GOOD_PSI, homesOk, HOURS, houseNodes, morning, PER_HOUR, SCENES, START_HOUR, starsFor, trapFor, valvesOf, WEAK_PSI, withoutQuality, withTowers, type Drink, type Scene, type Shut } from './alien'
+import { House, Hydrant, Kylie, Operator, School, Tower, Ufo, Wheel } from './art'
 import { frameSpots } from './camera'
+import { HeroPass } from './LevelGame'
+import { Banner, BIG, calm, Confetti, Corner, downingtown, Homes, model, PHONE, Pill, pipePressures, Sheet, SMALL_PRINT, solve, Stars, townBox, TownMap, weights } from './kit'
+import { MAP_AT, STAGE_NAMES, STAGE_SCENES } from './levels'
 import type { Line } from './lines'
 import { keepStars, nextScene, readStars, withStars } from './progress'
-import { isMuted, loadVoice, say, setMuted, slurp, sounds, stopSounds, wakeSound } from './sound'
-import './mission.css'
+import { loadVoice, say, slurp, sounds, stopSounds, wakeSound } from './sound'
 
 type Phase = 'demo' | 'call' | 'brief' | 'play' | 'trapped' | 'lost' | 'won'
 
@@ -35,9 +33,6 @@ const DEMO_S = 0.75
 /** The demo: when each part starts (seconds). */
 const DEMO = { ufo: 3, drink: 6, town: 9, call: 19 }
 
-const SHOWN: Record<Kind, boolean> = { junction: true, tank: true, reservoir: false, pipe: true, pump: false, valve: false }
-const PHONE = window.innerWidth < 640
-const STYLE = PHONE ? { junction: { size: 0.9 }, pipe: { size: 1.3 }, tank: { size: 1.2 } } : { junction: { size: 1.5 }, pipe: { size: 1.5 }, tank: { size: 1.6 } }
 const COLOURS: Coloring = {
   range: [0, 100],
   abs: false,
@@ -45,22 +40,11 @@ const COLOURS: Coloring = {
   label: 'Pressure',
   scale: { mode: 'classes', edges: [-1e6, GOOD_PSI, WEAK_PSI, 1e6], colors: ['#ef4444', '#fbbf24', '#38bdf8'] },
 }
-const noop = () => {}
-const same = (xy: [number, number]) => xy
-const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-const model = parseEpanet(downingtown)
-const weights = homeWeights(downingtown)
 const TANKS = ['NORWOOD_TANK', 'BOOT_RD_TANK'].map((id) => {
   const a = model.nodes.get(id)!.attrs
   const floor = Number(a.Elevation) + Number(a['Minimum level'])
   return { id, floor, depth: Number(a['Maximum level']) - Number(a['Minimum level']) }
 })
-
-async function solve(text: string): Promise<EpanetOut> {
-  const r = await runEpanet(text)
-  if (!r.ok) throw new Error(r.error)
-  return new EpanetOut(r.run.outBuf!)
-}
 
 /** What the screen needs from a run, read once. `flow`: what each hydrant loses to a UFO. */
 type Attack = { out: EpanetOut; homes: number[]; towers: number[][]; flow: Map<string, number[]> }
@@ -83,27 +67,27 @@ const lerp = (xs: number[], at: number) => {
   return xs[i] + (xs[j] - xs[i]) * (at - i)
 }
 
-export default function Mission() {
+/** `only`: a stage picked on the level map. It plays that scene, then goes back to the map. */
+export default function Mission({ only }: { only?: number }) {
   const navigate = useNavigate()
-  const [phase, setPhase] = useState<Phase>('demo')
-  const [sceneAt, setSceneAt] = useState(0)
+  const [phase, setPhase] = useState<Phase>(only ? 'play' : 'demo')
+  const [sceneAt, setSceneAt] = useState(only ?? 0)
   const [start, setStart] = useState<string | null>(null)
   const [data, setData] = useState<Attack | null>(null)
   const [hour, setHour] = useState(0)
   const [demoAt, setDemoAt] = useState(0)
   const [shuts, setShuts] = useState<Shut[]>([])
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(Boolean(only))
   /** Rusty valves the player has found. */
   const [stuck, setStuck] = useState<string[]>([])
   /** Where each UFO is now. */
-  const [at, setAt] = useState<string[]>(() => SCENES[0].ufos.map((u) => u[0]))
+  const [at, setAt] = useState<string[]>(() => SCENES[only ?? 0].ufos.map((u) => u[0]))
   const [alert, setAlert] = useState<string | null>(null)
   const [stars, setStars] = useState<number[]>(() => readStars(SCENES.length))
   const [got, setGot] = useState(1)
   const [baths, setBaths] = useState(0)
   const [hint, setHint] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [quiet, setQuiet] = useState(isMuted)
   const [map, setMap] = useState<MapLibreMap | null>(null)
 
   const scene = SCENES[sceneAt]
@@ -117,7 +101,7 @@ export default function Mission() {
   }
 
   // The clock and the numbers the frame loop reads.
-  const live = useRef({ hour: 0, demo: 0, demoOn: true, phase, busy, data, scene, at, baths: 0, since: 0 })
+  const live = useRef({ hour: 0, demo: 0, demoOn: !only, phase, busy, data, scene, at, baths: 0, since: 0 })
   Object.assign(live.current, { phase, busy, data, scene, at })
   const drinks = useRef<Drink[]>([])
   const seq = useRef(0)
@@ -148,12 +132,7 @@ export default function Mission() {
   const flyTown = useCallback(
     (ms: number) => {
       if (!map) return
-      let [w, s, e, n] = [180, 90, -180, -90]
-      for (const id of weights.keys()) {
-        const c = model.coords.get(id)
-        if (c) [w, s, e, n] = [Math.min(w, c[0]), Math.min(s, c[1]), Math.max(e, c[0]), Math.max(n, c[1])]
-      }
-      map.fitBounds([[w, s], [e, n]], { padding: { top: 90, bottom: 90, left: 24, right: 24 }, pitch: 25, bearing: 0, duration: calm() ? 0 : ms })
+      map.fitBounds(townBox(), { padding: { top: 90, bottom: 90, left: 24, right: 24 }, pitch: 25, bearing: 0, duration: calm() ? 0 : ms })
     },
     [map],
   )
@@ -295,7 +274,8 @@ export default function Mission() {
   useEffect(() => {
     if (phase !== 'trapped') return
     const t = window.setTimeout(() => {
-      if (sceneAt + 1 < SCENES.length) void begin(sceneAt + 1)
+      if (only != null) navigate(MAP_AT)
+      else if (sceneAt + 1 < SCENES.length) void begin(sceneAt + 1)
       else {
         setPhase('won')
         flyTown(2500)
@@ -304,7 +284,16 @@ export default function Mission() {
       }
     }, 3600)
     return () => window.clearTimeout(t)
-  }, [phase, sceneAt, begin, flyTown])
+  }, [phase, sceneAt, begin, flyTown, only, navigate])
+
+  // A harder stage from the level map starts straight away: the player has seen the alien.
+  const begun = useRef(false)
+  useEffect(() => {
+    if (!only || !map || !start || begun.current) return
+    begun.current = true
+    loadVoice()
+    void begin(only)
+  }, [only, map, start, begin])
 
   const toCall = useCallback(() => {
     live.current.demoOn = false
@@ -442,13 +431,9 @@ export default function Mission() {
   const pressure = useMemo(() => out?.values('node', 'pressure', p) ?? null, [out, p])
   const flows = useMemo(() => out?.values('link', 'flow', p) ?? null, [out, p])
   const nodeAt = useMemo(() => new Map(out?.nodeIds.map((id, i) => [id, i])), [out])
-  // A pipe takes the lower pressure of its two ends.
   const pipePressure = useMemo(() => {
     if (!out || !pressure) return null
-    return Float32Array.from(out.linkIds, (id) => {
-      const l = model.links.get(id)!
-      return Math.min(...[l.from, l.to].filter((n) => model.nodes.get(n)?.kind === 'junction').map((n) => pressure[nodeAt.get(n)!]), 1e5)
-    })
+    return pipePressures(out.linkIds, (n) => pressure[nodeAt.get(n)!])
   }, [out, pressure, nodeAt])
   const level = (id: string): 0 | 1 | 2 => {
     const x = pressure?.[nodeAt.get(id) ?? -1] ?? 100
@@ -489,46 +474,7 @@ export default function Mission() {
 
   return (
     <div className="relative h-full min-h-0 select-none overflow-clip bg-slate-950 text-white" data-testid="mission" data-phase={phase} data-hour={hour.toFixed(2)}>
-      {out && (
-        <div className="am-map pointer-events-none absolute inset-0 flex" aria-hidden>
-          <EpanetMap
-            model={model}
-            toLngLat={same}
-            basemap="dark"
-            placed
-            us
-            theme="dark"
-            nodeColoring={COLOURS}
-            linkColoring={COLOURS}
-            nodeValues={pressure}
-            linkValues={pipePressure}
-            selected={null}
-            onSelect={noop}
-            nodeOrder={out.nodeIds}
-            linkOrder={out.linkIds}
-            visible={SHOWN}
-            labels={false}
-            hillshade={false}
-            terrain3d={false}
-            buildings
-            highlight={null}
-            focus={null}
-            tool={null}
-            onMeasure={noop}
-            picking={false}
-            haze={false}
-            bridges={false}
-            flowArrows
-            linkFlows={flows}
-            extraLayers={NO_LAYERS}
-            onMap={setMap}
-            fitKey="mission"
-            editTool={null}
-            draft={null}
-            kindStyle={STYLE}
-          />
-        </div>
-      )}
+      {out && <TownMap nodeIds={out.nodeIds} linkIds={out.linkIds} colours={COLOURS} pressure={pressure} pipePressure={pipePressure} flows={flows} onMap={setMap} />}
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-indigo-950/80 to-transparent transition-opacity duration-1000" style={{ opacity: 0.35 + 0.65 * night }} />
 
       {/* Houses, the hydrant, the beam and the UFO */}
@@ -605,13 +551,7 @@ export default function Mission() {
           <Pill label={`Time ${clockText(clock)}`}>
             <span aria-hidden>{night > 0.7 ? '🌙' : '☀️'}</span> {clockText(clock)}
           </Pill>
-          <Pill label={`${homes}% of homes have water`} bad={homes < 98}>
-            <span aria-hidden>🏠</span>
-            <span className="h-3 w-14 overflow-hidden rounded-full bg-white/20 sm:w-28">
-              <span className={cn('block h-full rounded-full transition-[width]', homes < 50 ? 'bg-red-500' : homes < 98 ? 'bg-amber-400' : 'bg-sky-400')} style={{ width: `${homes}%` }} />
-            </span>
-            {homes}%
-          </Pill>
+          <Homes icon="🏠" what="homes" percent={homes} />
           {(phase === 'play' || phase === 'trapped') && (
             <span className="hidden sm:block">
               <Pill label={`The alien drank ${Math.round(baths)} bathtubs`}>
@@ -626,20 +566,13 @@ export default function Mission() {
           </span>
         </div>
       )}
-      <div className="absolute right-3 top-[92px] z-20 flex flex-col gap-2">
-        <button type="button" className={ROUND} aria-label={quiet ? 'Sound on' : 'Sound off'} onClick={() => (wakeSound(), setMuted(!quiet), setQuiet(!quiet))}>
-          {quiet ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
-        </button>
-        <button type="button" className={ROUND} aria-label="Leave the game and open the real model" onClick={explore}>
-          <X className="h-5 w-5" />
-        </button>
-      </div>
+      <Corner onLeave={() => (only == null ? explore() : navigate(MAP_AT))} leave={only == null ? 'Leave the game and open the real model' : 'Back to the level map'} />
 
       {/* Words, as few as possible */}
       {phase === 'play' && hour < 0.7 && !shuts.length && !alert && (
         <Banner key={sceneAt}>
           <span className="text-xl text-yellow-300 sm:text-3xl">
-            {sceneAt + 1}/{SCENES.length}
+            {only == null ? `${sceneAt + 1}/${SCENES.length}` : STAGE_NAMES[STAGE_SCENES.indexOf(only)]}
           </span>
           {scene.place}!
         </Banner>
@@ -652,19 +585,23 @@ export default function Mission() {
         </button>
       )}
       {phase === 'trapped' && (
-        <Banner>
-          Trapped! <Stars n={got} />
-        </Banner>
+        <>
+          <HeroPass />
+          <Banner>
+            Trapped! <Stars n={got} />
+          </Banner>
+        </>
       )}
 
       {(phase === 'call' || phase === 'brief') && (
         <Sheet>
-          <div className={cn('h-36 w-36 sm:h-44 sm:w-44', phase === 'call' && 'am-ring')}>
-            <Operator />
+          <div className="flex items-end gap-2">
+            <div className={phase === 'call' ? 'am-ring h-36 w-36 sm:h-44 sm:w-44' : 'h-24 w-24 sm:h-32 sm:w-32'}><Operator /></div>
+            {phase === 'brief' && <div className="h-36 w-32 sm:h-44 sm:w-40"><Kylie /></div>}
           </div>
           {phase === 'call' ? (
             <>
-              <h1 className="m-0 text-3xl font-black sm:text-4xl">The water crew is calling!</h1>
+              <h1 className="m-0 text-3xl font-black sm:text-4xl">Kylie! The water crew is calling!</h1>
               <button type="button" autoFocus onClick={answer} aria-label="Answer the phone" className="am-pulse flex h-24 w-24 items-center justify-center rounded-full bg-green-500 text-white hover:bg-green-400">
                 <Phone className="am-shake h-11 w-11" fill="currentColor" />
               </button>
@@ -678,10 +615,10 @@ export default function Mission() {
                 <span>➜</span>
                 <span className="h-16 w-16"><Wheel shut /></span>
               </div>
-              <button type="button" autoFocus onClick={() => playFrom(upTo % SCENES.length)} disabled={!start} className={BIG}>
-                GO!
+              <button type="button" autoFocus onClick={() => playFrom(only ?? upTo % SCENES.length)} disabled={!start} className={BIG}>
+                GO, KYLIE!
               </button>
-              {upTo > 0 && <Levels stars={stars} upTo={upTo} onPick={playFrom} />}
+              {only == null && upTo > 0 && <Levels stars={stars} upTo={upTo} onPick={playFrom} />}
             </>
           )}
         </Sheet>
@@ -699,13 +636,10 @@ export default function Mission() {
 
       {phase === 'won' && (
         <>
-          <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden" aria-hidden>
-            {Array.from({ length: 36 }, (_, i) => (
-              <span key={i} className="am-fall absolute top-0 h-3 w-2 rounded-sm" style={{ left: `${(i * 37) % 100}%`, background: ['#38bdf8', '#fde047', '#84cc16', '#f472b6'][i % 4], animationDelay: `${-(i % 11) * 0.3}s` }} />
-            ))}
-          </div>
+          <Confetti />
           <Sheet>
-            <h1 className="m-0 text-3xl font-black sm:text-5xl">You saved Downingtown!</h1>
+            <div className="h-28 w-24"><Kylie /></div>
+            <h1 className="m-0 text-3xl font-black sm:text-5xl">Kylie, you saved Downingtown!</h1>
             <div className="flex items-center gap-3 text-3xl font-black">
               ⭐ {total} / {SCENES.length * 3}
             </div>
@@ -716,14 +650,17 @@ export default function Mission() {
               <li className="flex flex-col items-center gap-1"><span className="flex h-14 items-center text-4xl" aria-hidden>🔁</span>Loops send water around</li>
             </ul>
             <div className="flex flex-wrap justify-center gap-3">
-              <button type="button" autoFocus onClick={() => playFrom(0)} className={BIG}>
-                <RotateCcw className="h-7 w-7" /> Play again
+              <button type="button" autoFocus onClick={() => navigate(MAP_AT)} className={BIG}>
+                More levels ➜
+              </button>
+              <button type="button" onClick={() => playFrom(0)} className="rounded-full bg-white/15 px-6 py-3 text-lg font-bold hover:bg-white/25">
+                Play again
               </button>
               <button type="button" onClick={explore} className="rounded-full bg-white/15 px-6 py-3 text-lg font-bold hover:bg-white/25">
                 See the real model
               </button>
             </div>
-            <p className="m-0 max-w-md text-xs text-slate-400">A made-up story on a teaching model of Downingtown, not the water authority’s own. The water is worked out by EPANET, the program engineers use. Free software, no warranty.</p>
+            <p className="m-0 max-w-md text-xs text-slate-400">{SMALL_PRINT}</p>
           </Sheet>
         </>
       )}
@@ -743,38 +680,9 @@ export default function Mission() {
   )
 }
 
-const NO_LAYERS: [] = []
 /** Drops in each beam. */
 const DROPS = 12
-const ROUND = 'flex h-11 w-11 items-center justify-center rounded-full bg-slate-950/70 text-white hover:bg-slate-800'
-const BIG = 'inline-flex items-center gap-3 rounded-full bg-yellow-300 px-9 py-4 text-2xl font-black text-slate-900 shadow-lg hover:bg-yellow-200 disabled:opacity-50'
-
 const clockText = (h: number) => `${Math.floor(h) % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`
-
-function Pill({ children, label, bad }: { children: React.ReactNode; label: string; bad?: boolean }) {
-  return (
-    <span role="img" aria-label={label} className={cn('flex h-11 items-center gap-2 whitespace-nowrap rounded-full bg-slate-950/70 px-3 text-base font-bold tabular-nums sm:px-4 sm:text-lg', bad && 'bg-red-950/90')}>
-      {children}
-    </span>
-  )
-}
-
-function Banner({ children }: { children: React.ReactNode }) {
-  return (
-    <div className={cn('pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4', 'bottom-[7%] sm:bottom-[7%]')} role="status">
-      <span className="am-pop flex items-center gap-3 rounded-3xl bg-slate-950/85 px-7 py-3 text-center text-3xl font-black sm:text-5xl">{children}</span>
-    </div>
-  )
-}
-
-function Stars({ n }: { n: number }) {
-  return (
-    <span role="img" aria-label={`${n} of 3 stars`} className="whitespace-nowrap">
-      {'⭐'.repeat(n)}
-      <span className="opacity-25 grayscale">{'⭐'.repeat(3 - n)}</span>
-    </span>
-  )
-}
 
 /** The scenes as buttons: the stars won in each, and a lock on those not reached yet. */
 function Levels({ stars, upTo, onPick }: { stars: number[]; upTo: number; onPick: (i: number) => void }) {
@@ -793,14 +701,6 @@ function Levels({ stars, upTo, onPick }: { stars: number[]; upTo: number; onPick
           {i <= upTo && <span className="text-[10px] leading-none">{'⭐'.repeat(stars[i] ?? 0) || '·'}</span>}
         </button>
       ))}
-    </div>
-  )
-}
-
-function Sheet({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="absolute inset-0 z-30 flex overflow-auto bg-slate-950/60 p-4">
-      <div className="am-pop m-auto flex max-w-xl flex-col items-center gap-5 rounded-[32px] border-4 border-sky-400 bg-slate-900 px-6 py-7 text-center shadow-2xl sm:px-10">{children}</div>
     </div>
   )
 }
