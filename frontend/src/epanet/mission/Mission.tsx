@@ -610,7 +610,7 @@ export default function Mission({ only }: { only?: number }) {
           </div>
           {phase === 'call' ? (
             <>
-              <h1 className="m-0 text-3xl font-black sm:text-4xl">Kylie! The water crew is calling!</h1>
+              <h1 className="m-0 text-3xl font-black sm:text-4xl">The water crew is calling!</h1>
               <button type="button" autoFocus onClick={answer} aria-label="Answer the phone" className="am-pulse flex h-24 w-24 items-center justify-center rounded-full bg-green-500 text-white hover:bg-green-400">
                 <Phone className="am-shake h-11 w-11" fill="currentColor" />
               </button>
@@ -625,7 +625,7 @@ export default function Mission({ only }: { only?: number }) {
                 <span className="h-16 w-16"><Wheel shut /></span>
               </div>
               <button type="button" autoFocus onClick={() => playFrom(only ?? upTo % SCENES.length)} disabled={!start} className={BIG}>
-                GO, KYLIE!
+                LET’S GO!
               </button>
               {only == null && upTo > 0 && <Levels stars={stars} upTo={upTo} onPick={playFrom} />}
             </>
@@ -648,7 +648,7 @@ export default function Mission({ only }: { only?: number }) {
           <Confetti />
           <Sheet>
             <div className="h-28 w-24"><Kylie /></div>
-            <h1 className="m-0 text-3xl font-black sm:text-5xl">Kylie, you saved Downingtown!</h1>
+            <h1 className="m-0 text-3xl font-black sm:text-5xl">You saved Downingtown!</h1>
             <div className="flex items-center gap-3 text-3xl font-black">
               ⭐ {total} / {SCENES.length * 3}
             </div>
