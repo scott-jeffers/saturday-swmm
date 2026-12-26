@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseEpanet } from './inp'
-import { EPANET_EXAMPLES, isMission } from './entry'
+import { EPANET_EXAMPLES, missionIn } from './entry'
 import { decodeInp, encodeInp, layersForLink, mergeLayers, readShare, readShareExtras, shareHash, shareHashWith, type ShareExtras } from './share'
 import { applyPatch, patchOf, withTourScenario } from './scenarioTree'
 
@@ -82,8 +82,8 @@ describe('EPANET share links', () => {
 describe('Links to the game and to one scenario', () => {
   // Sent to people: these must keep working, like the links above.
   it('the alien mission', () => {
-    expect(isMission('?mission=alien')).toBe(true)
-    for (const f of FROZEN) expect(isMission(f.hash.slice(f.hash.indexOf('?')))).toBe(false)
+    expect(missionIn('?mission=alien')).toBe('alien')
+    for (const f of FROZEN) expect(missionIn(f.hash.slice(f.hash.indexOf('?')))).toBeNull()
   })
   it('a scenario of an example by name', async () => {
     const q = 'ex=downingtown&open=thirsty-alien-at-a-hydrant'

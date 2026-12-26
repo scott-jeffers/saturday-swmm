@@ -1,0 +1,180 @@
+/** What every level shares: the town map, the solver, and the pieces of the screen. */
+import type { Map as MapLibreMap } from 'maplibre-gl'
+import { Volume2, VolumeX, X } from 'lucide-react'
+import { useState } from 'react'
+import { cn } from '../../lib/cn'
+import type { Coloring } from '../colors'
+import { EpanetMap, type Kind } from '../EpanetMap'
+import { runEpanet } from '../engine/run'
+import downingtown from '../examples/Downingtown.inp?raw'
+import { parseEpanet, type XY } from '../inp'
+import { EpanetOut } from '../out'
+import { homeWeights } from './alien'
+import { isMuted, setMuted, wakeSound } from './sound'
+
+export { downingtown }
+export const model = parseEpanet(downingtown)
+export const weights = homeWeights(downingtown)
+export const PHONE = window.innerWidth < 640
+export const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+export const noop = () => {}
+
+export async function solve(text: string): Promise<EpanetOut> {
+  const r = await runEpanet(text)
+  if (!r.ok) throw new Error(r.error)
+  return new EpanetOut(r.run.outBuf!)
+}
+
+const STYLE = PHONE ? { junction: { size: 0.9 }, pipe: { size: 1.3 }, tank: { size: 1.2 } } : { junction: { size: 1.5 }, pipe: { size: 1.5 }, tank: { size: 1.6 } }
+const same = (xy: XY) => xy
+const NO_LAYERS: [] = []
+
+/** The town's pipes and homes on the street map, coloured by a run. Taps go to what's drawn over it. */
+export function TownMap({ nodeIds, linkIds, colours, pressure, pipePressure, flows, tanks = true, onMap }: {
+  nodeIds: string[]
+  linkIds: string[]
+  colours: Coloring
+  pressure: Float32Array | null
+  pipePressure: Float32Array | null
+  flows: Float32Array | null
+  tanks?: boolean
+  onMap: (m: MapLibreMap | null) => void
+}) {
+  return (
+    <div className="am-map pointer-events-none absolute inset-0 flex" aria-hidden>
+      <EpanetMap
+        model={model}
+        toLngLat={same}
+        basemap="dark"
+        placed
+        us
+        theme="dark"
+        nodeColoring={colours}
+        linkColoring={colours}
+        nodeValues={pressure}
+        linkValues={pipePressure}
+        selected={null}
+        onSelect={noop}
+        nodeOrder={nodeIds}
+        linkOrder={linkIds}
+        visible={tanks ? SHOWN : NO_TANKS}
+        labels={false}
+        hillshade={false}
+        terrain3d={false}
+        buildings
+        highlight={null}
+        focus={null}
+        tool={null}
+        onMeasure={noop}
+        picking={false}
+        haze={false}
+        bridges={false}
+        flowArrows
+        linkFlows={flows}
+        extraLayers={NO_LAYERS}
+        onMap={onMap}
+        fitKey="mission"
+        editTool={null}
+        draft={null}
+        kindStyle={STYLE}
+      />
+    </div>
+  )
+}
+const SHOWN: Record<Kind, boolean> = { junction: true, tank: true, reservoir: false, pipe: true, pump: false, valve: false }
+const NO_TANKS: Record<Kind, boolean> = { ...SHOWN, tank: false }
+
+/** The corners of the part of town with homes. */
+export function townBox(): [XY, XY] {
+  let [w, s, e, n] = [180, 90, -180, -90]
+  for (const id of weights.keys()) {
+    const c = model.coords.get(id)
+    if (c) [w, s, e, n] = [Math.min(w, c[0]), Math.min(s, c[1]), Math.max(e, c[0]), Math.max(n, c[1])]
+  }
+  return [[w, s], [e, n]]
+}
+
+/** A pipe takes the lower pressure of its two ends. */
+export function pipePressures(linkIds: string[], at: (node: string) => number | undefined): Float32Array {
+  return Float32Array.from(linkIds, (id) => {
+    const l = model.links.get(id)!
+    return Math.min(...[l.from, l.to].filter((n) => model.nodes.get(n)?.kind === 'junction').map((n) => at(n) ?? 1e5), 1e5)
+  })
+}
+
+export const ROUND = 'flex h-11 w-11 items-center justify-center rounded-full bg-slate-950/70 text-white hover:bg-slate-800'
+export const BIG = 'inline-flex items-center gap-3 rounded-full bg-yellow-300 px-9 py-4 text-2xl font-black text-slate-900 shadow-lg hover:bg-yellow-200 disabled:opacity-50'
+
+/** Sound on or off, and the way out. */
+export function Corner({ onLeave, leave }: { onLeave: () => void; leave: string }) {
+  const [quiet, setQuiet] = useState(isMuted)
+  return (
+    <div className="absolute right-3 top-[92px] z-20 flex flex-col gap-2">
+      <button type="button" className={ROUND} aria-label={quiet ? 'Sound on' : 'Sound off'} onClick={() => (wakeSound(), setMuted(!quiet), setQuiet(!quiet))}>
+        {quiet ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+      </button>
+      <button type="button" className={ROUND} aria-label={leave} onClick={onLeave}>
+        <X className="h-5 w-5" />
+      </button>
+    </div>
+  )
+}
+
+export function Pill({ children, label, bad }: { children: React.ReactNode; label: string; bad?: boolean }) {
+  return (
+    <span role="img" aria-label={label} className={cn('flex h-11 items-center gap-2 whitespace-nowrap rounded-full bg-slate-950/70 px-3 text-base font-bold tabular-nums sm:px-4 sm:text-lg', bad && 'bg-red-950/90')}>
+      {children}
+    </span>
+  )
+}
+
+/** Homes with good water, as a bar. */
+export function Homes({ icon, what, percent }: { icon: string; what: string; percent: number }) {
+  return (
+    <Pill label={`${percent}% of ${what} have water`} bad={percent < 98}>
+      <span aria-hidden>{icon}</span>
+      <span className="h-3 w-14 overflow-hidden rounded-full bg-white/20 sm:w-28">
+        <span className={cn('block h-full rounded-full transition-[width]', percent < 50 ? 'bg-red-500' : percent < 98 ? 'bg-amber-400' : 'bg-sky-400')} style={{ width: `${percent}%` }} />
+      </span>
+      {percent}%
+    </Pill>
+  )
+}
+
+export function Banner({ children }: { children: React.ReactNode }) {
+  return (
+    <div className={cn('pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4', 'bottom-[7%] sm:bottom-[7%]')} role="status">
+      <span className="am-pop flex items-center gap-3 rounded-3xl bg-slate-950/85 px-7 py-3 text-center text-3xl font-black sm:text-5xl">{children}</span>
+    </div>
+  )
+}
+
+export function Stars({ n }: { n: number }) {
+  return (
+    <span role="img" aria-label={`${n} of 3 stars`} className="whitespace-nowrap">
+      {'⭐'.repeat(n)}
+      <span className="opacity-25 grayscale">{'⭐'.repeat(3 - n)}</span>
+    </span>
+  )
+}
+
+export function Sheet({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="absolute inset-0 z-30 flex overflow-auto bg-slate-950/60 p-4">
+      <div className="am-pop m-auto flex max-w-xl flex-col items-center gap-5 rounded-[32px] border-4 border-sky-400 bg-slate-900 px-6 py-7 text-center shadow-2xl sm:px-10">{children}</div>
+    </div>
+  )
+}
+
+/** Falling paper for a win. */
+export function Confetti() {
+  return (
+    <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden" aria-hidden>
+      {Array.from({ length: 36 }, (_, i) => (
+        <span key={i} className="am-fall absolute top-0 h-3 w-2 rounded-sm" style={{ left: `${(i * 37) % 100}%`, background: ['#38bdf8', '#fde047', '#84cc16', '#f472b6'][i % 4], animationDelay: `${-(i % 11) * 0.3}s` }} />
+      ))}
+    </div>
+  )
+}
+
+export const SMALL_PRINT = 'A made-up story on a teaching model of Downingtown, not the water authority’s own. The water is worked out by EPANET, the program engineers use. Free software, no warranty.'

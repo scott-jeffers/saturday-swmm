@@ -73,7 +73,7 @@ import { DemandDialog } from './demandDialog'
 import { readValves, valveMarkers } from './valves'
 import type { CalVar } from './calibration'
 import type { EditClick } from './EpanetMap'
-import { EPANET_EXAMPLES, isMission, looksLikeEpanet, takeEpanetExample, takeHandedOff } from './entry'
+import { EPANET_EXAMPLES, missionIn, looksLikeEpanet, takeEpanetExample, takeHandedOff } from './entry'
 import net1 from './examples/Net1.inp?raw'
 import net2 from './examples/Net2.inp?raw'
 import net3 from './examples/Net3.inp?raw'
@@ -140,15 +140,16 @@ const BASEMAP_CREDIT: Record<Basemap, string> = {
 }
 type Pick = 'from' | 'to' | 'trace' | null
 
-const Mission = lazy(() => import('./mission/Mission'))
+const Game = lazy(() => import('./mission/Game'))
 
-/** The viewer, or the "Save Downingtown" game when the address asks for it (#/epanet?mission=alien). */
+/** The viewer, or a game when the address asks for one (#/epanet?mission=alien). */
 export default function EpanetPage() {
   const { search } = useLocation()
-  if (!isMission(search)) return <EpanetViewer />
+  const mission = missionIn(search)
+  if (!mission) return <EpanetViewer />
   return (
     <Suspense fallback={<div className="h-full bg-slate-950" />}>
-      <Mission />
+      <Game key={search} mission={mission} search={search} />
     </Suspense>
   )
 }

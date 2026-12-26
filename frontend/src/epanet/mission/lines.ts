@@ -17,5 +17,12 @@ export const LINES = {
   got3: 'Trapped!',
   lost: 'Oh no! Try again!',
   won: 'You saved Downingtown!',
+  towers: 'Oh no! The alien shrank our water tower! Make it tall again!',
+  tower1: 'Make the tower taller!',
+  tower2: 'Find the best hill for the tower!',
+  tower3: 'Two towers! Help the town and the hill!',
+  burst: 'Too much push! A pipe burst!',
+  spent: 'No more pieces! Try again!',
+  towersWon: 'You did it! A taller tower pushes water harder!',
 } as const
 export type Line = keyof typeof LINES

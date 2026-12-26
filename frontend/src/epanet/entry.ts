@@ -5,8 +5,13 @@
  */
 export const EPANET_PATH = '/epanet'
 
-/** An address that opens the "Save Downingtown" game (#/epanet?mission=alien) instead of the viewer. */
-export const isMission = (search: string): boolean => new URLSearchParams(search).get('mission') === 'alien'
+/** The game screens an address can open: the "Save Downingtown" alien game, the level map, and the water towers level. */
+export type MissionName = 'alien' | 'water' | 'towers'
+/** The game an address asks for (#/epanet?mission=alien), or null for the viewer. */
+export function missionIn(search: string): MissionName | null {
+  const m = new URLSearchParams(search).get('mission')
+  return m === 'alien' || m === 'water' || m === 'towers' ? m : null
+}
 
 /** Sections only EPANET files have; a file with any SWMM-only section is SWMM. */
 export function looksLikeEpanet(text: string): boolean {

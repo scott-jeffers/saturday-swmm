@@ -63,6 +63,11 @@ export const sounds = {
   stuck: () => [0, 0.12].forEach((t) => note(95, t, 0.12, 'sawtooth', 0.12)),
   arrive: () => note(900, 0, 1.2, 'sine', 0.12, 180),
   trapped: () => [523, 659, 784, 1047].forEach((f, i) => note(f, i * 0.11, 0.3)),
+  /** A leg: higher towers ring higher. */
+  leg: (legs: number) => note(260 * 2 ** (legs / 8), 0, 0.22, 'triangle', 0.16),
+  move: () => [330, 440].forEach((f, i) => note(f, i * 0.08, 0.15)),
+  zap: () => note(1400, 0, 0.9, 'sawtooth', 0.07, 120),
+  burst: () => [0, 0.1, 0.2, 0.3].forEach((t, i) => note(140 - i * 20, t, 0.3, 'sawtooth', 0.12, 60)),
   lost: () => [392, 330, 262].forEach((f, i) => note(f, i * 0.25, 0.4, 'triangle', 0.15)),
   won: () => [523, 523, 523, 698, 880, 1047].forEach((f, i) => note(f, i * 0.14, 0.4)),
 }
