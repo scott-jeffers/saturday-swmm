@@ -354,10 +354,19 @@ def _bbox(line: Sequence[XY]) -> tuple[float, float, float, float]:
     return min(p[0] for p in line), min(p[1] for p in line), max(p[0] for p in line), max(p[1] for p in line)
 
 
+def _reaches(p: XY, q: XY, box: tuple[float, float, float, float]) -> bool:
+    return max(p[0], q[0]) >= box[0] and min(p[0], q[0]) <= box[2] and max(p[1], q[1]) >= box[1] and min(p[1], q[1]) <= box[3]
+
+
 def _crossings(a: Sequence[XY], b: Sequence[XY]) -> list[XY]:
     out = []
+    # Only the pieces of each line that reach the other's box can cross it.
+    box_a, box_b = _bbox(a), _bbox(b)
+    near_b = [(r, s) for r, s in zip(b, b[1:]) if _reaches(r, s, box_a)]
     for p, q in zip(a, a[1:]):
-        for r, s in zip(b, b[1:]):
+        if not near_b or not _reaches(p, q, box_b):
+            continue
+        for r, s in near_b:
             if max(p[0], q[0]) < min(r[0], s[0]) or max(r[0], s[0]) < min(p[0], q[0]):
                 continue
             if max(p[1], q[1]) < min(r[1], s[1]) or max(r[1], s[1]) < min(p[1], q[1]):
@@ -1205,10 +1214,10 @@ def _fits(
             continue
         near = half[i] + gap
         for p in line:
-            # The end of another side street, inside the through street.
-            if plan.through is not None and rc.dist_to_line(p[0], p[1], mids[plan.through]) < half[plan.through]:
-                continue
             if x0 - near < p[0] < x1 + near and y0 - near < p[1] < y1 + near:
+                # The end of another side street, inside the through street.
+                if plan.through is not None and rc.dist_to_line(p[0], p[1], mids[plan.through]) < half[plan.through]:
+                    continue
                 if any(rc.point_in_ring(p[0], p[1], r) or rc.dist_to_line(p[0], p[1], [*r, r[0]]) < near for r in pavements):
                     return False
     for other in others:

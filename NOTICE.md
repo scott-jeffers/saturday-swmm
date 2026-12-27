@@ -38,7 +38,7 @@ The Windows portable zip bundles the official **CPython** embeddable distributio
 ## Example data
 
 **Bellinge data set** (Pedersen et al., 2021) — CC BY 4.0  
-See [examples/Bellinge_SWMM/ATTRIBUTION.md](examples/Bellinge_SWMM/ATTRIBUTION.md) and [examples/Bellinge-2D/ATTRIBUTION.md](examples/Bellinge-2D/ATTRIBUTION.md).
+See [examples/Bellinge_SWMM/ATTRIBUTION.md](examples/Bellinge_SWMM/ATTRIBUTION.md), [examples/Bellinge-2D/ATTRIBUTION.md](examples/Bellinge-2D/ATTRIBUTION.md) and [examples/Bellinge_Streets_Streams/ATTRIBUTION.md](examples/Bellinge_Streets_Streams/ATTRIBUTION.md).
 
 **SWMM model collection** — [SWMMBobSWMM6/1729-SWMM5-Models-2030](https://github.com/SWMMBobSWMM6/1729-SWMM5-Models-2030)  
 Author: **Bob Dickinson**  

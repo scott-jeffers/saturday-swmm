@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "id": "base",
+      "name": "10-year storm",
+      "parent": null,
+      "inp": "bellinge-streets.inp",
+      "created": "2026-12-27T00:00:00+00:00",
+      "description": "A design storm, 1.8 inches in six hours, whose heaviest 10 minutes match a 10-year storm near Aarhus. The rain runs off the subcatchments into the sewers, and what the sewers can't hold comes up at the manholes."
+    },
+    {
+      "id": "s-cloudburst",
+      "name": "100-year cloudburst",
+      "parent": "base",
+      "inp": "scenarios/cloudburst/bellinge-streets.inp",
+      "created": "2026-12-27T00:00:00+00:00",
+      "description": "The same storm shape with the heaviest 10 minutes of a 100-year storm, 2.9 inches in six hours."
+    }
+  ]
+}

@@ -33,6 +33,15 @@ export const EXAMPLES = {
     'exton-roads/exton-roads.out',
     'exton-roads/exton-roads.ss2d.gz',
   ],
+  // Two storms, each with its own 2D surface; the 10-year storm (the .inp itself) last, so it opens current.
+  bss: [
+    'bellinge-streets/bellinge-streets.inp',
+    'bellinge-streets/bellinge-streets-cloudburst.rpt',
+    'bellinge-streets/bellinge-streets-cloudburst.out',
+    'bellinge-streets/bellinge-streets.rpt',
+    'bellinge-streets/bellinge-streets.out',
+    'bellinge-streets/bellinge-streets.ss2d.gz',
+  ],
   gr: ['green-roof/green-roof.inp', 'green-roof/green-roof-richards.rpt', 'green-roof/green-roof-richards.out', 'green-roof/green-roof.rpt', 'green-roof/green-roof.out'],
   gw: ['exton-groundwater/exton-groundwater.inp', 'exton-groundwater/exton-groundwater.rpt', 'exton-groundwater/exton-groundwater.out', 'exton-groundwater/exton-groundwater.ss2d.gz'],
   // Six runs, each with its own 2D surface; the king tide (the .inp itself) last, so it opens current.
@@ -126,6 +135,7 @@ export const EXAMPLE_CRS: Record<keyof typeof EXAMPLES, string> = {
   lid: 'EPSG:2272',
   '1d': 'EPSG:25832',
   '2d': 'EPSG:25832',
+  bss: 'EPSG:25832',
   drexel: 'EPSG:2272',
   phl: 'EPSG:2272',
   ext: 'EPSG:2272',
@@ -260,6 +270,8 @@ export const EXAMPLE_VIEW: Partial<Record<keyof typeof EXAMPLES, ShareMapState>>
   nlr: { c: [-75.1418, 39.9664, 15.9, -30, 50], p: { bm: 'topo', b3: '1' }, f: { md: true }, h: ['junction', 'outfall', 'subcatchment'], t: 145 },
   // Over the streets and both creeks just after the noon peak: switch scenario at the top, then zoom in to a corner.
   exr: { c: [-75.6262, 40.0289, 15.2, 0, 0], f: { md: true }, h: ['junction', 'outfall', 'subcatchment', 'storage', 'orifice', 'weir'], t: 73 },
+  // Over the whole suburb just after the noon peak: zoom in to a street corner, or to where the stream meets the river.
+  bss: { c: [10.3132, 55.3362, 14.2, 0, 0], f: { md: true }, h: ['junction', 'outfall', 'subcatchment', 'storage', 'orifice', 'weir'], t: 39 },
   // Over Exton on the aerial photo, at the crash (11:45): press play to follow the spill down the valley.
   vcs: { c: [-75.6355, 40.0213, 13.7, 0, 0], p: { bm: 'satellite' }, f: { md: true }, h: ['junction', 'outfall', 'subcatchment', 'orifice', 'weir'], t: 8 },
 }
@@ -287,6 +299,7 @@ export const PAIRS: Partial<Record<keyof typeof EXAMPLES, { dir: string; stem: s
     lid: false,
     twod: true,
   },
+  bss: { dir: 'bellinge-streets', stem: 'bellinge-streets', label: '10-year storm', other: '-cloudburst', otherLabel: '100-year cloudburst', otherScenario: 's-cloudburst', opensOn: 's-cloudburst', lid: false, twod: true },
   // Storage-node LIDs have no per-unit LID reports, so lid is false.
   gr: { dir: 'green-roof', stem: 'green-roof', label: 'Layered (SWMM style)', other: '-richards', otherLabel: 'Richards 1D', lid: false },
   nfk: {

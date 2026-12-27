@@ -208,7 +208,7 @@ export function AboutPage() {
               detail="Pedersen et al. (2021), The Bellinge data set: open data and models for community-wide urban drainage systems research. CC BY 4.0. Example folders in this repo may be modified derivatives."
               links={[
                 {
-                  href: 'https://doi.org/10.5194/essd-13-2879-2021',
+                  href: 'https://doi.org/10.5194/essd-13-4779-2021',
                   label: 'ESSD article',
                 },
                 {

@@ -2,7 +2,7 @@
 
 This example is derived from **The Bellinge data set: open data and models for community-wide urban drainage systems research** by Agnethe Nedergaard Pedersen et al. (2021).
 
-- Article (ESSD): https://doi.org/10.5194/essd-13-2879-2021  
+- Article (ESSD): https://doi.org/10.5194/essd-13-4779-2021  
 - Dataset (DTU Data): https://doi.org/10.11583/DTU.c.5029124  
 - License: [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)
 
