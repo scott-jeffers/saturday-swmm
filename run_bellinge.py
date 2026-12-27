@@ -4,7 +4,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 N = "Bellinge_Streets_Streams"
-RUNS = [HERE / "model", HERE / "model" / "scenarios" / "cloudburst"]
+RUNS = [HERE / "model" / "scenarios" / "copenhagen-2011"]
 ONE = ("import sys,time;from openswmm.engine import Solver;t=time.time();p=sys.argv[1];"
        "s=Solver(p,p[:-4]+'.rpt',p[:-4]+'.out');s.run();s.close();print('ran',round(time.time()-t),'s')")
 
