@@ -211,6 +211,18 @@
    "hash": "#/map?share=1jeyJtIjp7ImUiOiJleHIifSwiciI6IlJhaW4gb24gdGhlIHN0cmVldHMsIHF1YWQgY29ybmVycyJ9",
    "inp": "exton-roads.inp",
    "run": "Rain on the streets, quad corners"
+  },
+  {
+   "name": "bss: example only",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJic3MifX0",
+   "inp": "bellinge-streets.inp",
+   "run": "10-year storm"
+  },
+  {
+   "name": "bss: the cloudburst scenario",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJic3MifSwiciI6IjEwMC15ZWFyIGNsb3VkYnVyc3QifQ",
+   "inp": "bellinge-streets.inp",
+   "run": "100-year cloudburst"
   }
  ]
 }

@@ -13,6 +13,7 @@ describe('example scenarios', () => {
     ['Exton_Stormwater', 'exton'],
     ['Exton_2D', 'exton-2d'],
     ['Exton_Roads_Creek', 'exton-roads'],
+    ['Bellinge_Streets_Streams', 'bellinge-streets'],
     ['Storage_LID', 'storage-lid'],
     ['Tools_Tour', 'tools-tour'],
   ]) {

@@ -19,6 +19,7 @@ PAIRS = {  # desktop example -> viewer folder and stem
     "Exton_Stormwater": "exton",
     "Exton_2D": "exton-2d",
     "Exton_Roads_Creek": "exton-roads",
+    "Bellinge_Streets_Streams": "bellinge-streets",
     "Storage_LID": "storage-lid",
     "Green_Roof_Richards": "green-roof",
     "Tools_Tour": "tools-tour",

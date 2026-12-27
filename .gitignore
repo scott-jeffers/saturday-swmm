@@ -75,6 +75,8 @@ examples/**/*.csv
 !examples/Exton_Stormwater/scenarios/culverts/*.out
 !examples/Exton_2D/scenarios.json
 !examples/Exton_2D/scenarios/
+!examples/Bellinge_Streets_Streams/scenarios.json
+!examples/Bellinge_Streets_Streams/scenarios/
 !examples/Exton_Roads_Creek/scenarios.json
 !examples/Exton_Roads_Creek/scenarios/
 # The groundwater example ships its "Classic infiltration" scenario (results are not kept: run it)
@@ -158,6 +160,9 @@ dist-viewer/
 !frontend/public/examples/exton-2d/
 !frontend/public/examples/exton-2d/*.out
 !frontend/public/examples/exton-2d/*.rpt
+!frontend/public/examples/bellinge-streets/
+!frontend/public/examples/bellinge-streets/*.out
+!frontend/public/examples/bellinge-streets/*.rpt
 !frontend/public/examples/exton-roads/
 !frontend/public/examples/exton-roads/*.out
 !frontend/public/examples/exton-roads/*.rpt

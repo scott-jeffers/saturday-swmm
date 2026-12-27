@@ -21,7 +21,8 @@ This program depends on OpenSWMM Engine (Caleb Buahin / HydroCouple),
 licensed under the MIT License:
 https://github.com/HydroCouple/openswmm.engine
 
-The example models under examples/Bellinge_SWMM and examples/Bellinge-2D
+The example models under examples/Bellinge_SWMM, examples/Bellinge-2D and
+examples/Bellinge_Streets_Streams
 include material derived from the Bellinge data set (Pedersen et al., 2021),
 licensed separately under Creative Commons Attribution 4.0 International
 (CC BY 4.0). That data is not licensed under the GPL. See ATTRIBUTION.md
