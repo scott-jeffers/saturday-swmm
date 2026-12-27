@@ -223,6 +223,12 @@
    "hash": "#/map?share=1jeyJtIjp7ImUiOiJic3MifSwiciI6IjEwMC15ZWFyIGNsb3VkYnVyc3QifQ",
    "inp": "bellinge-streets.inp",
    "run": "100-year cloudburst"
+  },
+  {
+   "name": "bss: the Copenhagen cloudburst scenario",
+   "hash": "#/map?share=1jeyJtIjp7ImUiOiJic3MifSwiciI6IkNvcGVuaGFnZW4gY2xvdWRidXJzdCBvZiAyMDExIn0",
+   "inp": "bellinge-streets.inp",
+   "run": "Copenhagen cloudburst of 2011"
   }
  ]
 }

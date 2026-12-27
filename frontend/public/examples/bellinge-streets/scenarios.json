@@ -16,6 +16,14 @@
       "inp": "scenarios/cloudburst/bellinge-streets.inp",
       "created": "2026-12-27T00:00:00+00:00",
       "description": "The same storm shape with the heaviest 10 minutes of a 100-year storm, 2.9 inches in six hours."
+    },
+    {
+      "id": "s-copenhagen-2011",
+      "name": "Copenhagen cloudburst of 2011",
+      "parent": "base",
+      "inp": "scenarios/copenhagen-2011/bellinge-streets.inp",
+      "created": "2026-12-27T09:30:00+00:00",
+      "description": "What if the cloudburst of 2 July 2011 had hit Bellinge instead of Copenhagen: 5.3 inches in two hours, 1.2 inches of it in the heaviest 10 minutes."
     }
   ]
 }

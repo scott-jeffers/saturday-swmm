@@ -1,6 +1,6 @@
 """Run and package the Bellinge streets and streams example.
 
-    python scripts/build_bellinge_streets_example.py            # run both storms and package them
+    python scripts/build_bellinge_streets_example.py            # run the three storms and package them
     python scripts/build_bellinge_streets_example.py --package  # package the runs that are there for the online viewer
 
 The models in examples/Bellinge_Streets_Streams are kept as built: the Bellinge sewer network,
@@ -8,7 +8,7 @@ with the streets meshed by the app's Roads option from surveyed curb lines, and 
 and the Lettebaek stream as river channels. The map layers and the 0.4 m terrain they came from are
 too big for this repository. ATTRIBUTION.md says where to get them and how the model was made.
 
-The two runs go side by side and take about 20 minutes. Needs OpenSWMM 6 for the 2D surface.
+The three runs go side by side and take about half an hour. Needs OpenSWMM 6 for the 2D surface.
 """
 
 from __future__ import annotations
@@ -28,7 +28,8 @@ NAME = "Bellinge_Streets_Streams"
 EX = ROOT / "examples" / NAME
 VIEWER = ROOT / "frontend" / "public" / "examples" / "bellinge-streets"
 #: scenario id, its folder under scenarios/, the viewer's file suffix
-SCENARIOS = [("base", None, ""), ("s-cloudburst", "cloudburst", "-cloudburst")]
+SCENARIOS = [("base", None, ""), ("s-cloudburst", "cloudburst", "-cloudburst"),
+             ("s-copenhagen-2011", "copenhagen-2011", "-copenhagen-2011")]
 
 
 def model(folder: str | None) -> Path:

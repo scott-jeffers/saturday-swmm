@@ -6,7 +6,7 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 ## [Unreleased]
 
 **Bellinge streets and streams**
-- New 2D example: Bellinge, Denmark, with 20 miles of street meshed as strips of quads from surveyed curb lines, the Odense River and the Lettebæk as channels, and the whole Bellinge sewer network below. It has two storms to compare, a 10-year storm and a 100-year cloudburst. The older Bellinge examples and their links are unchanged.
+- New 2D example: Bellinge, Denmark, with 20 miles of street meshed as strips of quads from surveyed curb lines, the Odense River and the Lettebæk as channels, and the whole Bellinge sewer network below. It has three storms to compare: a 10-year storm, a 100-year cloudburst, and the cloudburst that hit Copenhagen in 2011. The older Bellinge examples and their links are unchanged.
 - Meshing a town's streets is much faster. Laying out Bellinge's 170 streets wasn't done after 10 minutes, and the whole mesh now takes about half a minute. Meshes are unchanged.
 - Fixed: the link to the Bellinge article went to a different paper.
 

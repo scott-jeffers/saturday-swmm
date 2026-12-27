@@ -18,7 +18,9 @@ Denmark's model, it is **not calibrated**, and it is not for design.
 - **Terrain**: contains data from Styrelsen for Dataforsyning og Effektivisering, "DHM/Nedbør"
   (0.4 m lidar terrain adjusted for water flow), January 2020, as packaged in the Bellinge data set.
 - **Storm depths**: 10-minute design intensities for the Aarhus region from Danish design practice
-  (Spildevandskomiteen, Skrift 30).
+  (Spildevandskomiteen, Skrift 30). The Copenhagen storm uses the peaks in the Danish Emergency
+  Management Agency's *National Risk Profile* (2013): 135.4 mm in total at the Botanical Garden, and
+  31 mm in 10 minutes and 63 mm in 30 minutes near Ishøj Heating Plant.
 
 None of these organizations made, checked or endorse this model. The data set's rain gauge
 records have a non-commercial license and are not used here.
@@ -38,15 +40,18 @@ records have a non-commercial license and are not used here.
   area stay in 1D only, because the published rim is more than 3 ft off the terrain or no mesh corner is near.
   Three outfalls end in the stream beds.
 
-## The two scenarios
+## The three scenarios
 
-Both are design storms: the SCS Type II shape from hour 9 to hour 15, scaled so the heaviest 10
+The first two are design storms: the SCS Type II shape from hour 9 to hour 15, scaled so the heaviest 10
 minutes match a storm of that return period near Aarhus. The whole-storm depth is not a 10- or
 100-year depth.
 
 - **10-year storm**: 0.50 in in the heaviest 10 minutes, 1.8 in in six hours.
-- **100-year cloudburst** (the online example opens on this one): 0.82 in in the heaviest 10
-  minutes, 2.9 in in six hours.
+- **100-year cloudburst**: 0.82 in in the heaviest 10 minutes, 2.9 in in six hours.
+- **Copenhagen cloudburst of 2011** (the online example opens on this one): what if the storm of
+  2 July 2011 had hit Bellinge. 5.3 in in two hours, 1.2 in of it in the heaviest 10 minutes. Its
+  shape is made up to match the recorded peaks, which come from two different gauges, so it is
+  not a record of the rain at any one place.
 
 ## Assumed, not real
 
@@ -57,18 +62,22 @@ minutes match a storm of that return period near Aarhus. The whole-storm depth i
 - Manning's n: pavement 0.016, river 0.035, stream 0.04, other ground 0.05.
 - Rain goes to the subcatchments and from there to the sewers. None falls on the 2D surface, so
   streets get only the water that the sewers can't hold.
+- Unpaved ground in the subcatchments soaks up all its rain, in every storm. In a storm like
+  Copenhagen's, lawns and fields would shed water too, so the real flooding would be worse.
 - Culverts and bridges are open cuts, with no limit on what they pass.
 
 ## What the runs show
 
 In the 10-year storm the streets stay close to dry: 2.5% of the pavement gets more than 1 in of
-water. In the cloudburst 10% does, and the deepest spot is 1.4 ft, at the west side of town. The river
-stays in its banks in both, apart from a low area beside it near the middle of the reach.
+water. In the 100-year cloudburst 10% does, and the deepest spot is 1.4 ft, at the west side of town. In the
+Copenhagen storm 19% does, the deepest street is under 2.4 ft, and 5.8 acres outside the streams get
+more than 6 in. The river mostly stays in its banks, because its flow from upstream is held steady.
 
-Water balance errors are 1.2% (10-year) and 0.8% (cloudburst) in the sewers and 0.000% on the
+Water balance errors are 1.2% (10-year), 0.8% (100-year) and 0.3% (Copenhagen) in the sewers and 0.000% on the
 surface. One small basin of the published network, G72R84B, loses nearly all the water it takes
-in, about 6,000 cubic feet in each run, so don't use its results. Outside the meshed area, and at
+in, about 6,000 to 7,000 cubic feet in each run, so don't use its results. Outside the meshed area, and at
 the 30 manholes left in 1D, water that rises out of the sewers is lost from the model:
-about 76,000 cubic feet in the 10-year storm and 202,000 in the cloudburst.
+about 76,000 cubic feet in the 10-year storm, 202,000 in the 100-year cloudburst and 667,000 in the
+Copenhagen storm.
 
 Run and package again with `python scripts/build_bellinge_streets_example.py`.
