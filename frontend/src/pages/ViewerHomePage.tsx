@@ -114,9 +114,9 @@ const EXAMPLE_CARDS: { key: ExampleKey; thumb: string; title: string; place: str
     tags: ['1,044 links', 'Pumps, weirs, storage', 'Results'],
   },
   {
-    key: 'bss', thumb: 'bellinge-streets', title: 'Bellinge streets and streams', place: 'Odense, Denmark', size: 'About 19 MB',
-    about: 'The Bellinge sewers under 20 miles of street, meshed curb to curb from surveyed street edges and lidar. Each street is a strip of quads, side streets run into main streets, and the Lettebæk’s quads run into the Odense River’s. In a 100-year cloudburst the sewers back up, and the water comes out of the manholes and follows the gutters. A demonstration, not calibrated.',
-    tags: ['2D surface mesh', 'Streets with curbs', 'River and stream channels', 'Lidar terrain', '2 storms to compare', 'OpenSWMM 6'],
+    key: 'bss', thumb: 'bellinge-streets', title: 'Bellinge streets and streams', place: 'Odense, Denmark', size: 'About 28 MB',
+    about: 'The Bellinge sewers under 20 miles of street, meshed curb to curb from surveyed street edges and lidar. Each street is a strip of quads, side streets run into main streets, and the Lettebæk’s quads run into the Odense River’s. It opens on the Copenhagen cloudburst of 2011, 5.3 inches in two hours: the sewers back up, and the water comes out of the manholes, follows the gutters and fills the low spots. A demonstration, not calibrated.',
+    tags: ['2D surface mesh', 'Streets with curbs', 'River and stream channels', 'Lidar terrain', '3 storms to compare', 'OpenSWMM 6'],
   },
   {
     key: '2d', thumb: 'bellinge-2d', title: 'Bellinge 2D flood', place: 'Odense, Denmark', size: 'About 14 MB',
