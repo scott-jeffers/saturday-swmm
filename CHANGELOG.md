@@ -13,7 +13,6 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 - The start page, About and the website say whose software this is: an independent project, not affiliated with or endorsed by EPA, the PySWMM developers, HydroCouple or OpenSWMM.
 - Removed the bundled music track, whose license wasn't confirmed. The music button now starts on Groove Salad and plays live radio only.
 - OpenSWMM is credited under Apache-2.0, the license of the version shipped. It said MIT, which is right only up to 6.0.0a3.
-- Removed the Gwinnett County EPANET example: the county's terms don't allow its data to be shared. A link to it now says so.
 - `NOTICE.md` lists the public data behind every example, with each publisher's terms.
 - The README and website agree on engines: EPA SWMM 5.2 is the default for 1D models, OpenSWMM 6 runs 2D models, and PySWMM is used only in Desktop.
 
@@ -104,6 +103,12 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 **MeshKit 0.3.3**
 - 2D meshing now uses HydroCouple MeshKit 0.3.3 (was 0.3.2). Meshes are unchanged; the release adds groundwork for the engine's adaptive mesh refinement that Saturday-SWMM doesn't use yet.
+
+**EPANET viewer: Gwinnett County example**
+- A county-sized example on the start page's EPANET tab, built from Gwinnett County's own public GIS: about 2,000 miles of real mains (every main 12 inches and up plus the 8 and 10 inch mains that close loops, with the county's size, material and install year; pipe IDs are county facility numbers), the Lanier (150 MGD) and Shoal Creek (75 MGD) plants on Lake Lanier, nine tanks at seven real sites with their listed capacities, and 80 MGD of demand spread over 291,341 county meter locations (size and premise type only). USGS 3DEP ground.
+- Assumed and labelled so: three pressure zone grades and their edges, a PRV wherever a main drops into a lower zone, tank heights, the pump-back stations at the Grayson, Rockbridge Road and Norcross ground tanks, pump curves and controls. Runs 3 days clean with chlorine.
+- Opens with its own tour: 7 scenarios (a 100 MGD summer day, a fire at Collins Hill High School, Shoal Creek down for 12 hours, the Lanier Mountain tanks out, a break on the 78 inch Lanier main, the Grayson pump station off), 5 graphs, 2 profiles and the county's PRV and facility points as layers. Share link `#/epanet?ex=gwinnett`.
+- At about 3 MB it loads only when its card is opened. Built by `scripts/build_gwinnett_epanet_example.py` and `scripts/build_gwinnett_showcase.ts`.
 
 **EPANET viewer: hideable Scenarios panel, and the showcases explain themselves**
 - The Scenarios panel has a close button and the same pin as the inspector. Closed, the map gets its full width back; the scenario button at the top brings it back. Comparing no longer forces it open.

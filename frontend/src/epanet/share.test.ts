@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseEpanet } from './inp'
-import { EPANET_EXAMPLES, RETIRED_EXAMPLES, missionIn } from './entry'
+import { EPANET_EXAMPLES, missionIn } from './entry'
 import { decodeInp, encodeInp, layersForLink, mergeLayers, readShare, readShareExtras, shareHash, shareHashWith, type ShareExtras } from './share'
 import { applyPatch, patchOf, withTourScenario } from './scenarioTree'
 
@@ -23,8 +23,9 @@ const FROZEN = [
   { hash: '#/epanet?ex=philly', example: 'philly' },
   { hash: '#/epanet?ex=drexel', example: 'drexel' },
   { hash: '#/epanet?ex=downingtown', example: 'downingtown' },
+  { hash: '#/epanet?ex=gwinnett', example: 'gwinnett' },
 ]
-const FILE: Record<string, string> = { exton: 'Exton', philly: 'Philly', drexel: 'Drexel', downingtown: 'Downingtown' }
+const FILE: Record<string, string> = { exton: 'Exton', philly: 'Philly', drexel: 'Drexel', downingtown: 'Downingtown', gwinnett: 'Gwinnett' }
 
 describe('EPANET share links', () => {
   it('frozen links still open', async () => {
@@ -40,14 +41,6 @@ describe('EPANET share links', () => {
         expect([...m.nodes.keys()].sort()).toEqual(f.nodes)
       }
     }
-  })
-
-  // Taken out on purpose (the county's terms forbid sharing its data): the link must still read, and say why.
-  it('a link to a retired example explains itself', async () => {
-    const r = await readShare('ex=gwinnett')
-    expect(r!.example).toBe('gwinnett')
-    expect(RETIRED_EXAMPLES.gwinnett).toMatch(/taken out/)
-    for (const k of Object.keys(RETIRED_EXAMPLES)) expect(EPANET_EXAMPLES.some((e) => e.key === k), k).toBe(false)
   })
 
   it('every example has a frozen link', () => {
