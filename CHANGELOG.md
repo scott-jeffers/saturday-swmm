@@ -5,6 +5,10 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**What is sent where**
+- The start page and About now say exactly when a model leaves your computer (Run in NEER, Save to GitHub, or a share link) and what the public map and data services receive.
+- Releases carry `hydrocouple-component.json`, a short description that the HydroCouple Registry reads.
+
 **Bellinge streets and streams**
 - New 2D example: Bellinge, Denmark, with 20 miles of street meshed as strips of quads from surveyed curb lines, the Odense River and the Lettebæk as channels, and the whole Bellinge sewer network below. It has three storms to compare: a 10-year storm, a 100-year cloudburst, and the cloudburst that hit Copenhagen in 2011. The older Bellinge examples and their links are unchanged.
 - Meshing a town's streets is much faster. Laying out Bellinge's 170 streets wasn't done after 10 minutes, and the whole mesh now takes about half a minute. Meshes are unchanged.

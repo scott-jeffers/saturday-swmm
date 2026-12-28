@@ -1,6 +1,6 @@
 /**
  * Start page of the browser viewer: drop a model and its results, or open an
- * example, to edit and run it here. Files stay in this browser, never uploaded.
+ * example, to edit and run it here. Files stay in this browser (see DataUse).
  */
 
 import { openNewModel } from '../lib/newModel'
@@ -19,6 +19,7 @@ import { isExample, openExample as openExampleFiles, PAIRS, type ExampleKey } fr
 import { openGitHubDialog } from '../lib/githubProject'
 import { useViewerOpen } from '../hooks/useViewerOpen'
 import { InstallCard } from '../components/AppInstall'
+import { DataUseShort } from '../components/DataUse'
 import { onLaunchFiles, takeLaunchFiles, updateIfIdle } from '../lib/pwa'
 
 /** The example cards: a picture of each network (examples/thumbs, drawn from its .inp) and what's in it. */
@@ -258,7 +259,7 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
         <h1 className="m-0 text-2xl font-semibold tracking-[-0.01em] text-fg">Edit and run a SWMM model in your browser</h1>
         <p className="mb-7 mt-2 max-w-2xl text-[13.5px] leading-relaxed text-fg-soft">
           Draw a model on a map or open your own, run 1D models with EPA SWMM 5.2 right here, and review the results,
-          including 2D flooding from OpenSWMM 6. Your files stay in this browser and are never uploaded.
+          including 2D flooding from OpenSWMM 6. <DataUseShort />
         </p>
 
         <InstallCard />

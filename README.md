@@ -18,7 +18,8 @@ Choose the engine per project in **Settings → Simulation engine**.
 [Saturday-SWMM Online](https://saturday-swmm.com/app/) opens a SWMM `.inp`, `.rpt` and
 `.out` in your browser with nothing to install: map, results, tables, charts, profiles and
 run comparison. You can edit the model (map, tables, options, LID, controls, text, with undo)
-and run it with EPA SWMM 5.2 there too. Files never leave your computer. 2D flooding, site
+and run it with EPA SWMM 5.2 there too. Your files stay in your browser unless you run them
+in NEER, save them to GitHub or share them in a link (see its About page). 2D flooding, site
 data and Git need Saturday-SWMM Desktop below.
 
 ## Get started with Saturday-SWMM Desktop (Windows, no install)

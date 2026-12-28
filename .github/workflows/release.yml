@@ -101,12 +101,17 @@ jobs:
           notes += "\n\n**Download** `Saturday-SWMM-" + v + "-win64.zip`, unzip, double-click `Saturday-SWMM.cmd`."
           pathlib.Path("dist/RELEASE_NOTES.md").write_text(notes, encoding="utf-8")
 
+      # The HydroCouple Registry reads this from the latest release.
+      - name: Registry description
+        run: python scripts/component_manifest.py dist/hydrocouple-component.json
+
       - uses: actions/upload-artifact@v4
         with:
           name: saturday-swmm-win64
           path: |
             dist/*.zip
             dist/*.sha256
+            dist/hydrocouple-component.json
 
       - name: Publish GitHub release
         if: needs.plan.outputs.publish == 'true'
@@ -120,3 +125,4 @@ jobs:
           files: |
             dist/*.zip
             dist/*.sha256
+            dist/hydrocouple-component.json

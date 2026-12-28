@@ -1,9 +1,10 @@
 import { DOWNLOAD_URL, IS_VIEWER } from '../lib/mode'
 import { displayVersion } from '../lib/version'
 import { ExternalLink } from 'lucide-react'
-import { Link } from 'react-router-dom'
-import type { ReactNode } from 'react'
+import { Link, useLocation } from 'react-router-dom'
+import { useEffect, type ReactNode } from 'react'
 import { Panel } from '../components/ui'
+import { DataUseText } from '../components/DataUse'
 import { DisclaimerText } from '../components/FirstOpenNotice'
 import { VersionPanelBody } from '../components/AppLifecycle'
 
@@ -80,6 +81,11 @@ function ViewerBuild() {
 }
 
 export function AboutPage() {
+  // The app's own address is a hash, so the browser doesn't scroll to a panel named in a link.
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView()
+  }, [hash])
   return (
     <div className="h-full overflow-auto px-6 py-5">
       <div className="mx-auto flex max-w-3xl flex-col gap-4">
@@ -97,8 +103,7 @@ export function AboutPage() {
               <p className="m-0">
                 This is Saturday-SWMM Online, the browser version of Saturday-SWMM (version {displayVersion(__APP_VERSION__)}). It reads SWMM{' '}
                 <code>.inp</code>, <code>.rpt</code> and <code>.out</code> files inside your browser with the same logic as
-                Saturday-SWMM Desktop, and runs 1D models with EPA SWMM 5.2 compiled to WebAssembly. Nothing is uploaded: your files stay in this browser’s storage until you close them on the start
-                page.
+                Saturday-SWMM Desktop, and runs 1D models with EPA SWMM 5.2 compiled to WebAssembly.
               </p>
               <p className="m-0">
                 Editing works here too: the map, tables, options, LID controls, control rules and the <code>.inp</code> text,
@@ -112,6 +117,12 @@ export function AboutPage() {
               </p>
               <ViewerBuild />
             </div>
+          </Panel>
+        )}
+
+        {IS_VIEWER && (
+          <Panel title="Your files and data" id="your-data">
+            <DataUseText />
           </Panel>
         )}
 
