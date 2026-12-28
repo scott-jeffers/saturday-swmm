@@ -156,6 +156,7 @@
   footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 32px; padding-top: 28px; padding-bottom: 36px; }
   footer a { color: var(--paper); }
   footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+  footer .legal { flex: 1 1 26rem; max-width: 62ch; display: grid; gap: 6px; }
   footer p { margin: 0; color: #AEBBC2; }
 
 
@@ -359,7 +360,7 @@
       <tbody>
         <tr>
           <th scope="row">EPA SWMM 5.2<span class="default">Default for 1D models</span></th>
-          <td>The reference engine, in your browser or through PySWMM.</td>
+          <td>The reference engine. Runs in your browser, or through PySWMM in Saturday-SWMM Desktop.</td>
           <td>Design and permit work.</td>
         </tr>
         <tr>
@@ -394,7 +395,7 @@
       <div>
         <h2>Built on</h2>
         <ul class="credits">
-          <li><strong><a href="https://github.com/HydroCouple/openswmm.engine">OpenSWMM Engine</a></strong><span>Caleb Buahin, HydroCouple. MIT licence.</span></li>
+          <li><strong><a href="https://github.com/HydroCouple/openswmm.engine">OpenSWMM Engine</a></strong><span>Caleb Buahin, HydroCouple. Apache-2.0 licence.</span></li>
           <li><strong><a href="https://www.epa.gov/water-research/storm-water-management-model-swmm">EPA SWMM 5</a></strong><span>U.S. Environmental Protection Agency. Public domain.</span></li>
           <li><strong><a href="https://github.com/pyswmm/pyswmm">PySWMM</a></strong><span>The PySWMM developers. BSD licence.</span></li>
           <li><strong><a href="https://github.com/SWMMBobSWMM6/1729-SWMM5-Models-2030">SWMM model collection</a></strong><span>Bob Dickinson, the model library. Public domain (Unlicense).</span></li>
@@ -416,7 +417,10 @@
 
 <footer>
   <div class="wrap">
-    <p>Saturday-SWMM is free software under the GPL-3.0-or-later. &copy; 2026 Scott Jeffers.</p>
+    <div class="legal">
+      <p>Saturday-SWMM is free software under the GPL-3.0-or-later. &copy; 2026 Scott Jeffers.</p>
+      <p>Saturday-SWMM is an independent project by Scott Jeffers. It is not affiliated with or endorsed by the U.S. EPA, the PySWMM developers, HydroCouple or the OpenSWMM project.</p>
+    </div>
     <nav aria-label="Footer">
       <a href="https://github.com/scott-jeffers/saturday-swmm">Source</a>
       <a href="https://github.com/scott-jeffers/saturday-swmm/releases">Releases</a>

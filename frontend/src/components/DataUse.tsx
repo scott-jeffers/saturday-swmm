@@ -5,6 +5,10 @@
  */
 import { Link } from 'react-router-dom'
 
+/** Whose software this is, so nobody takes it for an official SWMM. */
+export const INDEPENDENCE =
+  'Saturday-SWMM is an independent project by Scott Jeffers. It is not affiliated with or endorsed by the U.S. EPA, the PySWMM developers, HydroCouple or the OpenSWMM project.'
+
 export function DataUseShort() {
   return (
     <>
@@ -40,7 +44,7 @@ export function DataUseText() {
         Maps, place search, rainfall, elevation, soils, land cover, streams, gauges and streets come from public services such
         as OpenStreetMap, Esri, USGS, NOAA and USDA. They receive the place you search for, or the point or area you are
         looking at, but not your model. A web layer you add yourself works the same way. Like any website, those services and
-        our web host can see your internet address.
+        our web host can see your internet address. Music plays only if you turn it on, straight from the radio station you pick.
       </p>
     </div>
   )

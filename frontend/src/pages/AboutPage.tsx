@@ -4,7 +4,7 @@ import { ExternalLink } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { useEffect, type ReactNode } from 'react'
 import { Panel } from '../components/ui'
-import { DataUseText } from '../components/DataUse'
+import { DataUseText, INDEPENDENCE } from '../components/DataUse'
 import { DisclaimerText } from '../components/FirstOpenNotice'
 import { VersionPanelBody } from '../components/AppLifecycle'
 
@@ -115,6 +115,7 @@ export function AboutPage() {
                 </a>
                 .
               </p>
+              <p className="m-0">{INDEPENDENCE}</p>
               <ViewerBuild />
             </div>
           </Panel>
@@ -142,6 +143,7 @@ export function AboutPage() {
               SWMM 5 via <ExtLink href="https://github.com/pyswmm/pyswmm">PySWMM</ExtLink>. That
               keeps large models and binaries on disk while the UI stays in your browser.
             </p>
+            <p className="m-0">{INDEPENDENCE}</p>
           </div>
         </Panel>
 
@@ -204,7 +206,7 @@ export function AboutPage() {
           <ul className="m-0 list-none space-y-0 p-0">
             <CiteRow
               title="OpenSWMM Engine"
-              detail="Local simulation backend (openswmm Python package). Community continuation of EPA SWMM by Caleb Buahin / HydroCouple. MIT license. Original EPA SWMM material is in the U.S. public domain."
+              detail="Local simulation backend (openswmm Python package). Community continuation of EPA SWMM by Caleb Buahin / HydroCouple. Apache-2.0 license (6.0.0a3 and earlier: MIT). Original EPA SWMM material is in the U.S. public domain."
               links={[
                 { href: 'https://github.com/HydroCouple/openswmm.engine', label: 'GitHub' },
                 { href: 'https://pypi.org/project/openswmm/', label: 'PyPI' },

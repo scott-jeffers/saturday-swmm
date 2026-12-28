@@ -69,7 +69,8 @@ See [BENCHMARKS.md](BENCHMARKS.md). Gate large-mesh changes on a ~155k-cell / mu
 
 | Engine | Config | Runner |
 |--------|--------|--------|
-| `openswmm` (default) | `.saturday-swmm.json` | [`run_service.py`](../backend/app/services/run_service.py) |
+| `auto` (default) | `.saturday-swmm.json` | EPA SWMM 5.2 for 1D models, OpenSWMM 6 when the model has a 2D mesh |
+| `openswmm` | `.saturday-swmm.json` | [`run_service.py`](../backend/app/services/run_service.py) |
 | `pyswmm` (EPA SWMM 5.2) | same | [`pyswmm_run_service.py`](../backend/app/services/pyswmm_run_service.py) — runs a temp copy without OpenSWMM-only sections; writes the normal `.rpt`/`.out` |
 | `flow_accum` | same | [`flow_accum_service.py`](../backend/app/services/flow_accum_service.py) |
 
@@ -139,4 +140,4 @@ return 409 while a run is in progress.
 - Client-side HDF5 reader
 - Full-resolution DEM tile server (document as future work)
 - Cloud multi-user auth
-- Replacing OpenSWMM as the default engine
+- Replacing OpenSWMM as the 2D engine

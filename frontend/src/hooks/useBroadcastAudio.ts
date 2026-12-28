@@ -55,7 +55,6 @@ export function useBroadcastAudio() {
       teardownAudio()
 
       const audio = new Audio(next.url)
-      audio.loop = next.loop
       audio.preload = 'auto'
       audio.muted = opts.muted
       audioRef.current = audio
