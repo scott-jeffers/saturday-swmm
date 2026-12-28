@@ -5,13 +5,22 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-28
+
+**In short**
+- 2D: streets and river channels meshed as strips of quads, spill tracking, flood hazard, water quality and cross-sections on the surface, and results for each scenario and storm.
+- EPANET viewer (beta): open, edit, run, compare and report water distribution models, with fire flow, water hammer, chlorine and calibration tools.
+- New examples: Bellinge streets and streams, Exton streets and creeks, Valley Creek, Asheville in Hurricane Helene, Tampa Bay, Norfolk, Philadelphia and more.
+- Saturday-SWMM Online: share a model as a link, save to GitHub, install it as an app, and run 2D models on your own computer or in NEER.
+- No bundled music. The music button plays live radio.
+
 **What is sent where**
 - The start page and About now say exactly when a model leaves your computer (Run in NEER, Save to GitHub, or a share link) and what the public map and data services receive.
 - Releases carry `hydrocouple-component.json`, a short description that the HydroCouple Registry reads.
 
 **Credits and licenses**
 - The start page, About and the website say whose software this is: an independent project, not affiliated with or endorsed by EPA, the PySWMM developers, HydroCouple or OpenSWMM.
-- Removed the bundled music track, whose license wasn't confirmed. The music button now starts on Groove Salad and plays live radio only.
+- Removed the bundled music track. The music button now starts on Groove Salad and plays live radio only.
 - OpenSWMM is credited under Apache-2.0, the license of the version shipped. It said MIT, which is right only up to 6.0.0a3.
 - Removed the Gwinnett County EPANET example: the county's terms don't allow its data to be shared. A link to it now says so.
 - `NOTICE.md` lists the public data behind every example, with each publisher's terms.
