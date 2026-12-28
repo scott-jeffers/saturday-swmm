@@ -73,7 +73,7 @@ import { DemandDialog } from './demandDialog'
 import { readValves, valveMarkers } from './valves'
 import type { CalVar } from './calibration'
 import type { EditClick } from './EpanetMap'
-import { EPANET_EXAMPLES, missionIn, looksLikeEpanet, takeEpanetExample, takeHandedOff } from './entry'
+import { EPANET_EXAMPLES, RETIRED_EXAMPLES, missionIn, looksLikeEpanet, takeEpanetExample, takeHandedOff } from './entry'
 import net1 from './examples/Net1.inp?raw'
 import net2 from './examples/Net2.inp?raw'
 import net3 from './examples/Net3.inp?raw'
@@ -84,14 +84,12 @@ import drexel from './examples/Drexel.inp?raw'
 import drexelShowcase from './examples/Drexel.showcase.json'
 import downingtown from './examples/Downingtown.inp?raw'
 import downingtownShowcase from './examples/Downingtown.showcase.json'
-import gwinnettShowcase from './examples/Gwinnett.showcase.json'
 
 /**
  * `showcase`: a ready-made tour (scenarios, saved graphs and profiles, the opening view) that comes with the example the first time it opens.
  * `load`: a big example's text, fetched only when it is opened (in place of `text`).
  */
 const EXAMPLE_TEXT: Record<string, { name: string; text?: string; load?: () => Promise<string>; showcase?: ShareExtras }> = {
-  gwinnett: { name: 'Gwinnett.inp', load: () => import('./examples/Gwinnett.inp?raw').then((m) => m.default), showcase: gwinnettShowcase as unknown as ShareExtras },
   philly: { name: 'Philly.inp', text: philly, showcase: phillyShowcase as unknown as ShareExtras },
   drexel: { name: 'Drexel.inp', text: drexel, showcase: drexelShowcase as unknown as ShareExtras },
   downingtown: { name: 'Downingtown.inp', text: downingtown, showcase: downingtownShowcase as unknown as ShareExtras },
@@ -411,7 +409,7 @@ function EpanetViewer() {
           const lx = await readShareExtras(search)
           const x = (e && (await showcaseFor(e, lx))) || lx
           const text = e ? await exampleText(e) : sh.inp
-          if (!text) return setNotice('This share link names an example this version doesn’t have.')
+          if (!text) return setNotice(RETIRED_EXAMPLES[sh.example ?? ''] ?? 'This share link names an example this version doesn’t have.')
           const name = e ? e.name : nameFrom(text)
           await restoreShared(name, text, x)
           if (e) await openModel(e.name, text, null, sh.crs, e.key)
@@ -428,7 +426,7 @@ function EpanetViewer() {
       return
     }
     void loadSaved().then((s) => {
-      if (s) void openModel(s.name, s.inpText, s.outBuf, s.crs, s.example ?? null)
+      if (s) void openModel(s.name, s.inpText, s.outBuf, s.crs, s.example && RETIRED_EXAMPLES[s.example] ? null : (s.example ?? null))
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
