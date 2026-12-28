@@ -17,6 +17,8 @@ Denmark's model, it is **not calibrated**, and it is not for design.
   ([terms](https://www.geodanmark.dk/home/vejledninger/vilkaar-for-data-anvendelse/)).
 - **Terrain**: contains data from Styrelsen for Dataforsyning og Effektivisering, "DHM/Nedbør"
   (0.4 m lidar terrain adjusted for water flow), January 2020, as packaged in the Bellinge data set.
+  Free to reuse with this credit
+  ([terms, in Danish](https://cdn1.gopublic.dk/klimadatastyrelsen/Media/638052180760639799/Vilk%C3%A5r%20for%20brug%20af%20frie%20geografiske%20data,%20opdateret%20november%202022.pdf)).
 - **Storm depths**: 10-minute design intensities for the Aarhus region from Danish design practice
   (Spildevandskomiteen, Skrift 30). The Copenhagen storm uses the peaks in the Danish Emergency
   Management Agency's *National Risk Profile* (2013): 135.4 mm in total at the Botanical Garden, and

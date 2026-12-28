@@ -4,14 +4,16 @@ A local web app for urban drainage modelling. Open a folder with a SWMM `.inp`, 
 on a map, design storms, run the simulation **on your own computer**, and explore results — time
 series, profiles, live map colouring and 2D surface flooding — in your browser.
 
+Saturday-SWMM is an independent project by Scott Jeffers. It is not affiliated with or endorsed by the U.S. EPA, the PySWMM developers, HydroCouple or the OpenSWMM project.
+
 Engines:
 
 | Engine | What it is | Use it for |
 |---|---|---|
-| **OpenSWMM 6** (default) | [OpenSWMM Engine](https://github.com/HydroCouple/openswmm.engine) by Caleb Buahin | 1D networks plus built-in 2D overland flow |
-| **EPA SWMM 5** | EPA SWMM 5.2 via [PySWMM](https://github.com/pyswmm/pyswmm) | Reference 1D results, cross-checking OpenSWMM, SWMM 5 models |
+| **EPA SWMM 5.2** (default for 1D models) | The reference engine, in the browser in Saturday-SWMM Online and through [PySWMM](https://github.com/pyswmm/pyswmm) in Desktop | Design and permit work, 1D models |
+| **OpenSWMM 6** (used for models with a 2D mesh, Desktop) | [OpenSWMM Engine](https://github.com/HydroCouple/openswmm.engine) by Caleb Buahin, pre-release | Built-in 2D overland flow, cross-checking 1D results |
 
-Choose the engine per project in **Settings → Simulation engine**.
+In Desktop, choose the engine per project in **Settings → Simulation engine**.
 
 ## Just looking? Use Saturday-SWMM Online
 

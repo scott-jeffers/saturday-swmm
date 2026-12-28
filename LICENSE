@@ -18,7 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 Third-party software and data
 
 This program depends on OpenSWMM Engine (Caleb Buahin / HydroCouple),
-licensed under the MIT License:
+licensed under the Apache License 2.0 (version 6.0.0a3 and earlier: MIT):
 https://github.com/HydroCouple/openswmm.engine
 
 The example models under examples/Bellinge_SWMM, examples/Bellinge-2D and

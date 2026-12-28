@@ -6,12 +6,12 @@ Saturday-SWMM is GPL-3.0-or-later. It depends on (and ships example data from) o
 
 **OpenSWMM Engine** — [HydroCouple/openswmm.engine](https://github.com/HydroCouple/openswmm.engine)  
 Author: **Caleb Buahin** (HydroCouple)  
-License: [MIT](https://opensource.org/licenses/MIT)  
+License: [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) for the version shipped (6.0.0a4.dev3). Versions up to 6.0.0a3 are [MIT](https://opensource.org/licenses/MIT).  
 PyPI: [`openswmm`](https://pypi.org/project/openswmm/)
 
 Saturday-SWMM uses the OpenSWMM Python package (`openswmm.engine`) as its local solver. OpenSWMM is a community-driven continuation of the EPA Storm Water Management Model (SWMM). Original EPA SWMM material is in the public domain (17 U.S.C. § 105).
 
-Copyright (c) HydroCouple / Caleb Buahin. See the OpenSWMM repository for the full MIT license text.
+Copyright (c) HydroCouple / Caleb Buahin. See the OpenSWMM repository for the full license text and notices.
 
 **HydroCouple MeshKit** — [HydroCouple/Meshkit](https://github.com/HydroCouple/Meshkit)  
 Author: **Caleb Buahin** (HydroCouple) and contributors  
@@ -46,6 +46,18 @@ License: [Unlicense](https://unlicense.org/) (public domain)
 
 The Model library in Saturday-SWMM Online reads this collection live from GitHub.
 
+**Public data behind the other examples.** These models are demonstrations built from public records. No agency named here made, checked or endorses them, and the data stays under its publisher's own terms, not the GPL. Each SWMM example's `ATTRIBUTION.md` says what is real and what is assumed; the EPANET examples say so at the top of their `.inp` files.
+
+| Source | Used in | Terms |
+|--------|---------|-------|
+| USGS (3DEP, NHD, WBD, NWIS, StreamStats, CoNED), NOAA (Atlas 14, CO-OPS, CUDEM, Stage IV rainfall), MRLC NLCD, USDA SSURGO, FEMA NFHL | Most examples | U.S. government data, public domain |
+| (c) [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) | Graettinger 2D (`site-data/osm.json`), tank outlines in the Downingtown EPANET example | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
+| City of Philadelphia and Philadelphia Water Department, via [OpenDataPhilly](https://opendataphilly.org/) | Drexel, Northern Liberties, Tools Tour and the Philadelphia examples; EPANET Drexel and Philadelphia | City of Philadelphia License: public use, provided as is, all rights reserved by the City |
+| Chester County, Pennsylvania, directly and via [PASDA](https://www.pasda.psu.edu/) | Exton and Valley Creek examples; EPANET Exton and Downingtown | [County GIS Data Policy](https://www.chesco.org/6069/GIS-Data-Policy) |
+| Pennsylvania DEP, via PASDA (public water supplier service areas) | EPANET Downingtown | Public data; no license stated |
+| City of Norfolk, Virginia, Public Works | Norfolk Coastal | City open data policy |
+| Buncombe County, North Carolina | Asheville Helene | County open data policy |
+
 ## Other runtime dependencies (summary)
 
 These are pulled in via `pip` / `npm` and are not re-licensed by this project. All listed licenses are permissive and compatible with using them from a GPL application as separate dependencies.
@@ -63,7 +75,7 @@ These are pulled in via `pip` / `npm` and are not re-licensed by this project. A
 
 **Voice** — `frontend/src/epanet/mission/voice/*.mp3` (the Kylie Saves Downingtown game) were made with Kokoro-82M (Apache-2.0), by `scripts/build_mission_voice.py`. The model itself is not distributed.
 
-**Audio** — `frontend/public/audio/coastal-starlight.mp3` (broadcast mode background track). *Source and license to be confirmed before redistribution.*
+**Music** — none is shipped. The music button plays live radio straight from each station's own server.
 
 Basemap tiles (when OSM or other remote styles are used) are subject to the tile provider’s terms (for example OpenStreetMap contributors’ data under ODbL).
 

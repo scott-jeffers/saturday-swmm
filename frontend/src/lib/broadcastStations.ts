@@ -1,5 +1,4 @@
 export type BroadcastStationCategory =
-  | 'Yuge'
   | 'Jazzy'
   | 'Electronic'
   | 'New Wave'
@@ -7,34 +6,24 @@ export type BroadcastStationCategory =
   | 'Ambient'
   | 'Classical'
 
+/** Live radio streams, played from the station's own server. The app ships no music of its own. */
 export interface BroadcastStation {
   id: string
   label: string
   shortLabel: string
   category: BroadcastStationCategory
   url: string
-  /** Loop only local file beds — live streams should not loop. */
-  loop: boolean
 }
 
-export const DEFAULT_STATION_ID = 'yuge-original'
+export const DEFAULT_STATION_ID = 'groove-salad'
 
 export const BROADCAST_STATIONS: BroadcastStation[] = [
-  {
-    id: 'yuge-original',
-    label: 'Forecast-Core',
-    shortLabel: 'Forecast',
-    category: 'Yuge',
-    url: `${import.meta.env.BASE_URL}audio/coastal-starlight.mp3`,
-    loop: true,
-  },
   {
     id: 'smooth-jazz',
     label: 'Smooth Jazz Global',
     shortLabel: 'Jazz',
     category: 'Jazzy',
     url: 'https://smoothjazz.cdnstream1.com/2585_128.mp3',
-    loop: false,
   },
   {
     id: 'prog-house',
@@ -42,7 +31,6 @@ export const BROADCAST_STATIONS: BroadcastStation[] = [
     shortLabel: 'House',
     category: 'Electronic',
     url: 'https://hirschmilch.de:7000/prog-house.mp3',
-    loop: false,
   },
   {
     id: 'beat-blender',
@@ -50,7 +38,6 @@ export const BROADCAST_STATIONS: BroadcastStation[] = [
     shortLabel: 'Deep House',
     category: 'Electronic',
     url: 'https://ice1.somafm.com/beatblender-128-mp3',
-    loop: false,
   },
   {
     id: 'fluid',
@@ -58,7 +45,6 @@ export const BROADCAST_STATIONS: BroadcastStation[] = [
     shortLabel: 'Fluid',
     category: 'Electronic',
     url: 'https://ice1.somafm.com/fluid-128-mp3',
-    loop: false,
   },
   {
     id: 'nightwave',
@@ -66,7 +52,6 @@ export const BROADCAST_STATIONS: BroadcastStation[] = [
     shortLabel: 'Vaporwave',
     category: 'New Wave',
     url: 'https://radio.plaza.one/mp3',
-    loop: false,
   },
   {
     id: 'secret-agent',
@@ -74,7 +59,6 @@ export const BROADCAST_STATIONS: BroadcastStation[] = [
     shortLabel: 'Lounge',
     category: 'Lounge',
     url: 'https://ice1.somafm.com/secretagent-128-mp3',
-    loop: false,
   },
   {
     id: 'groove-salad',
@@ -82,7 +66,6 @@ export const BROADCAST_STATIONS: BroadcastStation[] = [
     shortLabel: 'Chill',
     category: 'Ambient',
     url: 'https://ice1.somafm.com/groovesalad-128-mp3',
-    loop: false,
   },
   {
     id: 'drone-zone',
@@ -90,7 +73,6 @@ export const BROADCAST_STATIONS: BroadcastStation[] = [
     shortLabel: 'Ambient',
     category: 'Ambient',
     url: 'https://ice1.somafm.com/dronezone-128-mp3',
-    loop: false,
   },
   {
     id: 'wqxr',
@@ -98,7 +80,6 @@ export const BROADCAST_STATIONS: BroadcastStation[] = [
     shortLabel: 'WQXR',
     category: 'Classical',
     url: 'https://stream.wqxr.org/wqxr',
-    loop: false,
   },
   {
     id: 'kusc',
@@ -106,12 +87,10 @@ export const BROADCAST_STATIONS: BroadcastStation[] = [
     shortLabel: 'KUSC',
     category: 'Classical',
     url: 'https://kuscstream.org/mp3/kusc128.mp3',
-    loop: false,
   },
 ]
 
 export const STATION_CATEGORIES: BroadcastStationCategory[] = [
-  'Yuge',
   'Jazzy',
   'Electronic',
   'Lounge',

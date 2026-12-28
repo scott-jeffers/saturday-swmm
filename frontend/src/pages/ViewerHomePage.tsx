@@ -19,7 +19,7 @@ import { isExample, openExample as openExampleFiles, PAIRS, type ExampleKey } fr
 import { openGitHubDialog } from '../lib/githubProject'
 import { useViewerOpen } from '../hooks/useViewerOpen'
 import { InstallCard } from '../components/AppInstall'
-import { DataUseShort } from '../components/DataUse'
+import { DataUseShort, INDEPENDENCE } from '../components/DataUse'
 import { onLaunchFiles, takeLaunchFiles, updateIfIdle } from '../lib/pwa'
 
 /** The example cards: a picture of each network (examples/thumbs, drawn from its .inp) and what's in it. */
@@ -528,6 +528,8 @@ export function ViewerHomePage({ onOpen }: { onOpen: (path: string | null) => vo
             </p>
           </div>
         </section>
+
+        <p className="m-0 mt-8 max-w-2xl text-[12px] leading-relaxed text-muted">{INDEPENDENCE}</p>
       </div>
     </div>
   )
