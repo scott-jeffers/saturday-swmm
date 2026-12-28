@@ -27,7 +27,8 @@ That's all. When a commit that changes `VERSION` reaches `main`, the **Release**
 3. builds `Saturday-SWMM-0.3.0-win64.zip` with `packaging/windows/build_portable.ps1`, starts the
    packaged app and runs the sample model with OpenSWMM and EPA SWMM 5,
 4. publishes GitHub release `v0.3.0` (creating the tag on that commit) with the zip, its
-   `.sha256`, and that version's CHANGELOG section as the notes.
+   `.sha256`, `hydrocouple-component.json` (how the HydroCouple Registry reads the release, from
+   `scripts/component_manifest.py`), and that version's CHANGELOG section as the notes.
 
 If any step fails, nothing is published; fix it and push again. A push that touches `VERSION`
 for a version that's already released does nothing. The website's Download button and the app's
