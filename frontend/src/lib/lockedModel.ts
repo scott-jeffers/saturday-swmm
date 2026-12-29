@@ -9,6 +9,9 @@
  * page never holds anything readable until the right pair is typed, and nothing about the
  * model is in this repository or the link.
  *
+ * lock.json may also hold `notice`, plain text from the model's owner (a blank line starts a
+ * new paragraph). The sign-in screen shows it before the model can be opened.
+ *
  * The header may also list background GIS layers (`layers`): each is a GeoJSON file in the
  * package (lon/lat, EPSG:4326) or a web service, added to the map's Layers panel in order,
  * shown or hidden as the header says.
@@ -46,6 +49,10 @@ export type LockedHeader = {
   basemap?: string
 }
 export type LockedPackage = { header: LockedHeader; files: Map<string, Uint8Array<ArrayBuffer>> }
+
+/** lock.json: how the key is made, and what the owner wants read before the model opens. */
+export type Lock = { salt: string; iterations: number; notice?: string }
+export type LockCache = { lock?: Lock; blob?: ArrayBuffer }
 
 export class LockedModelError extends Error {}
 
@@ -92,6 +99,21 @@ export function readPackage(plain: ArrayBuffer): LockedPackage {
   return { header, files }
 }
 
+/** The owner's notice as paragraphs; none when there isn't one. */
+export function noticeOf(lock: Lock | undefined): string[] {
+  return typeof lock?.notice === 'string' ? lock.notice.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean) : []
+}
+
+/** Read lock.json, once per cache. */
+export async function readLock(site: string, cache: LockCache): Promise<Lock> {
+  if (!cache.lock) {
+    const r = await fetch(`${site}lock.json`, { cache: 'no-store' })
+    if (!r.ok) throw new LockedModelError('The private model isn’t at this address any more. Ask for a new link.')
+    cache.lock = (await r.json()) as Lock
+  }
+  return cache.lock
+}
+
 /**
  * Fetch and unlock a private model. Wrong credentials throw a LockedModelError that says so;
  * the ciphertext is kept between tries so a second attempt doesn't download it again.
@@ -100,14 +122,10 @@ export async function unlockModel(
   site: string,
   user: string,
   password: string,
-  cache: { lock?: { salt: string; iterations: number }; blob?: ArrayBuffer },
+  cache: LockCache,
   onProgress?: (mb: number) => void,
 ): Promise<LockedPackage> {
-  if (!cache.lock) {
-    const r = await fetch(`${site}lock.json`, { cache: 'no-store' })
-    if (!r.ok) throw new LockedModelError('The private model isn’t at this address any more. Ask for a new link.')
-    cache.lock = await r.json()
-  }
+  const lock = await readLock(site, cache)
   if (!cache.blob) {
     const r = await fetch(`${site}data/viewer.bin`, { cache: 'no-store' })
     if (!r.ok || !r.body) throw new LockedModelError('The private model isn’t at this address any more. Ask for a new link.')
@@ -129,7 +147,6 @@ export async function unlockModel(
     }
     cache.blob = all.buffer
   }
-  const lock = cache.lock!
   const enc = new TextEncoder()
   const base = await crypto.subtle.importKey('raw', enc.encode(`${user}\n${password}`), 'PBKDF2', false, ['deriveKey'])
   const key = await crypto.subtle.deriveKey(
