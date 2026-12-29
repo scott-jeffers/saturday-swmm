@@ -2,7 +2,8 @@
  * Opens a private model from a `#/?locked=…` link (see lib/lockedModel.ts): a sign-in
  * screen covers the app, the typed username and password unlock the model in this
  * browser, and it opens on the map like any other. Nothing is listed or indexed, and the
- * username and password are never stored or sent anywhere.
+ * username and password are never stored or sent anywhere. When the model's owner left a
+ * notice, it is on the sign-in screen and the button that opens the model says it was read.
  */
 import { useQueryClient } from '@tanstack/react-query'
 import { Loader2, Lock } from 'lucide-react'
@@ -11,7 +12,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useViewerOpen } from '../hooks/useViewerOpen'
 import { setPref } from '../lib/prefs'
 import { setCompareTarget } from '../lib/compare'
-import { LockedModelError, lockedSite, unlockModel, type LockedHeader } from '../lib/lockedModel'
+import { LockedModelError, lockedSite, noticeOf, readLock, unlockModel, type LockCache, type LockedHeader } from '../lib/lockedModel'
 import { addGisVectorLayer, addGisWebLayer, getProject, makeCurrent, patchGisLayer, setProjectFiles, setProjectLocked, setResultTwoD, setStormLocally, updateResult } from '../viewer/store'
 import { Button, useToast } from './ui'
 
@@ -44,7 +45,8 @@ export function LockedModelOpener({ onOpen }: { onOpen: (path: string | null) =>
   const [password, setPassword] = useState('')
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
-  const cache = useRef<{ site?: string; lock?: { salt: string; iterations: number }; blob?: ArrayBuffer }>({})
+  const cache = useRef<LockCache & { site?: string }>({})
+  const [notice, setNotice] = useState<{ site: string; text: string[] } | null>(null)
 
   useEffect(() => {
     if (fromRoute) setParam(fromRoute)
@@ -59,7 +61,22 @@ export function LockedModelOpener({ onOpen }: { onOpen: (path: string | null) =>
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [param, site])
+  // The owner's notice shows with the form. If it can't be read yet, opening the model tries again.
+  useEffect(() => {
+    if (!site) return
+    let on = true
+    const c: LockCache & { site?: string } = cache.current.site === site ? cache.current : (cache.current = { site })
+    readLock(site, c).then(
+      (lock) => on && setNotice({ site, text: noticeOf(lock) }),
+      () => {},
+    )
+    return () => {
+      on = false
+    }
+  }, [site])
   if (!param || !site) return null
+
+  const noticeText = notice?.site === site ? notice.text : null
 
   const close = () => {
     setParam(null)
@@ -72,6 +89,11 @@ export function LockedModelOpener({ onOpen }: { onOpen: (path: string | null) =>
     setErr(null)
     if (cache.current.site !== site) cache.current = { site }
     try {
+      if (!noticeText) {
+        const text = noticeOf(await readLock(site, cache.current))
+        setNotice({ site, text })
+        if (text.length) return // the notice is on screen now; the next press opens the model
+      }
       setBusy('Downloading the encrypted model')
       const pkg = await unlockModel(site, user.trim(), password, cache.current, (mb) => setBusy(`Downloading the encrypted model (${mb.toFixed(0)} MB)`))
       setBusy('Opening the model')
@@ -138,7 +160,7 @@ export function LockedModelOpener({ onOpen }: { onOpen: (path: string | null) =>
   return (
     <div className="fixed inset-0 z-[45] flex items-center justify-center bg-surface p-4" role="dialog" aria-modal="true" aria-labelledby="locked-title">
       <form
-        className="w-full max-w-[360px]"
+        className={`max-h-full w-full overflow-y-auto ${noticeText?.length ? 'max-w-[460px]' : 'max-w-[360px]'}`}
         onSubmit={(e) => {
           e.preventDefault()
           void open()
@@ -151,6 +173,15 @@ export function LockedModelOpener({ onOpen }: { onOpen: (path: string | null) =>
         <p className="m-0 mb-4 text-[13px] leading-snug text-muted">
           Sign in to open it. The model is encrypted and opens in this browser only with the right username and password.
         </p>
+        {!!noticeText?.length && (
+          <section aria-label="Notice from the model’s owner" className="mb-4 flex flex-col gap-2 rounded-lg border border-border bg-elevated p-3 text-[13px] leading-relaxed text-fg-soft">
+            {noticeText.map((p) => (
+              <p key={p} className="m-0">
+                {p}
+              </p>
+            ))}
+          </section>
+        )}
         <label className={label}>
           Username
           <input className={field} autoComplete="username" spellCheck={false} value={user} onChange={(e) => setUser(e.target.value)} disabled={!!busy} autoFocus />
@@ -175,7 +206,7 @@ export function LockedModelOpener({ onOpen }: { onOpen: (path: string | null) =>
             Cancel
           </Button>
           <Button variant="primary" type="submit" disabled={!user || !password || !!busy}>
-            Open model
+            {noticeText?.length ? 'I understand, open model' : 'Open model'}
           </Button>
         </div>
       </form>

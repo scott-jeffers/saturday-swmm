@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lockedParam, lockedSite, LockedModelError, readPackage, unlockModel } from './lockedModel'
+import { lockedParam, lockedSite, LockedModelError, noticeOf, readPackage, unlockModel } from './lockedModel'
 
 function pack(files: Record<string, string>, extra: object = {}): Uint8Array<ArrayBuffer> {
   const enc = new TextEncoder()
@@ -52,6 +52,14 @@ describe('locked model links', () => {
     const p = readPackage(pack({ 'm.inp': '[TITLE]\n', 'gis/bmps.geojson': '{"type":"FeatureCollection","features":[]}' }, { layers }).buffer as ArrayBuffer)
     expect(p.header.layers).toEqual(layers)
     expect(JSON.parse(new TextDecoder().decode(p.files.get('gis/bmps.geojson'))).type).toBe('FeatureCollection')
+  })
+
+  it('reads the owner’s notice from lock.json, when there is one', () => {
+    const lock = { salt: '00', iterations: 1000 }
+    expect(noticeOf({ ...lock, notice: 'A planning draft.\n\nNot for design.\n' })).toEqual(['A planning draft.', 'Not for design.'])
+    expect(noticeOf(lock)).toEqual([])
+    expect(noticeOf({ ...lock, notice: 7 as unknown as string })).toEqual([])
+    expect(noticeOf(undefined)).toEqual([])
   })
 
   it('opens with the right username and password only', async () => {

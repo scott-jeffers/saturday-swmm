@@ -5,6 +5,9 @@ the version lives in `VERSION` (see `docs/RELEASING.md`).
 
 ## [Unreleased]
 
+**Private model links (Online)**
+- The owner of a private model can add a notice to its link. It shows on the sign-in screen, and the button that opens the model says it was read. Links without one look the same as before.
+
 ## [0.65.0] - 2026-12-28
 
 **In short**
